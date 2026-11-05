@@ -105,7 +105,7 @@ function DialogShell({ title, children, actions }: { title: string; children: Re
 type Preset = { id: string; label: string; processes: string[]; note?: string };
 
 // 进程名依据：各工具 Windows 版安装后的可执行文件名，需在实机上再核对一次。
-// 以 node.exe 运行的 CLI（npm 安装的 Claude Code、Gemini CLI 等）第一版不处理，不进内置库。
+// 以 node.exe 运行的 CLI（npm 安装的 Claude Code、Gemini CLI 等）第一版不处理，不进应用库。
 const PRESETS: Preset[] = [
   { id: "codex", label: "Codex", processes: ["codex.exe"], note: "Codex CLI（npm 安装也是由 node 拉起原生 codex.exe 发请求）和 Codex 桌面版" },
   { id: "chatgpt", label: "ChatGPT 桌面版", processes: ["ChatGPT.exe"] },
@@ -130,12 +130,12 @@ function RuleDialogAfter() {
             <AppIcon id={app} size={40} />
             <Box sx={{ flex: 1 }}>
               <Typography sx={{ fontWeight: 600 }}>{p.label}</Typography>
-              <Typography variant="caption" color="text.secondary">内置应用</Typography>
+              <Typography variant="caption" color="text.secondary">来自应用库</Typography>
             </Box>
             <FormControlLabel control={<Switch defaultChecked />} label="加速" />
           </Stack>
           <Box>
-            <Typography variant="caption" color="text.secondary"><Mark n={1} />进程（由内置应用库填好，可手动增删）</Typography>
+            <Typography variant="caption" color="text.secondary"><Mark n={1} />进程（由应用库填好，可手动增删）</Typography>
             <Paper variant="outlined" sx={{ p: 1, display: "flex", flexWrap: "wrap", gap: 0.5, minHeight: 40 }}>
               {p.processes.map((x) => <Chip key={x} size="small" label={x} title={x} onDelete={() => {}} />)}
             </Paper>
@@ -252,7 +252,7 @@ const APP_COLORS: Record<string, string> = {
 const RUNNING = ["codex", "cursor", "claude-code"];
 const presetOf = (id: string) => PRESETS.find((x) => x.id === id)!;
 
-/** 字母图标占位：实际产品用内置的应用图标。 */
+/** 字母图标占位：实际产品用应用库下发的图标。 */
 function AppIcon({ id, size = 44 }: { id: string; size?: number }) {
   return (
     <Box sx={{ width: size, height: size, borderRadius: size > 50 ? 3 : 2, bgcolor: APP_COLORS[id], color: "#fff", flexShrink: 0,
@@ -421,14 +421,14 @@ function SimpleAfter() {
 
 function PresetTab() {
   return <>
-    <Section title="1-A 完整版 · 新增「AI 应用」菜单（参考 UU 加速器「我的游戏 + 一键加速」）" desc="左侧导航在「概览」下新增「AI 应用」页，进程分流页保持不变。AI 应用页由加速区和「我的 AI 应用」磁贴库组成，应用库和图标内置在 Routa 里。可切换四种状态。">
+    <Section title="1-A 完整版 · 新增「AI 应用」菜单（参考 UU 加速器「我的游戏 + 一键加速」）" desc="左侧导航在「概览」下新增「AI 应用」页，进程分流页保持不变。AI 应用页由加速区和「我的 AI 应用」磁贴库组成，应用库（名称、进程名、图标）从远程拉取。可切换四种状态。">
       <Compare width={760} before={<SimpleBefore />} after={<SimpleAfter />} notes={[
-        "首次打开：对照内置应用库扫描本机已安装或正在运行的 AI 应用，默认全选，一步加入「我的 AI 应用」。",
+        "首次打开：对照应用库扫描本机已安装或正在运行的 AI 应用，默认全选，一步加入「我的 AI 应用」。",
         "加速区展示选中的应用和整体状态：未加速（直连）、加速中、节点断线已阻断（体现「断线即断网」）。进程分流总开关关闭时，点「加速」会自动打开它。",
         "线路：选择 AI 应用走的监听器 / 出口，按 AI 服务可用性推荐，对应 UU 的「区服 / 节点」。",
         "加速后显示延迟、出口地区、AI 服务可用数，把功能 2、3 的结果收拢到这里。",
-        "「我的 AI 应用」磁贴：内置图标、名称、状态，加速中亮绿点；点磁贴进入 1-C 的应用设置。",
-        "「添加应用」打开内置应用库：搜索、分类（聊天 / 编程 / 命令行）、已安装检测；库里没有的应用仍可手动选 exe。",
+        "「我的 AI 应用」磁贴：图标、名称、状态，加速中亮绿点；点磁贴进入 1-C 的应用设置。",
+        "「添加应用」打开应用库（远程拉取，本地缓存，离线时用上次的缓存和安装包自带的一份）：搜索、分类（聊天 / 编程 / 命令行）、已安装检测；库里没有的应用仍可手动选 exe。",
         "新菜单「AI 应用」放在「概览」之后，作为产品定位的主入口；「进程分流」菜单和页面不改动。",
         "每个应用磁贴右上角有单独的开关：关掉的应用不加速、走直连。大按钮是总开关，只作用于打开了开关的应用。",
       ]} />
@@ -440,9 +440,9 @@ function PresetTab() {
         "隐藏时留一行提示，说明有几条规则被隐藏，避免用户以为规则丢了。",
       ]} />
     </Section>
-    <Section title="1-C 「AI 应用」页 → 点磁贴打开的应用设置" desc="每个应用一个设置对话框，不是进程分流页的对话框（进程分流保持不变）。用上方按钮切换不同应用。以 node.exe 运行的 CLI 第一版不支持，不在内置库里。">
+    <Section title="1-C 「AI 应用」页 → 点磁贴打开的应用设置" desc="每个应用一个设置对话框，不是进程分流页的对话框（进程分流保持不变）。用上方按钮切换不同应用。以 node.exe 运行的 CLI 第一版不支持，不在应用库里。">
       <Compare width={560} after={<RuleDialogAfter />} notes={[
-        "进程由内置应用库填好，仍可手动增删。",
+        "进程由应用库填好，仍可手动增删。",
         "同名进程提示：Claude 桌面版和 Claude Code 原生版都叫 claude.exe，按进程名匹配时两者联动。",
         "每个应用可单独选线路，默认跟随 AI 应用页的线路。",
         "AI 应用默认「组件故障时阻断」，与「断线即断网」定位一致。",
@@ -734,8 +734,8 @@ function ConnectivityTab() {
 /* ───────────────────────── 待决定问题 ───────────────────────── */
 
 const QUESTIONS: [string, string][] = [
-  ["Q1 node.exe（已定）", "第一版不处理：以 node.exe 运行的 CLI（npm 版 Claude Code、Gemini CLI 等）不进内置库，用户可在进程分流里自行添加。"],
-  ["Q2 预设清单（已定：应用库和图标内置）", "首批收哪些工具（预览里 8 个）？内置清单随 Routa 版本更新。ChatGPT/Claude 桌面版路径带版本号，完整路径匹配需要随应用更新重新识别。"],
+  ["Q1 node.exe（已定）", "第一版不处理：以 node.exe 运行的 CLI（npm 版 Claude Code、Gemini CLI 等）不进应用库，用户可在进程分流里自行添加。"],
+  ["Q2 预设应用清单（已定：从远程拉取）", "应用名称、进程名、图标从远程清单拉取，本地缓存；离线或拉取失败时用上次缓存，安装包里自带一份兜底。新增应用或进程名变化不用发新版。待细化：清单放在哪里（官网 / GitHub）、更新频率、是否签名校验。"],
   ["Q3 出口 IP 检测服务（已定）", "按用户本机直连所在地选检测服务：在中国用国内的 IP 检测服务，在海外用海外大型服务（如 ipinfo.io、Cloudflare trace）。检测请求仍经 AI 应用的线路发出，测到的是 AI 流量的出口。"],
   ["Q4 地区不一致时（已定）", "让用户选，默认只提醒；用户可打开「不一致时阻断」，地区不对就断网，换好节点后恢复。"],
   ["Q5 AI 连通性的实现（已定）", "第一版只测延迟和可达，用 mihomo 的 delay 接口即可；「地区不支持」以后再做。"],
