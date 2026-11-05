@@ -701,7 +701,6 @@ function SettingsUrl() {
           </Stack>
           <FormHelperText sx={{ mx: 0 }}>默认跟随你在分流规则里选的 AI 应用（选了 Codex 就测 OpenAI）。能收到 HTTP 响应（包括 401/403/404）就算「可达」，第一版不区分地区限制。</FormHelperText>
         </Box>
-        <FormControlLabel control={<Switch defaultChecked />} label={<Typography variant="body2">节点列表默认按 AI 服务测速</Typography>} />
       </Stack>
     </Paper>
   );
@@ -737,10 +736,10 @@ function ConnectivityTab() {
 const QUESTIONS: [string, string][] = [
   ["Q1 node.exe（已定）", "第一版不处理：以 node.exe 运行的 CLI（npm 版 Claude Code、Gemini CLI 等）不进内置库，用户可在进程分流里自行添加。"],
   ["Q2 预设清单（已定：应用库和图标内置）", "首批收哪些工具（预览里 8 个）？内置清单随 Routa 版本更新。ChatGPT/Claude 桌面版路径带版本号，完整路径匹配需要随应用更新重新识别。"],
-  ["Q3 出口 IP 检测服务", "用哪个服务（ipinfo.io / ip.sb / Cloudflare cdn-cgi/trace）？第三方服务会看到用户出口 IP，是否允许用户自定义或关闭？Cloudflare trace 能直接给出 Cloudflare 视角的地区，接近 AI 服务实际看到的地区。"],
+  ["Q3 出口 IP 检测服务（已定）", "按用户本机直连所在地选检测服务：在中国用国内的 IP 检测服务，在海外用海外大型服务（如 ipinfo.io、Cloudflare trace）。检测请求仍经 AI 应用的线路发出，测到的是 AI 流量的出口。"],
   ["Q4 地区不一致时", "只提醒，还是提供「不一致即阻断」的严格模式？严格模式最贴合「出口固定」定位，但误判（IP 库不准）会让用户断网。"],
   ["Q5 AI 连通性的实现（已定）", "第一版只测延迟和可达，用 mihomo 的 delay 接口即可；「地区不支持」以后再做。"],
-  ["Q6 节点列表默认测速目标", "默认继续用通用地址，还是在选了 AI 应用后默认切到 AI 服务？AI 服务测速对每个节点会发 N 个请求，订阅节点多时较慢，可能需要只测当前节点或限制并发。"],
+  ["Q6 节点列表默认测速目标（已定）", "不默认切到 AI 服务：节点列表照常用通用地址测速，需要时手动切到「AI 服务」。"],
   ["Q8 AI 应用与进程分流的关系（已定）", "AI 规则在进程分流页默认隐藏，可选显示，显示时只读；进程分流总开关关闭时，点「加速」会自动打开它。"],
   ["Q7 一键加速的粒度（已定）", "每个应用单独开关，也可以单独选线路（默认跟随 AI 应用页的线路）；大按钮是总开关。"],
 ];
