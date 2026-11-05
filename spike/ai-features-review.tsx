@@ -223,22 +223,51 @@ function RuleDialogAfter() {
   );
 }
 
+const NAV = ["概览", "代理", "进程分流", "订阅", "节点", "设置"];
+
+/** 完整版外壳：左侧导航沿用 Layout.tsx 的页面顺序。 */
+function FullShell({ active, children }: { active: string; children: ReactNode }) {
+  return (
+    <Paper variant="outlined" sx={{ display: "flex", overflow: "hidden", minHeight: 520 }}>
+      <Box sx={{ width: 132, flexShrink: 0, bgcolor: "action.hover", py: 1.5 }}>
+        {NAV.map((n) => (
+          <Box key={n} sx={{ px: 2, py: 0.9, fontSize: 14, position: "relative", fontWeight: n === active ? 600 : 400,
+            bgcolor: n === active ? "action.selected" : "transparent", mx: 0.75, borderRadius: 1,
+            "&::before": n === active ? { content: '""', position: "absolute", left: 0, top: 8, bottom: 8, width: 3, bgcolor: "primary.main", borderRadius: 2 } : {} }}>
+            {n}
+          </Box>
+        ))}
+      </Box>
+      <Box sx={{ flex: 1, minWidth: 0, p: 2.5 }}>{children}</Box>
+    </Paper>
+  );
+}
+
+function RuleList() {
+  return (
+    <Paper variant="outlined">
+      {[["Chrome", "chrome.exe", "默认监听器 :7890"], ["Telegram", "Telegram.exe", "默认监听器 :7890"]].map(([n, p, l]) => (
+        <Stack key={n} direction="row" spacing={1.5} sx={{ alignItems: "center", px: 2, py: 1.25, borderBottom: 1, borderColor: "divider" }}>
+          <AppsOutlined fontSize="small" color="action" />
+          <Box sx={{ flex: 1 }}><Typography variant="body2" sx={{ fontWeight: 600 }}>{n}</Typography><Typography variant="caption" color="text.secondary">{p}</Typography></Box>
+          <Typography variant="caption" color="text.secondary">{l}</Typography>
+          <Switch size="small" defaultChecked />
+          <ChevronRightOutlined fontSize="small" color="action" />
+        </Stack>
+      ))}
+    </Paper>
+  );
+}
+
 function SimpleBefore() {
   return (
-    <Stack spacing={1.5}>
-      <Paper variant="outlined" sx={{ p: 2 }}>
-        <Typography variant="body2" color="text.secondary">当前代理</Typography>
-        <Typography sx={{ fontWeight: 600 }}>美国 · 洛杉矶 01</Typography>
-      </Paper>
-      <Paper variant="outlined" sx={{ p: 1.5, display: "flex", alignItems: "center", gap: 1.5 }}>
-        <AppsOutlined color="action" />
-        <Box sx={{ flex: 1 }}>
-          <Typography variant="body2" sx={{ fontWeight: 600 }}>指定应用</Typography>
-          <Typography variant="caption" color="text.secondary">只让选中的应用走代理 · 未选择</Typography>
-        </Box>
-        <ChevronRightOutlined color="action" />
-      </Paper>
-    </Stack>
+    <FullShell active="进程分流">
+      <Stack direction="row" sx={{ alignItems: "center", mb: 2 }}>
+        <Typography variant="h5" sx={{ flex: 1 }}>进程分流</Typography>
+        <Button variant="contained" size="small">新建规则</Button>
+      </Stack>
+      <RuleList />
+    </FullShell>
   );
 }
 
@@ -251,7 +280,7 @@ const APP_COLORS: Record<string, string> = {
 const RUNNING = ["codex", "cursor", "claude-code"];
 const presetOf = (id: string) => PRESETS.find((x) => x.id === id)!;
 
-/** 字母图标占位：实际产品用各应用 exe 提取的图标。 */
+/** 字母图标占位：实际产品用内置的应用图标。 */
 function AppIcon({ id, size = 44 }: { id: string; size?: number }) {
   return (
     <Box sx={{ width: size, height: size, borderRadius: size > 50 ? 3 : 2, bgcolor: APP_COLORS[id], color: "#fff", flexShrink: 0,
@@ -318,6 +347,11 @@ function SimpleAfter() {
   return (
     <Box>
       <StatePicker value={state} onChange={setState} options={[["first", "首次打开"], ["idle", "未加速"], ["on", "加速中"], ["blocked", "节点断线"]]} />
+      <FullShell active="进程分流">
+      <Stack direction="row" sx={{ alignItems: "center", mb: 2 }}>
+        <Typography variant="h5" sx={{ flex: 1 }}>进程分流</Typography>
+        <Button size="small">新建规则</Button>
+      </Stack>
       <Stack spacing={2}>
         {first ? (
           <Paper variant="outlined" sx={{ p: 3, textAlign: "center" }}>
@@ -405,7 +439,12 @@ function SimpleAfter() {
             <AddAppDialog mine={mine} onAdd={(id) => setMine((m) => [...m, id])} />
           </Box>
         )}
+        <Box>
+          <Typography sx={{ fontWeight: 600, mb: 1 }}><Mark n={7} />其他分流规则</Typography>
+          <RuleList />
+        </Box>
       </Stack>
+      </FullShell>
     </Box>
   );
 }
@@ -421,14 +460,15 @@ function PresetTab() {
         "AI 模板默认「组件故障时阻断」，与「断线即断网」定位一致；按进程名匹配时底层只能直连，所以模板会尽量引导到完整路径。",
       ]} />
     </Section>
-    <Section title="1-B 简洁版首页 · 参考 UU 加速器「我的游戏 + 一键加速」" desc="简洁版首页改成以应用为中心：上方是大号加速区，下方是「我的 AI 应用」库。点磁贴切换上方展示的应用，点「添加应用」打开应用库。可切换四种状态。">
-      <Compare width={640} before={<SimpleBefore />} after={<SimpleAfter />} notes={[
-        "首次打开：自动扫描本机已安装或正在运行的 AI 应用，默认全选，一步加入「我的 AI 应用」（等于生成分流规则），不需要理解进程名。",
+    <Section title="1-B 完整版 · 进程分流页顶部「AI 应用」区（参考 UU 加速器「我的游戏 + 一键加速」）" desc="进程分流页上半部分改成以 AI 应用为中心：加速区 + 「我的 AI 应用」磁贴库；下半部分保留原有规则列表。应用库和图标内置在 Routa 里。可切换四种状态。">
+      <Compare width={760} before={<SimpleBefore />} after={<SimpleAfter />} notes={[
+        "首次打开：对照内置应用库扫描本机已安装或正在运行的 AI 应用，默认全选，一步加入「我的 AI 应用」（底层生成一条 AI 分流规则）。",
         "加速区展示选中的应用和整体状态：未加速（直连）、加速中、节点断线已阻断（体现「断线即断网」）。",
-        "线路选择沿用现有节点，按 AI 服务可用性推荐，对应 UU 的「区服 / 节点」。",
-        "加速后显示延迟、出口地区、AI 服务可用数，把功能 2、3 的结果收拢到首页。",
-        "「我的 AI 应用」磁贴库：图标、名称、状态，加速中亮绿点。需要专用 node.exe 的应用只标「npm 版」，细节留在完整版。",
-        "「添加应用」打开应用库：搜索、分类（聊天 / 编程 / 命令行）、已安装检测，也能手动选择或拖入 exe。",
+        "线路：选择 AI 应用走的监听器 / 出口，按 AI 服务可用性推荐，对应 UU 的「区服 / 节点」。",
+        "加速后显示延迟、出口地区、AI 服务可用数，把功能 2、3 的结果收拢到这里。",
+        "「我的 AI 应用」磁贴：内置图标、名称、状态，加速中亮绿点；npm 安装的 CLI 标「npm 版」，点开进入 1-A 的规则编辑。",
+        "「添加应用」打开内置应用库：搜索、分类（聊天 / 编程 / 命令行）、已安装检测；库里没有的应用仍可手动选 exe。",
+        "非 AI 的分流规则照旧列在下方，AI 应用规则不重复出现在这里。",
       ]} />
     </Section>
   </>;
@@ -720,12 +760,12 @@ function ConnectivityTab() {
 
 const QUESTIONS: [string, string][] = [
   ["Q1 node.exe 怎么处理", "A. Routa 复制一份专用 node.exe 并改写 CLI 的启动脚本（体验好，但会动用户的 npm 环境）；B. 只提示用户改用原生安装 / 手动指定 node 路径（不动环境）；C. 按命令行参数匹配（需要 WinDivert 服务支持读取命令行，工作量最大）。预览按 A 画的。"],
-  ["Q2 预设清单与维护", "首批收哪些工具（预览里 8 个）？进程名写死在前端，还是放到可在线更新的清单里？ChatGPT/Claude 桌面版是 MSIX/Squirrel 安装，路径带版本号，完整路径匹配需要随更新重新识别。"],
+  ["Q2 预设清单（已定：应用库和图标内置）", "首批收哪些工具（预览里 8 个）？内置清单随 Routa 版本更新。ChatGPT/Claude 桌面版路径带版本号，完整路径匹配需要随应用更新重新识别。"],
   ["Q3 出口 IP 检测服务", "用哪个服务（ipinfo.io / ip.sb / Cloudflare cdn-cgi/trace）？第三方服务会看到用户出口 IP，是否允许用户自定义或关闭？Cloudflare trace 能直接给出 Cloudflare 视角的地区，接近 AI 服务实际看到的地区。"],
   ["Q4 地区不一致时", "只提醒，还是提供「不一致即阻断」的严格模式？严格模式最贴合「出口固定」定位，但误判（IP 库不准）会让用户断网。"],
   ["Q5 AI 连通性的实现", "mihomo 的 delay 接口只看延迟和状态码，分不出「地区不支持 403」。要识别地区限制需要 Routa 后端经监听端口自己发请求并读响应体。是否接受这部分后端工作？还是第一版只做延迟 + 可达？"],
   ["Q6 节点列表默认测速目标", "默认继续用通用地址，还是在选了 AI 应用后默认切到 AI 服务？AI 服务测速对每个节点会发 N 个请求，订阅节点多时较慢，可能需要只测当前节点或限制并发。"],
-  ["Q7 简洁版首页改版范围", "UU 式「我的 AI 应用 + 一键加速」是整体替换简洁版首页，还是只在「指定应用」模式下作为首页？系统代理 / TUN 入口放哪（建议收进设置）？一键加速对整组应用生效，还是允许单个应用开关？应用图标从 exe 提取还是内置？"],
+  ["Q7 一键加速的粒度", "一键加速对「我的 AI 应用」整组生效，还是允许每个应用单独开关、单独选线路？（预览按整组画。）简洁版暂不考虑。"],
 ];
 
 function QuestionsTab() {
