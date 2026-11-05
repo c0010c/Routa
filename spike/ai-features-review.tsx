@@ -9,7 +9,7 @@ import Refresh from "@mui/icons-material/Refresh";
 import SmartToyOutlined from "@mui/icons-material/SmartToyOutlined";
 import {
   Alert, Box, Button, ButtonBase,Chip, CircularProgress, CssBaseline, Divider, FormControlLabel, FormHelperText, IconButton,
-  MenuItem, Paper, Radio, RadioGroup, Select, Stack, Switch, Tab, Tabs, TextField, ThemeProvider, ToggleButton,
+  MenuItem, Paper, Select, Stack, Switch, Tab, Tabs, TextField, ThemeProvider, ToggleButton,
   ToggleButtonGroup, Tooltip, Typography,
 } from "@mui/material";
 import { useState, type ReactNode } from "react";
@@ -102,109 +102,64 @@ function DialogShell({ title, children, actions }: { title: string; children: Re
 
 /* ───────────────────────── 1. AI 应用预设 ───────────────────────── */
 
-type Preset = {
-  id: string; label: string; processes: string[]; note?: string;
-  /** 以 node.exe 运行，需要完整路径匹配 */
-  node?: boolean;
-  variants?: { id: string; label: string; processes: string[]; node?: boolean }[];
-};
+type Preset = { id: string; label: string; processes: string[]; note?: string };
 
-// 进程名依据：各工具 Windows 版安装后的可执行文件名。标 * 的需在实机上再核对一次（见 docs 待决定问题）。
+// 进程名依据：各工具 Windows 版安装后的可执行文件名，需在实机上再核对一次。
+// 以 node.exe 运行的 CLI（npm 安装的 Claude Code、Gemini CLI 等）第一版不处理，不进内置库。
 const PRESETS: Preset[] = [
   { id: "codex", label: "Codex", processes: ["codex.exe"], note: "Codex CLI（npm 安装也是由 node 拉起原生 codex.exe 发请求）和 Codex 桌面版" },
   { id: "chatgpt", label: "ChatGPT 桌面版", processes: ["ChatGPT.exe"] },
   { id: "claude", label: "Claude 桌面版", processes: ["claude.exe"], note: "与 Claude Code 原生版同名 claude.exe，按进程名匹配时两者会一起命中" },
-  {
-    id: "claude-code", label: "Claude Code", processes: ["claude.exe"],
-    variants: [
-      { id: "native", label: "原生安装（推荐）", processes: ["claude.exe"] },
-      { id: "npm", label: "npm 安装", processes: ["node.exe"], node: true },
-    ],
-  },
+  { id: "claude-code", label: "Claude Code", processes: ["claude.exe"], note: "仅原生安装版；npm 安装版以 node.exe 运行，第一版不支持" },
   { id: "cursor", label: "Cursor", processes: ["Cursor.exe"], note: "编辑器、AI 对话和扩展进程都是 Cursor.exe" },
   { id: "vscode", label: "VS Code（Copilot）", processes: ["Code.exe"] },
   { id: "windsurf", label: "Windsurf", processes: ["Windsurf.exe"] },
-  { id: "gemini", label: "Gemini CLI", processes: ["node.exe"], node: true },
 ];
 
-const NODE_PATH = "C:\\Users\\me\\AppData\\Local\\Routa\\ai-node\\node.exe";
-
 function RuleDialogAfter() {
-  const [picked, setPicked] = useState<string[]>(["codex", "claude-code"]);
-  const [ccVariant, setCcVariant] = useState("npm");
+  const [app, setApp] = useState("claude-code");
   const [fullPath, setFullPath] = useState(false);
-  const toggle = (id: string) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
-  const chosen = PRESETS.filter((p) => picked.includes(p.id)).map((p) => {
-    const v = p.variants?.find((x) => x.id === ccVariant);
-    return v ? { ...p, processes: v.processes, node: v.node } : p;
-  });
-  const procs = [...new Set(chosen.flatMap((p) => p.processes))];
-  const nodeUsers = chosen.filter((p) => p.node);
-  const shown = procs.map((p) => (p === "node.exe" && fullPath ? NODE_PATH : p));
-  const claudeBoth = picked.includes("claude") && picked.includes("claude-code") && ccVariant === "native";
+  const p = presetOf(app);
+  const sameName = app === "claude" || app === "claude-code";
   return (
-    <DialogShell title="AI 应用设置">
-      <Stack spacing={2} sx={{ mt: 1 }}>
-        <Box>
-          <Typography variant="body2" sx={{ fontWeight: 600, mb: 0.75 }}>
-            <Mark n={1} />从 AI 应用开始（可多选）
-          </Typography>
-          <Stack direction="row" sx={{ flexWrap: "wrap", gap: 0.75 }}>
-            {PRESETS.map((p) => (
-              <Chip key={p.id} label={p.label} size="small" clickable onClick={() => toggle(p.id)}
-                color={picked.includes(p.id) ? "primary" : "default"} variant={picked.includes(p.id) ? "filled" : "outlined"}
-                icon={p.id === "codex" || p.id === "cursor" ? <Box component="span" sx={{ width: 6, height: 6, borderRadius: "50%", bgcolor: "success.main", ml: "8px !important" }} /> : undefined} />
-            ))}
+    <Box>
+      <StatePicker value={app} onChange={setApp} options={PRESETS.slice(0, 5).map((x) => [x.id, x.label] as [string, string])} />
+      <DialogShell title={`${p.label} 设置`}>
+        <Stack spacing={2} sx={{ mt: 1 }}>
+          <Stack direction="row" spacing={1.5} sx={{ alignItems: "center" }}>
+            <AppIcon id={app} size={40} />
+            <Box sx={{ flex: 1 }}>
+              <Typography sx={{ fontWeight: 600 }}>{p.label}</Typography>
+              <Typography variant="caption" color="text.secondary">内置应用</Typography>
+            </Box>
+            <FormControlLabel control={<Switch defaultChecked />} label="加速" />
           </Stack>
-          <FormHelperText sx={{ mx: 0 }}>绿点表示正在运行。选中后自动填好名称和进程，仍可手动增删。</FormHelperText>
-        </Box>
-        {picked.includes("claude-code") && (
-          <Box sx={{ pl: 1.5, borderLeft: 3, borderColor: "divider" }}>
-            <Typography variant="caption" color="text.secondary"><Mark n={2} />Claude Code 的安装方式</Typography>
-            <RadioGroup row value={ccVariant} onChange={(e) => setCcVariant(e.target.value)}>
-              <FormControlLabel value="native" control={<Radio size="small" />} label={<Typography variant="body2">原生安装（claude.exe）</Typography>} />
-              <FormControlLabel value="npm" control={<Radio size="small" />} label={<Typography variant="body2">npm 安装（node.exe）</Typography>} />
-            </RadioGroup>
-            <FormHelperText sx={{ mx: 0, mt: 0 }}>已自动识别：正在运行的 claude 来自 npm（%APPDATA%\npm）。</FormHelperText>
+          <Box>
+            <Typography variant="caption" color="text.secondary"><Mark n={1} />进程（由内置应用库填好，可手动增删）</Typography>
+            <Paper variant="outlined" sx={{ p: 1, display: "flex", flexWrap: "wrap", gap: 0.5, minHeight: 40 }}>
+              {p.processes.map((x) => <Chip key={x} size="small" label={x} title={x} onDelete={() => {}} />)}
+            </Paper>
           </Box>
-        )}
-        <TextField label="规则名称（可选）" size="small" value={chosen.length ? "AI 工具" : ""} helperText={chosen.length ? `由模板生成：${chosen.map((c) => c.label).join("、")}` : "不填时用第一个进程名代替"} />
-        <Box>
-          <Typography variant="caption" color="text.secondary">进程</Typography>
-          <Paper variant="outlined" sx={{ p: 1, display: "flex", flexWrap: "wrap", gap: 0.5, minHeight: 40 }}>
-            {shown.map((p) => (
-              <Chip key={p} size="small" label={p} title={p}
-                color={p === "node.exe" ? "warning" : "default"} variant={p === "node.exe" ? "outlined" : "filled"} />
-            ))}
-          </Paper>
-        </Box>
-        {nodeUsers.length > 0 && (
-          fullPath ? (
-            <Alert severity="success" variant="outlined">
-              <Mark n={3} />已按完整路径匹配 node.exe。Routa 为 {nodeUsers.map((n) => n.label).join("、")} 准备了一份独立的 node.exe，
-              只有用它启动的 CLI 会走代理，其他 Node 程序不受影响。
-              <Box sx={{ mt: 0.5, fontFamily: "monospace", fontSize: 12 }}>{NODE_PATH}</Box>
+          {sameName && (
+            <Alert severity="info" variant="outlined" sx={{ py: 0 }}>
+              <Mark n={2} />Claude 桌面版和 Claude Code 都叫 claude.exe，按进程名匹配时会一起命中，开关和线路也会联动。要分开，请打开完整路径匹配。
             </Alert>
-          ) : (
-            <Alert severity="warning" action={<Button color="inherit" size="small" onClick={() => setFullPath(true)}>改用完整路径</Button>}>
-              <Mark n={3} />{nodeUsers.map((n) => n.label).join("、")} 以 node.exe 运行。按进程名匹配会把电脑上所有 Node 程序
-              （前端开发服务器、构建工具等）一起分流。建议改用完整路径匹配一个专用的 node.exe。
-            </Alert>
-          )
-        )}
-        {claudeBoth && (
-          <Alert severity="info" variant="outlined" sx={{ py: 0 }}>
-            <Mark n={4} />Claude 桌面版和 Claude Code 都叫 claude.exe，按进程名匹配时会一起命中，已合并为一项。要分开走不同代理，请打开完整路径匹配。
-          </Alert>
-        )}
-        <Select size="small" value="l1"><MenuItem value="l1">AI 专线（混合 :7881）</MenuItem></Select>
-        <Box>
-          <FormControlLabel control={<Switch checked={fullPath} onChange={(e) => setFullPath(e.target.checked)} />} label="按完整路径匹配" />
-          <FormControlLabel control={<Switch defaultChecked />} label="组件故障时阻断（AI 模板默认）" />
-          <FormHelperText sx={{ mx: 0, mt: 0 }}><Mark n={5} />AI 模板默认「断线即断网」：完整路径匹配时组件故障也阻断，不会悄悄直连。</FormHelperText>
-        </Box>
-      </Stack>
-    </DialogShell>
+          )}
+          <Box>
+            <Typography variant="caption" color="text.secondary"><Mark n={3} />线路</Typography>
+            <Select size="small" fullWidth value="follow">
+              <MenuItem value="follow">跟随 AI 应用页（美国 · 洛杉矶 01）</MenuItem>
+              <MenuItem value="jp">日本 · 东京 03</MenuItem>
+            </Select>
+          </Box>
+          <Box>
+            <FormControlLabel control={<Switch checked={fullPath} onChange={(e) => setFullPath(e.target.checked)} />} label="按完整路径匹配" />
+            <FormControlLabel control={<Switch defaultChecked />} label="组件故障时阻断" />
+            <FormHelperText sx={{ mx: 0, mt: 0 }}><Mark n={4} />AI 应用默认「断线即断网」：完整路径匹配时组件故障也阻断，不会悄悄直连。</FormHelperText>
+          </Box>
+        </Stack>
+      </DialogShell>
+    </Box>
   );
 }
 
@@ -356,6 +311,7 @@ function SimpleAfter() {
   const [state, setState] = useState<HomeState>("idle");
   const [mine, setMine] = useState<string[]>(["codex", "claude-code", "chatgpt"]);
   const [cur, setCur] = useState("codex");
+  const [enabled, setEnabled] = useState<string[]>(["codex", "claude-code"]);
   const [adding, setAdding] = useState(false);
   const first = state === "first";
   const on = state === "on";
@@ -394,7 +350,7 @@ function SimpleAfter() {
                 <Box>
                   <Typography sx={{ fontWeight: 700, fontSize: 20 }}><Mark n={2} />{presetOf(cur).label}</Typography>
                   <Typography variant="body2" color={blocked ? "error.main" : on ? "success.main" : "text.secondary"}>
-                    {blocked ? "节点断线：已阻断 AI 流量，不会改走直连" : on ? `正在加速 ${mine.length} 个 AI 应用` : "未加速 · 当前直连"}
+                    {blocked ? "节点断线：已阻断 AI 流量，不会改走直连" : on ? `正在加速 ${enabled.length} 个 AI 应用，其余直连` : "未加速 · 当前直连"}
                   </Typography>
                 </Box>
               </Stack>
@@ -422,7 +378,7 @@ function SimpleAfter() {
         <Box>
           <Stack direction="row" sx={{ alignItems: "center", mb: 1 }}>
             <Typography sx={{ fontWeight: 600, flex: 1 }}><Mark n={5} />我的 AI 应用</Typography>
-            <Typography variant="caption" color="text.secondary">一键加速对列表里所有应用生效</Typography>
+            <Typography variant="caption" color="text.secondary"><Mark n={8} />每个应用单独开关；大按钮是总开关</Typography>
           </Stack>
           <Box sx={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(110px, 1fr))", gap: 1.5 }}>
             {(first ? [] : mine).map((id) => {
@@ -430,13 +386,15 @@ function SimpleAfter() {
               return (
                 <Paper key={id} variant="outlined" onClick={() => setCur(id)} sx={{ p: 1.5, cursor: "pointer", textAlign: "center", position: "relative",
                   borderColor: sel ? "primary.main" : "divider", outline: sel ? "1px solid" : "none", outlineColor: "primary.main" }}>
-                  {(on || blocked) && <Box sx={{ position: "absolute", top: 6, right: 6, width: 8, height: 8, borderRadius: "50%", bgcolor: on ? "success.main" : "error.main" }} />}
-                  <Box sx={{ display: "flex", justifyContent: "center" }}><AppIcon id={id} /></Box>
+                  {(on || blocked) && enabled.includes(id) && <Box sx={{ position: "absolute", top: 6, left: 6, width: 8, height: 8, borderRadius: "50%", bgcolor: on ? "success.main" : "error.main" }} />}
+                  <Switch size="small" checked={enabled.includes(id)} onClick={(e) => e.stopPropagation()}
+                    onChange={(e) => setEnabled((x) => (e.target.checked ? [...x, id] : x.filter((y) => y !== id)))}
+                    sx={{ position: "absolute", top: 0, right: 0 }} />
+                  <Box sx={{ display: "flex", justifyContent: "center", mt: 1, opacity: enabled.includes(id) ? 1 : 0.45 }}><AppIcon id={id} /></Box>
                   <Typography variant="body2" noWrap sx={{ fontWeight: 600, mt: 0.75 }}>{presetOf(id).label}</Typography>
-                  <Typography variant="caption" color={blocked ? "error.main" : on || RUNNING.includes(id) ? "success.main" : "text.secondary"}>
-                    {blocked ? "已阻断" : on ? "加速中" : RUNNING.includes(id) ? "正在运行" : "未运行"}
+                  <Typography variant="caption" color={!enabled.includes(id) ? "text.secondary" : blocked ? "error.main" : on || RUNNING.includes(id) ? "success.main" : "text.secondary"}>
+                    {!enabled.includes(id) ? "不加速 · 直连" : blocked ? "已阻断" : on ? "加速中" : RUNNING.includes(id) ? "正在运行" : "未运行"}
                   </Typography>
-                  {id === "claude-code" && <Typography variant="caption" color="warning.main" sx={{ display: "block" }}>npm 版</Typography>}
                 </Paper>
               );
             })}
@@ -469,9 +427,10 @@ function PresetTab() {
         "加速区展示选中的应用和整体状态：未加速（直连）、加速中、节点断线已阻断（体现「断线即断网」）。进程分流总开关关闭时，点「加速」会自动打开它。",
         "线路：选择 AI 应用走的监听器 / 出口，按 AI 服务可用性推荐，对应 UU 的「区服 / 节点」。",
         "加速后显示延迟、出口地区、AI 服务可用数，把功能 2、3 的结果收拢到这里。",
-        "「我的 AI 应用」磁贴：内置图标、名称、状态，加速中亮绿点；npm 安装的 CLI 标「npm 版」，点开进入 1-C 的应用设置。",
+        "「我的 AI 应用」磁贴：内置图标、名称、状态，加速中亮绿点；点磁贴进入 1-C 的应用设置。",
         "「添加应用」打开内置应用库：搜索、分类（聊天 / 编程 / 命令行）、已安装检测；库里没有的应用仍可手动选 exe。",
         "新菜单「AI 应用」放在「概览」之后，作为产品定位的主入口；「进程分流」菜单和页面不改动。",
+        "每个应用磁贴右上角有单独的开关：关掉的应用不加速、走直连。大按钮是总开关，只作用于打开了开关的应用。",
       ]} />
     </Section>
     <Section title="1-B 进程分流页 · AI 应用规则默认隐藏" desc="AI 应用页生成的分流规则默认不在进程分流页显示，用户可以打开开关显示。点开关切换两种状态。">
@@ -481,13 +440,12 @@ function PresetTab() {
         "隐藏时留一行提示，说明有几条规则被隐藏，避免用户以为规则丢了。",
       ]} />
     </Section>
-    <Section title="1-C 「AI 应用」页 → 点磁贴打开的应用设置" desc="在 AI 应用页点某个应用磁贴的「设置」时打开，不是进程分流页的对话框（进程分流保持不变）。可点芯片多选、反选；切换 Claude Code 安装方式和「按完整路径匹配」可看到 node.exe 提示的两种状态。">
+    <Section title="1-C 「AI 应用」页 → 点磁贴打开的应用设置" desc="每个应用一个设置对话框，不是进程分流页的对话框（进程分流保持不变）。用上方按钮切换不同应用。以 node.exe 运行的 CLI 第一版不支持，不在内置库里。">
       <Compare width={560} after={<RuleDialogAfter />} notes={[
-        "顶部是内置应用芯片，可多选；正在运行的应用带绿点。选中后自动填好名称和进程，下面的进程框仍可手动改。",
-        "同一个工具有多种安装方式时（Claude Code 原生 / npm），在模板下展开二选一，并根据正在运行的进程路径自动预选。",
-        "以 node.exe 运行的 CLI：芯片标黄并给出警告，一键「改用完整路径」；完整路径指向 Routa 准备的专用 node.exe（见待决定问题 Q1）。",
-        "同名进程合并提示：Claude 桌面版和 Claude Code 原生版都叫 claude.exe。",
-        "AI 模板默认「组件故障时阻断」，与「断线即断网」定位一致；按进程名匹配时底层只能直连，所以模板会尽量引导到完整路径。",
+        "进程由内置应用库填好，仍可手动增删。",
+        "同名进程提示：Claude 桌面版和 Claude Code 原生版都叫 claude.exe，按进程名匹配时两者联动。",
+        "每个应用可单独选线路，默认跟随 AI 应用页的线路。",
+        "AI 应用默认「组件故障时阻断」，与「断线即断网」定位一致。",
       ]} />
     </Section>
   </>;
@@ -626,18 +584,17 @@ const SERVICES: Svc[] = [
   { id: "cursor", label: "Cursor", host: "api2.cursor.sh" },
   { id: "gemini", label: "Gemini API", host: "generativelanguage.googleapis.com" },
 ];
-type SvcResult = { ms: number | null; kind: "ok" | "timeout" | "region" | "pending" };
+type SvcResult = { ms: number | null; kind: "ok" | "timeout" | "pending" };
 type Scenario = "ok" | "partial" | "testing";
 const RESULTS: Record<Scenario, Record<string, SvcResult>> = {
   ok: { openai: { ms: 210, kind: "ok" }, chatgpt: { ms: 236, kind: "ok" }, anthropic: { ms: 198, kind: "ok" }, claude: { ms: 241, kind: "ok" }, cursor: { ms: 305, kind: "ok" }, gemini: { ms: 188, kind: "ok" } },
-  partial: { openai: { ms: 380, kind: "region" }, chatgpt: { ms: 402, kind: "region" }, anthropic: { ms: null, kind: "timeout" }, claude: { ms: 520, kind: "region" }, cursor: { ms: 610, kind: "ok" }, gemini: { ms: 290, kind: "ok" } },
+  partial: { openai: { ms: 380, kind: "ok" }, chatgpt: { ms: 402, kind: "ok" }, anthropic: { ms: null, kind: "timeout" }, claude: { ms: null, kind: "timeout" }, cursor: { ms: 610, kind: "ok" }, gemini: { ms: 290, kind: "ok" } },
   testing: Object.fromEntries(SERVICES.map((s) => [s.id, { ms: null, kind: "pending" }])),
 };
 const dr = (r: SvcResult): DelayResult | undefined =>
   r.kind === "pending" ? undefined : { ms: r.kind === "timeout" ? null : r.ms, tested_at: 1_762_300_000, error: r.kind === "timeout" ? "Timeout" : null };
 
 function SvcStatus({ r }: { r: SvcResult }) {
-  if (r.kind === "region") return <Chip size="small" color="warning" variant="outlined" label="地区不支持 403" />;
   if (r.kind === "timeout") return <Chip size="small" color="error" variant="outlined" label="不可达" />;
   if (r.kind === "pending") return <Chip size="small" variant="outlined" label="测量中" />;
   return <Chip size="small" color="success" variant="outlined" label="可用" />;
@@ -664,7 +621,7 @@ function ServicePanel({ sc }: { sc: Scenario }) {
         ))}
       </Stack>
       {sc === "partial" && (
-        <Alert severity="warning" sx={{ mt: 1 }}><Mark n={2} />OpenAI、ChatGPT、Claude 返回「地区不支持」：网络是通的，但出口地区被服务拒绝。请换到支持的地区节点。</Alert>
+        <Alert severity="warning" sx={{ mt: 1 }}><Mark n={2} />Anthropic API、Claude 不可达：经当前线路连不上，可以换节点后重测。</Alert>
       )}
     </Paper>
   );
@@ -724,7 +681,7 @@ function TrayPreview({ sc }: { sc: Scenario }) {
         <Typography sx={{ fontSize: 12 }}><Mark n={1} />Routa · 美国 · AI {sc === "testing" ? "…" : `${ok}/${total}`}</Typography>
       </Paper>
       <Paper variant="outlined" sx={{ p: 1.5, fontSize: 12, whiteSpace: "pre-line", fontFamily: "Segoe UI", alignSelf: "flex-start" }}>
-        {`托盘悬停提示：\nRouta · 已连接 · AI 专线\n出口 203.0.113.27 · 美国\nAI 服务 ${ok}/${total} 可用${bad ? "（OpenAI、Claude 地区不支持）" : ""}`}
+        {`托盘悬停提示：\nRouta · 已连接 · AI 专线\n出口 203.0.113.27 · 美国\nAI 服务 ${ok}/${total} 可用${bad ? "（Anthropic、Claude 不可达）" : ""}`}
       </Paper>
     </Stack>
   );
@@ -742,7 +699,7 @@ function SettingsUrl() {
             {SERVICES.map((s) => <Chip key={s.id} size="small" label={s.host} onDelete={() => {}} />)}
             <Chip size="small" variant="outlined" label="＋ 自定义" />
           </Stack>
-          <FormHelperText sx={{ mx: 0 }}>默认跟随你在分流规则里选的 AI 应用（选了 Codex 就测 OpenAI）。返回 401/404 也算「可达」，返回地区限制则标为「地区不支持」。</FormHelperText>
+          <FormHelperText sx={{ mx: 0 }}>默认跟随你在分流规则里选的 AI 应用（选了 Codex 就测 OpenAI）。能收到 HTTP 响应（包括 401/403/404）就算「可达」，第一版不区分地区限制。</FormHelperText>
         </Box>
         <FormControlLabel control={<Switch defaultChecked />} label={<Typography variant="body2">节点列表默认按 AI 服务测速</Typography>} />
       </Stack>
@@ -753,11 +710,11 @@ function SettingsUrl() {
 function ConnectivityTab() {
   const [sc, setSc] = useState<Scenario>("partial");
   return <>
-    <StatePicker value={sc} onChange={setSc} options={[["ok", "全部可用"], ["partial", "部分地区不支持 / 不可达"], ["testing", "测量中"]]} />
+    <StatePicker value={sc} onChange={setSc} options={[["ok", "全部可用"], ["partial", "部分不可达"], ["testing", "测量中"]]} />
     <Section title="3-A 代理卡片 / 详情 · AI 服务连通性面板">
       <Compare width={560} after={<ServicePanel sc={sc} />} notes={[
-        "每个 AI 服务一行：服务名 + 域名、状态（可用 / 地区不支持 / 不可达 / 测量中）、延迟（复用 DelayText，悬停看详情）。",
-        "「地区不支持」与「不可达」分开：前者网络通但被拒，提示换地区节点；与出口 IP 检测的「地区不一致」相互印证。",
+        "每个 AI 服务一行：服务名 + 域名、状态（可用 / 不可达 / 测量中）、延迟（复用 DelayText，悬停看详情）。",
+        "有服务不可达时给出汇总提示。第一版只测延迟和可达，不识别「地区不支持」。",
       ]} />
     </Section>
     <Section title="3-B 节点列表 · 测速目标与 AI 可用数">
@@ -778,14 +735,14 @@ function ConnectivityTab() {
 /* ───────────────────────── 待决定问题 ───────────────────────── */
 
 const QUESTIONS: [string, string][] = [
-  ["Q1 node.exe 怎么处理", "A. Routa 复制一份专用 node.exe 并改写 CLI 的启动脚本（体验好，但会动用户的 npm 环境）；B. 只提示用户改用原生安装 / 手动指定 node 路径（不动环境）；C. 按命令行参数匹配（需要 WinDivert 服务支持读取命令行，工作量最大）。预览按 A 画的。"],
+  ["Q1 node.exe（已定）", "第一版不处理：以 node.exe 运行的 CLI（npm 版 Claude Code、Gemini CLI 等）不进内置库，用户可在进程分流里自行添加。"],
   ["Q2 预设清单（已定：应用库和图标内置）", "首批收哪些工具（预览里 8 个）？内置清单随 Routa 版本更新。ChatGPT/Claude 桌面版路径带版本号，完整路径匹配需要随应用更新重新识别。"],
   ["Q3 出口 IP 检测服务", "用哪个服务（ipinfo.io / ip.sb / Cloudflare cdn-cgi/trace）？第三方服务会看到用户出口 IP，是否允许用户自定义或关闭？Cloudflare trace 能直接给出 Cloudflare 视角的地区，接近 AI 服务实际看到的地区。"],
   ["Q4 地区不一致时", "只提醒，还是提供「不一致即阻断」的严格模式？严格模式最贴合「出口固定」定位，但误判（IP 库不准）会让用户断网。"],
-  ["Q5 AI 连通性的实现", "mihomo 的 delay 接口只看延迟和状态码，分不出「地区不支持 403」。要识别地区限制需要 Routa 后端经监听端口自己发请求并读响应体。是否接受这部分后端工作？还是第一版只做延迟 + 可达？"],
+  ["Q5 AI 连通性的实现（已定）", "第一版只测延迟和可达，用 mihomo 的 delay 接口即可；「地区不支持」以后再做。"],
   ["Q6 节点列表默认测速目标", "默认继续用通用地址，还是在选了 AI 应用后默认切到 AI 服务？AI 服务测速对每个节点会发 N 个请求，订阅节点多时较慢，可能需要只测当前节点或限制并发。"],
   ["Q8 AI 应用与进程分流的关系（已定）", "AI 规则在进程分流页默认隐藏，可选显示，显示时只读；进程分流总开关关闭时，点「加速」会自动打开它。"],
-  ["Q7 一键加速的粒度", "一键加速对「我的 AI 应用」整组生效，还是允许每个应用单独开关、单独选线路？（预览按整组画。）简洁版暂不考虑。"],
+  ["Q7 一键加速的粒度（已定：每个应用单独开关）", "还剩一点：每个应用都能单独选线路（预览这样画），还是只允许开关、线路统一？"],
 ];
 
 function QuestionsTab() {
@@ -802,7 +759,7 @@ function QuestionsTab() {
         <Box component="ul" sx={{ m: 0, pl: 2.5 }}>
           {PRESETS.map((p) => (
             <Typography component="li" variant="body2" key={p.id}>
-              {p.label}：{(p.variants ? p.variants.map((v) => `${v.label} ${v.processes.join("/")}`) : p.processes).join("；")}{p.note ? ` — ${p.note}` : ""}
+              {p.label}：{p.processes.join("、")}{p.note ? ` — ${p.note}` : ""}
             </Typography>
           ))}
         </Box>
