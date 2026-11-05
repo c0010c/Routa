@@ -8,7 +8,7 @@ import LanguageOutlined from "@mui/icons-material/LanguageOutlined";
 import Refresh from "@mui/icons-material/Refresh";
 import SmartToyOutlined from "@mui/icons-material/SmartToyOutlined";
 import {
-  Alert, Box, Button, Chip, CircularProgress, CssBaseline, Divider, FormControlLabel, FormHelperText, IconButton,
+  Alert, Box, Button, ButtonBase,Chip, CircularProgress, CssBaseline, Divider, FormControlLabel, FormHelperText, IconButton,
   MenuItem, Paper, Radio, RadioGroup, Select, Stack, Switch, Tab, Tabs, TextField, ThemeProvider, ToggleButton,
   ToggleButtonGroup, Tooltip, Typography,
 } from "@mui/material";
@@ -242,44 +242,171 @@ function SimpleBefore() {
   );
 }
 
-function SimpleAfter() {
-  const [sel, setSel] = useState<string[]>(["codex", "claude-code"]);
-  const tiles = PRESETS.filter((p) => p.id !== "windsurf");
-  const running = ["codex", "cursor", "claude-code"];
+type HomeState = "first" | "idle" | "on" | "blocked";
+
+const APP_COLORS: Record<string, string> = {
+  codex: "#10a37f", chatgpt: "#0d0d0d", claude: "#d97757", "claude-code": "#c15f3c", cursor: "#2b2b2b",
+  vscode: "#007acc", windsurf: "#0b8a7a", gemini: "#4285f4",
+};
+const RUNNING = ["codex", "cursor", "claude-code"];
+const presetOf = (id: string) => PRESETS.find((x) => x.id === id)!;
+
+/** 字母图标占位：实际产品用各应用 exe 提取的图标。 */
+function AppIcon({ id, size = 44 }: { id: string; size?: number }) {
   return (
-    <Stack spacing={1.5}>
-      <Paper variant="outlined" sx={{ p: 2 }}>
-        <Typography variant="body2" color="text.secondary">当前代理</Typography>
-        <Typography sx={{ fontWeight: 600 }}>美国 · 洛杉矶 01</Typography>
-      </Paper>
-      <Paper variant="outlined" sx={{ p: 2 }}>
-        <Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
-          <SmartToyOutlined color="primary" />
-          <Typography sx={{ fontWeight: 600, flex: 1 }}><Mark n={1} />你用哪些 AI 工具？</Typography>
-          <Typography variant="caption" color="text.secondary">只有选中的走代理</Typography>
-        </Stack>
-        <Box sx={{ mt: 1.5, display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(130px, 1fr))", gap: 1 }}>
-          {tiles.map((p) => {
-            const on = sel.includes(p.id);
-            return (
-              <Paper key={p.id} variant="outlined" onClick={() => setSel((s) => (on ? s.filter((x) => x !== p.id) : [...s, p.id]))}
-                sx={{ p: 1, cursor: "pointer", borderColor: on ? "primary.main" : "divider", bgcolor: on ? "action.selected" : "background.paper" }}>
+    <Box sx={{ width: size, height: size, borderRadius: size > 50 ? 3 : 2, bgcolor: APP_COLORS[id], color: "#fff", flexShrink: 0,
+      display: "flex", alignItems: "center", justifyContent: "center", fontWeight: 700, fontSize: size * 0.42 }}>
+      {presetOf(id).label.replace(/[^A-Za-z]/g, "").slice(0, 1)}
+    </Box>
+  );
+}
+
+function BigButton({ state, onClick }: { state: HomeState; onClick: () => void }) {
+  const on = state === "on";
+  const blocked = state === "blocked";
+  const ring = on ? "rgba(15,123,15,.15)" : blocked ? "rgba(196,43,28,.15)" : "rgba(0,103,192,.15)";
+  return (
+    <ButtonBase onClick={onClick} sx={{
+      width: 124, height: 124, borderRadius: "50%", flexShrink: 0, flexDirection: "column", color: "#fff",
+      fontSize: 22, fontWeight: 700, bgcolor: blocked ? "error.main" : on ? "success.main" : "primary.main",
+      boxShadow: `0 0 0 10px ${ring}`,
+    }}>
+      {blocked ? "已断网" : on ? "加速中" : "加速"}
+      <Typography sx={{ fontSize: 12, opacity: 0.85 }}>{blocked ? "点击重连" : on ? "00:42:18 · 点击停止" : "AI 专属通道"}</Typography>
+    </ButtonBase>
+  );
+}
+
+function AddAppDialog({ mine, onAdd }: { mine: string[]; onAdd: (id: string) => void }) {
+  return (
+    <DialogShell title="添加 AI 应用" actions={<Button variant="contained">完成</Button>}>
+      <TextField size="small" fullWidth placeholder="搜索应用，或把 .exe 拖到这里" sx={{ mb: 1.5 }} />
+      <Stack direction="row" spacing={1} sx={{ mb: 1 }}>
+        {["全部", "聊天", "编程", "命令行"].map((c, i) => <Chip key={c} size="small" label={c} color={i === 0 ? "primary" : "default"} />)}
+      </Stack>
+      <Stack divider={<Divider flexItem />}>
+        {PRESETS.map((p) => {
+          const added = mine.includes(p.id);
+          return (
+            <Stack key={p.id} direction="row" spacing={1.5} sx={{ alignItems: "center", py: 1 }}>
+              <AppIcon id={p.id} size={32} />
+              <Box sx={{ flex: 1, minWidth: 0 }}>
                 <Typography variant="body2" sx={{ fontWeight: 600 }}>{p.label}</Typography>
-                <Typography variant="caption" color={running.includes(p.id) ? "success.main" : "text.secondary"}>
-                  {running.includes(p.id) ? "● 正在运行" : "未运行"}
+                <Typography variant="caption" color={RUNNING.includes(p.id) ? "success.main" : "text.secondary"}>
+                  {RUNNING.includes(p.id) ? "● 已安装 · 正在运行" : p.id === "windsurf" ? "未检测到" : "已安装"}
                 </Typography>
-              </Paper>
-            );
-          })}
+              </Box>
+              <Button size="small" variant={added ? "text" : "outlined"} disabled={added} onClick={() => onAdd(p.id)}>{added ? "已添加" : "添加"}</Button>
+            </Stack>
+          );
+        })}
+      </Stack>
+      <Button size="small" startIcon={<InsertDriveFileOutlined />} sx={{ mt: 1 }}>手动选择程序…</Button>
+    </DialogShell>
+  );
+}
+
+function SimpleAfter() {
+  const [state, setState] = useState<HomeState>("idle");
+  const [mine, setMine] = useState<string[]>(["codex", "claude-code", "chatgpt"]);
+  const [cur, setCur] = useState("codex");
+  const [adding, setAdding] = useState(false);
+  const first = state === "first";
+  const on = state === "on";
+  const blocked = state === "blocked";
+  const tint = on ? "rgba(15,123,15,.08)" : blocked ? "rgba(196,43,28,.08)" : "rgba(0,103,192,.08)";
+  return (
+    <Box>
+      <StatePicker value={state} onChange={setState} options={[["first", "首次打开"], ["idle", "未加速"], ["on", "加速中"], ["blocked", "节点断线"]]} />
+      <Stack spacing={2}>
+        {first ? (
+          <Paper variant="outlined" sx={{ p: 3, textAlign: "center" }}>
+            <SmartToyOutlined color="primary" sx={{ fontSize: 40 }} />
+            <Typography sx={{ fontWeight: 600, fontSize: 18 }}><Mark n={1} />在本机找到 3 个 AI 应用</Typography>
+            <Typography variant="body2" color="text.secondary">选好要加速的应用：只有它们走代理，其他软件照常直连。</Typography>
+            <Stack direction="row" spacing={2} sx={{ justifyContent: "center", my: 2 }}>
+              {RUNNING.map((id) => (
+                <Stack key={id} spacing={0.5} sx={{ alignItems: "center", width: 96 }}>
+                  <AppIcon id={id} size={56} />
+                  <Typography variant="body2">{presetOf(id).label}</Typography>
+                  <Switch size="small" defaultChecked />
+                </Stack>
+              ))}
+            </Stack>
+            <Button variant="contained" onClick={() => setState("idle")}>添加到我的 AI 应用</Button>
+            <Box><Button size="small" sx={{ mt: 1 }} onClick={() => setAdding(true)}>没找到？从应用库添加</Button></Box>
+          </Paper>
+        ) : (
+          <Paper variant="outlined" sx={{ p: 3, display: "flex", gap: 3, alignItems: "center", background: `linear-gradient(135deg, ${tint}, transparent 70%)` }}>
+            <Box sx={{ flex: 1, minWidth: 0 }}>
+              <Stack direction="row" spacing={1.5} sx={{ alignItems: "center" }}>
+                <AppIcon id={cur} size={56} />
+                <Box>
+                  <Typography sx={{ fontWeight: 700, fontSize: 20 }}><Mark n={2} />{presetOf(cur).label}</Typography>
+                  <Typography variant="body2" color={blocked ? "error.main" : on ? "success.main" : "text.secondary"}>
+                    {blocked ? "节点断线：已阻断 AI 流量，不会改走直连" : on ? `正在加速 ${mine.length} 个 AI 应用` : "未加速 · 当前直连"}
+                  </Typography>
+                </Box>
+              </Stack>
+              <Stack direction="row" spacing={1} sx={{ alignItems: "center", mt: 2 }}>
+                <Typography variant="body2" color="text.secondary"><Mark n={3} />线路</Typography>
+                <Select size="small" value="us" sx={{ minWidth: 220 }}>
+                  <MenuItem value="us">美国 · 洛杉矶 01（推荐）</MenuItem>
+                  <MenuItem value="jp">日本 · 东京 03</MenuItem>
+                </Select>
+              </Stack>
+              <Stack direction="row" spacing={3} sx={{ mt: 2 }}>
+                {([
+                  ["延迟", on ? <DelayText result={{ ms: 210, tested_at: 1 }} tooltip={false} /> : "—"],
+                  ["出口", on ? "🇺🇸 美国" : "—"],
+                  ["AI 服务", on ? <Box component="span" sx={{ color: "success.main" }}>6/6 可用</Box> : blocked ? <Box component="span" sx={{ color: "error.main" }}>不可达</Box> : "—"],
+                ] as [string, ReactNode][]).map(([k, v]) => (
+                  <Box key={k}><Typography variant="caption" color="text.secondary">{k}</Typography><Box sx={{ fontWeight: 600 }}>{v}</Box></Box>
+                ))}
+              </Stack>
+              <Typography variant="caption" color="text.secondary"><Mark n={4} />出口来自功能 2，AI 服务来自功能 3</Typography>
+            </Box>
+            <BigButton state={state} onClick={() => setState(on ? "idle" : "on")} />
+          </Paper>
+        )}
+        <Box>
+          <Stack direction="row" sx={{ alignItems: "center", mb: 1 }}>
+            <Typography sx={{ fontWeight: 600, flex: 1 }}><Mark n={5} />我的 AI 应用</Typography>
+            <Typography variant="caption" color="text.secondary">一键加速对列表里所有应用生效</Typography>
+          </Stack>
+          <Box sx={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(110px, 1fr))", gap: 1.5 }}>
+            {(first ? [] : mine).map((id) => {
+              const sel = id === cur;
+              return (
+                <Paper key={id} variant="outlined" onClick={() => setCur(id)} sx={{ p: 1.5, cursor: "pointer", textAlign: "center", position: "relative",
+                  borderColor: sel ? "primary.main" : "divider", outline: sel ? "1px solid" : "none", outlineColor: "primary.main" }}>
+                  {(on || blocked) && <Box sx={{ position: "absolute", top: 6, right: 6, width: 8, height: 8, borderRadius: "50%", bgcolor: on ? "success.main" : "error.main" }} />}
+                  <Box sx={{ display: "flex", justifyContent: "center" }}><AppIcon id={id} /></Box>
+                  <Typography variant="body2" noWrap sx={{ fontWeight: 600, mt: 0.75 }}>{presetOf(id).label}</Typography>
+                  <Typography variant="caption" color={blocked ? "error.main" : on || RUNNING.includes(id) ? "success.main" : "text.secondary"}>
+                    {blocked ? "已阻断" : on ? "加速中" : RUNNING.includes(id) ? "正在运行" : "未运行"}
+                  </Typography>
+                  {id === "claude-code" && <Typography variant="caption" color="warning.main" sx={{ display: "block" }}>npm 版</Typography>}
+                </Paper>
+              );
+            })}
+            <Paper variant="outlined" onClick={() => setAdding(true)} sx={{ p: 1.5, cursor: "pointer", borderStyle: "dashed", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", color: "text.secondary", minHeight: 110 }}>
+              <Typography sx={{ fontSize: 28, lineHeight: 1 }}>＋</Typography>
+              <Typography variant="body2"><Mark n={6} />添加应用</Typography>
+            </Paper>
+          </Box>
         </Box>
-        <Stack direction="row" spacing={1} sx={{ alignItems: "center", mt: 1.5 }}>
-          <Button variant="contained" size="small" disabled={!sel.length}><Mark n={2} />只让这 {sel.length} 个走代理</Button>
-          <Button size="small">其他应用…</Button>
-          <Box sx={{ flex: 1 }} />
-          {sel.includes("claude-code") && <Typography variant="caption" color="warning.main"><Mark n={3} />Claude Code 用 npm 安装，将使用专用 node.exe</Typography>}
-        </Stack>
-      </Paper>
-    </Stack>
+        {adding && (
+          <Box>
+            <Stack direction="row" sx={{ alignItems: "center" }}>
+              <Typography variant="caption" color="text.secondary" sx={{ flex: 1 }}>点「添加应用」后弹出：</Typography>
+              <Button size="small" onClick={() => setAdding(false)}>收起</Button>
+            </Stack>
+            <AddAppDialog mine={mine} onAdd={(id) => setMine((m) => [...m, id])} />
+          </Box>
+        )}
+      </Stack>
+    </Box>
   );
 }
 
@@ -294,11 +421,14 @@ function PresetTab() {
         "AI 模板默认「组件故障时阻断」，与「断线即断网」定位一致；按进程名匹配时底层只能直连，所以模板会尽量引导到完整路径。",
       ]} />
     </Section>
-    <Section title="1-B 简洁版 · 首屏「你用哪些 AI 工具」" desc="替换原来的「指定应用」入口行；首次进入简洁版或尚未选择应用时显示为展开卡片，已选择后收起为一行摘要。">
-      <Compare width={560} before={<SimpleBefore />} after={<SimpleAfter />} notes={[
-        "首屏直接列出 AI 工具磁贴（显示是否正在运行），点选即可，不需要理解进程名。",
-        "主按钮一步生成分流规则并切到「指定应用」模式；「其他应用…」仍进入原来的应用选择。",
-        "需要专用 node.exe 的情况只用一行说明带过，细节放在完整版。",
+    <Section title="1-B 简洁版首页 · 参考 UU 加速器「我的游戏 + 一键加速」" desc="简洁版首页改成以应用为中心：上方是大号加速区，下方是「我的 AI 应用」库。点磁贴切换上方展示的应用，点「添加应用」打开应用库。可切换四种状态。">
+      <Compare width={640} before={<SimpleBefore />} after={<SimpleAfter />} notes={[
+        "首次打开：自动扫描本机已安装或正在运行的 AI 应用，默认全选，一步加入「我的 AI 应用」（等于生成分流规则），不需要理解进程名。",
+        "加速区展示选中的应用和整体状态：未加速（直连）、加速中、节点断线已阻断（体现「断线即断网」）。",
+        "线路选择沿用现有节点，按 AI 服务可用性推荐，对应 UU 的「区服 / 节点」。",
+        "加速后显示延迟、出口地区、AI 服务可用数，把功能 2、3 的结果收拢到首页。",
+        "「我的 AI 应用」磁贴库：图标、名称、状态，加速中亮绿点。需要专用 node.exe 的应用只标「npm 版」，细节留在完整版。",
+        "「添加应用」打开应用库：搜索、分类（聊天 / 编程 / 命令行）、已安装检测，也能手动选择或拖入 exe。",
       ]} />
     </Section>
   </>;
@@ -595,7 +725,7 @@ const QUESTIONS: [string, string][] = [
   ["Q4 地区不一致时", "只提醒，还是提供「不一致即阻断」的严格模式？严格模式最贴合「出口固定」定位，但误判（IP 库不准）会让用户断网。"],
   ["Q5 AI 连通性的实现", "mihomo 的 delay 接口只看延迟和状态码，分不出「地区不支持 403」。要识别地区限制需要 Routa 后端经监听端口自己发请求并读响应体。是否接受这部分后端工作？还是第一版只做延迟 + 可达？"],
   ["Q6 节点列表默认测速目标", "默认继续用通用地址，还是在选了 AI 应用后默认切到 AI 服务？AI 服务测速对每个节点会发 N 个请求，订阅节点多时较慢，可能需要只测当前节点或限制并发。"],
-  ["Q7 简洁版入口位置", "「你用哪些 AI 工具」放在简洁版首屏常驻卡片，还是只放在首次引导（Welcome）里、之后收进「指定应用」？"],
+  ["Q7 简洁版首页改版范围", "UU 式「我的 AI 应用 + 一键加速」是整体替换简洁版首页，还是只在「指定应用」模式下作为首页？系统代理 / TUN 入口放哪（建议收进设置）？一键加速对整组应用生效，还是允许单个应用开关？应用图标从 exe 提取还是内置？"],
 ];
 
 function QuestionsTab() {
