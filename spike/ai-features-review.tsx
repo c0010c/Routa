@@ -245,6 +245,37 @@ function RuleList() {
   );
 }
 
+function RoutingWithAi() {
+  const [show, setShow] = useState(false);
+  return (
+    <FullShell active="进程分流" nav={NAV_AI}>
+      <Stack direction="row" sx={{ alignItems: "center", mb: 2 }}>
+        <Typography variant="h5" sx={{ flex: 1 }}>进程分流</Typography>
+        <FormControlLabel control={<Switch size="small" checked={show} onChange={(e) => setShow(e.target.checked)} />}
+          label={<Typography variant="body2"><Mark n={1} />显示 AI 应用的规则</Typography>} />
+        <Button variant="contained" size="small">新建规则</Button>
+      </Stack>
+      {show ? (
+        <Paper variant="outlined" sx={{ mb: 1.5, bgcolor: "action.hover" }}>
+          <Stack direction="row" spacing={1.5} sx={{ alignItems: "center", px: 2, py: 1.25 }}>
+            <AppIcon id="codex" size={24} />
+            <Box sx={{ flex: 1 }}>
+              <Typography variant="body2" sx={{ fontWeight: 600 }}>AI 应用 <Chip size="small" label="由 AI 应用管理" sx={{ height: 18, fontSize: 11, ml: 0.5 }} /></Typography>
+              <Typography variant="caption" color="text.secondary">codex.exe、node.exe、ChatGPT.exe · AI 专线 :7881</Typography>
+            </Box>
+            <Button size="small"><Mark n={2} />在 AI 应用中编辑</Button>
+          </Stack>
+        </Paper>
+      ) : (
+        <Typography variant="caption" color="text.secondary" sx={{ display: "block", mb: 1 }}>
+          <Mark n={3} />另有 1 条规则由「AI 应用」管理，已隐藏
+        </Typography>
+      )}
+      <RuleList />
+    </FullShell>
+  );
+}
+
 function SimpleBefore() {
   return (
     <FullShell active="进程分流">
@@ -438,12 +469,19 @@ function PresetTab() {
         "加速区展示选中的应用和整体状态：未加速（直连）、加速中、节点断线已阻断（体现「断线即断网」）。",
         "线路：选择 AI 应用走的监听器 / 出口，按 AI 服务可用性推荐，对应 UU 的「区服 / 节点」。",
         "加速后显示延迟、出口地区、AI 服务可用数，把功能 2、3 的结果收拢到这里。",
-        "「我的 AI 应用」磁贴：内置图标、名称、状态，加速中亮绿点；npm 安装的 CLI 标「npm 版」，点开进入 1-B 的应用设置。",
+        "「我的 AI 应用」磁贴：内置图标、名称、状态，加速中亮绿点；npm 安装的 CLI 标「npm 版」，点开进入 1-C 的应用设置。",
         "「添加应用」打开内置应用库：搜索、分类（聊天 / 编程 / 命令行）、已安装检测；库里没有的应用仍可手动选 exe。",
         "新菜单「AI 应用」放在「概览」之后，作为产品定位的主入口；「进程分流」菜单和页面不改动。",
       ]} />
     </Section>
-    <Section title="1-B 「AI 应用」页 → 点磁贴打开的应用设置" desc="在 AI 应用页点某个应用磁贴的「设置」时打开，不是进程分流页的对话框（进程分流保持不变）。可点芯片多选、反选；切换 Claude Code 安装方式和「按完整路径匹配」可看到 node.exe 提示的两种状态。">
+    <Section title="1-B 进程分流页 · AI 应用规则默认隐藏" desc="AI 应用页生成的分流规则默认不在进程分流页显示，用户可以打开开关显示。点开关切换两种状态。">
+      <Compare width={760} after={<RoutingWithAi />} notes={[
+        "页头新增「显示 AI 应用的规则」开关，默认关闭；状态会被记住。",
+        "显示时 AI 规则排在最前，带「由 AI 应用管理」标签，在这里只读，编辑跳转到 AI 应用页，避免两处改同一条规则。",
+        "隐藏时留一行提示，说明有几条规则被隐藏，避免用户以为规则丢了。",
+      ]} />
+    </Section>
+    <Section title="1-C 「AI 应用」页 → 点磁贴打开的应用设置" desc="在 AI 应用页点某个应用磁贴的「设置」时打开，不是进程分流页的对话框（进程分流保持不变）。可点芯片多选、反选；切换 Claude Code 安装方式和「按完整路径匹配」可看到 node.exe 提示的两种状态。">
       <Compare width={560} after={<RuleDialogAfter />} notes={[
         "顶部是内置应用芯片，可多选；正在运行的应用带绿点。选中后自动填好名称和进程，下面的进程框仍可手动改。",
         "同一个工具有多种安装方式时（Claude Code 原生 / npm），在模板下展开二选一，并根据正在运行的进程路径自动预选。",
@@ -746,7 +784,7 @@ const QUESTIONS: [string, string][] = [
   ["Q4 地区不一致时", "只提醒，还是提供「不一致即阻断」的严格模式？严格模式最贴合「出口固定」定位，但误判（IP 库不准）会让用户断网。"],
   ["Q5 AI 连通性的实现", "mihomo 的 delay 接口只看延迟和状态码，分不出「地区不支持 403」。要识别地区限制需要 Routa 后端经监听端口自己发请求并读响应体。是否接受这部分后端工作？还是第一版只做延迟 + 可达？"],
   ["Q6 节点列表默认测速目标", "默认继续用通用地址，还是在选了 AI 应用后默认切到 AI 服务？AI 服务测速对每个节点会发 N 个请求，订阅节点多时较慢，可能需要只测当前节点或限制并发。"],
-  ["Q8 AI 应用与进程分流的关系", "AI 应用页底层仍生成进程分流规则。这些规则在「进程分流」页里：A. 照常显示（可编辑，与 AI 应用页同步）；B. 显示但只读，标「由 AI 应用管理」；C. 隐藏。另外进程分流总开关关闭时，AI 应用页的「加速」是否自动打开它？"],
+  ["Q8 AI 应用与进程分流的关系（已定：默认隐藏，可选显示）", "显示时是只读（预览按此画）还是也能直接编辑？另外进程分流总开关关闭时，AI 应用页的「加速」是否自动打开它？"],
   ["Q7 一键加速的粒度", "一键加速对「我的 AI 应用」整组生效，还是允许每个应用单独开关、单独选线路？（预览按整组画。）简洁版暂不考虑。"],
 ];
 
