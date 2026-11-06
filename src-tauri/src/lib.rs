@@ -1,3 +1,4 @@
+pub mod ai_apps;
 pub mod commands;
 pub mod config_gen;
 pub mod core;

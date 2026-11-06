@@ -1,0 +1,183 @@
+{
+  "version": 1,
+  "apps": [
+    {
+      "id": "openai",
+      "name": "ChatGPT / Codex",
+      "description": "OpenAI 桌面客户端与 Codex",
+      "icon": "icons/openai.png",
+      "processes": [
+        "ChatGPT.exe",
+        "codex.exe"
+      ],
+      "on_node_failure": "direct",
+      "launch": {
+        "aumid": "OpenAI.Codex_2p2nqsd0c76g0!App"
+      },
+      "detect": [
+        "%LOCALAPPDATA%\\Packages\\OpenAI.ChatGPT-Desktop_*",
+        "%LOCALAPPDATA%\\Packages\\OpenAI.Codex_*",
+        "%LOCALAPPDATA%\\OpenAI\\Codex",
+        "%LOCALAPPDATA%\\Programs\\ChatGPT"
+      ]
+    },
+    {
+      "id": "claude",
+      "name": "Claude",
+      "description": "Anthropic 桌面客户端与 Claude Code",
+      "icon": "icons/claude.png",
+      "processes": [
+        "claude.exe"
+      ],
+      "on_node_failure": "direct",
+      "launch": {
+        "aumid": "Claude_pzs8sxrjxfjjc!Claude"
+      },
+      "detect": [
+        "%LOCALAPPDATA%\\AnthropicClaude",
+        "%LOCALAPPDATA%\\Packages\\Claude_*",
+        "%LOCALAPPDATA%\\Programs\\Claude",
+        "%USERPROFILE%\\.local\\bin\\claude.exe"
+      ]
+    },
+    {
+      "id": "cursor",
+      "name": "Cursor",
+      "description": "AI 代码编辑器",
+      "processes": [
+        "Cursor.exe"
+      ],
+      "on_node_failure": "direct",
+      "launch": {
+        "exe": "%LOCALAPPDATA%\\Programs\\cursor\\Cursor.exe"
+      },
+      "detect": [
+        "%LOCALAPPDATA%\\Programs\\cursor"
+      ]
+    },
+    {
+      "id": "windsurf",
+      "name": "Windsurf",
+      "description": "AI 代码编辑器",
+      "processes": [
+        "Windsurf.exe"
+      ],
+      "on_node_failure": "direct",
+      "launch": {
+        "exe": "%LOCALAPPDATA%\\Programs\\Windsurf\\Windsurf.exe"
+      },
+      "detect": [
+        "%LOCALAPPDATA%\\Programs\\Windsurf"
+      ]
+    },
+    {
+      "id": "antigravity",
+      "name": "Antigravity",
+      "description": "Google AI 代码编辑器",
+      "processes": [
+        "Antigravity.exe"
+      ],
+      "on_node_failure": "direct",
+      "launch": {
+        "exe": "%LOCALAPPDATA%\\Programs\\Antigravity\\Antigravity.exe"
+      },
+      "detect": [
+        "%LOCALAPPDATA%\\Programs\\Antigravity"
+      ]
+    },
+    {
+      "id": "kiro",
+      "name": "Kiro",
+      "description": "AWS AI 代码编辑器",
+      "processes": [
+        "Kiro.exe"
+      ],
+      "on_node_failure": "direct",
+      "launch": {
+        "exe": "%LOCALAPPDATA%\\Programs\\Kiro\\Kiro.exe"
+      },
+      "detect": [
+        "%LOCALAPPDATA%\\Programs\\Kiro"
+      ]
+    },
+    {
+      "id": "trae",
+      "name": "Trae",
+      "description": "字节跳动 AI 代码编辑器",
+      "processes": [
+        "Trae.exe"
+      ],
+      "on_node_failure": "direct",
+      "launch": {
+        "exe": "%LOCALAPPDATA%\\Programs\\Trae\\Trae.exe"
+      },
+      "detect": [
+        "%LOCALAPPDATA%\\Programs\\Trae"
+      ]
+    },
+    {
+      "id": "vscode",
+      "name": "VS Code",
+      "description": "GitHub Copilot 等 AI 插件",
+      "icon": "icons/vscode.png",
+      "processes": [
+        "Code.exe"
+      ],
+      "on_node_failure": "direct",
+      "launch": {
+        "exe": "%LOCALAPPDATA%\\Programs\\Microsoft VS Code\\Code.exe"
+      },
+      "detect": [
+        "%LOCALAPPDATA%\\Programs\\Microsoft VS Code"
+      ]
+    },
+    {
+      "id": "perplexity",
+      "name": "Perplexity",
+      "description": "AI 搜索客户端",
+      "processes": [
+        "Perplexity.exe"
+      ],
+      "on_node_failure": "direct",
+      "launch": {
+        "exe": "%LOCALAPPDATA%\\Programs\\Perplexity\\Perplexity.exe"
+      },
+      "detect": [
+        "%LOCALAPPDATA%\\Programs\\Perplexity",
+        "%LOCALAPPDATA%\\Packages\\Perplexity*"
+      ]
+    },
+    {
+      "id": "cherry-studio",
+      "name": "Cherry Studio",
+      "description": "多模型 AI 客户端",
+      "processes": [
+        "Cherry Studio.exe"
+      ],
+      "on_node_failure": "direct",
+      "launch": {
+        "exe": "%LOCALAPPDATA%\\Programs\\Cherry Studio\\Cherry Studio.exe"
+      },
+      "detect": [
+        "%LOCALAPPDATA%\\Programs\\Cherry Studio"
+      ]
+    },
+    {
+      "id": "lm-studio",
+      "name": "LM Studio",
+      "description": "本地模型（下载模型时需要代理）",
+      "processes": [
+        "LM Studio.exe",
+        "lms.exe"
+      ],
+      "on_node_failure": "direct",
+      "launch": {
+        "exe": "%LOCALAPPDATA%\\Programs\\LM Studio\\LM Studio.exe"
+      },
+      "detect": [
+        "%LOCALAPPDATA%\\Programs\\LM Studio",
+        "%USERPROFILE%\\.lmstudio\\bin\\lms.exe"
+      ]
+    }
+  ]
+}

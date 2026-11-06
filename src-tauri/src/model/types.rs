@@ -98,6 +98,15 @@ pub struct Subscription {
     pub nodes: Vec<Node>,
 }
 
+/// What to do with an app's traffic when its chosen node is unusable.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default, specta::Type)]
+#[serde(rename_all = "lowercase")]
+pub enum NodeFailurePolicy {
+    #[default]
+    Direct,
+    Block,
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, specta::Type)]
 pub enum GroupStrategy {
     UrlTest,
