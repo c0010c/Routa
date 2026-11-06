@@ -329,11 +329,11 @@ fn applied(errors: Vec<String>) -> Response {
     }
 }
 
-/// 需要 WFP 永久阻断的 exe（on_fault=Block）。
+/// 需要 WFP 永久阻断的 exe（on_fault=Block 且按完整路径匹配）。
 fn guarded_keys(rules: &[RuleSpec]) -> HashSet<String> {
     rules
         .iter()
-        .filter(|r| r.on_fault == FaultPolicy::Block)
+        .filter(|r| r.on_fault == FaultPolicy::Block && !routa_procsvc_proto::is_process_name(r.exe_path.trim()))
         .map(|r| exe_key(&r.exe_path))
         .collect()
 }
@@ -365,10 +365,6 @@ fn validate(state: &DesiredState) -> Result<(), String> {
         }
         if own.iter().any(|o| matches_process(exe, o)) {
             return Err(format!("不能对进程分流组件自身设置规则：{exe}"));
-        }
-        // WFP 只能按完整路径识别程序，按进程名的规则没法在故障时阻断。
-        if routa_procsvc_proto::is_process_name(exe) && r.on_fault == FaultPolicy::Block {
-            return Err(format!("按进程名匹配的规则不能在故障时阻断：{exe}"));
         }
         if !exes.insert(exe_key(exe)) {
             return Err(format!("程序路径重复：{exe}"));
@@ -1223,6 +1219,17 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn apply_accepts_name_rule_with_fault_block_without_wfp() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut srv, world) = boot(dir.path(), &[], true);
+        let mut s = hello(&mut srv);
+        let mut st = state(ExitPolicy::Direct);
+        st.rules[0].exe_path = "a.exe".into();
+        applied(&mut srv, &mut s, st);
+        assert_eq!(action(&world, "a"), Some(PbAction::Proxy));
+    }
+
+    #[test]
     fn apply_rejects_invalid_state() {
         type Edit = fn(&mut DesiredState);
         fn set_target(s: &mut DesiredState, f: fn(&mut ProxyTarget)) {
@@ -1294,11 +1301,6 @@ pub(crate) mod tests {
                 "32",
             ),
             ("dead routa", |s| s.routa_pid = 0, "Routa 进程"),
-            (
-                "name with fault block",
-                |s| s.rules[0].exe_path = "a.exe".into(),
-                "不能在故障时阻断",
-            ),
             ("bad name", |s| s.rules[1].exe_path = "*.exe".into(), "不能包含"),
             (
                 "service exe by name",

@@ -587,9 +587,10 @@ fn kind(a: &Action) -> PbAction {
     }
 }
 
-/// 该规则需要 WFP 永久阻断。
+/// 该规则需要 WFP 永久阻断。WFP 只能按完整路径识别程序，按进程名的规则没有 WFP 阻断
+/// （`on_fault=Block` 时仍会在 Routa 崩溃后回落为 ProxyBridge 的 Block 规则）。
 fn guarded(r: &RuleSpec) -> bool {
-    r.on_fault == FaultPolicy::Block
+    r.on_fault == FaultPolicy::Block && !routa_procsvc_proto::is_process_name(r.exe_path.trim())
 }
 
 /// 该规则需要 WFP 动态放行。

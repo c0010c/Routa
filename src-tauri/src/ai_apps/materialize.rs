@@ -98,13 +98,18 @@ pub fn materialize(m: &mut Model) {
             user_enabled: true,
             routing: None,
         });
+        // A 阻断 app stays blocked on any fault (core crash, restart, Routa crash).
+        let on_fault = match app.on_node_failure {
+            NodeFailurePolicy::Block => FaultPolicy::Block,
+            NodeFailurePolicy::Direct => FaultPolicy::Direct,
+        };
         rules.push(ProcessRule {
             id: rid,
             name,
             processes: app.processes.clone(),
             match_full_path: false,
             listener: lid,
-            on_fault: FaultPolicy::Direct,
+            on_fault,
             reset_on_change: false,
             user_enabled: true,
             exe_path: String::new(),
@@ -247,6 +252,17 @@ mod tests {
         assert!(!r.match_full_path && !r.reset_on_change && r.user_enabled);
         assert_eq!(r.on_fault, FaultPolicy::Direct);
         assert_eq!(validate(&m), Ok(()));
+    }
+
+    #[test]
+    fn rule_on_fault_follows_the_app_policy() {
+        for (policy, want) in [(NodeFailurePolicy::Direct, FaultPolicy::Direct), (NodeFailurePolicy::Block, FaultPolicy::Block)] {
+            let mut m = base();
+            m.ai_apps.apps.push(AiAppConfig { on_node_failure: policy, ..app("cursor", "Cursor", 41000, "Cursor.exe") });
+            materialize(&mut m);
+            assert_eq!(m.process_routing.rules[0].on_fault, want);
+            assert_eq!(validate(&m), Ok(()));
+        }
     }
 
     #[test]

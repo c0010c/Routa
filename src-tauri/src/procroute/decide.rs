@@ -57,6 +57,24 @@ fn active_rules(model: &Model) -> impl Iterator<Item = &ProcessRule> {
 
 /// spec 第 5 节，按顺序判断，先命中者生效。返回动作和（非代理时的）原因。
 fn rule_action(model: &Model, status: &RuntimeStatus, rule: &ProcessRule) -> (Action, Option<&'static str>) {
+    let (action, reason) = rule_action_base(model, status, rule);
+    // A 阻断 AI app never goes direct, whatever the failure.
+    if action == Action::Direct && ai_blocks(model, rule) {
+        return (Action::Block, reason);
+    }
+    (action, reason)
+}
+
+fn ai_blocks(model: &Model, rule: &ProcessRule) -> bool {
+    is_ai_managed(&rule.id.0) && ai_policy(model, rule) == Some(NodeFailurePolicy::Block)
+}
+
+fn ai_policy(model: &Model, rule: &ProcessRule) -> Option<NodeFailurePolicy> {
+    let app_id = rule.id.0.strip_prefix(AI_PREFIX).unwrap_or(&rule.id.0);
+    model.ai_apps.apps.iter().find(|a| a.id == app_id).map(|a| a.on_node_failure)
+}
+
+fn rule_action_base(model: &Model, status: &RuntimeStatus, rule: &ProcessRule) -> (Action, Option<&'static str>) {
     // 为防泄露自动停止的内核：无论内核状态如何都阻断。
     if status.core_stop_reason == Some(CoreStopReason::FailClosed) {
         return (Action::Block, Some("新配置无法生效，内核已停止"));
@@ -87,9 +105,7 @@ fn rule_action(model: &Model, status: &RuntimeStatus, rule: &ProcessRule) -> (Ac
 
 /// AI 应用的节点失效时按该应用的 `on_node_failure` 处理（找不到配置按直连）。
 fn ai_failure_action(model: &Model, rule: &ProcessRule) -> (Action, Option<&'static str>) {
-    let app_id = rule.id.0.strip_prefix(AI_PREFIX).unwrap_or(&rule.id.0);
-    let policy = model.ai_apps.apps.iter().find(|a| a.id == app_id).map(|a| a.on_node_failure);
-    let action = match policy {
+    let action = match ai_policy(model, rule) {
         Some(NodeFailurePolicy::Block) => Action::Block,
         _ => Action::Direct,
     };
@@ -225,6 +241,37 @@ mod tests {
             username: Some("u".into()),
             password: Some("p".into()),
         })
+    }
+
+    #[test]
+    fn ai_rule_blocks_on_every_failure_only_when_policy_is_block() {
+        use crate::model::AiAppConfig;
+        let ai_model = |policy: NodeFailurePolicy| {
+            let mut m = model(FaultPolicy::Direct, ExitPolicy::Direct);
+            m.listeners[0].id = ListenerId("ai-app:cursor".into());
+            let r = &mut m.process_routing.rules[0];
+            r.id = ProcessRuleId("ai-app:cursor".into());
+            r.listener = ListenerId("ai-app:cursor".into());
+            r.on_fault = if policy == NodeFailurePolicy::Block { FaultPolicy::Block } else { FaultPolicy::Direct };
+            m.ai_apps.apps.push(AiAppConfig { id: "cursor".into(), on_node_failure: policy, ..AiAppConfig::default() });
+            m
+        };
+        let states = [
+            status(crashed(), None, true),
+            status(CoreState::Starting, None, true),
+            status(CoreState::Starting, None, false),
+            status(CoreState::Stopped, Some(CoreStopReason::User), false),
+            status(CoreState::Stopped, None, false),
+            status(CoreState::Stopped, Some(CoreStopReason::FailClosed), false),
+        ];
+        for s in &states {
+            assert_eq!(only_action(&decide(&ai_model(NodeFailurePolicy::Block), s, PID)), Action::Block, "{:?}", s.core);
+        }
+        // Direct policy keeps the regular behavior (on_routa_exit Direct here).
+        for s in &states[..5] {
+            let want = if matches!(s.core, CoreState::Stopped) && s.core_stop_reason.is_none() { Action::Block } else { Action::Direct };
+            assert_eq!(only_action(&decide(&ai_model(NodeFailurePolicy::Direct), s, PID)), want, "{:?}", s.core);
+        }
     }
 
     #[test]

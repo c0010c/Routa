@@ -79,7 +79,8 @@ fn validate_process_routing(model: &Model, errors: &mut Vec<ValidationError>) {
         if r.processes.is_empty() {
             errors.push(ValidationError::EmptyProcessRule { rule: process_rule_label(r) });
         }
-        if !r.match_full_path && r.on_fault == FaultPolicy::Block {
+        // AI rules may block by name: only the service's WFP guard needs a full path.
+        if !r.match_full_path && r.on_fault == FaultPolicy::Block && ai_app.is_none() {
             errors.push(ValidationError::ProcessNameCannotBlock { rule: process_rule_label(r) });
         }
         for p in &r.processes {
