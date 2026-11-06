@@ -99,6 +99,14 @@ describe("AiAppsPage", () => {
     expect(screen.queryByText("Kiro")).not.toBeInTheDocument();
   });
 
+  it("keeps a switched-on app that is no longer detected, so it can be turned off", async () => {
+    renderPage([app({ id: "kiro", name: "Kiro", installed: false, enabled: true, target: manual, target_valid: true })]);
+    const card = await screen.findByRole("button", { name: "Kiro 详情" });
+    expect(within(card).getByText("未检测到该应用")).toBeInTheDocument();
+    fireEvent.click(within(card).getByRole("switch", { name: "代理 Kiro" }));
+    await waitFor(() => expect(commands.aiAppSetEnabled).toHaveBeenCalledWith("kiro", false, null, []));
+  });
+
   it("asks for a node when turning on an app without one, then enables it with that target", async () => {
     vi.mocked(commands.aiAppSetEnabled).mockResolvedValue({ status: "ok", data: null });
     renderPage([app({ id: "cursor", name: "Cursor" })]);
@@ -237,6 +245,21 @@ describe("AiAppDialog", () => {
     );
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(await screen.findByText("已保存")).toBeInTheDocument();
+  });
+
+  it("reports a failing file dialog instead of dropping it", async () => {
+    vi.mocked(openFile).mockRejectedValueOnce(new Error("对话框打不开"));
+    const dialog = await openDetails(app());
+    fireEvent.click(within(dialog).getByRole("button", { name: "浏览…" }));
+    expect(await screen.findByText("对话框打不开")).toBeInTheDocument();
+  });
+
+  it("names a renamed custom app by its new name after saving", async () => {
+    vi.mocked(commands.aiAppSave).mockResolvedValue({ status: "ok", data: null });
+    const dialog = await openDetails(app({ id: "custom-1", name: "旧名", custom: true, enabled: true, target: manual, target_valid: true }));
+    fireEvent.change(within(dialog).getByRole("textbox", { name: "名称" }), { target: { value: " 新名 " } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "保存" }));
+    expect(await screen.findByText("已保存，「新名」的新规则已生效")).toBeInTheDocument();
   });
 
   it("rejects non-exe and duplicate processes and an empty list", async () => {

@@ -12,7 +12,7 @@ import type { AiAppView, AiConflict, AiTarget, DelayBook, Model } from "../bindi
 import { useApplyResult } from "../components/ApplyResultSnackbar";
 import { EmptyState } from "../components/EmptyState";
 import { FixedCardGrid } from "../components/FixedCardGrid";
-import { aiRuleId, nodeLine, nodeTooltip, targetLabel } from "../lib/aiApps";
+import { aiRuleId, nodeLine, nodeTooltip, shownApps, targetLabel } from "../lib/aiApps";
 import { proxyNameOf } from "../lib/refs";
 import { AddAiAppDialog } from "./ai/AddAiAppDialog";
 import { AiAppDialog } from "./ai/AiAppDialog";
@@ -89,7 +89,7 @@ export function AiAppsPage() {
   const [adding, setAdding] = useState(false);
 
   const m = model.data;
-  const list = (apps.data ?? []).filter((a) => a.installed);
+  const list = shownApps(apps.data ?? []);
   const find = (id: string) => list.find((a) => a.id === id);
   const component = proc.data?.component;
   const routingOn = m?.process_routing.enabled ?? true;

@@ -8,6 +8,7 @@ import {
 import { open } from "@tauri-apps/plugin-dialog";
 import { useState } from "react";
 import { useAiOpenLocation, useAiRemove, useAiReset, useAiSave } from "../../api/aiApps";
+import { errorMessage } from "../../api/client";
 import type { AiAppView, NodeFailurePolicy } from "../../bindings";
 import { useApplyResult } from "../../components/ApplyResultSnackbar";
 import { FormDialog } from "../../components/FormDialog";
@@ -68,8 +69,12 @@ export function AiAppDialog({ app, onClose, onLaunch }: { app: AiAppView; onClos
   const busy = save.isPending || reset.isPending || remove.isPending;
 
   async function browse() {
-    const p = await pickExe();
-    if (p) setLocation(p);
+    try {
+      const p = await pickExe();
+      if (p) setLocation(p);
+    } catch (e) {
+      feedback.showError(errorMessage(e));
+    }
   }
 
   async function doSave() {
@@ -80,9 +85,10 @@ export function AiAppDialog({ app, onClose, onLaunch }: { app: AiAppView; onClos
     }
     // null keeps the stored location; "" goes back to automatic detection.
     const loc = location.trim() === (app.location ?? "") ? null : location.trim();
+    const shownName = app.custom ? name.trim() : app.name;
     try {
       await save.mutateAsync(app.id, app.custom ? name.trim() : null, procs, fail, loc);
-      feedback.showMessage(app.enabled ? `已保存，「${app.name}」的新规则已生效` : "已保存", "success");
+      feedback.showMessage(app.enabled ? `已保存，「${shownName}」的新规则已生效` : "已保存", "success");
       onClose();
     } catch {
       // Reported by the hook; the dialog stays open for corrections.

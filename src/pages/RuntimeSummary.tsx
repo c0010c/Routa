@@ -468,7 +468,8 @@ export function RuntimeSummary() {
           [
             "生效代理",
             s && m && !status.error && !model.error
-              ? `${s.effective_listeners.length} / ${m.listeners.length}`
+              ? // Only the user's own proxies: AI app listeners are hidden from the model.
+                `${s.effective_listeners.filter((id) => m.listeners.some((l) => l.id === id)).length} / ${m.listeners.length}`
               : "—",
           ],
         ].map(([label, value]) => (

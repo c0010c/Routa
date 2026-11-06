@@ -111,8 +111,12 @@ export function AddAiAppDialog({ onClose }: { onClose: () => void }) {
   }
 
   async function browseBuiltin() {
-    const p = await pickExe();
-    if (p) setBuiltinPath(p);
+    try {
+      const p = await pickExe();
+      if (p) setBuiltinPath(p);
+    } catch (e) {
+      feedback.showError(errorMessage(e));
+    }
   }
 
   async function confirm() {

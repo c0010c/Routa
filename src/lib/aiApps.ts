@@ -13,12 +13,15 @@ export type NodeLine =
   | { kind: "launching" }
   | { kind: "dead"; policy: NodeFailurePolicy }
   | { kind: "none" }
+  /** Switched on, but the app is no longer found on this machine. */
+  | { kind: "missing" }
   | { kind: "node"; label: string; on: boolean };
 
 export function nodeLine(app: AiAppView, opts: { pending: boolean; launching: boolean; label: string | null }): NodeLine {
   if (opts.pending) return { kind: "pending" };
   if (opts.launching) return { kind: "launching" };
   if (app.enabled && !app.target_valid) return { kind: "dead", policy: app.on_node_failure };
+  if (app.enabled && !app.installed) return { kind: "missing" };
   if (!app.target) return { kind: "none" };
   return { kind: "node", label: opts.label ?? "", on: app.enabled };
 }
@@ -38,8 +41,13 @@ export function targetLabel(model: Model, t: AiTarget): string | null {
   return model.node_groups.find((x) => x.id === g.Custom)?.name ?? null;
 }
 
+export const NOT_FOUND = "未检测到该应用";
+
+/** Cards shown on the page: installed apps, plus switched-on ones that went missing (so they can be turned off). */
+export const shownApps = (apps: AiAppView[]) => apps.filter((a) => a.installed || a.enabled);
+
 export function nodeTooltip(app: AiAppView, traffic?: { up: number; down: number }): string {
-  const lines = [app.description, `进程：${app.processes.join("、")}`];
+  const lines = [app.installed ? "" : NOT_FOUND, app.description, `进程：${app.processes.join("、")}`];
   if (app.enabled && traffic) lines.push(`↑ ${formatRate(traffic.up)} ↓ ${formatRate(traffic.down)}`);
   return lines.filter((l) => l !== "").join("\n");
 }

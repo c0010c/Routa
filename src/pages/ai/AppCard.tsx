@@ -5,7 +5,7 @@ import { alpha, Box, ButtonBase, CircularProgress, Paper, Switch, Tooltip, Typog
 import type { MouseEvent, ReactNode } from "react";
 import type { AiAppView, DelayResult } from "../../bindings";
 import { DelayText } from "../../components/DelayText";
-import type { NodeLine } from "../../lib/aiApps";
+import { NOT_FOUND, type NodeLine } from "../../lib/aiApps";
 
 /** Palette keys for letter avatars; one is picked per app by hashing its id. */
 const AVATAR_COLORS = ["primary", "secondary", "success", "info", "warning", "error"] as const;
@@ -63,13 +63,13 @@ function NodeLineView({ line, launch, delay, onPickNode }: {
   }
   let content: ReactNode;
   let color: string | undefined;
-  if (line.kind === "dead") {
+  if (line.kind === "dead" || line.kind === "missing") {
     color = "warning.main";
     content = (
       <>
         <WarningAmberOutlined sx={{ fontSize: 18, opacity: 0.7 }} />
         <Box component="span" sx={{ overflow: "hidden", textOverflow: "ellipsis" }}>
-          {line.policy === "block" ? "节点已失效，已阻断" : "节点已失效，暂按直连"}
+          {line.kind === "missing" ? NOT_FOUND : line.policy === "block" ? "节点已失效，已阻断" : "节点已失效，暂按直连"}
         </Box>
       </>
     );

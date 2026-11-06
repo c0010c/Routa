@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AiAppView, Model } from "../bindings";
-import { aiRuleId, nodeLine, nodeTooltip, targetLabel } from "./aiApps";
+import { aiRuleId, nodeLine, nodeTooltip, shownApps, targetLabel } from "./aiApps";
 
 const app = (o: Partial<AiAppView> = {}): AiAppView => ({
   id: "claude", name: "Claude", description: "AI 助手", icon: null, processes: ["claude.exe", "node.exe"],
@@ -27,6 +27,11 @@ describe("nodeLine", () => {
   it("dead when enabled and target invalid", () =>
     expect(nodeLine(app({ enabled: true, target: t, target_valid: false, on_node_failure: "block" }), base)).toEqual({ kind: "dead", policy: "block" }));
   it("none without target", () => expect(nodeLine(app(), base)).toEqual({ kind: "none" }));
+  it("missing when enabled but no longer installed", () => {
+    expect(nodeLine(app({ enabled: true, installed: false, target: t, target_valid: true }), base)).toEqual({ kind: "missing" });
+    // A dead node still wins.
+    expect(nodeLine(app({ enabled: true, installed: false, target: t }), base)).toEqual({ kind: "dead", policy: "direct" });
+  });
   it("node with label", () =>
     expect(nodeLine(app({ enabled: true, target: t, target_valid: true }), { ...base, label: "我的节点" })).toEqual({ kind: "node", label: "我的节点", on: true }));
 });
@@ -44,7 +49,16 @@ describe("targetLabel", () => {
   });
 });
 
+describe("shownApps", () => {
+  it("keeps installed apps and switched-on ones that went missing", () => {
+    const list = [app({ id: "a" }), app({ id: "b", installed: false }), app({ id: "c", installed: false, enabled: true })];
+    expect(shownApps(list).map((a) => a.id)).toEqual(["a", "c"]);
+  });
+});
+
 describe("nodeTooltip", () => {
+  it("leads with 未检测到该应用 when not installed", () =>
+    expect(nodeTooltip(app({ installed: false, enabled: true })).split("\n")[0]).toBe("未检测到该应用"));
   it("omits speed when disabled", () => {
     const s = nodeTooltip(app(), { up: 1024, down: 2048 });
     expect(s).toContain("AI 助手");

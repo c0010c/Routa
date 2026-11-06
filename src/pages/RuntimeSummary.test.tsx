@@ -223,6 +223,14 @@ it("separates a running core from disabled capture and preserves real statistics
   expect(screen.queryByText(/所有应用.*直连/)).not.toBeInTheDocument();
 });
 
+it("counts only the user's own proxies as in effect", async () => {
+  status.effective_listeners = ["l1", "ai-app:cursor"];
+  renderSummary();
+  await ready();
+  expect(screen.getByText("1 / 1")).toBeInTheDocument();
+  expect(screen.queryByText("2 / 1")).not.toBeInTheDocument();
+});
+
 it.each(["System", "Tun"] as const)(
   "shows confirmed %s capture with its proxy and selected node",
   async (mode) => {
