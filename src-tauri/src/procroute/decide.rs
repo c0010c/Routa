@@ -4,10 +4,11 @@ use std::collections::HashMap;
 
 use routa_procsvc_proto::{Action, DesiredState, ExitPolicy, FaultPolicy, ProxyKind, ProxyTarget, RuleSpec};
 
+use crate::ai_apps::materialize::{is_ai_managed, AI_PREFIX};
 use crate::core::process::CoreState;
 use crate::model::health::ListenerStatus;
 use crate::model::validate::process_proxy_host;
-use crate::model::{Listener, ListenerType, Model, ProcessRule, ProcessRuleId};
+use crate::model::{Listener, ListenerType, Model, NodeFailurePolicy, ProcessRule, ProcessRuleId};
 use crate::runtime::{CoreStopReason, RuntimeStatus};
 
 /// 根据模型和运行状态算出下发给助手的期望状态。全局开关关闭或规则被禁用时，
@@ -71,7 +72,9 @@ fn rule_action(model: &Model, status: &RuntimeStatus, rule: &ProcessRule) -> (Ac
         },
         // Listener 被停用 / 未生效 / 已删除 / 类型不对：一律阻断，与 on_fault 无关。
         CoreState::Running => match model.listeners.iter().find(|l| l.id == rule.listener) {
+            None if is_ai_managed(&rule.id.0) => ai_failure_action(model, rule),
             None => (Action::Block, Some("Listener 已删除")),
+            Some(l) if is_ai_managed(&rule.id.0) && !listener_in_effect(status, l) => ai_failure_action(model, rule),
             Some(l) if l.listener_type == ListenerType::Http => (Action::Block, Some("HTTP 类型的 Listener 不能使用")),
             Some(l) if !listener_in_effect(status, l) => (Action::Block, Some("Listener 未生效")),
             Some(l) => match proxy_target(l) {
@@ -80,6 +83,17 @@ fn rule_action(model: &Model, status: &RuntimeStatus, rule: &ProcessRule) -> (Ac
             },
         },
     }
+}
+
+/// AI 应用的节点失效时按该应用的 `on_node_failure` 处理（找不到配置按直连）。
+fn ai_failure_action(model: &Model, rule: &ProcessRule) -> (Action, Option<&'static str>) {
+    let app_id = rule.id.0.strip_prefix(AI_PREFIX).unwrap_or(&rule.id.0);
+    let policy = model.ai_apps.apps.iter().find(|a| a.id == app_id).map(|a| a.on_node_failure.clone());
+    let action = match policy {
+        Some(NodeFailurePolicy::Block) => Action::Block,
+        _ => Action::Direct,
+    };
+    (action, Some("节点已失效"))
 }
 
 fn listener_in_effect(status: &RuntimeStatus, l: &Listener) -> bool {
@@ -211,6 +225,47 @@ mod tests {
             username: Some("u".into()),
             password: Some("p".into()),
         })
+    }
+
+    #[test]
+    fn ai_rule_follows_node_failure_policy() {
+        use crate::model::AiAppConfig;
+        let ai_model = |policy: NodeFailurePolicy| {
+            let mut m = Model::default();
+            let mut l = listener("127.0.0.1");
+            l.id = ListenerId("ai-app:cursor".into());
+            l.exit = None;
+            m.listeners.push(l);
+            m.process_routing.enabled = true;
+            let mut r = rule(FaultPolicy::Block);
+            r.id = ProcessRuleId("ai-app:cursor".into());
+            r.listener = ListenerId("ai-app:cursor".into());
+            m.process_routing.rules.push(r);
+            m.ai_apps.apps.push(AiAppConfig { id: "cursor".into(), on_node_failure: policy, ..AiAppConfig::default() });
+            m
+        };
+        let mut s = running();
+        s.health.listeners.clear();
+        s.health.listeners.insert(ListenerId("ai-app:cursor".into()), ListenerStatus::NoExit);
+        s.effective_listeners.clear();
+        for (policy, want) in [(NodeFailurePolicy::Direct, Action::Direct), (NodeFailurePolicy::Block, Action::Block)] {
+            let m = ai_model(policy);
+            assert_eq!(only_action(&decide(&m, &s, PID)), want);
+            let reasons = reasons(&m, &s);
+            assert_eq!(reasons[&ProcessRuleId("ai-app:cursor".into())].as_deref(), Some("节点已失效"));
+        }
+        // No config for the app: direct. Listener missing: same.
+        let mut m = ai_model(NodeFailurePolicy::Block);
+        m.ai_apps.apps.clear();
+        assert_eq!(only_action(&decide(&m, &s, PID)), Action::Direct);
+        let mut m = ai_model(NodeFailurePolicy::Block);
+        m.listeners.clear();
+        assert_eq!(only_action(&decide(&m, &s, PID)), Action::Block);
+        // A regular rule in the same situation still blocks.
+        let mut s2 = running();
+        s2.health.listeners.insert(ListenerId("l1".into()), ListenerStatus::NoExit);
+        let d = decide(&model(FaultPolicy::Direct, ExitPolicy::Direct), &s2, PID);
+        assert_eq!(only_action(&d), Action::Block);
     }
 
     #[test]
