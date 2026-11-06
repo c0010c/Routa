@@ -2,7 +2,7 @@
 
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 
-pub const PROTO_VERSION: u32 = 4;
+pub const PROTO_VERSION: u32 = 5;
 pub const PIPE_NAME: &str = r"\\.\pipe\RoutaProcSvc";
 pub const SERVICE_NAME: &str = "RoutaProcSvc";
 /// 单帧 JSON 正文的最大字节数。
@@ -48,7 +48,8 @@ pub enum Action {
 pub struct RuleSpec {
     pub id: String,
     /// 完整路径（`X:\…\a.exe`），或只写进程名（`a.exe`，见 [`is_process_name`]）。
-    /// 进程名不能用于 WFP 防护，所以按进程名的规则 `on_fault` 只能是 `Direct`。
+    /// 进程名不能用于 WFP 防护：按进程名的规则也可以 `on_fault = Block`，但没有 WFP 永久阻断，
+    /// 只靠 ProxyBridge 的 Block 规则（服务运行期间有效）。
     pub exe_path: String,
     pub action: Action,
     pub on_fault: FaultPolicy,

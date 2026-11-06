@@ -1,6 +1,6 @@
 //! Routa 不在时的回落策略（spec 5、6.3）。
 
-use routa_procsvc_proto::{Action, DesiredState, ExitPolicy, FaultPolicy, RuleSpec};
+use routa_procsvc_proto::{is_process_name, Action, DesiredState, ExitPolicy, FaultPolicy, RuleSpec};
 
 /// Routa 为什么不在。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -14,7 +14,8 @@ pub enum RoutaGone {
 }
 
 /// Routa 不在时每条规则应回落成的规则集：正常退出 / 尚未连上按 `on_routa_exit`，
-/// 崩溃按每条规则的 `on_fault`。结果里不会出现 `Action::Proxy`。
+/// 崩溃按每条规则的 `on_fault`。例外：按进程名且 `on_fault = Block` 的规则（只来自策略为
+/// 阻断的 AI 应用）在任何情况下都阻断。结果里不会出现 `Action::Proxy`。
 pub fn fallback(state: &DesiredState, why: RoutaGone) -> Vec<RuleSpec> {
     state
         .rules
@@ -23,6 +24,7 @@ pub fn fallback(state: &DesiredState, why: RoutaGone) -> Vec<RuleSpec> {
             let block = match why {
                 RoutaGone::Graceful | RoutaGone::NeverConnected => {
                     state.on_routa_exit == ExitPolicy::Block
+                        || (r.on_fault == FaultPolicy::Block && is_process_name(&r.exe_path))
                 }
                 RoutaGone::Crashed => r.on_fault == FaultPolicy::Block,
             };
@@ -100,6 +102,32 @@ mod tests {
                 actions(&out),
                 vec![Action::Block, Action::Direct, Action::Block, Action::Direct]
             );
+        }
+    }
+
+    /// e：按进程名、on_fault=Block；f：按进程名、on_fault=Direct。
+    fn name_state(on_routa_exit: ExitPolicy) -> DesiredState {
+        let mut st = state(on_routa_exit);
+        let mut e = rule("e", proxy(), FaultPolicy::Block);
+        e.exe_path = "e.exe".into();
+        let mut f = rule("f", proxy(), FaultPolicy::Direct);
+        f.exe_path = "f.exe".into();
+        st.rules.extend([e, f]);
+        st
+    }
+
+    #[test]
+    fn name_rule_with_fault_block_always_blocks() {
+        for why in [RoutaGone::Graceful, RoutaGone::NeverConnected, RoutaGone::Crashed] {
+            let out = fallback(&name_state(ExitPolicy::Direct), why);
+            assert_eq!(out[4].action, Action::Block, "{why:?}");
+            assert_eq!(out[5].action, Action::Direct, "{why:?}");
+            // 完整路径的规则不受影响：正常退出 / 尚未连上仍按 on_routa_exit
+            if why != RoutaGone::Crashed {
+                assert_eq!(actions(&out[..4]), vec![Action::Direct; 4], "{why:?}");
+            }
+            let out = fallback(&name_state(ExitPolicy::Block), why);
+            assert_eq!(out[4].action, Action::Block, "{why:?}");
         }
     }
 

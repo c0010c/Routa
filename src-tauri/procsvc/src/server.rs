@@ -1224,9 +1224,49 @@ pub(crate) mod tests {
         let (mut srv, world) = boot(dir.path(), &[], true);
         let mut s = hello(&mut srv);
         let mut st = state(ExitPolicy::Direct);
+        let mut child = spawn_routa();
         st.rules[0].exe_path = "a.exe".into();
+        st.routa_pid = child.id();
         applied(&mut srv, &mut s, st);
         assert_eq!(action(&world, "a"), Some(PbAction::Proxy));
+        // 进程名无法做 WFP 防护：不装永久阻断，也不放行
+        assert!(w(&world).blocks.is_empty());
+        assert!(w(&world).permits.is_empty());
+
+        // Routa 崩溃（进程退出，没说 Goodbye）：规则 a 回落为 Block
+        child.kill().unwrap();
+        child.wait().unwrap();
+        srv.check_routa();
+        assert_eq!(action(&world, "a"), Some(PbAction::Block));
+        assert_eq!(action(&world, "b"), Some(PbAction::Direct));
+        assert!(w(&world).blocks.is_empty());
+    }
+
+    #[test]
+    fn name_rule_with_fault_block_blocks_when_never_connected() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut st = state(ExitPolicy::Direct);
+        st.rules[0].exe_path = "a.exe".into();
+        persist::save(&dir.path().join(persist::STATE_FILE), &st).unwrap();
+        // 上次正常停止、Routa 尚未连上
+        let (_srv, world) = boot(dir.path(), &[], true);
+        assert_eq!(action(&world, "a"), Some(PbAction::Block));
+        assert_eq!(action(&world, "b"), Some(PbAction::Direct));
+        assert!(w(&world).blocks.is_empty());
+    }
+
+    #[test]
+    fn name_rule_with_fault_block_blocks_on_graceful_exit() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut srv, world) = boot(dir.path(), &[], true);
+        let mut s = hello(&mut srv);
+        let mut st = state(ExitPolicy::Direct);
+        st.rules[0].exe_path = "a.exe".into();
+        applied(&mut srv, &mut s, st);
+        assert_eq!(srv.handle(Request::Goodbye, &mut s), Response::Ok);
+        srv.end_session(&s);
+        assert_eq!(action(&world, "a"), Some(PbAction::Block));
+        assert_eq!(action(&world, "b"), Some(PbAction::Direct));
     }
 
     #[test]
