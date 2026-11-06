@@ -147,9 +147,11 @@ export function AddAiAppDialog({ onClose }: { onClose: () => void }) {
   if (tab === "builtin")
     body = (
       <>
-        <Typography variant="caption" color="text.secondary" component="div" sx={{ mb: 1 }}>
-          {undetected.length ? "以下内置应用没有被自动检测到。选择一个并指定它的位置：" : "内置应用都已检测到。"}
-        </Typography>
+        {undetected.length > 0 && (
+          <Typography variant="caption" color="text.secondary" component="div" sx={{ mb: 1 }}>
+            以下内置应用没有被自动检测到。选择一个并指定它的位置：
+          </Typography>
+        )}
         <Stack spacing={1}>
           {undetected.map((a) => (
             <Pick
