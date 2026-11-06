@@ -30,6 +30,7 @@ use crate::core::apply::{Applier, ApplyOutcome, FailedListener};
 use crate::core::ports::PortOwners;
 use crate::core::process::{wait_ready, CheckError, CoreHandleLike, CoreLauncher, CoreState};
 use crate::model::health::{evaluate, ExitStatus, Health};
+use crate::ai_apps::materialize::materialize;
 use crate::model::normalize::normalize;
 use crate::model::{
     validate, validate::validate_forbidden_exes, FetchResult, ListenerId, Model, Node, ProcessRouting, Settings,
@@ -924,7 +925,8 @@ impl Inner {
         record_result(target, result, now_unix());
         let fetch_result = target.last_result.clone();
         let changed = target.nodes != old_nodes;
-        // New nodes may invalidate a Select exit's selection.
+        // New nodes may invalidate a Select exit's selection or an AI app's target.
+        materialize(&mut m);
         normalize(&mut m);
         self.commit_model(&mut eng, m);
         if changed {
@@ -1147,6 +1149,7 @@ impl Runtime {
             || settings.core_path != eng.model.settings.core_path;
         let mut model = eng.model.clone();
         model.settings = settings;
+        materialize(&mut model);
         normalize(&mut model);
         validate(&model).map_err(SettingsSaveError::Validation)?;
         if core_changed {
@@ -1218,6 +1221,7 @@ impl Runtime {
         }
         let mut m = eng.model.clone();
         let r = f(&mut m)?;
+        materialize(&mut m);
         normalize(&mut m);
         validate(&m)?;
         self.inner.check_model(&mut eng, &m).await?;
@@ -1257,6 +1261,7 @@ impl Runtime {
         }
         let mut m = eng.model.clone();
         f(&mut m.process_routing);
+        materialize(&mut m);
         normalize(&mut m);
         let mut errors = validate_forbidden_exes(&m.process_routing, &self.inner.forbidden_exes(&m.settings))
             .err()

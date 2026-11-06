@@ -387,8 +387,8 @@ impl Desktop {
             .rules
             .iter()
             .find(|r| r.processes.iter().any(|x| process_file_name(x).to_lowercase() == file_name));
-        if existing.is_some_and(|r| !p.managed_rules.contains(&r.id)) {
-            return Err("该程序已有完整版规则，请在进程分流中修改".into());
+        if let Some(r) = existing.filter(|r| !p.managed_rules.contains(&r.id)) {
+            return Err(full_rule_conflict(&model, r, process_file_name(&normalized)));
         }
         // 简洁版的规则一条一个程序，按完整路径匹配，组件故障时阻断。
         let mut rule = existing.cloned().unwrap_or_else(|| ProcessRule {
@@ -518,13 +518,7 @@ impl Desktop {
                 ) {
                     return Err("请先安装或启动应用分流组件".into());
                 }
-                if !model.process_routing.enabled
-                    && model
-                        .process_routing
-                        .rules
-                        .iter()
-                        .any(|r| r.user_enabled && !p.managed_rules.contains(&r.id))
-                {
+                if !model.process_routing.enabled && has_foreign_enabled_rule(&model, &p.managed_rules) {
                     return Err("完整版还有其他启用规则，请先在进程分流中确认全局开关".into());
                 }
                 rt.mutate_process_routing(|pr| {
@@ -848,9 +842,65 @@ pub async fn change_process_listener(
     Err("监听器切换未能确认生效，已恢复原监听器，请检查组件状态后重试".into())
 }
 
+/// Why Simple mode cannot take over a program that already has a rule.
+fn full_rule_conflict(model: &Model, rule: &ProcessRule, exe: &str) -> String {
+    match crate::model::validate::ai_app_name(model, rule) {
+        Some(app) => format!("{exe} 正由 AI 应用「{app}」代理，请先在「AI 应用」页关闭"),
+        None => "该程序已有完整版规则，请在进程分流中修改".into(),
+    }
+}
+
+/// Whether an enabled Full-mode rule exists that Simple mode does not own.
+/// AI app rules are hidden objects and never count.
+fn has_foreign_enabled_rule(model: &Model, managed: &[ProcessRuleId]) -> bool {
+    model
+        .process_routing
+        .rules
+        .iter()
+        .any(|r| r.user_enabled && !managed.contains(&r.id) && !crate::ai_apps::materialize::is_ai_managed(&r.id.0))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn ai_model() -> Model {
+        let mut m = Model::default();
+        m.listeners.push(Listener {
+            id: ListenerId("ai-app:cursor".into()),
+            name: "AI 应用 · Cursor".into(),
+            ..Listener::new_default("x".into(), 41000)
+        });
+        m.process_routing.rules.push(ProcessRule {
+            id: ProcessRuleId("ai-app:cursor".into()),
+            processes: vec!["Cursor.exe".into()],
+            listener: ListenerId("ai-app:cursor".into()),
+            user_enabled: true,
+            ..Default::default()
+        });
+        m
+    }
+    #[test]
+    fn simple_mode_ignores_ai_rules_but_not_user_rules() {
+        let mut m = ai_model();
+        assert!(!has_foreign_enabled_rule(&m, &[]));
+        m.process_routing.rules.push(ProcessRule {
+            id: ProcessRuleId("u1".into()),
+            processes: vec!["a.exe".into()],
+            user_enabled: true,
+            ..Default::default()
+        });
+        assert!(has_foreign_enabled_rule(&m, &[]));
+        assert!(!has_foreign_enabled_rule(&m, &[ProcessRuleId("u1".into())]));
+    }
+    #[test]
+    fn simple_mode_names_the_ai_app_owning_a_program() {
+        let m = ai_model();
+        let msg = full_rule_conflict(&m, &m.process_routing.rules[0], "cursor.exe");
+        assert_eq!(msg, "cursor.exe 正由 AI 应用「Cursor」代理，请先在「AI 应用」页关闭");
+        let user = ProcessRule { id: ProcessRuleId("u1".into()), ..Default::default() };
+        assert_eq!(full_rule_conflict(&m, &user, "a.exe"), "该程序已有完整版规则，请在进程分流中修改");
+    }
     #[test]
     fn log_tail_starts_at_a_complete_record_and_preserves_utf8() {
         let td = tempfile::tempdir().unwrap();

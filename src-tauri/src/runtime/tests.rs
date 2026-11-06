@@ -1670,3 +1670,101 @@ async fn process_routing_rejects_forbidden_and_invalid_rules() {
     assert_eq!(std::fs::read_to_string(h.data.join("state.json")).unwrap(), before);
     assert_eq!(h.rt.model(), m);
 }
+
+fn ai_app_on(sub: &SubscriptionId, node: &str) -> AiAppConfig {
+    AiAppConfig {
+        id: "cursor".into(),
+        name: "Cursor".into(),
+        processes: vec!["Cursor.exe".into()],
+        target: Some(AiTarget::Node { node: NodeRef::Subscription { subscription_id: sub.clone(), name: node.into() } }),
+        enabled: true,
+        port: Some(41000),
+        ..AiAppConfig::default()
+    }
+}
+
+fn sub_with_node(id: &SubscriptionId, url: String, node: &str) -> Subscription {
+    Subscription {
+        id: id.clone(),
+        name: "订阅".into(),
+        url,
+        nodes: vec![Node {
+            name: node.into(),
+            proxy_type: "ss".into(),
+            server: "1.1.1.1".into(),
+            raw: serde_json::json!({"name":node,"type":"ss","server":"1.1.1.1","port":1,"cipher":"aes-128-gcm","password":"x"}),
+        }],
+        ..Subscription::default()
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn mutate_keeps_ai_objects_last_after_a_user_listener_is_saved() {
+    let sub_id = SubscriptionId("sub-1".into());
+    let mut m = model_with_listener(false);
+    m.subscriptions.push(sub_with_node(&sub_id, String::new(), "a"));
+    m.ai_apps.apps.push(ai_app_on(&sub_id, "a"));
+    crate::ai_apps::materialize::materialize(&mut m);
+    let h = harness(&m);
+    h.rt.restart_core().await;
+
+    h.rt
+        .mutate(|m| {
+            let mut l = Listener::new_default("L2".into(), PORT + 1);
+            l.id = ListenerId("lis-2".into());
+            l.exit = Some(ExitId("exit-1".into()));
+            m.listeners.push(l); // after the AI listener
+        })
+        .await
+        .unwrap();
+
+    let ids: Vec<_> = h.rt.model().listeners.iter().map(|l| l.id.0.clone()).collect();
+    assert_eq!(ids, ["lis-1", "lis-2", "ai-app:cursor"]);
+
+    // The process-routing path canonicalizes too.
+    h.rt
+        .mutate_process_routing(|pr| {
+            let mut r = pr.rules[0].clone();
+            r.id = ProcessRuleId("user-r".into());
+            r.processes = vec!["other.exe".into()];
+            pr.rules.insert(0, r);
+            pr.rules.reverse();
+        })
+        .await
+        .unwrap();
+    let ids: Vec<_> = h.rt.model().process_routing.rules.iter().map(|r| r.id.0.clone()).collect();
+    assert_eq!(ids, ["user-r", "ai-app:cursor"]);
+}
+
+#[tokio::test]
+async fn subscription_losing_the_ai_node_leaves_the_listener_without_exit() {
+    use wiremock::matchers::method;
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(
+            "proxies:
+  - {name: b, type: ss, server: 1.1.1.1, port: 1, cipher: aes-128-gcm, password: x}
+",
+        ))
+        .mount(&server)
+        .await;
+    let sub_id = SubscriptionId("sub-1".into());
+    let mut m = model_with_listener(false);
+    m.subscriptions.push(sub_with_node(&sub_id, server.uri(), "a"));
+    m.ai_apps.apps.push(ai_app_on(&sub_id, "a"));
+    crate::ai_apps::materialize::materialize(&mut m);
+    assert!(m.listeners.iter().any(|l| l.id.0 == "ai-app:cursor" && l.exit.is_some()));
+    let h = harness(&m);
+    h.rt.restart_core().await;
+
+    let res = h.rt.refresh_subscription(sub_id).await;
+    assert!(matches!(res, FetchResult::Ok { .. }), "{res:?}");
+
+    let after = h.rt.model();
+    assert_eq!(after.subscriptions[0].nodes[0].name, "b");
+    let l = after.listeners.iter().find(|l| l.id.0 == "ai-app:cursor").unwrap();
+    assert_eq!(l.exit, None);
+    assert!(after.exits.iter().all(|e| e.id.0 != "ai-app:cursor"));
+}

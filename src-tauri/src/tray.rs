@@ -9,6 +9,7 @@ use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Manager};
 
+use crate::ai_apps::materialize::is_ai_managed;
 use crate::core::apply::ApplyOutcome;
 use crate::core::process::CoreState;
 use crate::model::health::{ExitStatus, ListenerStatus};
@@ -57,8 +58,9 @@ pub fn tray_state(s: &RuntimeStatus, pr: &ProcRouteStatus) -> TrayState {
         Some(ApplyOutcome::FailedKeptPrevious { .. }) => return TrayState::Warning,
         _ => {}
     }
-    let exit_broken = s.health.exits.values().any(|h| h.status != ExitStatus::Ok);
-    let listener_broken = s.health.listeners.iter().any(|(id, st)| match st {
+    // AI app objects are shown on their own cards and follow their node-failure policy.
+    let exit_broken = s.health.exits.iter().any(|(id, h)| !is_ai_managed(&id.0) && h.status != ExitStatus::Ok);
+    let listener_broken = s.health.listeners.iter().filter(|(id, _)| !is_ai_managed(&id.0)).any(|(id, st)| match st {
         ListenerStatus::Active => !s.effective_listeners.contains(id),
         ListenerStatus::DisabledByUser => false,
         ListenerStatus::NoExit | ListenerStatus::ExitBroken { .. } => true,
@@ -238,6 +240,29 @@ mod tests {
         s.health.listeners.insert(id, ListenerStatus::DisabledByUser);
         assert_eq!(tray_state(&s, &pr()), TrayState::Connected);
         s.tailscale_exit_errors.insert("手动/ts".into(), "bad".into());
+        assert_eq!(tray_state(&s, &pr()), TrayState::Warning);
+    }
+
+    #[test]
+    fn ai_app_health_does_not_warn_but_its_port_conflict_does() {
+        let mut s = running();
+        let id = lid("ai-app:cursor");
+        s.health.listeners.insert(id.clone(), ListenerStatus::NoExit);
+        assert_eq!(tray_state(&s, &pr()), TrayState::Connected);
+        s.health.listeners.insert(id.clone(), ListenerStatus::ExitBroken { exit_status: ExitStatus::NodeMissing });
+        assert_eq!(tray_state(&s, &pr()), TrayState::Connected);
+        let broken = crate::model::health::ExitHealth {
+            status: ExitStatus::NodeMissing,
+            effective_members: vec![],
+            missing_members: vec![],
+            interface: None,
+        };
+        s.health.exits.insert(crate::model::ExitId("ai-app:cursor".into()), broken.clone());
+        assert_eq!(tray_state(&s, &pr()), TrayState::Connected);
+        s.health.exits.insert(crate::model::ExitId("user-exit".into()), broken);
+        assert_eq!(tray_state(&s, &pr()), TrayState::Warning, "a user exit still warns");
+        s.health.exits.remove(&crate::model::ExitId("user-exit".into()));
+        s.failed_listeners.push(FailedListener { id, name: "AI 应用 · Cursor".into(), port: 41000 });
         assert_eq!(tray_state(&s, &pr()), TrayState::Warning);
     }
 

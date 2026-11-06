@@ -55,7 +55,7 @@ pub(crate) fn process_proxy_host(listen: &str) -> Option<String> {
 
 /// The AI app an AI-managed rule belongs to: its listener's name without the
 /// `AI 应用 · ` prefix. `None` for user rules.
-fn ai_app_name(model: &Model, r: &ProcessRule) -> Option<String> {
+pub(crate) fn ai_app_name(model: &Model, r: &ProcessRule) -> Option<String> {
     use crate::ai_apps::materialize::{is_ai_managed, AI_NAME_PREFIX};
     if !is_ai_managed(&r.id.0) {
         return None;
