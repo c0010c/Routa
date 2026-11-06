@@ -51,7 +51,7 @@ export function proxyNameOf(model: Model, r: NodeRef): string | null {
   return n ? `${MANUAL_PREFIX}/${n.name}` : null;
 }
 
-function resolves(model: Model, r: NodeRef): boolean {
+export function resolves(model: Model, r: NodeRef): boolean {
   if (isSubRef(r)) {
     return !!model.subscriptions.find((x) => x.id === r.subscription_id)?.nodes.some((n) => n.name === r.name);
   }
