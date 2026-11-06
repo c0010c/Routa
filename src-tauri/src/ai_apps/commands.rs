@@ -8,10 +8,10 @@ use serde::Serialize;
 use tauri::State;
 
 use super::icon::{exe_icon_png, icon_data_url};
-use super::materialize::{is_ai_managed, managed_ids, materialize, owner_rules, port_for, AI_NAME_PREFIX};
+use super::materialize::{is_ai_managed, managed_ids, materialize, internal_name, owner_rules, port_for};
 use super::service::{AiAppView, AiAppsService};
 use crate::model::normalize::{normalize, normalize_exe_path};
-use crate::model::validate::{check_name, process_file_name, process_rule_label, validate_forbidden_exes};
+use crate::model::validate::{process_file_name, process_rule_label, validate_forbidden_exes};
 use crate::core::apply::ApplyOutcome;
 use crate::model::*;
 use crate::procroute::client::ComponentState;
@@ -56,9 +56,9 @@ pub fn validation_message(e: &ValidationError, m: &Model, self_id: &str) -> Stri
     match e {
         ValidationError::DuplicateName { name, .. } => format!("名称「{name}」已存在"),
         ValidationError::PortConflict { port, with } if with == "控制端口" => format!("端口 {port} 与控制端口冲突"),
-        ValidationError::PortConflict { port, with } => match with.strip_prefix(AI_NAME_PREFIX) {
-            Some(app) if Some(app) == self_name => format!("内部端口 {port} 已被占用，请重试"),
-            Some(app) => format!("端口 {port} 已被 AI 应用「{app}」使用"),
+        ValidationError::PortConflict { port, with } => match m.ai_apps.apps.iter().find(|a| internal_name(&a.name) == *with) {
+            Some(a) if Some(a.name.as_str()) == self_name => format!("内部端口 {port} 已被占用，请重试"),
+            Some(a) => format!("端口 {port} 已被 AI 应用「{}」使用", a.name),
             None => format!("端口 {port} 已被「{with}」占用"),
         },
         ValidationError::InvalidName { reason, .. } | ValidationError::InvalidProxy { reason, .. } => reason.clone(),
@@ -246,24 +246,23 @@ fn check_forbidden(rt: &Runtime, processes: &[String]) -> Result<(), String> {
     })
 }
 
-/// A trimmed, valid custom app name. Its managed objects are named `AI 应用 · <name>`,
-/// which must not clash with a user's listener / exit / subscription or another app.
+/// A trimmed, valid custom app name. Its managed objects are named `internal_name(name)`
+/// (`AI 应用 · <name>`, sanitized for mihomo), which must not clash with a user's
+/// listener / exit / subscription or another app.
 fn check_app_name(m: &Model, svc: &AiAppsService, self_id: &str, name: &str) -> Result<String, String> {
     let name = name.trim().to_string();
-    let mut errors = Vec::new();
-    check_name(&name, true, &mut errors);
-    if let Some(ValidationError::InvalidName { reason, .. }) = errors.first() {
-        return Err(format!("名称无效：{reason}"));
+    if name.is_empty() {
+        return Err("名称无效：名称不能为空".into());
     }
-    let display = format!("{AI_NAME_PREFIX}{name}");
+    let display = internal_name(&name);
     let clash = m.listeners.iter().filter(|l| !is_ai_managed(&l.id.0)).any(|l| l.name == display)
         || m.exits.iter().filter(|e| !is_ai_managed(&e.id.0)).any(|e| e.name == display)
         || m.subscriptions.iter().any(|s| s.name == display);
     if clash {
         return Err(format!("名称与已有的代理「{display}」重名"));
     }
-    let taken = m.ai_apps.apps.iter().any(|a| a.id != self_id && a.name == name)
-        || svc.catalog().apps.iter().any(|e| e.id != self_id && e.name == name);
+    let taken = m.ai_apps.apps.iter().any(|a| a.id != self_id && internal_name(&a.name) == display)
+        || svc.catalog().apps.iter().any(|e| e.id != self_id && internal_name(&e.name) == display);
     if taken {
         return Err(format!("已有名为「{name}」的应用"));
     }
@@ -1060,7 +1059,10 @@ mod tests {
         let td = tempfile::tempdir().unwrap();
         let (rt, svc) = setup(&td).await;
         assert!(add_custom(&rt, &svc, "", "   ", vec!["a.exe".into()]).await.is_err());
-        assert!(add_custom(&rt, &svc, "", "a/b", vec!["a.exe".into()]).await.is_err());
+        // A slash is fine (sanitized in the internal name) but collides with its fullwidth twin.
+        let ab = add_custom(&rt, &svc, "", "a/b", vec!["a.exe".into()]).await.unwrap();
+        assert!(add_custom(&rt, &svc, "", "a／b", vec!["a2.exe".into()]).await.is_err());
+        remove(&rt, &ab).await.unwrap();
         // The managed listener would be named "AI 应用 · X": a user listener already is.
         let l = Listener::new_default("AI 应用 · X".into(), 7900);
         rt.mutate(|m| m.listeners.push(l)).await.unwrap();
@@ -1076,7 +1078,7 @@ mod tests {
         assert!(id.starts_with("custom-"));
         let c = cfg(&rt.model(), &id).clone();
         assert_eq!((c.name.as_str(), c.custom, c.location.as_deref()), ("我的工具", true, Some(mine.as_str())));
-        assert!(save(&rt, &svc, &id, Some("x/y".into()), vec!["mine.exe".into()], NodeFailurePolicy::Direct, None).await.is_err());
+        assert!(save(&rt, &svc, &id, Some("  ".into()), vec!["mine.exe".into()], NodeFailurePolicy::Direct, None).await.is_err());
         save(&rt, &svc, &id, Some("新名字".into()), vec!["mine.exe".into()], NodeFailurePolicy::Direct, None).await.unwrap();
         assert_eq!(cfg(&rt.model(), &id).name, "新名字");
 

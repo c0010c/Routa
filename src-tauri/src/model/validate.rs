@@ -60,6 +60,11 @@ pub(crate) fn ai_app_name(model: &Model, r: &ProcessRule) -> Option<String> {
     if !is_ai_managed(&r.id.0) {
         return None;
     }
+    // Prefer the real app name (internal names are sanitized for mihomo).
+    let app_id = r.id.0.strip_prefix(crate::ai_apps::materialize::AI_PREFIX).unwrap_or(&r.id.0);
+    if let Some(a) = model.ai_apps.apps.iter().find(|a| a.id == app_id) {
+        return Some(a.name.clone());
+    }
     let name = model.listeners.iter().find(|l| l.id == r.listener).map_or(&r.name, |l| &l.name);
     Some(name.strip_prefix(AI_NAME_PREFIX).unwrap_or(name).to_string())
 }

@@ -11,6 +11,15 @@ pub const AI_PREFIX: &str = "ai-app:";
 /// Display-name prefix of the managed objects (`AI 应用 · <app name>`).
 pub const AI_NAME_PREFIX: &str = "AI 应用 · ";
 
+/// The hidden listener / exit display name for an app: `AI 应用 · <name>` made valid
+/// for mihomo object names (`check_name`): `/` becomes the fullwidth `／`, the app
+/// name is trimmed, and a blank one gets a placeholder.
+pub fn internal_name(app_name: &str) -> String {
+    let n = app_name.trim().replace('/', "／");
+    let n = if n.is_empty() { "未命名" } else { n.as_str() };
+    format!("{AI_NAME_PREFIX}{n}")
+}
+
 /// Range `pick_port` hands out loopback ports from.
 pub const PORT_RANGE_START: u16 = 41000;
 pub const PORT_RANGE_END: u16 = 41999;
@@ -73,7 +82,7 @@ pub fn materialize(m: &mut Model) {
     for app in apps {
         let (lid, eid, rid) = managed_ids(&app.id);
         let (Some(target), Some(port)) = (&app.target, app.port) else { continue };
-        let name = format!("{AI_NAME_PREFIX}{}", app.name);
+        let name = internal_name(&app.name);
         let exit = exit_kind(m, target).map(|kind| {
             exits.push(Exit { id: eid.clone(), name: name.clone(), kind, interface: None });
             eid
@@ -238,6 +247,50 @@ mod tests {
         assert!(!r.match_full_path && !r.reset_on_change && r.user_enabled);
         assert_eq!(r.on_fault, FaultPolicy::Direct);
         assert_eq!(validate(&m), Ok(()));
+    }
+
+    #[test]
+    fn slash_in_app_name_stays_valid() {
+        let mut m = base();
+        m.ai_apps.apps.push(app("openai", "ChatGPT / Codex", 41000, "Codex.exe"));
+        materialize(&mut m);
+        assert_eq!(m.listeners[0].name, "AI 应用 · ChatGPT ／ Codex");
+        assert_eq!(m.exits[0].name, "AI 应用 · ChatGPT ／ Codex");
+        assert_eq!(validate(&m), Ok(()));
+        assert_eq!(internal_name("  "), "AI 应用 · 未命名");
+        assert_eq!(crate::model::validate::ai_app_name(&m, &m.process_routing.rules[0]).as_deref(), Some("ChatGPT / Codex"));
+    }
+
+    #[test]
+    fn every_bundled_app_materializes_valid() {
+        let mut m = base();
+        for (i, e) in crate::ai_apps::catalog::bundled().apps.iter().enumerate() {
+            m.ai_apps.apps.push(app(&e.id, &e.name, 41000 + i as u16, &e.processes[0]));
+        }
+        materialize(&mut m);
+        assert_eq!(m.listeners.len(), m.ai_apps.apps.len());
+        assert_eq!(validate(&m), Ok(()));
+    }
+
+    #[test]
+    fn process_conflict_message_names_real_app() {
+        let mut m = base();
+        m.ai_apps.apps.push(app("openai", "ChatGPT / Codex", 41000, "Codex.exe"));
+        let l = Listener::new_default("U".into(), 7891);
+        m.process_routing.rules.push(ProcessRule {
+            id: ProcessRuleId("u1".into()),
+            processes: vec!["Codex.exe".into()],
+            listener: l.id.clone(),
+            user_enabled: true,
+            ..ProcessRule::default()
+        });
+        m.listeners.push(l);
+        materialize(&mut m);
+        let errs = validate(&m).unwrap_err();
+        assert!(
+            errs.iter().any(|e| matches!(e, ValidationError::ProcessUsedByAiApp { app, .. } if app == "ChatGPT / Codex")),
+            "{errs:?}"
+        );
     }
 
     #[test]
