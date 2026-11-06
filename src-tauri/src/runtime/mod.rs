@@ -198,6 +198,9 @@ struct Inner {
     /// Set by `shutdown`: nothing may launch a core or start work afterwards.
     shut_down: AtomicBool,
     tasks: Mutex<Vec<JoinHandle<()>>>,
+    /// Number of committed model changes (tests observe "no save / no reload").
+    #[cfg(test)]
+    commits: std::sync::atomic::AtomicUsize,
 }
 
 #[derive(Clone, Debug, serde::Serialize, specta::Type)]
@@ -410,6 +413,8 @@ impl Inner {
 
     /// Replaces the model (already validated) and persists it.
     fn commit_model(&self, eng: &mut Engine, m: Model) {
+        #[cfg(test)]
+        self.commits.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         self.save_model(&m);
         *self.model.lock().unwrap() = m.clone();
         eng.model = m;
@@ -1087,6 +1092,8 @@ impl Runtime {
             save_errors: Mutex::new((None, None)),
             shut_down: AtomicBool::new(false),
             tasks: Mutex::new(Vec::new()),
+            #[cfg(test)]
+            commits: std::sync::atomic::AtomicUsize::new(0),
         };
         Self { inner: Arc::new(inner) }
     }
@@ -1383,6 +1390,19 @@ impl Runtime {
 
     pub fn model(&self) -> Model {
         self.inner.model.lock().unwrap().clone()
+    }
+
+    /// Executables a process rule must not name (see `Inner::forbidden_exes`),
+    /// for the current settings.
+    pub fn forbidden_exes(&self) -> Vec<PathBuf> {
+        let settings = self.inner.model.lock().unwrap().settings.clone();
+        self.inner.forbidden_exes(&settings)
+    }
+
+    /// How many model changes were committed (saved and applied) so far.
+    #[cfg(test)]
+    pub(crate) fn commit_count(&self) -> usize {
+        self.inner.commits.load(std::sync::atomic::Ordering::SeqCst)
     }
 
     /// Fetches one subscription now (regardless of its schedule).

@@ -45,6 +45,11 @@ fn exit_kind(m: &Model, target: &AiTarget) -> Option<ExitKind> {
     }
 }
 
+/// Whether `target` still resolves (its node, group or subscription exists).
+pub fn target_valid(m: &Model, target: &AiTarget) -> bool {
+    exit_kind(m, target).is_some()
+}
+
 /// Rebuilds every AI-managed object from `m.ai_apps`. Output depends only on
 /// the model: the objects of enabled, complete apps are appended, sorted by
 /// app id, at the end of each list, so an unchanged app yields identical

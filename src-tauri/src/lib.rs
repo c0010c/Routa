@@ -182,6 +182,15 @@ fn specta_builder() -> Builder<tauri::Wry> {
             updater::update_check,
             updater::update_install,
             relaunch::relaunch_as_admin,
+            ai_apps::commands::ai_apps_list,
+            ai_apps::commands::ai_app_set_enabled,
+            ai_apps::commands::ai_app_set_target,
+            ai_apps::commands::ai_app_save,
+            ai_apps::commands::ai_app_reset,
+            ai_apps::commands::ai_app_add_custom,
+            ai_apps::commands::ai_app_probe,
+            ai_apps::commands::ai_app_remove,
+            ai_apps::commands::ai_app_open_location,
         ])
         // Payload of the "procroute-flows" event (not returned by any command).
         .typ::<routa_procsvc_proto::Flow>()
@@ -233,7 +242,9 @@ pub fn run() {
             let data_dir = app.path().app_data_dir()?;
             let desktop = Arc::new(desktop::Desktop::open(data_dir.clone()).map_err(std::io::Error::other)?);
             let updater = Arc::new(updater::Updater::new(app.handle().clone(), data_dir.clone()));
+            let ai_apps = Arc::new(ai_apps::service::AiAppsService::new(&data_dir));
             let rt = build_runtime(app.handle(), data_dir)?;
+            app.manage(ai_apps.clone());
             app.manage(desktop.clone());
             app.manage(rt.clone());
             app.manage(updater.clone());
@@ -259,6 +270,11 @@ pub fn run() {
                 match rt.start().await {
                     Ok(()) => eprintln!("runtime: started"),
                     Err(e) => eprintln!("runtime: start failed: {e}"),
+                }
+                // Catalog download + rescan in the background (errors are only logged).
+                {
+                    let rt = rt.clone();
+                    tauri::async_runtime::spawn(async move { ai_apps.refresh(&rt).await });
                 }
                 // Only now: before the first start the core reads as Stopped
                 // (no reason), which would push Block to every rule. Until

@@ -66,8 +66,8 @@ pub(crate) fn ai_app_name(model: &Model, r: &ProcessRule) -> Option<String> {
 
 fn validate_process_routing(model: &Model, errors: &mut Vec<ValidationError>) {
     let pr = &model.process_routing;
-    // File name (lowercase) -> (file name as written, AI app owning it).
-    let mut seen: std::collections::HashMap<String, (String, Option<String>)> = std::collections::HashMap::new();
+    // File name (lowercase) -> (file name as written, AI app owning it, from a disabled user rule).
+    let mut seen: std::collections::HashMap<String, (String, Option<String>, bool)> = std::collections::HashMap::new();
     let mut reported = std::collections::HashSet::new();
     for r in &pr.rules {
         let ai_app = ai_app_name(model, r);
@@ -93,10 +93,20 @@ fn validate_process_routing(model: &Model, errors: &mut Vec<ValidationError>) {
             // 按文件名判重：按名字的规则会命中所有同名程序，与按路径的规则也不能重叠。
             let name = process_file_name(&p).to_string();
             let key = name.to_lowercase();
-            let Some((first_name, first_app)) = seen.get(&key) else {
-                seen.insert(key, (name, ai_app.clone()));
+            // A disabled user rule yields its programs to an AI app (enabling an
+            // app disables the conflicting rules instead of deleting them).
+            let parked = ai_app.is_none() && !r.user_enabled;
+            let Some((first_name, first_app, first_parked)) = seen.get(&key) else {
+                seen.insert(key, (name, ai_app.clone(), parked));
                 continue;
             };
+            if first_app.is_some() && parked {
+                continue;
+            }
+            if *first_parked && ai_app.is_some() {
+                seen.insert(key, (name, ai_app.clone(), false));
+                continue;
+            }
             if !reported.insert(key) {
                 continue;
             }
@@ -170,7 +180,7 @@ fn check_interval(field: String, v: Option<u32>, errors: &mut Vec<ValidationErro
     }
 }
 
-fn check_name(name: &str, forbid_slash: bool, errors: &mut Vec<ValidationError>) {
+pub(crate) fn check_name(name: &str, forbid_slash: bool, errors: &mut Vec<ValidationError>) {
     let mut invalid = |reason: &str| {
         errors.push(ValidationError::InvalidName {
             name: name.to_string(),
@@ -537,6 +547,22 @@ mod tests {
         ai(&mut m);
         let e = errs(&m);
         assert!(matches!(&e[..], [ValidationError::ProcessUsedByAiApp { app, exe_path }] if app == "Cursor" && exe_path == "CURSOR.exe"), "{e:?}");
+        // A disabled user rule yields to the AI app, before or after it ...
+        let mut m = pmodel(|l| vec![ProcessRule { user_enabled: false, ..nrule(&["cursor.exe"], l) }]);
+        ai(&mut m);
+        assert_eq!(validate(&m), Ok(()));
+        let mut m = pmodel(|_| vec![]);
+        ai(&mut m);
+        let l = m.listeners[0].clone();
+        m.process_routing.rules.push(ProcessRule { user_enabled: false, ..nrule(&["cursor.exe"], &l) });
+        assert_eq!(validate(&m), Ok(()));
+        // ... but an enabled rule after both still conflicts with the app.
+        m.process_routing.rules.push(nrule(&["Cursor.exe"], &l));
+        let e = errs(&m);
+        assert!(matches!(&e[..], [ValidationError::ProcessUsedByAiApp { app, .. }] if app == "Cursor"), "{e:?}");
+        // Between user rules a disabled one still counts.
+        let m = pmodel(|l| vec![ProcessRule { user_enabled: false, ..nrule(&["a.exe"], l) }, nrule(&["a.exe"], l)]);
+        assert!(matches!(&errs(&m)[..], [ValidationError::DuplicateProcessRule { .. }]));
     }
 
     #[test]

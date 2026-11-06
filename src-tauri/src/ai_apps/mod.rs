@@ -6,3 +6,5 @@ pub mod detect;
 pub mod materialize;
 pub mod fetch;
 pub mod icon;
+pub mod service;
+pub mod commands;

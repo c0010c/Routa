@@ -442,6 +442,81 @@ async relaunchAsAdmin(connectTun: boolean) : Promise<Result<null, string>> {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
 }
+},
+/**
+ * All AI apps; `refresh` first downloads the catalog and rescans (never fails offline).
+ * Takes the app handle (owned) rather than `State`s: an async command borrowing its
+ * inputs would have to return a `Result`.
+ */
+async aiAppsList(refresh: boolean) : Promise<AiAppView[]> {
+    return await TAURI_INVOKE("ai_apps_list", { refresh });
+},
+async aiAppSetEnabled(id: string, enabled: boolean, target: AiTarget | null, disableRules: ProcessRuleId[]) : Promise<Result<null, AiAppError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("ai_app_set_enabled", { id, enabled, target, disableRules }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async aiAppSetTarget(id: string, target: AiTarget) : Promise<Result<null, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("ai_app_set_target", { id, target }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async aiAppSave(id: string, name: string | null, processes: string[], onNodeFailure: NodeFailurePolicy, location: string | null) : Promise<Result<null, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("ai_app_save", { id, name, processes, onNodeFailure, location }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async aiAppReset(id: string) : Promise<Result<null, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("ai_app_reset", { id }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async aiAppAddCustom(path: string, name: string, processes: string[]) : Promise<Result<string, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("ai_app_add_custom", { path, name, processes }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async aiAppProbe(path: string) : Promise<Result<AiProbe, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("ai_app_probe", { path }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async aiAppRemove(id: string) : Promise<Result<null, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("ai_app_remove", { id }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Reveals the app's location (picked or detected), else its running exe.
+ */
+async aiAppOpenLocation(id: string) : Promise<Result<null, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("ai_app_open_location", { id }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
 }
 }
 
@@ -468,7 +543,65 @@ id: string; name: string; custom: boolean;
  * Install location; for catalog apps only set when the user picked it.
  */
 location: string | null; processes: string[]; processes_customized: boolean; on_node_failure: NodeFailurePolicy; failure_customized: boolean; target: AiTarget | null; enabled: boolean; port: number | null }
+export type AiAppError = 
+/**
+ * User rules own some of the app's processes; retry with them in `disable_rules`.
+ */
+{ Conflict: { rules: AiConflict[] } } | 
+/**
+ * Enabling needs a node: none chosen before and none given.
+ */
+"NeedsTarget" | 
+/**
+ * The process routing component is not installed.
+ */
+"ComponentMissing" | { Invalid: { message: string } }
+/**
+ * One card on the AI apps page.
+ */
+export type AiAppView = { id: string; name: string; description: string; 
+/**
+ * `data:image/png;base64,...`
+ */
+icon: string | null; processes: string[]; 
+/**
+ * The catalog's processes (empty for custom apps).
+ */
+default_processes: string[]; processes_customized: boolean; on_node_failure: NodeFailurePolicy; default_on_node_failure: NodeFailurePolicy; failure_customized: boolean; custom: boolean; installed: boolean; 
+/**
+ * The location the user picked, else the detected one.
+ */
+location: string | null; 
+/**
+ * `location` was picked by the user (always the case for custom apps with a path).
+ */
+location_manual: boolean; running: boolean; enabled: boolean; target: AiTarget | null; 
+/**
+ * `target` is set and still resolves to a node, group or subscription.
+ */
+target_valid: boolean; launchable: boolean }
 export type AiApps = { apps: AiAppConfig[] }
+export type AiConflict = { rule_id: ProcessRuleId; rule_name: string; 
+/**
+ * The rule's processes the app also proxies (as written in the rule).
+ */
+processes: string[]; 
+/**
+ * The rule's other processes.
+ */
+others: string[] }
+/**
+ * What a picked exe suggests for a new custom app.
+ */
+export type AiProbe = { 
+/**
+ * File name without extension.
+ */
+name: string; icon: string | null; 
+/**
+ * `[file name]`
+ */
+processes: string[] }
 /**
  * The node (or node group) an AI app's traffic goes through.
  */
