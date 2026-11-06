@@ -67,7 +67,7 @@ export function AddAiAppDialog({ onClose }: { onClose: () => void }) {
   const addCustom = useAiAddCustom();
   const save = useAiSave();
   const feedback = useApplyResult();
-  const [tab, setTab] = useState<Tab>("custom");
+  const [chosenTab, setTab] = useState<Tab>("custom");
   // 添加其他程序
   const [picked, setPicked] = useState<Picked | null>(null);
   const [name, setName] = useState("");
@@ -80,6 +80,8 @@ export function AddAiAppDialog({ onClose }: { onClose: () => void }) {
   const all = apps.data ?? [];
   const offered = candidates(running.data ?? [], all.filter((a) => a.installed));
   const undetected = all.filter((a) => !a.custom && !a.installed);
+  // Every built-in app detected: the built-in tab would be empty, so it isn't offered.
+  const tab: Tab = undetected.length ? chosenTab : "custom";
   const builtin = undetected.find((a) => a.id === builtinId) ?? null;
   const busy = addCustom.isPending || save.isPending;
 
@@ -147,11 +149,9 @@ export function AddAiAppDialog({ onClose }: { onClose: () => void }) {
   if (tab === "builtin")
     body = (
       <>
-        {undetected.length > 0 && (
-          <Typography variant="caption" color="text.secondary" component="div" sx={{ mb: 1 }}>
-            以下内置应用没有被自动检测到。选择一个并指定它的位置：
-          </Typography>
-        )}
+        <Typography variant="caption" color="text.secondary" component="div" sx={{ mb: 1 }}>
+          以下内置应用没有被自动检测到。选择一个并指定它的位置：
+        </Typography>
         <Stack spacing={1}>
           {undetected.map((a) => (
             <Pick
@@ -167,28 +167,26 @@ export function AddAiAppDialog({ onClose }: { onClose: () => void }) {
             />
           ))}
         </Stack>
-        {undetected.length > 0 && (
-          <TextField
-            label="程序位置"
-            size="small"
-            fullWidth
-            sx={{ mt: 2 }}
-            value={builtinPath}
-            placeholder="exe 或安装目录"
-            disabled={!builtin}
-            onChange={(e) => setBuiltinPath(e.target.value)}
-            helperText="代理规则使用内置清单的默认值，之后可以修改。"
-            slotProps={{
-              input: {
-                endAdornment: (
-                  <Button size="small" sx={{ flexShrink: 0 }} disabled={!builtin} onClick={() => void browseBuiltin()}>
-                    浏览…
-                  </Button>
-                ),
-              },
-            }}
-          />
-        )}
+        <TextField
+          label="程序位置"
+          size="small"
+          fullWidth
+          sx={{ mt: 2 }}
+          value={builtinPath}
+          placeholder="exe 或安装目录"
+          disabled={!builtin}
+          onChange={(e) => setBuiltinPath(e.target.value)}
+          helperText="代理规则使用内置清单的默认值，之后可以修改。"
+          slotProps={{
+            input: {
+              endAdornment: (
+                <Button size="small" sx={{ flexShrink: 0 }} disabled={!builtin} onClick={() => void browseBuiltin()}>
+                  浏览…
+                </Button>
+              ),
+            },
+          }}
+        />
       </>
     );
   else if (!picked)
@@ -272,12 +270,14 @@ export function AddAiAppDialog({ onClose }: { onClose: () => void }) {
       sx={{ "& .MuiDialog-paper": { width: 600, maxWidth: "calc(100vw - 40px)", height: 560 } }}
     >
       <DialogTitle>添加应用</DialogTitle>
-      <Box sx={{ px: 3, pb: 1.5, flexShrink: 0 }}>
-        <ToggleButtonGroup exclusive size="small" value={tab} onChange={(_, v: Tab | null) => v && setTab(v)}>
-          <ToggleButton value="custom">添加其他程序</ToggleButton>
-          <ToggleButton value="builtin">指定内置应用位置</ToggleButton>
-        </ToggleButtonGroup>
-      </Box>
+      {undetected.length > 0 && (
+        <Box sx={{ px: 3, pb: 1.5, flexShrink: 0 }}>
+          <ToggleButtonGroup exclusive size="small" value={tab} onChange={(_, v: Tab | null) => v && setTab(v)}>
+            <ToggleButton value="custom">添加其他程序</ToggleButton>
+            <ToggleButton value="builtin">指定内置应用位置</ToggleButton>
+          </ToggleButtonGroup>
+        </Box>
+      )}
       <DialogContent sx={{ pt: 0, scrollbarGutter: "stable" }}>{body}</DialogContent>
       <DialogActions>
         <Button onClick={onClose}>取消</Button>

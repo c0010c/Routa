@@ -340,6 +340,14 @@ describe("AddAiAppDialog", () => {
     expect(await screen.findByText("已添加「Ollama」，打开开关即可代理")).toBeInTheDocument();
   });
 
+  it("offers no built-in tab when every built-in app is detected", async () => {
+    const dialog = await openAdd([app()]);
+    expect(await within(dialog).findByText("Kimi.exe")).toBeInTheDocument();
+    expect(within(dialog).queryByRole("button", { name: "指定内置应用位置" })).not.toBeInTheDocument();
+    expect(within(dialog).queryByRole("button", { name: "添加其他程序" })).not.toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: /选择程序（\.exe）/ })).toBeInTheDocument();
+  });
+
   it("sets the location of an undetected built-in app", async () => {
     vi.mocked(openFile).mockResolvedValue("D:\\Apps\\Kiro\\Kiro.exe");
     vi.mocked(commands.aiAppSave).mockResolvedValue({ status: "ok", data: null });

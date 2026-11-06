@@ -219,7 +219,14 @@ export function AiAppDialog({ app, onClose, onLaunch }: { app: AiAppView; onClos
                   severity="info"
                   icon={false}
                   action={
-                    <Button size="small" color="inherit" startIcon={<RestartAlt />} disabled={busy} onClick={() => void doReset()}>
+                    <Button
+                      size="small"
+                      color="inherit"
+                      startIcon={<RestartAlt />}
+                      disabled={busy}
+                      sx={{ whiteSpace: "nowrap", flexShrink: 0 }}
+                      onClick={() => void doReset()}
+                    >
                       恢复默认
                     </Button>
                   }
