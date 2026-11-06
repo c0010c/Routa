@@ -191,6 +191,7 @@ fn specta_builder() -> Builder<tauri::Wry> {
             ai_apps::commands::ai_app_probe,
             ai_apps::commands::ai_app_remove,
             ai_apps::commands::ai_app_open_location,
+            ai_apps::commands::ai_app_launch,
         ])
         // Payload of the "procroute-flows" event (not returned by any command).
         .typ::<routa_procsvc_proto::Flow>()

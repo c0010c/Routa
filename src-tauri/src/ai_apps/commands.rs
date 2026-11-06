@@ -8,7 +8,7 @@ use serde::Serialize;
 use tauri::State;
 
 use super::icon::{exe_icon_png, icon_data_url};
-use super::materialize::{is_ai_managed, materialize, owner_rules, pick_port, AI_NAME_PREFIX};
+use super::materialize::{is_ai_managed, managed_ids, materialize, owner_rules, pick_port, AI_NAME_PREFIX};
 use super::service::{AiAppView, AiAppsService};
 use crate::model::normalize::{normalize, normalize_exe_path};
 use crate::model::validate::{check_name, process_file_name, process_rule_label, validate_forbidden_exes};
@@ -502,6 +502,68 @@ pub async fn ai_app_open_location(rt: Rt<'_>, svc: Svc<'_>, id: String) -> Resul
     .map_err(|e| e.to_string())?
 }
 
+/// How an app was brought up by `ai_app_launch`.
+#[derive(Serialize, Clone, Copy, Debug, PartialEq, specta::Type)]
+pub enum LaunchOutcome {
+    Launched,
+    Focused,
+}
+
+const CONFIRM_POLLS: u32 = 50;
+const CONFIRM_INTERVAL: std::time::Duration = std::time::Duration::from_millis(100);
+
+/// Polls `proxied` every 100 ms, at most 50 times (5 s), until it holds.
+pub(crate) async fn wait_until_proxied(proxied: impl Fn() -> bool) -> Result<(), String> {
+    for _ in 0..CONFIRM_POLLS {
+        if proxied() {
+            return Ok(());
+        }
+        tokio::time::sleep(CONFIRM_INTERVAL).await;
+    }
+    Err("代理未确认生效，已取消启动".to_string())
+}
+
+/// The app must be switched on, and the service must confirm that its rule proxies it.
+pub(crate) async fn ensure_proxied(rt: &Runtime, id: &str, proxied: impl Fn() -> bool) -> Result<(), String> {
+    if !rt.model().ai_apps.apps.iter().any(|a| a.id == id && a.enabled) {
+        return Err("请先开启代理".to_string());
+    }
+    wait_until_proxied(proxied).await
+}
+
+/// Whether the service confirmed the current rules and reports `ai-app:<id>` as proxied.
+fn rule_proxied(rt: &Runtime, id: &str) -> bool {
+    crate::procroute::client::current_rules_confirmed(rt)
+        && crate::procroute::client::status().actions.get(&managed_ids(id).2).is_some_and(|a| a.action == "Proxy")
+}
+
+/// Starts the app, or focuses it when it already runs (never a second instance, even if
+/// it has no window to focus).
+fn open_app(svc: &AiAppsService, model: &Model, id: &str) -> Result<LaunchOutcome, String> {
+    let running = crate::procroute::processes::running_processes();
+    let view = svc.views_with(model, &running).into_iter().find(|v| v.id == id).ok_or_else(|| "未找到该应用".to_string())?;
+    let matching = running.iter().find(|r| view.processes.iter().any(|p| p.eq_ignore_ascii_case(&r.name)));
+    if let Some(r) = matching {
+        super::launch::focus(r.pid);
+        return Ok(LaunchOutcome::Focused);
+    }
+    let cfg = model.ai_apps.apps.iter().find(|a| a.id == id);
+    let detected = super::detect::Detected { location: view.location.clone(), running_exe: None };
+    let target = super::launch::launch_target(svc.entry(id).as_ref(), cfg, &detected).ok_or_else(|| "未找到应用位置".to_string())?;
+    super::launch::start(&target)?;
+    Ok(LaunchOutcome::Launched)
+}
+
+/// Launches an app only after its proxy is confirmed.
+#[tauri::command]
+#[specta::specta]
+pub async fn ai_app_launch(rt: Rt<'_>, svc: Svc<'_>, id: String) -> Result<LaunchOutcome, String> {
+    ensure_proxied(&rt, &id, || rule_proxied(&rt, &id)).await?;
+    let svc = Arc::clone(&svc);
+    let model = rt.model();
+    tauri::async_runtime::spawn_blocking(move || open_app(&svc, &model, &id)).await.map_err(|e| e.to_string())?
+}
+
 #[cfg(test)]
 mod tests {
     use std::io;
@@ -880,5 +942,34 @@ mod tests {
             "b.exe 已在其他规则中"
         );
         assert!(validation_message(&ValidationError::DanglingRef { what: "x".into() }).starts_with("保存失败："));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn launch_refuses_when_not_proxied() {
+        let td = tempfile::tempdir().unwrap();
+        let (rt, svc) = setup(&td).await;
+        // Not switched on.
+        assert_eq!(ensure_proxied(&rt, "cursor", || true).await.unwrap_err(), "请先开启代理");
+        set_enabled(&rt, &svc, "cursor", true, Some(hk()), vec![], &RUNNING).await.unwrap();
+        // Switched on, but the service never reports the rule as proxying.
+        let polls = std::cell::Cell::new(0);
+        let started = tokio::time::Instant::now();
+        let err = ensure_proxied(&rt, "cursor", || {
+            polls.set(polls.get() + 1);
+            false
+        })
+        .await
+        .unwrap_err();
+        assert_eq!(err, "代理未确认生效，已取消启动");
+        assert_eq!(polls.get(), 50);
+        assert!(started.elapsed() <= std::time::Duration::from_secs(6));
+        // Confirmed on the third poll.
+        let n = std::cell::Cell::new(0);
+        ensure_proxied(&rt, "cursor", || {
+            n.set(n.get() + 1);
+            n.get() == 3
+        })
+        .await
+        .unwrap();
     }
 }

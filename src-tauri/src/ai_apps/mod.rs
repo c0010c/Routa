@@ -8,3 +8,4 @@ pub mod fetch;
 pub mod icon;
 pub mod service;
 pub mod commands;
+pub mod launch;

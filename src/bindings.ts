@@ -517,6 +517,17 @@ async aiAppOpenLocation(id: string) : Promise<Result<null, string>> {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
 }
+},
+/**
+ * Launches an app only after its proxy is confirmed.
+ */
+async aiAppLaunch(id: string) : Promise<Result<LaunchOutcome, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("ai_app_launch", { id }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
 }
 }
 
@@ -726,6 +737,10 @@ export type InterfaceGuid = string
 export type InterfaceMode = "Simple" | "Full"
 export type InterruptionView = { at_unix: number; reason: string }
 export type JsonValue = null | boolean | number | string | JsonValue[] | Partial<{ [key in string]: JsonValue }>
+/**
+ * How an app was brought up by `ai_app_launch`.
+ */
+export type LaunchOutcome = "Launched" | "Focused"
 export type Listener = { id: ListenerId; name: string; listener_type: ListenerType; listen: string; port: number; auth: Auth | null; exit: ExitId | null; user_enabled: boolean; routing?: ListenerRouting | null }
 export type ListenerId = string
 /**
