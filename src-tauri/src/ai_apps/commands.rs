@@ -1178,12 +1178,17 @@ mod tests {
         assert_ne!(port, kept);
         assert_eq!(ai_objects(&m, "cursor").0.unwrap().port, port);
 
-        // Another program binds the port while the app is off: re-picked as well.
+        // Another program holds the kept port while the app is off: re-picked as well.
+        // An OS-assigned port (outside the AI range) so parallel tests never see it busy.
         set_enabled(&rt, &svc, "cursor", false, None, vec![], &RUNNING).await.unwrap();
-        let busy = std::net::TcpListener::bind(("127.0.0.1", port)).unwrap();
+        let busy = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let held = busy.local_addr().unwrap().port();
+        rt.mutate(|m| m.ai_apps.apps.iter_mut().filter(|a| a.id == "cursor").for_each(|a| a.port = Some(held)))
+            .await
+            .unwrap();
         set_enabled(&rt, &svc, "cursor", true, None, vec![], &RUNNING).await.unwrap();
         let again = cfg(&rt.model(), "cursor").port.unwrap();
-        assert!(again != port && again != kept, "{again}");
+        assert!(again != held && again != kept, "{again}");
         drop(busy);
     }
 

@@ -47,9 +47,10 @@ pub fn launch_target_with(
                 return Some(t);
             }
         }
-        // The AUMID only when detection found that very package (not a classic install).
+        // The AUMID only when that very package is installed (not just a classic install),
+        // whichever detect entry matched first.
         Some(LaunchSpec::Aumid { aumid }) => {
-            if valid_aumid(aumid) && detected.location.as_deref().is_some_and(|l| is_package_dir(l, aumid)) {
+            if valid_aumid(aumid) && package_installed(aumid, env) {
                 return Some(LaunchTarget::Aumid(aumid.clone()));
             }
         }
@@ -72,17 +73,11 @@ fn valid_aumid(aumid: &str) -> bool {
         && publisher.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
 }
 
-/// Whether `location` is a `...\Packages\<package family>*` directory of `aumid`'s package
-/// (the family is the part before `!`; compared case-insensitively).
-fn is_package_dir(location: &str, aumid: &str) -> bool {
+/// Whether `%LOCALAPPDATA%\Packages\<package family>*` exists (the family is the AUMID's part
+/// before `!`; matched as a case-insensitive prefix). `aumid` must be `valid_aumid`.
+fn package_installed(aumid: &str, env: &dyn Fn(&str) -> Option<PathBuf>) -> bool {
     let Some((family, _)) = aumid.split_once('!') else { return false };
-    let p = Path::new(location);
-    let in_packages = p
-        .parent()
-        .and_then(|d| d.file_name())
-        .is_some_and(|d| d.to_string_lossy().eq_ignore_ascii_case("Packages"));
-    let name = p.file_name().map(|f| f.to_string_lossy().to_lowercase()).unwrap_or_default();
-    in_packages && name.starts_with(&family.to_lowercase())
+    expand(&format!(r"%LOCALAPPDATA%\Packages\{family}*"), env).is_some_and(|p| p.is_dir())
 }
 
 /// Starts the app without waiting for it.
@@ -225,38 +220,43 @@ mod tests {
     }
 
     #[test]
-    fn aumid_needs_its_package_detected() {
+    fn aumid_needs_its_own_package() {
         let td = tempfile::tempdir().unwrap();
-        let root = td.path();
-        let env = |_: &str| None;
-        let pkg = root.join("Packages").join("Vendor.App_abc123");
-        std::fs::create_dir_all(&pkg).unwrap();
-        let classic_dir = root.join("Programs").join("App");
-        let classic = touch(&classic_dir.join("x.exe"));
-        let aumid = entry(Some(LaunchSpec::Aumid { aumid: "Vendor.App_abc123!App".into() }));
-        let at = |l: &Path| Detected { location: Some(l.to_string_lossy().into_owned()), running_exe: None };
+        let local = td.path().join("local");
+        let env = |v: &str| (v == "LOCALAPPDATA").then(|| local.clone());
+        let packages = local.join("Packages");
         let pick = |e: &CatalogEntry, d: &Detected| launch_target_with(Some(e), None, d, &env);
-        let want = Some(LaunchTarget::Aumid("Vendor.App_abc123!App".into()));
+        let at = |l: &Path| Detected { location: Some(l.to_string_lossy().into_owned()), running_exe: None };
+        let with = |aumid: &str, processes: &[&str]| CatalogEntry {
+            processes: processes.iter().map(|p| p.to_string()).collect(),
+            ..entry(Some(LaunchSpec::Aumid { aumid: aumid.into() }))
+        };
 
-        // The package itself was detected: the AUMID.
-        assert_eq!(pick(&aumid, &at(&pkg)), want);
-        // Compared case-insensitively.
-        let other_case = root.join("x").join("PACKAGES").join("vendor.app_ABC123");
-        std::fs::create_dir_all(&other_case).unwrap();
-        assert_eq!(pick(&aumid, &at(&other_case)), want);
-        // A classic install was detected: its exe, not the AUMID.
-        assert_eq!(pick(&aumid, &at(&classic_dir)), Some(LaunchTarget::Exe(classic.clone())));
-        // Another package of the same vendor: not this AUMID, and it has no exe.
-        let sibling = root.join("Packages").join("Vendor.Other_abc123");
-        std::fs::create_dir_all(&sibling).unwrap();
-        assert_eq!(pick(&aumid, &at(&sibling)), None);
+        // Both ChatGPT-Desktop and Codex packages: detection matches ChatGPT-Desktop first,
+        // the Codex AUMID is still used because its own package exists (case-insensitively).
+        let chatgpt = packages.join("OpenAI.ChatGPT-Desktop_2p2nqsd0c76g0");
+        std::fs::create_dir_all(&chatgpt).unwrap();
+        std::fs::create_dir_all(packages.join("openai.codex_2P2NQSD0C76G0")).unwrap();
+        let openai = with("OpenAI.Codex_2p2nqsd0c76g0!App", &["ChatGPT.exe", "codex.exe"]);
+        assert_eq!(pick(&openai, &at(&chatgpt)), Some(LaunchTarget::Aumid("OpenAI.Codex_2p2nqsd0c76g0!App".into())));
+
+        // Only a classic Claude install (no package dir): its exe, not the AUMID.
+        let classic_dir = local.join("AnthropicClaude");
+        let classic = touch(&classic_dir.join("claude.exe"));
+        let claude = with("Claude_pzs8sxrjxfjjc!Claude", &["claude.exe"]);
+        assert_eq!(pick(&claude, &at(&classic_dir)), Some(LaunchTarget::Exe(classic.clone())));
         // Only running: the running exe.
         let running = Detected { location: None, running_exe: Some(classic.to_string_lossy().into_owned()) };
-        assert_eq!(pick(&aumid, &running), Some(LaunchTarget::Exe(classic)));
-        assert_eq!(pick(&aumid, &Detected::default()), None);
-        // A malformed AUMID is never used.
-        let bad = entry(Some(LaunchSpec::Aumid { aumid: "Vendor.App_abc123!App & calc".into() }));
-        assert_eq!(pick(&bad, &at(&pkg)), None);
+        assert_eq!(pick(&claude, &running), Some(LaunchTarget::Exe(classic)));
+        assert_eq!(pick(&claude, &Detected::default()), None);
+
+        // Package dir present but a malformed AUMID: never used.
+        std::fs::create_dir_all(packages.join("Vendor.App_abc123")).unwrap();
+        let bad = with("Vendor.App_abc123!App & calc", &["x.exe"]);
+        assert_eq!(pick(&bad, &Detected::default()), None);
+        assert!(package_installed("Vendor.App_abc123!App", &env));
+        // A sibling package of the same vendor does not count.
+        assert!(!package_installed("Vendor.Other_abc123!App", &env));
     }
 
     #[test]
