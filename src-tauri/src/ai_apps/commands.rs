@@ -12,6 +12,7 @@ use super::materialize::{is_ai_managed, managed_ids, materialize, owner_rules, p
 use super::service::{AiAppView, AiAppsService};
 use crate::model::normalize::{normalize, normalize_exe_path};
 use crate::model::validate::{check_name, process_file_name, process_rule_label, validate_forbidden_exes};
+use crate::core::apply::ApplyOutcome;
 use crate::model::*;
 use crate::procroute::client::ComponentState;
 use crate::runtime::Runtime;
@@ -70,9 +71,25 @@ fn messages(errors: &[ValidationError]) -> String {
     out.join("；")
 }
 
+/// The error a failed apply turns into, worded like the frontend's `applyOutcomeMessages`.
+/// A reload that merely lost some listeners, or a core that is not running, is not a failure.
+pub(crate) fn outcome_error(o: &ApplyOutcome) -> Option<String> {
+    match o {
+        ApplyOutcome::Reloaded { .. } | ApplyOutcome::NotRunning { .. } => None,
+        ApplyOutcome::FailedKeptPrevious { .. } => Some("已保存，但未生效，目前仍使用原配置".to_string()),
+        ApplyOutcome::FailedClosed { .. } => {
+            Some("已保存，但未生效，代理端口已关闭，请检查配置后手动重试".to_string())
+        }
+        ApplyOutcome::FailedCoreStopped { .. } => {
+            Some("已保存，但未生效，内核已停止，请检查配置后手动重试".to_string())
+        }
+    }
+}
+
 /// Applies `f` unless it leaves the canonical model (materialized + normalized) unchanged:
 /// a no-op must not save or reload the core (a reload would cut connections).
-pub(crate) async fn update(rt: &Runtime, f: impl Fn(&mut Model)) -> Result<(), Vec<ValidationError>> {
+/// Fails with a message on validation errors and on outcomes that did not take effect.
+pub(crate) async fn update(rt: &Runtime, f: impl Fn(&mut Model)) -> Result<(), String> {
     let current = rt.model();
     let mut candidate = current.clone();
     f(&mut candidate);
@@ -81,12 +98,17 @@ pub(crate) async fn update(rt: &Runtime, f: impl Fn(&mut Model)) -> Result<(), V
     if candidate == current {
         return Ok(());
     }
-    rt.mutate(|m| {
-        f(m);
-        materialize(m)
-    })
-    .await
-    .map(|_| ())
+    let outcome = rt
+        .mutate(|m| {
+            f(m);
+            materialize(m)
+        })
+        .await
+        .map_err(|e| messages(&e))?;
+    match outcome_error(&outcome) {
+        Some(message) => Err(message),
+        None => Ok(()),
+    }
 }
 
 /// The stored settings of `id`, or fresh ones from its catalog entry.
@@ -213,7 +235,7 @@ pub async fn set_enabled(
             }
         })
         .await
-        .map_err(|e| invalid(messages(&e)));
+        .map_err(invalid);
     }
     let model = rt.model();
     let mut cfg = config_or_default(&model, svc, id).map_err(invalid)?;
@@ -254,14 +276,19 @@ pub async fn set_enabled(
         m.process_routing.enabled = true;
     })
     .await
-    .map_err(|e| invalid(messages(&e)))
+    .map_err(invalid)
 }
 
 pub async fn set_target(rt: &Runtime, svc: &AiAppsService, id: &str, target: AiTarget) -> Result<(), String> {
     let cfg = config_or_default(&rt.model(), svc, id)?;
     update(rt, |m| edit_or_insert(m, &cfg, |a| a.target = Some(target.clone())))
         .await
-        .map_err(|e| messages(&e))
+}
+
+/// Same processes, ignoring order and case.
+fn same_processes(a: &[String], b: &[String]) -> bool {
+    let set = |l: &[String]| l.iter().map(|p| p.to_lowercase()).collect::<std::collections::BTreeSet<_>>();
+    set(a) == set(b)
 }
 
 /// Saves the editable settings. `name` applies to custom apps only; `location`: `None`
@@ -284,7 +311,7 @@ pub async fn save(
             cfg.name = check_app_name(&model, svc, id, &n)?;
         }
     } else if let Some(e) = svc.entry(id) {
-        cfg.processes_customized = processes != e.processes;
+        cfg.processes_customized = !same_processes(&processes, &e.processes);
         cfg.failure_customized = on_node_failure != e.on_node_failure;
     }
     cfg.processes = processes;
@@ -304,7 +331,6 @@ pub async fn save(
         })
     })
     .await
-    .map_err(|e| messages(&e))
 }
 
 /// Processes and node-failure policy back to the catalog's.
@@ -319,7 +345,6 @@ pub async fn reset(rt: &Runtime, svc: &AiAppsService, id: &str) -> Result<(), St
         }
     })
     .await
-    .map_err(|e| messages(&e))
 }
 
 /// Adds a custom app (not enabled) and returns its id. `path` may be empty (process names only).
@@ -344,7 +369,7 @@ pub async fn add_custom(
         processes,
         ..AiAppConfig::default()
     };
-    update(rt, |m| m.ai_apps.apps.push(cfg.clone())).await.map_err(|e| messages(&e))?;
+    update(rt, |m| m.ai_apps.apps.push(cfg.clone())).await?;
     Ok(id)
 }
 
@@ -359,7 +384,6 @@ pub async fn remove(rt: &Runtime, id: &str) -> Result<(), String> {
         }
     })
     .await
-    .map_err(|e| messages(&e))
 }
 
 pub fn probe(path: &str) -> Result<AiProbe, String> {
@@ -849,6 +873,93 @@ mod tests {
         assert_eq!(c.processes, ["Cursor.exe", "cursor-agent.exe"]);
         assert_eq!(c.on_node_failure, NodeFailurePolicy::Block);
         assert_eq!(svc.catalog().apps.iter().find(|a| a.id == "cursor").unwrap().description, "changed");
+
+        // Refreshing with an unchanged catalog is a no-op: no save, no reload.
+        let commits = rt.commit_count();
+        svc.apply_catalog(&rt, svc.catalog()).await;
+        assert_eq!(rt.commit_count(), commits, "an unchanged catalog must not commit");
+    }
+
+    #[tokio::test]
+    async fn catalog_sync_skips_forbidden_processes_and_keeps_going_per_app() {
+        let td = tempfile::tempdir().unwrap();
+        let (rt, svc) = setup(&td).await;
+        for id in ["cursor", "lm-studio"] {
+            set_enabled(&rt, &svc, id, true, Some(hk()), vec![], &RUNNING).await.unwrap();
+        }
+        let own = std::env::current_exe().unwrap().file_name().unwrap().to_string_lossy().into_owned();
+        // A user rule (disabled for now) will own `newproc.exe`.
+        let uid = user_rule(&rt, "u", &["newproc.exe"]).await;
+        rt.mutate_process_routing(|p| p.rules.iter_mut().filter(|r| r.id == uid).for_each(|r| r.user_enabled = false)).await.unwrap();
+        let mut next = svc.catalog();
+        next.apps.iter_mut().find(|a| a.id == "lm-studio").unwrap().processes = vec!["LM Studio.exe".into(), own.clone()];
+        svc.apply_catalog(&rt, next).await;
+        // The forbidden exe is skipped, the rest follows the catalog.
+        assert_eq!(cfg(&rt.model(), "lm-studio").processes, ["LM Studio.exe"]);
+
+        // Enable the user rule: cursor's new process clashes with it, lm-studio must still follow.
+        rt.mutate_process_routing(|p| p.rules.iter_mut().filter(|r| r.id == uid).for_each(|r| r.user_enabled = true)).await.unwrap();
+        let before_cursor = cfg(&rt.model(), "cursor").processes.clone();
+        let mut next = svc.catalog();
+        next.apps.iter_mut().find(|a| a.id == "cursor").unwrap().processes = vec!["Cursor.exe".into(), "newproc.exe".into()];
+        next.apps.iter_mut().find(|a| a.id == "lm-studio").unwrap().processes = vec!["LM Studio.exe".into(), "lms.exe".into()];
+        svc.apply_catalog(&rt, next).await;
+        assert_eq!(cfg(&rt.model(), "cursor").processes, before_cursor);
+        assert_eq!(cfg(&rt.model(), "lm-studio").processes, ["LM Studio.exe", "lms.exe"]);
+    }
+
+    #[test]
+    fn failed_outcomes_become_errors() {
+        let kept = ApplyOutcome::FailedKeptPrevious { error: "x".into() };
+        assert_eq!(outcome_error(&kept).unwrap(), "已保存，但未生效，目前仍使用原配置");
+        assert!(outcome_error(&ApplyOutcome::FailedClosed { error: "x".into(), uncut: 0 }).unwrap().contains("代理端口已关闭"));
+        assert!(outcome_error(&ApplyOutcome::FailedCoreStopped { error: "x".into() }).unwrap().contains("内核已停止"));
+        let reloaded = ApplyOutcome::Reloaded {
+            cut: 0,
+            uncut: 0,
+            failed_listeners: vec![crate::core::apply::FailedListener { id: ListenerId("l".into()), name: "a".into(), port: 1 }],
+        };
+        assert_eq!(outcome_error(&reloaded), None);
+        assert_eq!(outcome_error(&ApplyOutcome::NotRunning { error: "x".into() }), None);
+    }
+
+    #[tokio::test]
+    async fn processes_customized_ignores_order_and_case() {
+        let td = tempfile::tempdir().unwrap();
+        let (rt, svc) = setup(&td).await;
+        let mut shuffled: Vec<String> = svc.entry("lm-studio").unwrap().processes.iter().rev().map(|p| p.to_uppercase()).collect();
+        shuffled.dedup();
+        save(&rt, &svc, "lm-studio", None, shuffled, NodeFailurePolicy::Block, None).await.unwrap();
+        assert!(!cfg(&rt.model(), "lm-studio").processes_customized);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn launch_refuses_when_not_proxied() {
+        let td = tempfile::tempdir().unwrap();
+        let (rt, svc) = setup(&td).await;
+        // Not switched on.
+        assert_eq!(ensure_proxied(&rt, "cursor", || true).await.unwrap_err(), "请先开启代理");
+        set_enabled(&rt, &svc, "cursor", true, Some(hk()), vec![], &RUNNING).await.unwrap();
+        // Switched on, but the service never reports the rule as proxying.
+        let polls = std::cell::Cell::new(0);
+        let started = tokio::time::Instant::now();
+        let err = ensure_proxied(&rt, "cursor", || {
+            polls.set(polls.get() + 1);
+            false
+        })
+        .await
+        .unwrap_err();
+        assert_eq!(err, "代理未确认生效，已取消启动");
+        assert_eq!(polls.get(), 50);
+        assert!(started.elapsed() <= std::time::Duration::from_secs(6));
+        // Confirmed on the third poll.
+        let n = std::cell::Cell::new(0);
+        ensure_proxied(&rt, "cursor", || {
+            n.set(n.get() + 1);
+            n.get() == 3
+        })
+        .await
+        .unwrap();
     }
 
     #[tokio::test]
@@ -942,34 +1053,5 @@ mod tests {
             "b.exe 已在其他规则中"
         );
         assert!(validation_message(&ValidationError::DanglingRef { what: "x".into() }).starts_with("保存失败："));
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn launch_refuses_when_not_proxied() {
-        let td = tempfile::tempdir().unwrap();
-        let (rt, svc) = setup(&td).await;
-        // Not switched on.
-        assert_eq!(ensure_proxied(&rt, "cursor", || true).await.unwrap_err(), "请先开启代理");
-        set_enabled(&rt, &svc, "cursor", true, Some(hk()), vec![], &RUNNING).await.unwrap();
-        // Switched on, but the service never reports the rule as proxying.
-        let polls = std::cell::Cell::new(0);
-        let started = tokio::time::Instant::now();
-        let err = ensure_proxied(&rt, "cursor", || {
-            polls.set(polls.get() + 1);
-            false
-        })
-        .await
-        .unwrap_err();
-        assert_eq!(err, "代理未确认生效，已取消启动");
-        assert_eq!(polls.get(), 50);
-        assert!(started.elapsed() <= std::time::Duration::from_secs(6));
-        // Confirmed on the third poll.
-        let n = std::cell::Cell::new(0);
-        ensure_proxied(&rt, "cursor", || {
-            n.set(n.get() + 1);
-            n.get() == 3
-        })
-        .await
-        .unwrap();
     }
 }

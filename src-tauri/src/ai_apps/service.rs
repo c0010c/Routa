@@ -13,6 +13,7 @@ use super::detect::{detect, system_env};
 use super::fetch::CatalogStore;
 use super::icon::{exe_icon_png, icon_data_url};
 use super::materialize::{is_ai_managed, target_valid};
+use crate::model::validate::validate_forbidden_exes;
 use crate::model::*;
 use crate::procroute::processes::{running_processes, RunningProcess};
 use crate::runtime::Runtime;
@@ -102,16 +103,39 @@ pub fn proxy_port(m: &Model, effective: &[ListenerId]) -> Option<u16> {
     })
 }
 
-/// Catalog apps the user has not customized follow the catalog's processes / node-failure policy.
-pub fn sync_with_catalog(m: &mut Model, catalog: &Catalog) {
-    for app in m.ai_apps.apps.iter_mut().filter(|a| !a.custom) {
-        let Some(e) = catalog.apps.iter().find(|e| e.id == app.id) else { continue };
-        if !app.processes_customized {
-            app.processes = e.processes.clone();
+/// Catalog app `id` follows the catalog's processes / node-failure policy unless the user
+/// customized them. Catalog processes that may never be proxied (`forbidden`) are skipped.
+pub fn sync_app(m: &mut Model, catalog: &Catalog, id: &str, forbidden: &[PathBuf]) {
+    let Some(e) = catalog.apps.iter().find(|e| e.id == id) else { return };
+    let Some(app) = m.ai_apps.apps.iter_mut().find(|a| a.id == id && !a.custom) else { return };
+    if !app.processes_customized {
+        let allowed: Vec<String> = e
+            .processes
+            .iter()
+            .filter(|p| {
+                let pr = ProcessRouting {
+                    rules: vec![ProcessRule { processes: vec![(*p).clone()], ..ProcessRule::default() }],
+                    ..ProcessRouting::default()
+                };
+                validate_forbidden_exes(&pr, forbidden).is_ok()
+            })
+            .cloned()
+            .collect();
+        // Nothing usable left: keep what the app has.
+        if !allowed.is_empty() {
+            app.processes = allowed;
         }
-        if !app.failure_customized {
-            app.on_node_failure = e.on_node_failure;
-        }
+    }
+    if !app.failure_customized {
+        app.on_node_failure = e.on_node_failure;
+    }
+}
+
+/// `sync_app` for every catalog app in the model.
+pub fn sync_with_catalog(m: &mut Model, catalog: &Catalog, forbidden: &[PathBuf]) {
+    let ids: Vec<String> = m.ai_apps.apps.iter().filter(|a| !a.custom).map(|a| a.id.clone()).collect();
+    for id in ids {
+        sync_app(m, catalog, &id, forbidden);
     }
 }
 
@@ -169,8 +193,21 @@ impl AiAppsService {
         *self.located.lock().unwrap() = scan(&catalog);
         self.remote_icons.lock().unwrap().clear();
         *self.catalog.lock().unwrap() = catalog.clone();
-        if let Err(e) = update(rt, |m| sync_with_catalog(m, &catalog)).await {
-            eprintln!("ai-apps: following the catalog failed: {e:?}");
+        let forbidden = rt.forbidden_exes();
+        if update(rt, |m| sync_with_catalog(m, &catalog, &forbidden)).await.is_ok() {
+            return;
+        }
+        // One app's new settings may fail validation (e.g. a process a user rule now owns):
+        // sync the others one by one and keep that app as it was.
+        let ids: Vec<String> = rt.model().ai_apps.apps.iter().filter(|a| !a.custom).map(|a| a.id.clone()).collect();
+        let mut failed: Vec<String> = Vec::new();
+        for id in ids {
+            if let Err(e) = update(rt, |m| sync_app(m, &catalog, &id, &forbidden)).await {
+                failed.push(format!("{id}: {e}"));
+            }
+        }
+        if !failed.is_empty() {
+            eprintln!("ai-apps: following the catalog failed for {}", failed.join("; "));
         }
     }
 
