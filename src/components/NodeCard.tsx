@@ -9,12 +9,14 @@ import type { RowAction } from "./RowActions";
 export function NodeCard({
   name, source, protocol, delay, status, actions, selected = false, current = false,
   onSelect, onSelectionKeyDown, selectionTabIndex, disabled = false, pending = false,
-  running = true, gridKey,
+  running = true, gridKey, showDelay = true,
 }: {
   name: string; source: string; protocol: string; delay?: DelayResult; status?: ReactNode;
   actions: RowAction[]; selected?: boolean; current?: boolean; onSelect?: () => void;
   onSelectionKeyDown?: KeyboardEventHandler<HTMLButtonElement>; selectionTabIndex?: number;
   disabled?: boolean; pending?: boolean; running?: boolean; testTarget?: string; testUrl?: string; gridKey?: string;
+  /** False for targets that have no delay of their own (node groups). */
+  showDelay?: boolean;
 }) {
   const menuId = useId();
   const [menu, setMenu] = useState<{ anchor?: HTMLElement; position?: { top: number; left: number } } | null>(null);
@@ -55,7 +57,7 @@ export function NodeCard({
             alignContent: "start", textAlign: "left", cursor: onSelect ? "pointer" : "default" }}>
           <Typography noWrap variant="body2" sx={{ minWidth: 0, fontSize: 14, fontWeight: 600, lineHeight: "20px", gridColumn: 1, gridRow: 1 }}>{name}</Typography>
           <Box sx={{ gridColumn: 2, gridRow: 1, height: 20, display: "flex", justifyContent: "flex-end", minWidth: 0 }}>
-            <DelayText result={delay} variant="card" emptyText="未测试" tooltip={false} pending={pending} running={running} />
+            {showDelay && <DelayText result={delay} variant="card" emptyText="未测试" tooltip={false} pending={pending} running={running} />}
           </Box>
           <Box sx={{ gridColumn: "1 / 3", gridRow: 2, display: "flex", gap: "7px", alignItems: "center", minWidth: 0, height: 18, pr: hasMark ? "84px" : actions.length ? "27px" : 0 }}>
             <Chip label={protocol} size="small" sx={{ height: 18, fontSize: 12, maxWidth: "60%", bgcolor: "action.hover", borderColor: "transparent", "& .MuiChip-label": { px: "5px" } }} />

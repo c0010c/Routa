@@ -19,6 +19,7 @@ import { Layout } from "./components/Layout";
 import { Listeners } from "./pages/Listeners";
 import { FullOverview } from "./pages/FullOverview";
 import { ProcessRoutingPage } from "./pages/ProcessRouting";
+import { AiAppsPage } from "./pages/AiApps";
 import { Settings } from "./pages/Settings";
 import { ResourceCenter } from "./pages/ResourceCenter";
 import { Welcome } from "./pages/Welcome";
@@ -95,6 +96,7 @@ function ApplicationShell() {
         <Route path="/" element={<FullOverview />} />
         <Route path="/listeners" element={<Listeners />} />
         <Route path="/process-routing" element={<ProcessRoutingPage />} />
+        <Route path="/ai-apps" element={<AiAppsPage />} />
         <Route path="/subscriptions" element={<ResourceCenter subscriptionsOnly />} />
         <Route path="/nodes" element={<ResourceCenter />} />
         <Route path="/settings" element={<Settings />} />

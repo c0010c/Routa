@@ -1,4 +1,5 @@
 import type { CoreState, Model, RuntimeStatus } from "../bindings";
+import { AI_PREFIX } from "./aiApps";
 import { applyOutcomeMessages, exitStatusLabel } from "./format";
 
 function coreText(c: CoreState): string {
@@ -14,7 +15,8 @@ export function collectProblems(model: Model, status: RuntimeStatus): string[] {
   const a = status.last_apply;
   if (a !== null && !("Reloaded" in a)) out.push(...applyOutcomeMessages(a));
   for (const [id, h] of Object.entries(status.health.exits)) {
-    if (!h || h.status === "Ok") continue;
+    // An AI app's dead node is shown on its own card.
+    if (!h || h.status === "Ok" || id.startsWith(AI_PREFIX)) continue;
     const name = model.exits.find((e) => e.id === id)?.name ?? id;
     out.push(`出口「${name}」${exitStatusLabel(h.status).text}`);
   }

@@ -148,15 +148,30 @@ function ComponentStatus({
   );
 }
 
+/** Page-specific wording for the not-installed and paused alerts (the AI apps page reuses these alerts). */
+export interface ComponentAlertCopy {
+  notInstalled: string;
+  install: string;
+  paused: string;
+}
+
+const PROCESS_ROUTING_COPY: ComponentAlertCopy = {
+  notInstalled: "进程分流需要先安装分流组件（需要管理员授权），装好后规则才会生效。",
+  install: "启用进程分流",
+  paused: "进程分流已暂停，下面的规则都不生效。",
+};
+
 /** 只在需要用户处理时出现的提示：安装/更新/修复组件、已暂停、中断、冲突、应用失败。 */
-function ComponentAlerts({
+export function ComponentAlerts({
   status,
   enabled,
   onExit,
+  copy = PROCESS_ROUTING_COPY,
 }: {
   status: ProcRouteStatus;
   enabled: boolean;
   onExit: ExitPolicy;
+  copy?: ComponentAlertCopy;
 }) {
   const install = useProcRouteInstall();
   const retry = useProcRouteRetry();
@@ -179,8 +194,8 @@ function ComponentAlerts({
   return (
     <>
       {c === "NotInstalled" && (
-        <Alert severity="info" action={installAction("启用进程分流")}>
-          进程分流需要先安装分流组件（需要管理员授权），装好后规则才会生效。
+        <Alert severity="info" action={installAction(copy.install)}>
+          {copy.notInstalled}
         </Alert>
       )}
       {c === "NeedsUpdate" && (
@@ -202,7 +217,7 @@ function ComponentAlerts({
             </Button>
           }
         >
-          进程分流已暂停，下面的规则都不生效。
+          {copy.paused}
         </Alert>
       )}
       {interruption &&

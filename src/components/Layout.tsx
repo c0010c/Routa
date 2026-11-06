@@ -1,4 +1,5 @@
 import AltRouteOutlined from "@mui/icons-material/AltRouteOutlined";
+import AutoAwesomeOutlined from "@mui/icons-material/AutoAwesomeOutlined";
 import SpaceDashboardOutlined from "@mui/icons-material/SpaceDashboardOutlined";
 import DnsOutlined from "@mui/icons-material/DnsOutlined";
 import SwapHorizOutlined from "@mui/icons-material/SwapHorizOutlined";
@@ -27,6 +28,7 @@ export const pages = [
   { path: "/", label: "概览", icon: <SpaceDashboardOutlined /> },
   { path: "/listeners", label: "代理", icon: <SwapHorizOutlined /> },
   { path: "/process-routing", label: "进程分流", icon: <AltRouteOutlined /> },
+  { path: "/ai-apps", label: "AI 应用", icon: <AutoAwesomeOutlined /> },
   { path: "/subscriptions", label: "订阅", icon: <LanguageOutlined /> },
   { path: "/nodes", label: "节点", icon: <DnsOutlined /> },
   { path: "/settings", label: "设置", icon: <SettingsOutlined /> },

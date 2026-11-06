@@ -2,8 +2,11 @@ import type { AiAppView, AiTarget, Model, NodeFailurePolicy } from "../bindings"
 import { formatRate } from "./format";
 import { nodeLabel, resolves } from "./refs";
 
-/** Id of the process rule the backend generates for an AI app. */
-export const aiRuleId = (id: string) => `ai-app:${id}`;
+/** Prefix of the hidden listener / exit / process rule ids the backend generates for AI apps. */
+export const AI_PREFIX = "ai-app:";
+
+/** Id of the process rule (and listener) the backend generates for an AI app. */
+export const aiRuleId = (id: string) => `${AI_PREFIX}${id}`;
 
 export type NodeLine =
   | { kind: "pending" }

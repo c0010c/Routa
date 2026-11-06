@@ -69,4 +69,14 @@ describe("collectProblems", () => {
     expect(of({ FailedCoreStopped: { error: "c" } })).toEqual(["已保存，但未生效，内核已停止，请检查配置后手动重试"]);
     expect(of({ NotRunning: { error: "d" } })).toEqual(["已保存，但内核未能启动，请检查设置后手动重试"]);
   });
+  it("leaves AI app exits to their cards but keeps failed listeners", () => {
+    const aiExit = { status: "NodeMissing" as const, effective_members: [], missing_members: [], interface: null };
+    expect(
+      collectProblems(model, {
+        ...healthy,
+        health: { exits: { "ai-app:cursor": aiExit }, listeners: {} },
+        failed_listeners: [{ id: "ai-app:cursor", name: "Cursor", port: 7999 }],
+      }),
+    ).toEqual(["监听器「Cursor」端口 7999 被占用"]);
+  });
 });

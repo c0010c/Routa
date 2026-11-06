@@ -12,10 +12,10 @@ export class AiAppErrorException extends Error {
 
 const APPS_KEY = ["aiApps"];
 
-function useInvalidate() {
+function useInvalidate(extra: string[][] = []) {
   const qc = useQueryClient();
   return () => {
-    for (const k of [APPS_KEY, ["model"], ["procroute"]]) void qc.invalidateQueries({ queryKey: k });
+    for (const k of [APPS_KEY, ["model"], ["procroute"], ...extra]) void qc.invalidateQueries({ queryKey: k });
   };
 }
 
@@ -38,7 +38,7 @@ export function useRescanAiApps() {
  * so the caller can handle Conflict / NeedsTarget / ComponentMissing / Invalid.
  */
 export function useAiSetEnabled() {
-  const invalidate = useInvalidate();
+  const invalidate = useInvalidate([["status"]]);
   const m = useMutation({
     mutationFn: async (a: Parameters<typeof commands.aiAppSetEnabled>) => {
       const r = await commands.aiAppSetEnabled(...a);
