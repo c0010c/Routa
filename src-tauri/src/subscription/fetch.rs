@@ -15,6 +15,8 @@ pub enum FetchError {
     Parse(ParseError),
     /// The fetched nodes were rejected by `mihomo -t`.
     CoreRejected(String),
+    /// The response body exceeded the caller's size limit.
+    TooLarge,
 }
 
 impl fmt::Display for FetchError {
@@ -25,6 +27,7 @@ impl fmt::Display for FetchError {
             FetchError::Parse(ParseError::Unrecognized) => {
                 write!(f, "无法识别订阅内容（可能是错误页或已过期）")
             }
+            FetchError::TooLarge => write!(f, "响应内容过大"),
             FetchError::CoreRejected(msg) => write!(f, "订阅节点未通过 mihomo 校验：{msg}"),
         }
     }
@@ -51,8 +54,18 @@ fn build_client(via_proxy: Option<u16>) -> Result<reqwest::Client, FetchError> {
 
 /// GET the raw subscription body, directly or through `127.0.0.1:<port>`.
 pub async fn fetch_body(url: &str, via_proxy: Option<u16>) -> Result<String, FetchError> {
+    let buf = fetch_bytes(url, via_proxy, MAX_BODY_BYTES).await.map_err(|e| match e {
+        FetchError::TooLarge => FetchError::Http("订阅内容过大（超过 10 MiB）".into()),
+        other => other,
+    })?;
+    Ok(String::from_utf8_lossy(&buf).into_owned())
+}
+
+/// GET raw bytes, directly or through `127.0.0.1:<port>`, failing with
+/// `FetchError::TooLarge` once more than `max` bytes have arrived.
+pub async fn fetch_bytes(url: &str, via_proxy: Option<u16>, max: usize) -> Result<Vec<u8>, FetchError> {
     let client = build_client(via_proxy)?;
-    let resp = client
+    let mut resp = client
         .get(url)
         .send()
         .await
@@ -61,19 +74,18 @@ pub async fn fetch_body(url: &str, via_proxy: Option<u16>) -> Result<String, Fet
     if !status.is_success() {
         return Err(FetchError::Http(format!("HTTP {}", status.as_u16())));
     }
-    let mut resp = resp;
     let mut buf: Vec<u8> = Vec::new();
     while let Some(chunk) = resp
         .chunk()
         .await
         .map_err(|e| FetchError::Http(format!("读取响应失败: {}", e.without_url())))?
     {
-        if buf.len() + chunk.len() > MAX_BODY_BYTES {
-            return Err(FetchError::Http("订阅内容过大（超过 10 MiB）".into()));
+        if buf.len() + chunk.len() > max {
+            return Err(FetchError::TooLarge);
         }
         buf.extend_from_slice(&chunk);
     }
-    Ok(String::from_utf8_lossy(&buf).into_owned())
+    Ok(buf)
 }
 
 async fn fetch_nodes(url: &str, via_proxy: Option<u16>) -> Result<Parsed, FetchError> {

@@ -4,3 +4,5 @@
 pub mod catalog;
 pub mod detect;
 pub mod materialize;
+pub mod fetch;
+pub mod icon;
