@@ -1,4 +1,6 @@
-//! AI app catalog: the list of known AI desktop apps, and local installation detection.
+//! AI apps: the catalog of known AI desktop apps, local installation detection, and
+//! materializing per-app settings into hidden proxy objects.
 
 pub mod catalog;
 pub mod detect;
+pub mod materialize;

@@ -127,6 +127,9 @@ fn validation(e: Vec<ValidationError>) -> String {
             }
             ValidationError::CoreRejected { message } => format!("内核未接受配置：{message}"),
             ValidationError::DuplicateProcessRule { exe_path } => format!("{exe_path} 已有分流规则"),
+            ValidationError::ProcessUsedByAiApp { exe_path, app } => {
+                format!("{exe_path} 正由 AI 应用「{app}」代理，请先在「AI 应用」页关闭")
+            }
             ValidationError::ListenerTypeNotAllowed { listener } => format!("监听器「{listener}」不支持 SOCKS5"),
             ValidationError::ListenerAddressNotAllowed { listener, .. } => {
                 format!("监听器「{listener}」需要 IPv4 地址")

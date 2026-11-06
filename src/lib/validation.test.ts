@@ -60,6 +60,12 @@ describe("fieldErrors", () => {
     expect(fieldErrors([{ InvalidProxy: { name: "a", reason: "缺少 type" } }]).form).toEqual(["节点「a」：缺少 type"]);
   });
 
+  it("names the AI app that already proxies a program", () => {
+    expect(fieldErrors([{ ProcessUsedByAiApp: { exe_path: "cursor.exe", app: "Cursor" } }]).form).toEqual([
+      "cursor.exe 正由 AI 应用「Cursor」代理，请先在「AI 应用」页关闭",
+    ]);
+  });
+
   it("returns an empty form list when there are no errors", () => {
     expect(fieldErrors([])).toEqual({ form: [] });
   });

@@ -9,6 +9,7 @@ use serde::Serialize;
 use tauri::{AppHandle, State};
 use tauri_plugin_autostart::ManagerExt;
 
+use crate::ai_apps::materialize::{materialize, user_view};
 use crate::core::apply::ApplyOutcome;
 use crate::model::*;
 use crate::procroute;
@@ -31,6 +32,12 @@ fn upsert<T>(items: &mut Vec<T>, item: T, same: impl Fn(&T) -> bool) {
 /// Plain functions over the runtime (no Tauri types).
 pub mod ops {
     use super::*;
+
+    /// The model without AI-managed objects: the UI never sees or edits them
+    /// (state on disk keeps them).
+    pub fn get_model(rt: &Runtime) -> Model {
+        user_view(&rt.model())
+    }
 
     pub async fn save_listener(rt: &Runtime, l: Listener) -> CmdResult {
         rt.mutate(|m| {
@@ -114,8 +121,14 @@ pub mod ops {
         .await
     }
 
+    /// An AI app targeting the subscription keeps its listener and rule
+    /// without an exit (rebuilt by `materialize`).
     pub async fn delete_subscription(rt: &Runtime, id: SubscriptionId) -> CmdResult {
-        rt.mutate(|m| m.subscriptions.retain(|s| s.id != id)).await
+        rt.mutate(|m| {
+            m.subscriptions.retain(|s| s.id != id);
+            materialize(m);
+        })
+        .await
     }
 
     /// Errors (`DanglingRef`) when the exit is missing, not a group, or
@@ -158,7 +171,7 @@ pub mod ops {
         .await
     }
 
-    /// Rejected with `DanglingRef` while an exit references the node. A
+    /// Rejected with `DanglingRef` while a user exit references the node. A
     /// deleted Tailscale instance also loses its state dir
     /// (`<core_workdir>/tailscale/<id>`); failing to remove it is only logged.
     pub async fn delete_manual_node(rt: &Runtime, id: ManualNodeId) -> CmdResult {
@@ -169,6 +182,8 @@ pub mod ops {
                     .iter()
                     .any(|n| n.id == id && matches!(n.kind, ManualNodeKind::Tailscale(_)));
                 m.manual_nodes.retain(|n| n.id != id);
+                // AI apps targeting the node lose their exit, not the delete.
+                materialize(m);
                 Ok(ts)
             })
             .await?;
@@ -208,13 +223,14 @@ pub mod ops {
     }
 
     /// Also drops the group from every manual node's `groups`. Rejected with
-    /// `DanglingRef` while an exit uses the group as a member.
+    /// `DanglingRef` while a user exit uses the group as a member.
     pub async fn delete_node_group(rt: &Runtime, id: NodeGroupId) -> CmdResult {
         rt.mutate(|m| {
             m.node_groups.retain(|g| g.id != id);
             for n in &mut m.manual_nodes {
                 n.groups.retain(|g| *g != id);
             }
+            materialize(m);
         })
         .await
     }
@@ -318,7 +334,7 @@ pub struct ParsedProxy {
 #[tauri::command]
 #[specta::specta]
 pub fn get_model(rt: Rt<'_>) -> Model {
-    rt.model()
+    ops::get_model(&rt)
 }
 
 #[tauri::command]
@@ -935,6 +951,88 @@ mod tests {
         let errs = ops::delete_manual_node(&rt, n.id.clone()).await.unwrap_err();
         assert!(errs.iter().any(|e| matches!(e, ValidationError::DanglingRef { .. })), "{errs:?}");
         assert_eq!(rt.model(), before, "nothing changed");
+    }
+
+    fn ai_app(target: AiTarget) -> AiAppConfig {
+        AiAppConfig {
+            id: "cursor".into(),
+            name: "Cursor".into(),
+            processes: vec!["Cursor.exe".into()],
+            target: Some(target),
+            enabled: true,
+            port: Some(41000),
+            ..AiAppConfig::default()
+        }
+    }
+
+    async fn add_ai_app(rt: &Runtime, app: AiAppConfig) {
+        rt.mutate(|m| {
+            m.ai_apps.apps.push(app);
+            crate::ai_apps::materialize::materialize(m);
+        })
+        .await
+        .unwrap();
+    }
+
+    #[tokio::test]
+    async fn delete_manual_node_keeps_rule_without_exit() {
+        let td = tempfile::tempdir().unwrap();
+        let rt = runtime(&td);
+        let n = proxy_node("m1", vec![]);
+        ops::save_manual_node(&rt, n.clone()).await.unwrap();
+        let app = ai_app(AiTarget::Node { node: mref(&n) });
+        add_ai_app(&rt, app.clone()).await;
+        let id = ListenerId("ai-app:cursor".into());
+        assert_eq!(rt.model().listeners[0].exit, Some(ExitId("ai-app:cursor".into())));
+
+        ops::delete_manual_node(&rt, n.id.clone()).await.unwrap();
+        let m = rt.model();
+        assert!(m.manual_nodes.is_empty());
+        let l = m.listeners.iter().find(|l| l.id == id).unwrap();
+        assert_eq!(l.exit, None);
+        assert!(m.process_routing.rules.iter().any(|r| r.listener == id));
+        assert!(m.exits.is_empty());
+        assert_eq!(m.ai_apps.apps, vec![app]);
+    }
+
+    #[tokio::test]
+    async fn delete_group_and_subscription_drop_ai_exit() {
+        let td = tempfile::tempdir().unwrap();
+        let rt = runtime(&td);
+        let g = NodeGroup { members: vec![], id: NodeGroupId::new(), name: "家".into() };
+        ops::save_node_group(&rt, g.clone()).await.unwrap();
+        add_ai_app(&rt, ai_app(AiTarget::Group { group: GroupRef::Custom(g.id.clone()) })).await;
+        assert_eq!(rt.model().exits.len(), 1);
+        ops::delete_node_group(&rt, g.id).await.unwrap();
+        let m = rt.model();
+        assert!(m.exits.is_empty() && m.listeners[0].exit.is_none());
+
+        let s = sub("https://example.test/sub");
+        rt.mutate(|m| m.subscriptions.push(s.clone())).await.unwrap();
+        rt.mutate(|m| {
+            m.ai_apps.apps[0].target = Some(AiTarget::Group { group: GroupRef::Subscription(s.id.clone()) });
+            crate::ai_apps::materialize::materialize(m);
+        })
+        .await
+        .unwrap();
+        assert_eq!(rt.model().exits.len(), 1);
+        ops::delete_subscription(&rt, s.id).await.unwrap();
+        let m = rt.model();
+        assert!(m.exits.is_empty() && m.listeners[0].exit.is_none());
+        assert_eq!(m.process_routing.rules.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn get_model_hides_ai_objects() {
+        let td = tempfile::tempdir().unwrap();
+        let rt = runtime(&td);
+        ops::save_listener(&rt, Listener::new_default("U".into(), 7891)).await.unwrap();
+        add_ai_app(&rt, ai_app(AiTarget::Node { node: NodeRef::Manual { manual_id: ManualNodeId("gone".into()) } })).await;
+        assert_eq!(rt.model().listeners.len(), 2, "stored model keeps the AI objects");
+        let m = ops::get_model(&rt);
+        assert_eq!(m.listeners.len(), 1);
+        assert!(m.process_routing.rules.is_empty());
+        assert_eq!(m.ai_apps, rt.model().ai_apps);
     }
 
     #[tokio::test]

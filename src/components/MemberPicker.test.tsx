@@ -28,6 +28,7 @@ const model: Model = {
   manual_nodes: [{ id: "m1", name: "家里", groups: ["g1"], kind: { Proxy: { raw: {} } } }],
   node_groups: [{ id: "g1", name: "自用" }],
   process_routing: { enabled: false, on_routa_exit: "Block", rules: [] },
+  ai_apps: { apps: [] },
 };
 const status = {
   core: "Running",

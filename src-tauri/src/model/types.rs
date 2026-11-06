@@ -324,6 +324,42 @@ pub struct Model {
     pub manual_nodes: Vec<ManualNode>,
     pub node_groups: Vec<NodeGroup>,
     pub process_routing: ProcessRouting,
+    /// Per-app AI proxy settings. `ai_apps::materialize` turns each enabled app
+    /// into hidden `ai-app:` listener / exit / process rule objects.
+    pub ai_apps: AiApps,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default, specta::Type)]
+#[serde(default)]
+pub struct AiApps {
+    pub apps: Vec<AiAppConfig>,
+}
+
+/// One AI app's settings. `processes` and `on_node_failure` hold the effective
+/// values; while the matching `*_customized` flag is false they follow the catalog.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default, specta::Type)]
+#[serde(default)]
+pub struct AiAppConfig {
+    /// Catalog id, or `custom-<uuid>` for an app the user added (`custom`).
+    pub id: String,
+    pub name: String,
+    pub custom: bool,
+    /// Install location; for catalog apps only set when the user picked it.
+    pub location: Option<String>,
+    pub processes: Vec<String>,
+    pub processes_customized: bool,
+    pub on_node_failure: NodeFailurePolicy,
+    pub failure_customized: bool,
+    pub target: Option<AiTarget>,
+    pub enabled: bool,
+    pub port: Option<u16>,
+}
+
+/// The node (or node group) an AI app's traffic goes through.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, specta::Type)]
+pub enum AiTarget {
+    Node { node: NodeRef },
+    Group { group: GroupRef },
 }
 
 /// 按进程分流的一条规则：一组程序的流量走某个 Listener。
@@ -511,6 +547,27 @@ mod tests {
                     reset_on_change: true,
                     ..ProcessRule::default()
                 }],
+            },
+            ai_apps: AiApps {
+                apps: vec![
+                    AiAppConfig {
+                        id: "cursor".into(),
+                        name: "Cursor".into(),
+                        processes: vec!["Cursor.exe".into()],
+                        on_node_failure: NodeFailurePolicy::Block,
+                        target: Some(AiTarget::Node { node: NodeRef::Manual { manual_id: ManualNodeId("m1".into()) } }),
+                        enabled: true,
+                        port: Some(41000),
+                        ..AiAppConfig::default()
+                    },
+                    AiAppConfig {
+                        id: "custom-1".into(),
+                        custom: true,
+                        location: Some(r"D:\x".into()),
+                        target: Some(AiTarget::Group { group: GroupRef::Custom(NodeGroupId("g1".into())) }),
+                        ..AiAppConfig::default()
+                    },
+                ],
             },
         };
         let json = serde_json::to_string(&m).unwrap();

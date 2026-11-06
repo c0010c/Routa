@@ -455,6 +455,24 @@ async relaunchAsAdmin(connectTun: boolean) : Promise<Result<null, string>> {
 
 /** user-defined types **/
 
+/**
+ * One AI app's settings. `processes` and `on_node_failure` hold the effective
+ * values; while the matching `*_customized` flag is false they follow the catalog.
+ */
+export type AiAppConfig = { 
+/**
+ * Catalog id, or `custom-<uuid>` for an app the user added (`custom`).
+ */
+id: string; name: string; custom: boolean; 
+/**
+ * Install location; for catalog apps only set when the user picked it.
+ */
+location: string | null; processes: string[]; processes_customized: boolean; on_node_failure: NodeFailurePolicy; failure_customized: boolean; target: AiTarget | null; enabled: boolean; port: number | null }
+export type AiApps = { apps: AiAppConfig[] }
+/**
+ * The node (or node group) an AI app's traffic goes through.
+ */
+export type AiTarget = { Node: { node: NodeRef } } | { Group: { group: GroupRef } }
 export type ApplyOutcome = { Reloaded: { cut: number; 
 /**
  * Affected connections that could not be closed even after a retry.
@@ -593,7 +611,12 @@ export type ManualNodeKind =
  * 原样的 mihomo proxy 映射
  */
 { Proxy: { raw: JsonValue } } | { Tailscale: TailscaleOpts }
-export type Model = { subscriptions: Subscription[]; exits: Exit[]; listeners: Listener[]; settings: Settings; manual_nodes: ManualNode[]; node_groups: NodeGroup[]; process_routing: ProcessRouting }
+export type Model = { subscriptions: Subscription[]; exits: Exit[]; listeners: Listener[]; settings: Settings; manual_nodes: ManualNode[]; node_groups: NodeGroup[]; process_routing: ProcessRouting; 
+/**
+ * Per-app AI proxy settings. `ai_apps::materialize` turns each enabled app
+ * into hidden `ai-app:` listener / exit / process rule objects.
+ */
+ai_apps: AiApps }
 export type NetInterface = { 
 /**
  * Adapter GUID exactly as Windows reports it, e.g. `{XXXXXXXX-...}`.
@@ -609,6 +632,10 @@ export type Node = { name: string; proxy_type: string; server: string;
  * 原样的 mihomo proxy 映射
  */
 raw: JsonValue }
+/**
+ * What to do with an app's traffic when its chosen node is unusable.
+ */
+export type NodeFailurePolicy = "direct" | "block"
 export type NodeGroup = { id: NodeGroupId; name: string; members?: NodeRef[] }
 export type NodeGroupId = string
 /**
@@ -788,7 +815,11 @@ export type ValidationError = { DuplicateName: { kind: string; name: string } } 
 /**
  * 同一个程序（按文件名）出现在多处：一个程序只能属于一条规则。
  */
-{ DuplicateProcessRule: { exe_path: string } } | { InvalidExePath: { exe_path: string; reason: string } } | { ListenerTypeNotAllowed: { listener: string } } | { ListenerAddressNotAllowed: { listener: string; listen: string } } | 
+{ DuplicateProcessRule: { exe_path: string } } | 
+/**
+ * A user rule names a program an AI app already proxies (`app`: the AI app's name).
+ */
+{ ProcessUsedByAiApp: { exe_path: string; app: string } } | { InvalidExePath: { exe_path: string; reason: string } } | { ListenerTypeNotAllowed: { listener: string } } | { ListenerAddressNotAllowed: { listener: string; listen: string } } | 
 /**
  * 已启用规则里的进程总数超过上限。
  */

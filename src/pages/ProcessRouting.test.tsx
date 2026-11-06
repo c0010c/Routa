@@ -50,6 +50,7 @@ const model: Model = {
       },
     ],
   },
+  ai_apps: { apps: [] },
 };
 
 const base: ProcRouteStatus = {

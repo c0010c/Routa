@@ -23,6 +23,7 @@ const model: Model = {
   manual_nodes: [],
   node_groups: [],
   process_routing: { enabled: false, on_routa_exit: "Block", rules: [] },
+  ai_apps: { apps: [] },
 };
 
 const status: RuntimeStatus = {

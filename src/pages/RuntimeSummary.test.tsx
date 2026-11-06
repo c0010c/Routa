@@ -68,6 +68,7 @@ const initialModel: Model = {
   ],
   node_groups: [],
   process_routing: { enabled: false, on_routa_exit: "Block", rules: [] },
+  ai_apps: { apps: [] },
 };
 const initialStatus: RuntimeStatus = {
   core: "Running",

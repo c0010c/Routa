@@ -81,6 +81,7 @@ const model: Model = {
     delay_test_url: "u",
   },
   process_routing: { enabled: false, on_routa_exit: "Block", rules: [] },
+  ai_apps: { apps: [] },
 };
 const status = {
   core: "Running",

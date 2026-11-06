@@ -18,6 +18,7 @@ const model: Model = {
   manual_nodes: [],
   node_groups: [{ id: "g1", name: "家里" }],
   process_routing: { enabled: false, on_routa_exit: "Block", rules: [] },
+  ai_apps: { apps: [] },
 };
 
 function renderDialog(node: ManualNode, mode?: "form" | "yaml", existing: ManualNode[] = []) {

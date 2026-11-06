@@ -684,6 +684,7 @@ mod tests {
             manual_nodes: vec![],
             node_groups: vec![],
             process_routing: ProcessRouting::default(),
+            ai_apps: AiApps::default(),
         }
     }
     fn gen_with(m: &Model, nics: &[NetInterface], fetch: &[(ExitId, u16)]) -> Generated {

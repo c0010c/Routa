@@ -26,6 +26,9 @@ export function fieldErrors(errors: ValidationError[]): FieldErrors {
       out.form.push(`节点「${e.InvalidProxy.name}」：${e.InvalidProxy.reason}`);
     } else if ("DuplicateProcessRule" in e) {
       out.form.push(`${e.DuplicateProcessRule.exe_path} 已在其他规则中，一个程序只能属于一条规则`);
+    } else if ("ProcessUsedByAiApp" in e) {
+      const { exe_path, app } = e.ProcessUsedByAiApp;
+      out.form.push(`${exe_path} 正由 AI 应用「${app}」代理，请先在「AI 应用」页关闭`);
     } else if ("InvalidExePath" in e) {
       out.form.push(`「${e.InvalidExePath.exe_path}」无效：${e.InvalidExePath.reason}`);
     } else if ("EmptyProcessRule" in e) {

@@ -15,6 +15,8 @@ pub enum ValidationError {
     CoreRejected { message: String },
     /// 同一个程序（按文件名）出现在多处：一个程序只能属于一条规则。
     DuplicateProcessRule { exe_path: String },
+    /// A user rule names a program an AI app already proxies (`app`: the AI app's name).
+    ProcessUsedByAiApp { exe_path: String, app: String },
     InvalidExePath { exe_path: String, reason: String },
     ListenerTypeNotAllowed { listener: String },
     ListenerAddressNotAllowed { listener: String, listen: String },
@@ -51,11 +53,24 @@ pub(crate) fn process_proxy_host(listen: &str) -> Option<String> {
     t.parse::<std::net::Ipv4Addr>().ok().map(|ip| ip.to_string())
 }
 
+/// The AI app an AI-managed rule belongs to: its listener's name without the
+/// `AI 应用 · ` prefix. `None` for user rules.
+fn ai_app_name(model: &Model, r: &ProcessRule) -> Option<String> {
+    use crate::ai_apps::materialize::{is_ai_managed, AI_NAME_PREFIX};
+    if !is_ai_managed(&r.id.0) {
+        return None;
+    }
+    let name = model.listeners.iter().find(|l| l.id == r.listener).map_or(&r.name, |l| &l.name);
+    Some(name.strip_prefix(AI_NAME_PREFIX).unwrap_or(name).to_string())
+}
+
 fn validate_process_routing(model: &Model, errors: &mut Vec<ValidationError>) {
     let pr = &model.process_routing;
-    let mut seen = std::collections::HashSet::new();
+    // File name (lowercase) -> (file name as written, AI app owning it).
+    let mut seen: std::collections::HashMap<String, (String, Option<String>)> = std::collections::HashMap::new();
     let mut reported = std::collections::HashSet::new();
     for r in &pr.rules {
+        let ai_app = ai_app_name(model, r);
         if r.processes.is_empty() {
             errors.push(ValidationError::EmptyProcessRule { rule: process_rule_label(r) });
         }
@@ -76,10 +91,21 @@ fn validate_process_routing(model: &Model, errors: &mut Vec<ValidationError>) {
                 continue;
             }
             // 按文件名判重：按名字的规则会命中所有同名程序，与按路径的规则也不能重叠。
-            let key = process_file_name(&p).to_lowercase();
-            if !seen.insert(key.clone()) && reported.insert(key) {
-                errors.push(ValidationError::DuplicateProcessRule { exe_path: process_file_name(&p).to_string() });
+            let name = process_file_name(&p).to_string();
+            let key = name.to_lowercase();
+            let Some((first_name, first_app)) = seen.get(&key) else {
+                seen.insert(key, (name, ai_app.clone()));
+                continue;
+            };
+            if !reported.insert(key) {
+                continue;
             }
+            // A user rule against an AI rule names the AI app (and the user's spelling).
+            errors.push(match (first_app, &ai_app) {
+                (Some(app), None) => ValidationError::ProcessUsedByAiApp { exe_path: name, app: app.clone() },
+                (None, Some(app)) => ValidationError::ProcessUsedByAiApp { exe_path: first_name.clone(), app: app.clone() },
+                _ => ValidationError::DuplicateProcessRule { exe_path: name },
+            });
         }
         match model.listeners.iter().find(|l| l.id == r.listener) {
             None => errors.push(ValidationError::DanglingRef {
@@ -483,6 +509,34 @@ mod tests {
         let names: Vec<&str> = names.iter().map(String::as_str).collect();
         assert!(errs(&pmodel(|l| vec![nrule(&names, l)])).contains(&ValidationError::TooManyProcessRules { max: 32 }));
         assert_eq!(validate(&pmodel(|l| vec![ProcessRule { user_enabled: false, ..nrule(&names, l) }])), Ok(()));
+    }
+
+    #[test]
+    fn user_rule_conflicting_with_ai_app_names_the_app() {
+        let ai = |m: &mut Model| {
+            m.ai_apps.apps.push(AiAppConfig {
+                id: "cursor".into(),
+                name: "Cursor".into(),
+                processes: vec!["Cursor.exe".into()],
+                target: Some(AiTarget::Node { node: NodeRef::Manual { manual_id: ManualNodeId("gone".into()) } }),
+                enabled: true,
+                port: Some(41000),
+                ..AiAppConfig::default()
+            });
+            crate::ai_apps::materialize::materialize(m);
+        };
+        // The user rule comes after the AI rule ...
+        let mut m = pmodel(|_| vec![]);
+        ai(&mut m);
+        let l = m.listeners[0].clone();
+        m.process_routing.rules.push(nrule(&["cursor.exe"], &l));
+        let e = errs(&m);
+        assert!(matches!(&e[..], [ValidationError::ProcessUsedByAiApp { app, exe_path }] if app == "Cursor" && exe_path == "cursor.exe"), "{e:?}");
+        // ... or before it (full path).
+        let mut m = pmodel(|l| vec![prule(r"C:\x\CURSOR.exe", l)]);
+        ai(&mut m);
+        let e = errs(&m);
+        assert!(matches!(&e[..], [ValidationError::ProcessUsedByAiApp { app, exe_path }] if app == "Cursor" && exe_path == "CURSOR.exe"), "{e:?}");
     }
 
     #[test]

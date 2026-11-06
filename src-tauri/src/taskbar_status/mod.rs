@@ -29,7 +29,8 @@ impl TaskbarStatus {
 }
 
 fn snapshot(rt: &Runtime, desktop: &Desktop, history: &mut History) -> Snapshot {
-    let (model, status) = (rt.model(), rt.status());
+    // AI app listeners are internal: the bar only cycles through the user's own.
+    let (model, status) = (crate::ai_apps::materialize::user_view(&rt.model()), rt.status());
     let running = status.core == CoreState::Running;
     let no_rates = HashMap::new();
     let rates = status.traffic.as_ref().map_or(&no_rates, |t| &t.per_listener_rate);

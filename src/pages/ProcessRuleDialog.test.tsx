@@ -34,6 +34,7 @@ const model: Model = {
   manual_nodes: [],
   node_groups: [],
   process_routing: { enabled: true, on_routa_exit: "Block", rules: [] },
+  ai_apps: { apps: [] },
 };
 
 /** A rule migrated from the old one-exe shape: matched by full path, blocks on fault. */

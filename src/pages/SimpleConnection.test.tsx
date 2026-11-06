@@ -14,6 +14,7 @@ const model: Model = {
   manual_nodes: [{ id: "n1", name: "香港 01", groups: [], kind: { Proxy: { raw: {} } } }],
   node_groups: [],
   process_routing: { enabled: false, on_routa_exit: "Direct", rules: [] },
+  ai_apps: { apps: [] },
 };
 const status: RuntimeStatus = {
   core: "Running", last_apply: null, health: { exits: {}, listeners: { l1: "Active" } }, delays: {}, traffic: null,
