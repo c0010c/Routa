@@ -59,6 +59,7 @@ impl CatalogStore {
         std::fs::read_to_string(self.catalog_path())
             .ok()
             .and_then(|s| parse_catalog(&s).ok())
+            .filter(|c| !c.apps.is_empty())
             .unwrap_or_else(bundled)
     }
 
@@ -68,6 +69,9 @@ impl CatalogStore {
         let bytes = fetch_bytes(&self.url, via_proxy, MAX_CATALOG_BYTES).await.map_err(|e| e.to_string())?;
         let text = String::from_utf8(bytes).map_err(|_| "清单不是有效的 UTF-8".to_string())?;
         let catalog = parse_catalog(&text)?;
+        if catalog.apps.is_empty() {
+            return Err("清单中没有可用的应用".to_string());
+        }
         std::fs::create_dir_all(self.dir.join("icons")).map_err(|e| e.to_string())?;
         write_atomic(&self.catalog_path(), text.as_bytes())?;
 
@@ -181,5 +185,30 @@ mod tests {
         assert_eq!(store.icon("evil"), None);
         // Unchanged icon path: not downloaded again (expect(1) above).
         store.refresh(None).await.unwrap();
+    }
+
+    #[test]
+    fn empty_cached_catalog_falls_back_to_bundled() {
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(tmp.path().join("ai-apps")).unwrap();
+        std::fs::write(tmp.path().join("ai-apps/catalog.json"), r#"{"version":1,"apps":[]}"#).unwrap();
+        assert_eq!(CatalogStore::new(tmp.path()).load(), bundled());
+    }
+
+    #[tokio::test]
+    async fn refresh_with_empty_catalog_keeps_cache() {
+        use wiremock::matchers::method;
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+        let s = MockServer::start().await;
+        Mock::given(method("GET"))
+            .respond_with(ResponseTemplate::new(200).set_body_string(r#"{"version":1,"apps":[]}"#))
+            .mount(&s).await;
+        let tmp = tempfile::tempdir().unwrap();
+        let one = one_entry_catalog();
+        std::fs::create_dir_all(tmp.path().join("ai-apps")).unwrap();
+        std::fs::write(tmp.path().join("ai-apps/catalog.json"), serde_json::to_string(&one).unwrap()).unwrap();
+        let store = CatalogStore::with_url(tmp.path(), &format!("{}/c/ai-apps.json", s.uri()));
+        assert!(store.refresh(None).await.is_err());
+        assert_eq!(store.load(), one);
     }
 }
