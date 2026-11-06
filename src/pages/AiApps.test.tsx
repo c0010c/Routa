@@ -22,6 +22,7 @@ vi.mock("../bindings", () => ({
 import { commands } from "../bindings";
 import { ApplyResultProvider } from "../components/ApplyResultSnackbar";
 import { AiAppsPage } from "./AiApps";
+import { AppCard } from "./ai/AppCard";
 
 const model: Model = {
   subscriptions: [
@@ -120,7 +121,7 @@ describe("AiAppsPage", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "禁用该规则并开启" }));
     await waitFor(() => expect(commands.aiAppSetEnabled).toHaveBeenLastCalledWith("vscode", true, null, ["r1"]));
     expect(commands.aiAppSetEnabled).toHaveBeenCalledTimes(2);
-    expect(await screen.findByText("已开启「VS Code」的代理")).toBeInTheDocument();
+    expect(await screen.findByText("已禁用规则「开发工具」，已开启「VS Code」的代理")).toBeInTheDocument();
   });
 
   it("launches only after enabling succeeds", async () => {
@@ -161,5 +162,59 @@ describe("AiAppsPage", () => {
     fireEvent.click(screen.getByRole("button", { name: "安装分流组件" }));
     await waitFor(() => expect(commands.procrouteInstall).toHaveBeenCalled());
     expect(commands.aiAppLaunch).not.toHaveBeenCalled();
+  });
+
+  it("keeps the switch on after enabling until the refreshed list arrives", async () => {
+    vi.mocked(commands.aiAppSetEnabled).mockResolvedValue({ status: "ok", data: null });
+    renderPage([app({ target: manual, target_valid: true })]);
+    const sw = await screen.findByRole("switch", { name: "代理 Claude" });
+    let finish: (apps: AiAppView[]) => void = () => {};
+    vi.mocked(commands.aiAppsList).mockImplementation(() => new Promise((resolve) => { finish = resolve; }));
+    fireEvent.click(sw);
+    await waitFor(() => expect(commands.aiAppSetEnabled).toHaveBeenCalled());
+    await waitFor(() => expect(commands.aiAppsList).toHaveBeenCalledTimes(2));
+    expect(screen.getByRole("switch", { name: "代理 Claude" })).toBeChecked();
+    expect(screen.queryByText("已开启「Claude」的代理")).not.toBeInTheDocument();
+    finish([app({ target: manual, target_valid: true, enabled: true })]);
+    expect(await screen.findByText("已开启「Claude」的代理")).toBeInTheDocument();
+    expect(screen.getByRole("switch", { name: "代理 Claude" })).toBeChecked();
+  });
+
+  it("shows an error with a retry instead of the empty state when the list fails to load", async () => {
+    vi.mocked(commands.aiAppsList).mockRejectedValueOnce(new Error("读取失败"));
+    renderPage([app()]);
+    expect(await screen.findByText("读取 AI 应用失败：读取失败")).toBeInTheDocument();
+    expect(screen.queryByText("没有找到已安装的 AI 应用")).not.toBeInTheDocument();
+    vi.mocked(commands.aiAppsList).mockResolvedValue([app()]);
+    fireEvent.click(screen.getByRole("button", { name: "重试" }));
+    expect(await screen.findByRole("button", { name: "Claude 详情" })).toBeInTheDocument();
+  });
+});
+
+describe("AppCard", () => {
+  it("does not open details when a disabled switch or launch icon is clicked", () => {
+    const onOpen = vi.fn();
+    render(
+      <AppCard
+        app={app({ launchable: false })}
+        line={{ kind: "pending" }}
+        tooltip=""
+        busy={false}
+        on
+        onToggle={vi.fn()}
+        onLaunch={vi.fn()}
+        onPickNode={vi.fn()}
+        onOpen={onOpen}
+      />,
+    );
+    const launch = screen.getByRole("button", { name: "启动 Claude" });
+    expect(launch).toBeDisabled();
+    // A disabled ButtonBase has pointer-events: none, so real clicks land on its wrapper.
+    fireEvent.click(launch.parentElement!);
+    fireEvent.click(screen.getByRole("switch", { name: "代理 Claude" }).closest(".MuiSwitch-root")!);
+    expect(onOpen).not.toHaveBeenCalled();
+    expect(screen.getByLabelText("找不到「Claude」的程序位置，点卡片指定")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Claude 详情" }));
+    expect(onOpen).toHaveBeenCalledTimes(1);
   });
 });

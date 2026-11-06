@@ -117,7 +117,14 @@ export function AppCard({
   onOpen: () => void;
 }) {
   const working = busy || line.kind === "pending" || line.kind === "launching";
-  const launchTip = app.running ? `${app.name} 正在运行，点击切换到它` : app.enabled ? `启动 ${app.name}` : `开启代理并启动 ${app.name}`;
+  const cannotLaunch = !app.launchable && !app.running;
+  const launchTip = app.running
+    ? `${app.name} 正在运行，点击切换到它`
+    : cannotLaunch
+      ? `找不到「${app.name}」的程序位置，点卡片指定`
+      : app.enabled
+        ? `启动 ${app.name}`
+        : `开启代理并启动 ${app.name}`;
   return (
     <Paper
       role="button"
@@ -138,10 +145,11 @@ export function AppCard({
       }}
     >
       <Tooltip title={launchTip} placement="bottom-start">
-        <span>
+        {/* Clicks are stopped here: a disabled ButtonBase lets them fall through to this span. */}
+        <span onClick={stop} style={{ display: "block", flexShrink: 0 }}>
           <ButtonBase
             aria-label={`启动 ${app.name}`}
-            disabled={working || (!app.launchable && !app.running)}
+            disabled={working || cannotLaunch}
             onClick={(e) => {
               stop(e);
               onLaunch();
@@ -183,15 +191,16 @@ export function AppCard({
         </Tooltip>
         <NodeLineView line={line} launch={busy} delay={delay} onPickNode={onPickNode} />
       </Box>
-      <Switch
-        size="small"
-        checked={on}
-        disabled={working}
-        onClick={stop}
-        onChange={(_, checked) => onToggle(checked)}
-        slotProps={{ input: { "aria-label": `代理 ${app.name}` } }}
-        sx={{ flexShrink: 0 }}
-      />
+      {/* Wrapper stops clicks even while the switch is disabled. */}
+      <Box onClick={stop} sx={{ flexShrink: 0, display: "flex" }}>
+        <Switch
+          size="small"
+          checked={on}
+          disabled={working}
+          onChange={(_, checked) => onToggle(checked)}
+          slotProps={{ input: { "aria-label": `代理 ${app.name}` } }}
+        />
+      </Box>
     </Paper>
   );
 }

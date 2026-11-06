@@ -14,9 +14,9 @@ const APPS_KEY = ["aiApps"];
 
 function useInvalidate(extra: string[][] = []) {
   const qc = useQueryClient();
-  return () => {
-    for (const k of [APPS_KEY, ["model"], ["procroute"], ...extra]) void qc.invalidateQueries({ queryKey: k });
-  };
+  // Resolves once the refetches finish, so callers see fresh data when the mutation settles.
+  return () =>
+    Promise.all([APPS_KEY, ["model"], ["procroute"], ...extra].map((k) => qc.invalidateQueries({ queryKey: k }))).then(() => {});
 }
 
 export function useAiApps() {

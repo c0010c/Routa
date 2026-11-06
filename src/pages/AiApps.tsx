@@ -2,7 +2,7 @@ import Add from "@mui/icons-material/Add";
 import AutoAwesomeOutlined from "@mui/icons-material/AutoAwesomeOutlined";
 import InfoOutlined from "@mui/icons-material/InfoOutlined";
 import Refresh from "@mui/icons-material/Refresh";
-import { Box, Button, IconButton, LinearProgress, Paper, Skeleton, Stack, Tooltip, Typography } from "@mui/material";
+import { Alert, Box, Button, IconButton, LinearProgress, Paper, Skeleton, Stack, Tooltip, Typography } from "@mui/material";
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { AiAppErrorException, useAiApps, useAiLaunch, useAiSetEnabled, useAiSetTarget, useRescanAiApps } from "../api/aiApps";
@@ -31,6 +31,8 @@ interface RunRequest {
   launch: boolean;
   target?: AiTarget;
   disable?: string[];
+  /** Names of the rules in `disable`, mentioned in the result toast. */
+  disabledNames?: string[];
 }
 
 function SkeletonCards() {
@@ -111,6 +113,9 @@ export function AiAppsPage() {
     }
     const enabling = !!req.target || !!req.disable?.length || !app.enabled || !routingOn;
     let stage: "enable" | "launch" = "enable";
+    // Prototype: confirming a conflict reports 「已禁用规则「R」」; it leads the result toast.
+    const done = (text: string) =>
+      feedback.showMessage(req.disabledNames?.length ? `已禁用规则「${req.disabledNames.join("」「")}」，${text}` : text, "success");
     try {
       if (req.launch) mark(setLaunching, app.id, "proxy");
       if (enabling) {
@@ -119,14 +124,14 @@ export function AiAppsPage() {
         mark(setPending, app.id, null);
       }
       if (!req.launch) {
-        feedback.showMessage(routingOn ? `已开启「${app.name}」的代理` : `已开启「${app.name}」的代理，并恢复了进程分流`, "success");
+        done(routingOn ? `已开启「${app.name}」的代理` : `已开启「${app.name}」的代理，并恢复了进程分流`);
         return;
       }
       stage = "launch";
       mark(setLaunching, app.id, "start");
       const outcome = await launch.mutateAsync(app.id);
       const node = label(target);
-      feedback.showMessage(
+      done(
         outcome === "Focused"
           ? enabling
             ? `已为「${app.name}」开启代理并切换到它的窗口。它之前建立的连接仍是直连，重启应用后全部走代理`
@@ -134,7 +139,6 @@ export function AiAppsPage() {
           : enabling
             ? `已开启代理（${node}）并启动「${app.name}」`
             : `已启动「${app.name}」，流量通过 ${node} 代理`,
-        "success",
       );
     } catch (e) {
       // Launch failures are already reported by the launch hook.
@@ -206,6 +210,19 @@ export function AiAppsPage() {
 
   let body;
   if (apps.isPending) body = <SkeletonCards />;
+  else if (apps.isError && !apps.data)
+    body = (
+      <Alert
+        severity="error"
+        action={
+          <Button color="inherit" disabled={apps.isFetching} onClick={() => void apps.refetch()}>
+            重试
+          </Button>
+        }
+      >
+        {`读取 AI 应用失败：${errorMessage(apps.error)}`}
+      </Alert>
+    );
   else if (list.length === 0)
     body = (
       <EmptyState
@@ -316,6 +333,7 @@ export function AiAppsPage() {
             void run(conflictApp, {
               ...conflict.req,
               disable: [...(conflict.req.disable ?? []), ...conflict.rules.map((r) => r.rule_id)],
+              disabledNames: [...(conflict.req.disabledNames ?? []), ...conflict.rules.map((r) => r.rule_name)],
             });
           }}
         />
