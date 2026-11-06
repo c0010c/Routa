@@ -121,6 +121,24 @@ pub fn pick_port(m: &Model) -> Option<u16> {
         .find(|p| std::net::TcpListener::bind(("127.0.0.1", *p)).is_ok())
 }
 
+/// The port the AI app `app_id` should listen on: its saved port while no other
+/// listener, other AI app or the controller uses it and it is either already the
+/// app's own listener port or bindable on 127.0.0.1 right now; otherwise a fresh
+/// `pick_port`. Deterministic for an enabled app keeping a valid port.
+pub fn port_for(m: &Model, app_id: &str) -> Option<u16> {
+    let (own, _, _) = managed_ids(app_id);
+    if let Some(p) = m.ai_apps.apps.iter().find(|a| a.id == app_id).and_then(|a| a.port) {
+        let taken = p == m.settings.controller_port
+            || m.listeners.iter().any(|l| l.id != own && l.port == p)
+            || m.ai_apps.apps.iter().any(|a| a.id != app_id && a.port == Some(p));
+        let ours = m.listeners.iter().any(|l| l.id == own && l.port == p);
+        if !taken && (ours || std::net::TcpListener::bind(("127.0.0.1", p)).is_ok()) {
+            return Some(p);
+        }
+    }
+    pick_port(m)
+}
+
 /// User (non-AI) process rules containing any of `processes`, compared by file
 /// name case-insensitively: the rules that would conflict with the AI app
 /// `_app_id`. AI rules (including the app's own) are never returned.

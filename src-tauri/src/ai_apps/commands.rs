@@ -8,7 +8,7 @@ use serde::Serialize;
 use tauri::State;
 
 use super::icon::{exe_icon_png, icon_data_url};
-use super::materialize::{is_ai_managed, managed_ids, materialize, owner_rules, pick_port, AI_NAME_PREFIX};
+use super::materialize::{is_ai_managed, managed_ids, materialize, owner_rules, port_for, AI_NAME_PREFIX};
 use super::service::{AiAppView, AiAppsService};
 use crate::model::normalize::{normalize, normalize_exe_path};
 use crate::model::validate::{check_name, process_file_name, process_rule_label, validate_forbidden_exes};
@@ -48,22 +48,54 @@ pub struct AiProbe {
     pub processes: Vec<String>,
 }
 
-pub fn validation_message(e: &ValidationError) -> String {
+/// A user-facing message for `e`, raised while changing the AI app `self_id` (`""`: none)
+/// of model `m` (the model before the rejected change). Worded like the other pages
+/// (`desktop.rs` `validation`), with AI listeners and rules named as their apps.
+pub fn validation_message(e: &ValidationError, m: &Model, self_id: &str) -> String {
+    let self_name = m.ai_apps.apps.iter().find(|a| a.id == self_id).map(|a| a.name.as_str());
     match e {
+        ValidationError::DuplicateName { name, .. } => format!("名称「{name}」已存在"),
+        ValidationError::PortConflict { port, with } if with == "控制端口" => format!("端口 {port} 与控制端口冲突"),
+        ValidationError::PortConflict { port, with } => match with.strip_prefix(AI_NAME_PREFIX) {
+            Some(app) if Some(app) == self_name => format!("内部端口 {port} 已被占用，请重试"),
+            Some(app) => format!("端口 {port} 已被 AI 应用「{app}」使用"),
+            None => format!("端口 {port} 已被「{with}」占用"),
+        },
+        ValidationError::InvalidName { reason, .. } | ValidationError::InvalidProxy { reason, .. } => reason.clone(),
+        ValidationError::InvalidExePath { exe_path, reason } => format!("{exe_path}：{reason}"),
+        ValidationError::IntervalOutOfRange { .. } => "更新间隔不在允许范围内".into(),
+        ValidationError::DanglingRef { .. } => "引用的监听器、出口或节点已不存在，请重新选择".into(),
+        ValidationError::InterfaceMismatch { exit, node } => format!("出口「{exit}」与节点「{node}」使用的网卡不一致"),
+        ValidationError::CoreRejected { message } => format!("内核未接受配置：{message}"),
+        ValidationError::DuplicateProcessRule { exe_path } => {
+            let key = process_key(exe_path);
+            let other = m
+                .ai_apps
+                .apps
+                .iter()
+                .find(|a| a.id != self_id && a.enabled && a.processes.iter().any(|p| process_key(p) == key));
+            match other {
+                Some(a) => format!("{exe_path} 已由 AI 应用「{}」代理", a.name),
+                None => format!("{exe_path} 已在其他规则中"),
+            }
+        }
+        ValidationError::ProcessUsedByAiApp { exe_path, .. } => format!("{exe_path} 已在其他规则中"),
+        ValidationError::ListenerTypeNotAllowed { listener } => format!("监听器「{listener}」不支持 SOCKS5"),
+        ValidationError::ListenerAddressNotAllowed { listener, .. } => format!("监听器「{listener}」需要 IPv4 地址"),
         ValidationError::TooManyProcessRules { max } => {
             format!("已启用的分流进程超过 {max} 个，请先关闭一些应用或规则")
         }
-        ValidationError::ProcessUsedByAiApp { exe_path, .. } | ValidationError::DuplicateProcessRule { exe_path } => {
-            format!("{exe_path} 已在其他规则中")
+        ValidationError::EmptyProcessRule { rule } => format!("规则「{rule}」至少要有一个进程"),
+        ValidationError::ProcessNameCannotBlock { rule } => {
+            format!("规则「{rule}」按进程名匹配，组件故障时不能阻断；需要阻断请改为按完整路径匹配")
         }
-        e => format!("保存失败：{e:?}"),
     }
 }
 
 /// Distinct messages of `errors`, joined.
-fn messages(errors: &[ValidationError]) -> String {
+fn messages(errors: &[ValidationError], model: &Model, self_id: &str) -> String {
     let mut out: Vec<String> = Vec::new();
-    for m in errors.iter().map(validation_message) {
+    for m in errors.iter().map(|e| validation_message(e, model, self_id)) {
         if !out.contains(&m) {
             out.push(m);
         }
@@ -90,21 +122,44 @@ pub(crate) fn outcome_error(o: &ApplyOutcome) -> Option<String> {
 /// a no-op must not save or reload the core (a reload would cut connections).
 /// Fails with a message on validation errors and on outcomes that did not take effect.
 pub(crate) async fn update(rt: &Runtime, f: impl Fn(&mut Model)) -> Result<(), String> {
+    try_update(rt, "", |m| {
+        f(m);
+        Ok(())
+    })
+    .await
+}
+
+/// Like `update`, but `f` may refuse the change, and errors are worded for the AI app
+/// `self_id`. `f` runs on a snapshot (the no-op check) and then again on the live model
+/// under the engine lock, so it must decide from the model it is given.
+pub(crate) async fn try_update(
+    rt: &Runtime,
+    self_id: &str,
+    f: impl Fn(&mut Model) -> Result<(), String>,
+) -> Result<(), String> {
     let current = rt.model();
     let mut candidate = current.clone();
-    f(&mut candidate);
+    f(&mut candidate)?;
     materialize(&mut candidate);
     normalize(&mut candidate);
     if candidate == current {
         return Ok(());
     }
-    let outcome = rt
-        .mutate(|m| {
-            f(m);
-            materialize(m)
+    let refused = std::sync::Mutex::new(None);
+    let result = rt
+        .mutate_with(|m| {
+            f(m).map_err(|e| {
+                *refused.lock().unwrap() = Some(e);
+                Vec::new()
+            })
         })
-        .await
-        .map_err(|e| messages(&e))?;
+        .await;
+    let outcome = match result {
+        Ok((outcome, ())) => outcome,
+        Err(errors) => {
+            return Err(refused.into_inner().unwrap().unwrap_or_else(|| messages(&errors, &current, self_id)));
+        }
+    };
     match outcome_error(&outcome) {
         Some(message) => Err(message),
         None => Ok(()),
@@ -187,7 +242,7 @@ fn check_forbidden(rt: &Runtime, processes: &[String]) -> Result<(), String> {
     };
     validate_forbidden_exes(&pr, &rt.forbidden_exes()).map_err(|errors| match &errors[0] {
         ValidationError::InvalidExePath { exe_path, reason } => format!("{exe_path}：{reason}"),
-        e => validation_message(e),
+        e => validation_message(e, &rt.model(), ""),
     })
 }
 
@@ -217,7 +272,8 @@ fn check_app_name(m: &Model, svc: &AiAppsService, self_id: &str, name: &str) -> 
 
 /// Turns proxying of one app on or off. On needs a target (given or kept), an installed
 /// component and no enabled user rule owning its processes unless listed in
-/// `disable_rules` (those get disabled). Off keeps target and port for next time.
+/// `disable_rules` (those get disabled). Off keeps target and port for next time; the kept
+/// port is re-picked on enable if something else took it meanwhile.
 pub async fn set_enabled(
     rt: &Runtime,
     svc: &AiAppsService,
@@ -261,19 +317,22 @@ pub async fn set_enabled(
     }
     // Only rules that actually conflict are disabled.
     let disable: Vec<ProcessRuleId> = owners.iter().map(|r| r.id.clone()).collect();
-    if cfg.port.is_none() {
-        cfg.port = Some(pick_port(&model).ok_or_else(|| invalid("没有可用的内部端口".to_string()))?);
-    }
-    update(rt, |m| {
+    // The port is chosen from the model being edited (under the engine lock when live):
+    // the kept one while still usable, else a fresh one, so concurrent enables never collide.
+    try_update(rt, id, |m| {
         for r in m.process_routing.rules.iter_mut().filter(|r| disable.contains(&r.id)) {
             r.user_enabled = false;
         }
         edit_or_insert(m, &cfg, |a| {
             a.enabled = true;
             a.target = cfg.target.clone();
-            a.port = a.port.or(cfg.port);
         });
+        let port = port_for(m, id).ok_or_else(|| "没有可用的内部端口".to_string())?;
+        if let Some(a) = find_mut(m, id) {
+            a.port = Some(port);
+        }
         m.process_routing.enabled = true;
+        Ok(())
     })
     .await
     .map_err(invalid)
@@ -318,9 +377,12 @@ pub async fn save(
     cfg.on_node_failure = on_node_failure;
     if let Some(loc) = location {
         let loc = loc.trim();
+        if !loc.is_empty() {
+            check_location(loc)?;
+        }
         cfg.location = (!loc.is_empty()).then(|| loc.to_string());
     }
-    update(rt, |m| {
+    try_update(rt, id, |m| {
         edit_or_insert(m, &cfg, |a| {
             a.name = cfg.name.clone();
             a.processes = cfg.processes.clone();
@@ -328,9 +390,20 @@ pub async fn save(
             a.on_node_failure = cfg.on_node_failure;
             a.failure_customized = cfg.failure_customized;
             a.location = cfg.location.clone();
-        })
+        });
+        Ok(())
     })
     .await
+}
+
+/// A typed program location must be an existing file or directory.
+fn check_location(loc: &str) -> Result<(), String> {
+    let p = Path::new(loc);
+    if p.is_file() || p.is_dir() {
+        Ok(())
+    } else {
+        Err("程序位置不存在".to_string())
+    }
 }
 
 /// Processes and node-failure policy back to the catalog's.
@@ -361,6 +434,9 @@ pub async fn add_custom(
     let id = format!("custom-{}", uuid::Uuid::new_v4());
     let name = check_app_name(&model, svc, &id, name)?;
     let path = path.trim();
+    if !path.is_empty() {
+        check_location(path)?;
+    }
     let cfg = AiAppConfig {
         id: id.clone(),
         name,
@@ -993,10 +1069,13 @@ mod tests {
         // Same name as a catalog app.
         assert!(add_custom(&rt, &svc, "", "Cursor", vec!["a.exe".into()]).await.is_err());
 
-        let id = add_custom(&rt, &svc, r"D:\Tools\mine.exe", "  我的工具 ", vec!["mine.exe".into()]).await.unwrap();
+        let mine = td.path().join("mine.exe");
+        std::fs::write(&mine, b"x").unwrap();
+        let mine = mine.to_string_lossy().into_owned();
+        let id = add_custom(&rt, &svc, &mine, "  我的工具 ", vec!["mine.exe".into()]).await.unwrap();
         assert!(id.starts_with("custom-"));
         let c = cfg(&rt.model(), &id).clone();
-        assert_eq!((c.name.as_str(), c.custom, c.location.as_deref()), ("我的工具", true, Some(r"D:\Tools\mine.exe")));
+        assert_eq!((c.name.as_str(), c.custom, c.location.as_deref()), ("我的工具", true, Some(mine.as_str())));
         assert!(save(&rt, &svc, &id, Some("x/y".into()), vec!["mine.exe".into()], NodeFailurePolicy::Direct, None).await.is_err());
         save(&rt, &svc, &id, Some("新名字".into()), vec!["mine.exe".into()], NodeFailurePolicy::Direct, None).await.unwrap();
         assert_eq!(cfg(&rt.model(), &id).name, "新名字");
@@ -1014,7 +1093,8 @@ mod tests {
         let td = tempfile::tempdir().unwrap();
         let (rt, svc) = setup(&td).await;
         let entry = svc.catalog().apps.into_iter().find(|a| a.id == "cursor").unwrap();
-        save(&rt, &svc, "cursor", None, entry.processes.clone(), entry.on_node_failure, Some(r"D:\Cursor".into()))
+        let dir = td.path().to_string_lossy().into_owned();
+        save(&rt, &svc, "cursor", None, entry.processes.clone(), entry.on_node_failure, Some(dir))
             .await
             .unwrap();
         set_enabled(&rt, &svc, "cursor", true, Some(hk()), vec![], &RUNNING).await.unwrap();
@@ -1040,18 +1120,107 @@ mod tests {
 
     #[test]
     fn validation_messages() {
+        let mut m = Model::default();
+        for (id, name, process) in [("a", "Cursor", "Cursor.exe"), ("b", "Windsurf", "windsurf.exe")] {
+            m.ai_apps.apps.push(AiAppConfig {
+                id: id.into(),
+                name: name.into(),
+                processes: vec![process.into()],
+                enabled: true,
+                ..AiAppConfig::default()
+            });
+        }
+        let msg = |e: ValidationError, self_id: &str| validation_message(&e, &m, self_id);
         assert_eq!(
-            validation_message(&ValidationError::TooManyProcessRules { max: 32 }),
+            msg(ValidationError::TooManyProcessRules { max: 32 }, ""),
             "已启用的分流进程超过 32 个，请先关闭一些应用或规则"
         );
+        assert_eq!(msg(ValidationError::DuplicateProcessRule { exe_path: "a.exe".into() }, "b"), "a.exe 已在其他规则中");
+        // Between two AI apps: the other app is named.
         assert_eq!(
-            validation_message(&ValidationError::DuplicateProcessRule { exe_path: "a.exe".into() }),
-            "a.exe 已在其他规则中"
+            msg(ValidationError::DuplicateProcessRule { exe_path: "CURSOR.exe".into() }, "b"),
+            "CURSOR.exe 已由 AI 应用「Cursor」代理"
         );
         assert_eq!(
-            validation_message(&ValidationError::ProcessUsedByAiApp { exe_path: "b.exe".into(), app: "X".into() }),
+            msg(ValidationError::ProcessUsedByAiApp { exe_path: "b.exe".into(), app: "X".into() }, ""),
             "b.exe 已在其他规则中"
         );
-        assert!(validation_message(&ValidationError::DanglingRef { what: "x".into() }).starts_with("保存失败："));
+        assert_eq!(
+            msg(ValidationError::PortConflict { port: 41000, with: "AI 应用 · Cursor".into() }, "b"),
+            "端口 41000 已被 AI 应用「Cursor」使用"
+        );
+        assert_eq!(
+            msg(ValidationError::PortConflict { port: 41000, with: "AI 应用 · Cursor".into() }, "a"),
+            "内部端口 41000 已被占用，请重试"
+        );
+        assert_eq!(msg(ValidationError::PortConflict { port: 7890, with: "家里".into() }, "a"), "端口 7890 已被「家里」占用");
+        assert_eq!(msg(ValidationError::PortConflict { port: 9090, with: "控制端口".into() }, "a"), "端口 9090 与控制端口冲突");
+        assert_eq!(
+            msg(ValidationError::DanglingRef { what: "x".into() }, ""),
+            "引用的监听器、出口或节点已不存在，请重新选择"
+        );
+        assert_eq!(msg(ValidationError::CoreRejected { message: "bad".into() }, ""), "内核未接受配置：bad");
+    }
+
+    #[tokio::test]
+    async fn reenable_repicks_a_port_taken_meanwhile() {
+        let td = tempfile::tempdir().unwrap();
+        let (rt, svc) = setup(&td).await;
+        set_enabled(&rt, &svc, "cursor", true, Some(hk()), vec![], &RUNNING).await.unwrap();
+        let kept = cfg(&rt.model(), "cursor").port.unwrap();
+        set_enabled(&rt, &svc, "cursor", false, None, vec![], &RUNNING).await.unwrap();
+        // A user listener takes the kept port while the app is off.
+        let l = Listener::new_default("用户入口".into(), kept);
+        rt.mutate(|m| m.listeners.push(l)).await.unwrap();
+        set_enabled(&rt, &svc, "cursor", true, None, vec![], &RUNNING).await.unwrap();
+        let m = rt.model();
+        let port = cfg(&m, "cursor").port.unwrap();
+        assert_ne!(port, kept);
+        assert_eq!(ai_objects(&m, "cursor").0.unwrap().port, port);
+
+        // Another program binds the port while the app is off: re-picked as well.
+        set_enabled(&rt, &svc, "cursor", false, None, vec![], &RUNNING).await.unwrap();
+        let busy = std::net::TcpListener::bind(("127.0.0.1", port)).unwrap();
+        set_enabled(&rt, &svc, "cursor", true, None, vec![], &RUNNING).await.unwrap();
+        let again = cfg(&rt.model(), "cursor").port.unwrap();
+        assert!(again != port && again != kept, "{again}");
+        drop(busy);
+    }
+
+    #[tokio::test]
+    async fn concurrent_enables_get_distinct_ports() {
+        let td = tempfile::tempdir().unwrap();
+        let (rt, svc) = setup(&td).await;
+        let (a, b) = tokio::join!(
+            set_enabled(&rt, &svc, "cursor", true, Some(hk()), vec![], &RUNNING),
+            set_enabled(&rt, &svc, "windsurf", true, Some(hk()), vec![], &RUNNING),
+        );
+        a.unwrap();
+        b.unwrap();
+        let m = rt.model();
+        let (pa, pb) = (cfg(&m, "cursor").port.unwrap(), cfg(&m, "windsurf").port.unwrap());
+        assert_ne!(pa, pb);
+        assert!(ai_objects(&m, "cursor").0.is_some() && ai_objects(&m, "windsurf").0.is_some());
+    }
+
+    #[tokio::test]
+    async fn typed_locations_must_exist() {
+        let td = tempfile::tempdir().unwrap();
+        let (rt, svc) = setup(&td).await;
+        let entry = svc.entry("cursor").unwrap();
+        let missing = td.path().join("nope").to_string_lossy().into_owned();
+        let save_at = |loc: Option<String>| save(&rt, &svc, "cursor", None, entry.processes.clone(), entry.on_node_failure, loc);
+        assert_eq!(save_at(Some(missing.clone())).await.unwrap_err(), "程序位置不存在");
+        assert_eq!(add_custom(&rt, &svc, &missing, "我的", vec!["a.exe".into()]).await.unwrap_err(), "程序位置不存在");
+        assert!(rt.model().ai_apps.apps.is_empty());
+        // A directory or a file is fine; empty returns to automatic detection.
+        let dir = td.path().to_string_lossy().into_owned();
+        save_at(Some(dir.clone())).await.unwrap();
+        assert_eq!(cfg(&rt.model(), "cursor").location.as_deref(), Some(dir.as_str()));
+        save_at(Some("  ".into())).await.unwrap();
+        assert_eq!(cfg(&rt.model(), "cursor").location, None);
+        let exe = td.path().join("a.exe");
+        std::fs::write(&exe, b"x").unwrap();
+        add_custom(&rt, &svc, &exe.to_string_lossy(), "我的", vec!["a.exe".into()]).await.unwrap();
     }
 }

@@ -88,7 +88,7 @@ fn rule_action(model: &Model, status: &RuntimeStatus, rule: &ProcessRule) -> (Ac
 /// AI 应用的节点失效时按该应用的 `on_node_failure` 处理（找不到配置按直连）。
 fn ai_failure_action(model: &Model, rule: &ProcessRule) -> (Action, Option<&'static str>) {
     let app_id = rule.id.0.strip_prefix(AI_PREFIX).unwrap_or(&rule.id.0);
-    let policy = model.ai_apps.apps.iter().find(|a| a.id == app_id).map(|a| a.on_node_failure.clone());
+    let policy = model.ai_apps.apps.iter().find(|a| a.id == app_id).map(|a| a.on_node_failure);
     let action = match policy {
         Some(NodeFailurePolicy::Block) => Action::Block,
         _ => Action::Direct,

@@ -15,7 +15,8 @@ pub enum LaunchTarget {
 }
 
 /// Where to start the app from. In order: the location the user picked (custom apps included),
-/// the catalog's launch spec (an exe must exist), the detected install location, the running exe.
+/// the catalog's launch spec (an exe must exist; an AUMID only when its package was detected),
+/// the detected install location, the running exe.
 pub fn launch_target(entry: Option<&CatalogEntry>, cfg: Option<&AiAppConfig>, detected: &Detected) -> Option<LaunchTarget> {
     launch_target_with(entry, cfg, detected, &super::detect::system_env)
 }
@@ -31,23 +32,57 @@ pub fn launch_target_with(
         (None, Some(e)) => &e.processes,
         _ => &[],
     };
-    let at = |loc: &str| exe_at(loc, processes).map(LaunchTarget::Exe);
+    // Only an existing exe named like one of the app's processes: anything else would run unproxied.
+    let proxied = |p: &Path| {
+        p.file_name().is_some_and(|f| processes.iter().any(|n| n.eq_ignore_ascii_case(&f.to_string_lossy())))
+    };
+    let exe = |p: PathBuf| (p.is_file() && proxied(&p)).then_some(LaunchTarget::Exe(p));
+    let at = |loc: &str| exe_at(loc, processes).and_then(exe);
     if let Some(t) = cfg.and_then(|c| c.location.as_deref()).and_then(at) {
         return Some(t);
     }
     match entry.and_then(|e| e.launch.as_ref()) {
-        Some(LaunchSpec::Exe { exe }) => {
-            if let Some(p) = expand(exe, env).filter(|p| p.is_file()) {
-                return Some(LaunchTarget::Exe(p));
+        Some(LaunchSpec::Exe { exe: pattern }) => {
+            if let Some(t) = expand(pattern, env).and_then(exe) {
+                return Some(t);
             }
         }
-        Some(LaunchSpec::Aumid { aumid }) => return Some(LaunchTarget::Aumid(aumid.clone())),
+        // The AUMID only when detection found that very package (not a classic install).
+        Some(LaunchSpec::Aumid { aumid }) => {
+            if valid_aumid(aumid) && detected.location.as_deref().is_some_and(|l| is_package_dir(l, aumid)) {
+                return Some(LaunchTarget::Aumid(aumid.clone()));
+            }
+        }
         None => {}
     }
     if let Some(t) = detected.location.as_deref().and_then(at) {
         return Some(t);
     }
-    detected.running_exe.as_deref().filter(|p| Path::new(p).is_file()).map(|p| LaunchTarget::Exe(PathBuf::from(p)))
+    detected.running_exe.as_deref().map(PathBuf::from).and_then(exe)
+}
+
+/// `<name>_<publisher id>!<app id>`, i.e. `^[\w.-]+_[a-z0-9]+![\w.-]+$`.
+fn valid_aumid(aumid: &str) -> bool {
+    let word = |s: &str| !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-'));
+    let Some((family, app)) = aumid.split_once('!') else { return false };
+    let Some((name, publisher)) = family.rsplit_once('_') else { return false };
+    word(name)
+        && word(app)
+        && !publisher.is_empty()
+        && publisher.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
+}
+
+/// Whether `location` is a `...\Packages\<package family>*` directory of `aumid`'s package
+/// (the family is the part before `!`; compared case-insensitively).
+fn is_package_dir(location: &str, aumid: &str) -> bool {
+    let Some((family, _)) = aumid.split_once('!') else { return false };
+    let p = Path::new(location);
+    let in_packages = p
+        .parent()
+        .and_then(|d| d.file_name())
+        .is_some_and(|d| d.to_string_lossy().eq_ignore_ascii_case("Packages"));
+    let name = p.file_name().map(|f| f.to_string_lossy().to_lowercase()).unwrap_or_default();
+    in_packages && name.starts_with(&family.to_lowercase())
 }
 
 /// Starts the app without waiting for it.
@@ -147,13 +182,14 @@ mod tests {
         let td = tempfile::tempdir().unwrap();
         let root = td.path();
         let manual = touch(&root.join("manual").join("x.exe"));
-        let catalog = touch(&root.join("catalog").join("c.exe"));
+        let catalog = touch(&root.join("catalog").join("x.exe"));
+        let unrelated = touch(&root.join("other").join("o.exe"));
         let detected_dir = root.join("detected");
         let detected = touch(&detected_dir.join("x.exe"));
-        let running = touch(&root.join("running").join("r.exe"));
+        let running = touch(&root.join("running").join("x.exe"));
         let env = |v: &str| (v == "ROOT").then(|| root.to_path_buf());
 
-        let e = entry(Some(LaunchSpec::Exe { exe: r"%ROOT%\catalog\c.exe".into() }));
+        let e = entry(Some(LaunchSpec::Exe { exe: r"%ROOT%\catalog\x.exe".into() }));
         let cfg = AiAppConfig {
             id: "x".into(),
             processes: vec!["x.exe".into()],
@@ -181,8 +217,55 @@ mod tests {
         let only_running = Detected { location: None, running_exe: d.running_exe.clone() };
         assert_eq!(pick(Some(&e_missing), None, &only_running), Some(LaunchTarget::Exe(running)));
         assert_eq!(pick(Some(&e_missing), None, &Detected::default()), None);
-        // An AUMID needs no file check and beats detection.
-        let aumid = entry(Some(LaunchSpec::Aumid { aumid: "Pkg!App".into() }));
-        assert_eq!(pick(Some(&aumid), None, &d), Some(LaunchTarget::Aumid("Pkg!App".into())));
+        // An exe that is not one of the app's processes is never started (it would not be proxied).
+        let other = AiAppConfig { location: Some(unrelated.to_string_lossy().into_owned()), ..cfg.clone() };
+        assert_eq!(pick(None, Some(&other), &Detected::default()), None);
+        let stray = Detected { location: None, running_exe: Some(unrelated.to_string_lossy().into_owned()) };
+        assert_eq!(pick(None, Some(&AiAppConfig { location: None, ..cfg.clone() }), &stray), None);
+    }
+
+    #[test]
+    fn aumid_needs_its_package_detected() {
+        let td = tempfile::tempdir().unwrap();
+        let root = td.path();
+        let env = |_: &str| None;
+        let pkg = root.join("Packages").join("Vendor.App_abc123");
+        std::fs::create_dir_all(&pkg).unwrap();
+        let classic_dir = root.join("Programs").join("App");
+        let classic = touch(&classic_dir.join("x.exe"));
+        let aumid = entry(Some(LaunchSpec::Aumid { aumid: "Vendor.App_abc123!App".into() }));
+        let at = |l: &Path| Detected { location: Some(l.to_string_lossy().into_owned()), running_exe: None };
+        let pick = |e: &CatalogEntry, d: &Detected| launch_target_with(Some(e), None, d, &env);
+        let want = Some(LaunchTarget::Aumid("Vendor.App_abc123!App".into()));
+
+        // The package itself was detected: the AUMID.
+        assert_eq!(pick(&aumid, &at(&pkg)), want);
+        // Compared case-insensitively.
+        let other_case = root.join("x").join("PACKAGES").join("vendor.app_ABC123");
+        std::fs::create_dir_all(&other_case).unwrap();
+        assert_eq!(pick(&aumid, &at(&other_case)), want);
+        // A classic install was detected: its exe, not the AUMID.
+        assert_eq!(pick(&aumid, &at(&classic_dir)), Some(LaunchTarget::Exe(classic.clone())));
+        // Another package of the same vendor: not this AUMID, and it has no exe.
+        let sibling = root.join("Packages").join("Vendor.Other_abc123");
+        std::fs::create_dir_all(&sibling).unwrap();
+        assert_eq!(pick(&aumid, &at(&sibling)), None);
+        // Only running: the running exe.
+        let running = Detected { location: None, running_exe: Some(classic.to_string_lossy().into_owned()) };
+        assert_eq!(pick(&aumid, &running), Some(LaunchTarget::Exe(classic)));
+        assert_eq!(pick(&aumid, &Detected::default()), None);
+        // A malformed AUMID is never used.
+        let bad = entry(Some(LaunchSpec::Aumid { aumid: "Vendor.App_abc123!App & calc".into() }));
+        assert_eq!(pick(&bad, &at(&pkg)), None);
+    }
+
+    #[test]
+    fn aumid_pattern() {
+        for ok in ["OpenAI.Codex_2p2nqsd0c76g0!App", "Claude_pzs8sxrjxfjjc!Claude", "A-b.c_x_9z!a.b-c_d"] {
+            assert!(valid_aumid(ok), "{ok}");
+        }
+        for bad in ["Pkg!App", "Pkg_ABC!App", "_abc!App", "Pkg_abc!", "Pkg_abc", "Pkg_abc!A!B", "Pkg_abc!A B", r"..\x_abc!A"] {
+            assert!(!valid_aumid(bad), "{bad}");
+        }
     }
 }
