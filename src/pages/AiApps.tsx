@@ -14,6 +14,8 @@ import { EmptyState } from "../components/EmptyState";
 import { FixedCardGrid } from "../components/FixedCardGrid";
 import { aiRuleId, nodeLine, nodeTooltip, targetLabel } from "../lib/aiApps";
 import { proxyNameOf } from "../lib/refs";
+import { AddAiAppDialog } from "./ai/AddAiAppDialog";
+import { AiAppDialog } from "./ai/AiAppDialog";
 import { AiConflictDialog } from "./ai/AiConflictDialog";
 import { AiNodeDialog, type AiNodeMode } from "./ai/AiNodeDialog";
 import { AppCard } from "./ai/AppCard";
@@ -82,9 +84,9 @@ export function AiAppsPage() {
   const [nodeReq, setNodeReq] = useState<{ id: string; mode: AiNodeMode } | null>(null);
   const [conflict, setConflict] = useState<{ id: string; req: RunRequest; rules: AiConflict[] } | null>(null);
   const [missingFor, setMissingFor] = useState<string | null>(null);
-  // Task 10 shows the details and add-app dialogs from these.
-  const [, setOpenId] = useState<string | null>(null);
-  const [, setAdding] = useState(false);
+  // The details dialog (by app id) and the add-app dialog.
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [adding, setAdding] = useState(false);
 
   const m = model.data;
   const list = (apps.data ?? []).filter((a) => a.installed);
@@ -207,6 +209,7 @@ export function AiAppsPage() {
 
   const nodeApp = nodeReq ? find(nodeReq.id) : undefined;
   const conflictApp = conflict ? find(conflict.id) : undefined;
+  const openApp = openId ? find(openId) : undefined;
 
   let body;
   if (apps.isPending) body = <SkeletonCards />;
@@ -309,6 +312,15 @@ export function AiAppsPage() {
         />
       )}
       <Box>{body}</Box>
+      {openApp && (
+        <AiAppDialog
+          key={openApp.id}
+          app={openApp}
+          onClose={() => setOpenId(null)}
+          onLaunch={() => void run(openApp, { launch: true })}
+        />
+      )}
+      {adding && <AddAiAppDialog onClose={() => setAdding(false)} />}
       {nodeReq && nodeApp && (
         <AiNodeDialog
           app={nodeApp}
