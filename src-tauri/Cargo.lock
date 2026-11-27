@@ -3397,6 +3397,7 @@ dependencies = [
  "libloading 0.8.9",
  "routa-procsvc-proto",
  "serde_json",
+ "static_vcruntime",
  "tempfile",
  "tokio",
  "windows-service",
