@@ -140,9 +140,6 @@ pub fn node_text(model: &Model, listener: &Listener) -> String {
 /// Same thresholds as `delayColor` in `src/lib/format.ts`.
 pub fn delay_view(delays: &DelayBook, model: &Model, listener: &Listener) -> DelayView {
     let Some(exit) = exit_of(model, listener) else { return DelayView::Unknown };
-    if matches!(exit.kind, ExitKind::Direct) {
-        return DelayView::Unknown;
-    }
     match delays.get(&exit.name) {
         None => DelayView::Unknown,
         Some(result) if result.stale => DelayView::Unknown,
@@ -401,9 +398,17 @@ mod tests {
     }
 
     #[test]
-    fn delay_is_unknown_for_direct_and_missing_exit() {
+    fn direct_delay_uses_the_measured_exit_path() {
         let (model, l) = model_with(ExitKind::Direct);
-        assert_eq!(delay_view(&delays("香港自动", Some(1), false), &model, &l), DelayView::Unknown);
+        assert_eq!(delay_view(&delays("香港自动", Some(47), false), &model, &l), DelayView::Ms(47, Tone::Good));
+        assert_eq!(delay_view(&delays("香港自动", None, false), &model, &l), DelayView::Failed);
+        assert_eq!(delay_view(&delays("香港自动", Some(47), true), &model, &l), DelayView::Unknown);
+        assert_eq!(delay_view(&DelayBook::default(), &model, &l), DelayView::Unknown);
+    }
+
+    #[test]
+    fn delay_is_unknown_for_missing_exit() {
+        let (model, _) = model_with(ExitKind::Direct);
         assert_eq!(delay_view(&DelayBook::default(), &model, &listener("l", None)), DelayView::Unknown);
     }
 
