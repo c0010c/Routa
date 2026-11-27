@@ -2,6 +2,7 @@
 
 pub mod host;
 pub mod paint;
+mod placement;
 pub mod view;
 
 use std::collections::HashMap;

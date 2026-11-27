@@ -92,7 +92,7 @@ export function UiPreferencesPanel({ startupRows = [] }: { startupRows?: ReactNo
           <Row
             key="taskbar"
             label="任务栏状态栏"
-            description={supported ? "在托盘旁显示流量、节点和延迟" : "仅支持 Windows 11"}
+            description={supported ? "在托盘旁显示流量、节点和延迟，空间不足时隐藏" : "仅支持 Windows 11"}
             feedback={<SaveFeedback notice={feedback.notices.taskbar_status} />}
             below={supported && taskbar.enabled && (
               <Stack spacing={0.75}>

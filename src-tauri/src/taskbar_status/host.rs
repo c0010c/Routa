@@ -24,6 +24,7 @@ use windows_sys::Win32::UI::Shell::{
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 use super::paint::{layout, paint, scroll_offset, Frame, Layout, Painted};
+use super::placement::PlacementProbe;
 use super::view::{ListenerView, Rotation, Screen};
 use crate::desktop::{TaskbarStatusMode, TaskbarTraffic};
 use crate::model::ListenerId;
@@ -61,16 +62,6 @@ impl Snapshot {
         current
             .and_then(|id| self.views.iter().find(|v| &v.id == id))
             .map_or(Screen::NoListeners, |v| Screen::Listener(v.clone()))
-    }
-}
-
-/// Taskbar-client x of the window: left of the notification area, or the right
-/// edge of the taskbar when that area cannot be measured.
-pub fn place_x(notify_left: i32, tray_width: i32, width: i32) -> i32 {
-    if notify_left > 0 {
-        notify_left - width
-    } else {
-        tray_width - width
     }
 }
 
@@ -169,6 +160,7 @@ struct State {
     visible: bool,
     bounds: (i32, i32, i32, i32),
     layout: Layout,
+    placement: Option<PlacementProbe>,
     traffic: TaskbarTraffic,
     light: bool,
     taskbar_created: u32,
@@ -239,9 +231,10 @@ fn run(
                 tray: std::ptr::null_mut(),
                 embedded: false,
                 embed_failed_for: std::ptr::null_mut(),
-                visible: true,
+                visible: false,
                 bounds: (0, 0, 0, 0),
                 layout: layout(96, TaskbarTraffic::Values),
+                placement: None,
                 traffic: TaskbarTraffic::Values,
                 light: system_uses_light_theme(),
                 taskbar_created,
@@ -396,6 +389,12 @@ fn fullscreen_app_running() -> bool {
 /// Runs every second and on "TaskbarCreated": Explorer destroys our child when
 /// it restarts, and the tray widens as icons come and go.
 fn reconcile(s: &mut State) {
+    if !s.visible {
+        // Dropping the probe wakes its worker; do not wait for a UIA call to end.
+        // Re-enabling starts with fresh geometry, even after a quick toggle.
+        s.placement = None;
+        set_animating(s, false);
+    }
     unsafe {
         let tray = find(std::ptr::null_mut(), "Shell_TrayWnd");
         if s.tray != tray || (!s.window.is_null() && IsWindow(s.window) == 0) {
@@ -445,8 +444,16 @@ fn reconcile(s: &mut State) {
         }
         s.layout = layout(GetDpiForWindow(tray).max(96), s.traffic);
         let tray_height = tray_rect.bottom - tray_rect.top;
-        let notify_left = rect_of(find(tray, "TrayNotifyWnd")).map_or(0, |r| r.left - tray_rect.left);
-        let mut x = place_x(notify_left, tray_rect.right - tray_rect.left, s.layout.width);
+        let placement = s.placement.get_or_insert_with(PlacementProbe::spawn);
+        let Some(mut x) = placement.x(tray as isize, &tray_rect, s.layout.width, s.layout.pad_right) else {
+            // Until actual button bounds are known, or when the right gap is full,
+            // leave Explorer's icons accessible instead of painting over them.
+            ShowWindow(s.window, SW_HIDE);
+            s.bounds = (0, 0, 0, 0);
+            s.last_drawn = None;
+            set_animating(s, false);
+            return;
+        };
         let mut y = (tray_height - s.layout.height) / 2;
         let mut show = true;
         if !s.embedded {
@@ -647,11 +654,5 @@ mod tests {
         assert_eq!(snapshot.screen(None), Screen::NoListeners);
         snapshot.running = false;
         assert_eq!(snapshot.screen(Some(&ListenerId("a".into()))), Screen::NotRunning);
-    }
-
-    #[test]
-    fn place_x_uses_notify_left_then_falls_back() {
-        assert_eq!(place_x(1500, 1920, 95), 1405);
-        assert_eq!(place_x(0, 1920, 95), 1825);
     }
 }
