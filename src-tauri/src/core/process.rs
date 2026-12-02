@@ -471,6 +471,9 @@ mod tests {
         async fn close_connection(&self, _: &str) -> Result<(), ApiError> {
             unimplemented!()
         }
+        async fn close_all_connections(&self) -> Result<(), ApiError> {
+            unimplemented!()
+        }
         async fn delay(&self, _: &str, _: &str, _: u32) -> Result<u32, ApiError> {
             unimplemented!()
         }

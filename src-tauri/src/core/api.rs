@@ -90,6 +90,7 @@ pub trait MihomoApi: Send + Sync {
     async fn reload(&self, config_path: &Path) -> Result<(), ApiError>;
     async fn connections(&self) -> Result<ConnectionsSnapshot, ApiError>;
     async fn close_connection(&self, id: &str) -> Result<(), ApiError>;
+    async fn close_all_connections(&self) -> Result<(), ApiError>;
     async fn delay(&self, proxy: &str, url: &str, timeout_ms: u32) -> Result<u32, ApiError>;
     async fn select(&self, group: &str, member: &str) -> Result<(), ApiError>;
     /// `GET /proxies/{name}`: the member a group currently uses (`now`);
@@ -223,6 +224,12 @@ impl MihomoApi for HttpMihomoApi {
 
     async fn close_connection(&self, id: &str) -> Result<(), ApiError> {
         self.send(self.client.delete(format!("{}/connections/{}", self.base, enc(id))))
+            .await
+            .map(|_| ())
+    }
+
+    async fn close_all_connections(&self) -> Result<(), ApiError> {
+        self.send(self.client.delete(format!("{}/connections", self.base)))
             .await
             .map(|_| ())
     }

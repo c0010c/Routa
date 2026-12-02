@@ -33,6 +33,8 @@ export const desktopApi = {
   setRuleEnabled: (id: string, enabled: boolean) =>
     invoke<void>("set_process_rule_enabled", { id, enabled }),
   connections: () => invoke<ConnectionInfo[]>("get_connection_details"),
+  closeConnection: (id: string) => invoke<void>("close_connection", { id }),
+  closeAllConnections: () => invoke<void>("close_all_connections"),
   logs: () => invoke<string>("read_core_log"),
   /** Starts an elevated copy (UAC) and exits; rejects with "已取消" if declined. */
   relaunchAsAdmin: (connectTun: boolean) =>

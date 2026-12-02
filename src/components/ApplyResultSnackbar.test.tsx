@@ -18,9 +18,10 @@ describe("ApplyResultProvider", () => {
         <Show text={"第一行\n第二行"} severity="info" />
       </ApplyResultProvider>,
     );
-    const alert = screen.getByText(/第一行/).closest(".MuiAlert-root")!;
-    expect(alert).toHaveClass("MuiAlert-colorInfo");
-    expect(alert).toHaveStyle({ whiteSpace: "pre-line" });
+    const textEl = screen.getByText(/第一行/);
+    const banner = textEl.closest(".semi-banner")!;
+    expect(banner).toHaveClass("semi-banner-info");
+    expect(textEl).toHaveStyle({ whiteSpace: "pre-line" });
     act(() => vi.advanceTimersByTime(5000));
     expect(screen.getByText(/第一行/)).toBeInTheDocument();
     act(() => vi.advanceTimersByTime(6000));

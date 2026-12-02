@@ -33,7 +33,7 @@ async fn desktop_initialization_creates_one_loopback_listener_and_keeps_its_iden
     assert_eq!(first.listener_id,second.listener_id);
     assert_eq!(h.rt.model().listeners.len(),1);
     let l=&h.rt.model().listeners[0];assert_eq!(l.port,7881);assert_eq!(l.listen,"127.0.0.1");assert_eq!(l.listener_type,ListenerType::Mixed);
-    assert!(first.mode.is_none());
+    assert_eq!(first.mode, Some(crate::desktop::InterfaceMode::Full));
 }
 
 #[tokio::test]

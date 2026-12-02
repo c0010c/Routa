@@ -1485,6 +1485,16 @@ impl Runtime {
             .collect())
     }
 
+    pub async fn close_connection(&self, id: &str) -> Result<(), String> {
+        let api = self.inner.live.lock().unwrap().api.clone().ok_or("内核未运行")?;
+        api.close_connection(id).await.map_err(|e| e.to_string())
+    }
+
+    pub async fn close_all_connections(&self) -> Result<(), String> {
+        let api = self.inner.live.lock().unwrap().api.clone().ok_or("内核未运行")?;
+        api.close_all_connections().await.map_err(|e| e.to_string())
+    }
+
     /// Directory holding mihomo's working files (config.yaml, mihomo.log).
     pub fn core_workdir(&self) -> std::path::PathBuf {
         self.inner.store.core_workdir()

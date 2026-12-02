@@ -1,24 +1,15 @@
-import {
-  Button,
-  Checkbox,
-  Dialog,
-  DialogActions,
-  DialogContent,
-  DialogContentText,
-  DialogTitle,
-  FormControlLabel,
-} from "@mui/material";
+import { Button, Checkbox, Modal, Typography } from "@douyinfe/semi-ui-19";
 import { listen } from "@tauri-apps/api/event";
 import { useEffect, useState } from "react";
 import { commands } from "../bindings";
 import { useDisableRoutingAndQuit, useSetExitPrompt } from "../api/procroute";
 import { useApplyResult } from "./ApplyResultSnackbar";
+import { getWindowBodyContainer } from "./Primitives";
 
 /**
- * Shown when the tray's 退出 finds enabled block rules (Rust emits
- * "confirm-exit" with their names): quitting would cut those programs off.
- * Also reports why a tray action failed ("exit-error"): 停用所有规则并退出 did
- * not quit.
+ * Shown when quitting (tray 退出 or window close with close_to_tray=false) finds enabled
+ * block rules (Rust emits "confirm-exit" with their names): quitting would cut those programs off.
+ * Preserves existing backend semantics: 「停用所有规则并退出」 disables rules persistently.
  */
 export function ExitConfirmDialog() {
   const [names, setNames] = useState<string[] | null>(null);
@@ -49,13 +40,11 @@ export function ExitConfirmDialog() {
     };
   }, [showError]);
 
-  // 仍然退出 always quits, so 不再提示 is saved right before it.
   const rememberChoice = async () => {
     if (!dontAsk) return;
     try {
       await setExitPrompt.mutateAsync(false);
     } catch (e) {
-      // Not asking next time is secondary; the user still wants to quit.
       console.error("set_exit_prompt failed", e);
     }
   };
@@ -69,42 +58,56 @@ export function ExitConfirmDialog() {
   const disableThenQuit = async () => {
     setBusy(true);
     try {
-      // 不再提示 is saved by the backend only once Routa really exits.
       await disableAndQuit.mutateAsync(dontAsk);
     } catch {
-      // Routa did not quit (programs may still be blocked); the mutation shows
-      // why. The dialog stays open so 仍然退出 is still available.
       setBusy(false);
     }
   };
 
   const close = () => setNames(null);
 
+  if (names === null) return null;
+
   return (
-    <Dialog open={names !== null} onClose={close}>
-      <DialogTitle>退出 Routa？</DialogTitle>
-      <DialogContent>
-        <DialogContentText>
+    <Modal
+      visible
+      motion={false}
+      title="退出 Routa？"
+      onCancel={close}
+      width={480}
+      className="routa-fixed-modal"
+      getPopupContainer={getWindowBodyContainer}
+      footer={
+        <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
+          <Button className="routa-btn-neutral" onClick={close}>
+            取消
+          </Button>
+          <Button className="routa-btn-neutral" disabled={busy} onClick={() => void quit()}>
+            仍然退出
+          </Button>
+          <Button
+            theme="solid"
+            type="primary"
+            disabled={busy}
+            loading={busy}
+            onClick={() => void disableThenQuit()}
+          >
+            停用所有规则并退出
+          </Button>
+        </div>
+      }
+    >
+      <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+        <Typography.Text style={{ lineHeight: 1.65 }}>
           {`下面这些规则选了阻断，退出后对应程序会断网，直到 Routa 再次运行：${(names ?? []).join("、")}`}
-        </DialogContentText>
-        <DialogContentText sx={{ mt: 1 }}>
+        </Typography.Text>
+        <Typography.Text type="secondary" size="small">
           选择「停用所有规则并退出」后，下次启动时各条规则仍保持关闭。
-        </DialogContentText>
-        <FormControlLabel
-          sx={{ mt: 1 }}
-          control={<Checkbox checked={dontAsk} onChange={(e) => setDontAsk(e.target.checked)} />}
-          label="不再提示"
-        />
-      </DialogContent>
-      <DialogActions>
-        <Button onClick={close}>取消</Button>
-        <Button disabled={busy} onClick={() => void quit()}>
-          仍然退出
-        </Button>
-        <Button variant="contained" disabled={busy} onClick={() => void disableThenQuit()}>
-          停用所有规则并退出
-        </Button>
-      </DialogActions>
-    </Dialog>
+        </Typography.Text>
+        <Checkbox checked={dontAsk} onChange={(e) => setDontAsk(Boolean(e.target.checked))}>
+          不再提示
+        </Checkbox>
+      </div>
+    </Modal>
   );
 }

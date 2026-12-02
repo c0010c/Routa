@@ -179,6 +179,95 @@ pub mod ops {
         Ok(outcome)
     }
 
+    pub async fn delete_manual_node_replacing(
+        rt: &Runtime,
+        id: ManualNodeId,
+        replacement: Option<NodeRef>,
+    ) -> CmdResult {
+        let is_target = |r: &NodeRef| matches!(r, NodeRef::Manual { manual_id } if manual_id == &id);
+        let (outcome, was_tailscale) = rt
+            .mutate_with(|m| {
+                if let Some(ref rep) = replacement {
+                    if is_target(rep) {
+                        return Err(vec![ValidationError::DanglingRef {
+                            what: "替代节点不能是被删除的节点本身".into(),
+                        }]);
+                    }
+                }
+                let ts = m
+                    .manual_nodes
+                    .iter()
+                    .any(|n| n.id == id && matches!(n.kind, ManualNodeKind::Tailscale(_)));
+
+                // Replace or clean references in exits
+                for exit in &mut m.exits {
+                    match &mut exit.kind {
+                        ExitKind::Node { node } if is_target(node) => {
+                            if let Some(ref rep) = replacement {
+                                *node = rep.clone();
+                            } else {
+                                exit.kind = ExitKind::Direct;
+                            }
+                        }
+                        ExitKind::Group { members, selected, .. } => {
+                            let mut next = Vec::with_capacity(members.len());
+                            for mem in members.drain(..) {
+                                match mem {
+                                    ExitMember::Node(ref r) if is_target(r) => {
+                                        if let Some(ref rep) = replacement {
+                                            let rep_mem = ExitMember::Node(rep.clone());
+                                            if !next.contains(&rep_mem) {
+                                                next.push(rep_mem);
+                                            }
+                                        }
+                                    }
+                                    other => {
+                                        if !next.contains(&other) {
+                                            next.push(other);
+                                        }
+                                    }
+                                }
+                            }
+                            *members = next;
+                            if selected.as_ref().is_some_and(is_target) {
+                                *selected = replacement.clone();
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+
+                // Replace or clear references in process routing rules
+                for rule in &mut m.process_routing.rules {
+                    if rule.node.as_ref().is_some_and(is_target) {
+                        rule.node = replacement.clone();
+                        if rule.node.is_none() {
+                            rule.user_enabled = false;
+                        }
+                    }
+                }
+
+                // Clean references in custom node groups
+                for group in &mut m.node_groups {
+                    group.members.retain(|r| !is_target(r));
+                }
+
+                // Clean references in node_monitor members
+                m.settings.node_monitor.members.retain(|mem| {
+                    !matches!(mem, ExitMember::Node(r) if is_target(r))
+                });
+
+                // Remove the manual node itself
+                m.manual_nodes.retain(|n| n.id != id);
+                Ok(ts)
+            })
+            .await?;
+        if was_tailscale {
+            remove_tailscale_state(rt, &id);
+        }
+        Ok(outcome)
+    }
+
     fn remove_tailscale_state(rt: &Runtime, id: &ManualNodeId) {
         // The id names a directory: never let it step outside tailscale/.
         if !crate::model::validate::is_plain_id(&id.0) {
@@ -513,6 +602,16 @@ pub async fn save_manual_node(rt: Rt<'_>, n: ManualNode) -> CmdResult {
 #[specta::specta]
 pub async fn delete_manual_node(rt: Rt<'_>, id: ManualNodeId) -> CmdResult {
     ops::delete_manual_node(&rt, id).await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn delete_manual_node_replacing(
+    rt: Rt<'_>,
+    id: ManualNodeId,
+    replacement: Option<NodeRef>,
+) -> CmdResult {
+    ops::delete_manual_node_replacing(&rt, id, replacement).await
 }
 
 #[tauri::command]

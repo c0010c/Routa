@@ -156,6 +156,7 @@ fn specta_builder() -> Builder<tauri::Wry> {
             commands::save_settings,
             commands::save_manual_node,
             commands::delete_manual_node,
+            commands::delete_manual_node_replacing,
             commands::save_node_group,
             commands::delete_node_group,
             commands::parse_proxy_yaml,
@@ -196,6 +197,8 @@ fn specta_builder() -> Builder<tauri::Wry> {
             desktop::set_process_rule_enabled,
             desktop::save_process_rule_confirmed,
             desktop::get_connection_details,
+            desktop::close_connection,
+            desktop::close_all_connections,
             desktop::read_core_log,
             desktop::enable_ai_app,
             desktop::disable_ai_app,
@@ -204,6 +207,11 @@ fn specta_builder() -> Builder<tauri::Wry> {
             aiapps::commands::test_ai_app_delay,
             aiapps::commands::launch_ai_app,
             aiapps::commands::open_ai_app_download,
+            aiapps::commands::save_ai_app_config,
+            aiapps::commands::delete_or_hide_ai_app,
+            aiapps::commands::restore_hidden_ai_app,
+            aiapps::commands::reset_builtin_ai_app,
+            aiapps::commands::pick_exe_file,
             updater::update_status,
             updater::update_check,
             updater::update_install,
@@ -293,11 +301,14 @@ pub fn run() {
                 if let Err(e) = desktop.initialize(&rt).await {
                     eprintln!("default proxy initialization: {e}");
                 }
-                aiapps::commands::sync_rules(&rt, &ai_apps.catalog()).await;
+                aiapps::commands::sync_rules(&rt, &ai_apps.effective_catalog()).await;
                 let sync_rt = rt.clone();
-                aiapps::fetch::spawn_refresh(ai_apps, move |catalog| {
-                    let (rt, catalog) = (sync_rt.clone(), catalog.clone());
-                    tauri::async_runtime::spawn(async move { aiapps::commands::sync_rules(&rt, &catalog).await });
+                let sync_apps = ai_apps.clone();
+                aiapps::fetch::spawn_refresh(ai_apps, move |_catalog| {
+                    let (rt, apps) = (sync_rt.clone(), sync_apps.clone());
+                    tauri::async_runtime::spawn(async move {
+                        aiapps::commands::sync_rules(&rt, &apps.effective_catalog()).await
+                    });
                 });
                 match rt.start().await {
                     Ok(()) => eprintln!("runtime: started"),
@@ -317,9 +328,7 @@ pub fn run() {
                         eprintln!("connect TUN after relaunch: {e}");
                     }
                 } else if preferences.auto_connect {
-                    let result = if preferences.mode == Some(desktop::InterfaceMode::Full)
-                        && preferences.capture_mode == desktop::CaptureMode::System
-                    {
+                    let result = if preferences.capture_mode == desktop::CaptureMode::System {
                         if let Some(id) = preferences.system_listener_id {
                             desktop.system_for_listener(&rt, id).await
                         } else {
@@ -352,7 +361,7 @@ pub fn run() {
                     let _ = window.hide();
                 } else {
                     api.prevent_close();
-                    window.app_handle().exit(0);
+                    tray::request_quit(window.app_handle());
                 }
             }
         })

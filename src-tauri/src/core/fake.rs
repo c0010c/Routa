@@ -123,6 +123,14 @@ impl MihomoApi for FakeApi {
         Ok(())
     }
 
+    async fn close_all_connections(&self) -> Result<(), ApiError> {
+        let mut snap = self.connections.lock().unwrap();
+        let ids: Vec<String> = snap.connections.iter().map(|c| c.id.clone()).collect();
+        snap.connections.clear();
+        self.closed.lock().unwrap().extend(ids);
+        Ok(())
+    }
+
     async fn delay(&self, proxy: &str, url: &str, timeout_ms: u32) -> Result<u32, ApiError> {
         self.delay_calls
             .lock()

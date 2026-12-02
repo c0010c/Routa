@@ -238,8 +238,8 @@ pub fn quit_without_prompt(last_prompt: Option<Instant>, now: Instant) -> bool {
     last_prompt.is_some_and(|t| now.saturating_duration_since(t) < REPROMPT_WINDOW)
 }
 
-/// Tray "退出": asks in the main window first when block rules would cut programs off.
-fn request_quit(app: &AppHandle) {
+/// Tray "退出" / window close: asks in the main window first when block rules would cut programs off.
+pub(crate) fn request_quit(app: &AppHandle) {
     let now = Instant::now();
     let mut last = LAST_PROMPT.lock().unwrap_or_else(|e| e.into_inner());
     match app.try_state::<Arc<Runtime>>().map(|rt| rt.model()) {

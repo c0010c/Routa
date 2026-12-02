@@ -17,11 +17,8 @@
     "test-proxybridge": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/test-proxybridge.ps1"
   },
   "dependencies": {
-    "@emotion/react": "^11.14.0",
-    "@emotion/styled": "^11.14.1",
-    "@mui/icons-material": "^9.5.0",
-    "@mui/material": "^9.5.0",
-    "@mui/x-charts": "^9.16.0",
+    "@douyinfe/semi-icons": "2.105.2",
+    "@douyinfe/semi-ui-19": "2.105.2",
     "@tanstack/react-query": "^5.105.0",
     "@tauri-apps/api": "^2.12.4",
     "react": "^19.3.1",

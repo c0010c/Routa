@@ -16,7 +16,10 @@
         "create": false,
         "title": "Routa",
         "width": 1200,
-        "height": 800
+        "height": 800,
+        "minWidth": 900,
+        "minHeight": 640,
+        "decorations": false
       }
     ],
     "security": { "csp": null }

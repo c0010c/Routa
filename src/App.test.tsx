@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import { invoke } from "@tauri-apps/api/core";
 import type { DesktopState } from "./api/desktop";
 import pkg from "../package.json";
@@ -13,6 +13,7 @@ vi.mock("./bindings", () => ({
   commands: {
     getModel: () => new Promise(() => {}),
     getStatus: () => new Promise(() => {}),
+    updateStatus: () => new Promise(() => {}),
   },
 }));
 
@@ -37,76 +38,58 @@ const desktop: DesktopState = {
   system_listener_id: null,
   taskbar_status_supported: true,
 };
+
 beforeEach(() => {
   vi.mocked(invoke).mockResolvedValue(structuredClone(desktop));
   window.location.hash = "#/";
+  Object.defineProperty(window, "innerWidth", { writable: true, configurable: true, value: 1200 });
 });
+
 describe("App", () => {
-  it("renders the navigation items", async () => {
+  it("renders the grouped navigation items in the new AppShell", async () => {
     render(<App />);
     const nav = await screen.findByRole("navigation", { name: "主导航" });
     const labels = within(nav)
-      .getAllByRole("link")
-      .map((l) => l.textContent);
+      .getAllByRole("button")
+      .map((b) => b.textContent);
     expect(labels).toEqual([
       "概览",
       "代理",
-      "AI 应用",
+      "应用",
       "进程分流",
       "订阅",
       "节点",
+      "连接",
+      "日志",
       "设置",
     ]);
   });
-});
 
-describe("Layout sidebar", () => {
-  it("shows the brand and version", async () => {
+  it("shows the brand lockup in titlebar and version in sidebar", async () => {
     render(<App />);
-    const nav = await screen.findByRole("navigation", { name: "主导航" });
+    await screen.findByRole("navigation", { name: "主导航" });
     expect(screen.getByRole("img", { name: "Routa" })).toBeInTheDocument();
     expect(screen.getByText(`v${pkg.version}`)).toBeInTheDocument();
-    expect(nav).toBeInTheDocument();
   });
 
-  it("marks only the current page as selected", async () => {
+  it("marks only the current page as aria-current=page", async () => {
     window.location.hash = "#/";
     render(<App />);
-    const links = within(
+    const buttons = within(
       await screen.findByRole("navigation", { name: "主导航" }),
-    ).getAllByRole("link");
-    const selected = links
-      .filter((l) => l.classList.contains("Mui-selected"))
-      .map((l) => l.textContent);
+    ).getAllByRole("button");
+    const selected = buttons
+      .filter((b) => b.getAttribute("aria-current") === "page")
+      .map((b) => b.textContent);
     expect(selected).toEqual(["概览"]);
   });
-});
 
-it("asks a new user to choose an interface and persists their choice", async () => {
-  let current = structuredClone(desktop);
-  current.preferences.mode = null;
-  vi.mocked(invoke).mockImplementation(async (command, args) => {
-    if (command === "save_ui_preferences") {
-      current.preferences = (
-        args as { input: DesktopState["preferences"] }
-      ).input;
-      return current.preferences;
-    }
-    return current;
+  it("ignores legacy mode=null and enters the unified workspace directly", async () => {
+    const legacy = structuredClone(desktop);
+    legacy.preferences.mode = null;
+    vi.mocked(invoke).mockResolvedValue(legacy);
+    render(<App />);
+    expect(await screen.findByRole("navigation", { name: "主导航" })).toBeInTheDocument();
+    expect(screen.queryByText("先选一种使用方式")).not.toBeInTheDocument();
   });
-  render(<App />);
-  expect(await screen.findByText("先选一种使用方式")).toBeInTheDocument();
-  fireEvent.click(screen.getByRole("button", { name: "开始使用" }));
-  expect(
-    await screen.findByRole("navigation", { name: "简洁导航" }),
-  ).toBeInTheDocument();
-  expect(invoke).toHaveBeenCalledWith(
-    "save_ui_preferences",
-    expect.objectContaining({
-      input: expect.objectContaining({ mode: "Simple" }),
-    }),
-  );
-  expect(
-    screen.queryByRole("navigation", { name: "主导航" }),
-  ).not.toBeInTheDocument();
 });

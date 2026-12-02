@@ -100,6 +100,11 @@ export function delayColor(ms: number | null): "success" | "warning" | "error" {
   return ms <= 300 ? "success" : "warning";
 }
 
+export function delayTone(ms: number | null): "green" | "amber" | "red" {
+  if (ms === null || ms > 600) return "red";
+  return ms <= 300 ? "green" : "amber";
+}
+
 /** Short label and explanation for a delay test that produced no number. */
 export function delayFailure(error: DelayError | null | undefined): { text: string; detail: string } {
   if (error == null || error === "Timeout") return { text: "超时", detail: "在超时时间内没有收到延迟测试地址的响应" };

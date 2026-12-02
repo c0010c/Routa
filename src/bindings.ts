@@ -171,6 +171,14 @@ async deleteManualNode(id: ManualNodeId) : Promise<Result<ApplyOutcome, Validati
     else return { status: "error", error: e  as any };
 }
 },
+async deleteManualNodeReplacing(id: ManualNodeId, replacement: NodeRef | null) : Promise<Result<ApplyOutcome, ValidationError[]>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("delete_manual_node_replacing", { id, replacement }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async saveNodeGroup(g: NodeGroup) : Promise<Result<ApplyOutcome, ValidationError[]>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("save_node_group", { g }) };
@@ -507,6 +515,22 @@ async getConnectionDetails() : Promise<Result<ConnectionInfo[], string>> {
     else return { status: "error", error: e  as any };
 }
 },
+async closeConnection(id: string) : Promise<Result<null, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("close_connection", { id }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async closeAllConnections() : Promise<Result<null, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("close_all_connections") };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async readCoreLog() : Promise<Result<string, string>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("read_core_log") };
@@ -531,9 +555,6 @@ async disableAiApp(appId: string) : Promise<Result<null, string>> {
     else return { status: "error", error: e  as any };
 }
 },
-/**
- * 状态参数取自 `app`，命令不借用参数，返回值不必包一层 Result。
- */
 async aiAppsList() : Promise<AiAppView[]> {
     return await TAURI_INVOKE("ai_apps_list");
 },
@@ -546,7 +567,7 @@ async aiAppConflicts(appId: string) : Promise<Result<AiAppConflict[], string>> {
 }
 },
 /**
- * 用该应用列表里的 test_url 测 `proxy_name` 的延迟（不记入延迟表）。
+ * 用该应用的 test_url 测 `proxy_name` 的延迟；留空时回退全局 `settings.delay_test_url`。
  */
 async testAiAppDelay(appId: string, proxyName: string) : Promise<Result<DelayResult, string>> {
     try {
@@ -564,12 +585,49 @@ async launchAiApp(appId: string) : Promise<Result<LaunchOutcome, string>> {
     else return { status: "error", error: e  as any };
 }
 },
-/**
- * 打开列表里该应用的下载页；不接受前端传入的 URL。
- */
 async openAiAppDownload(appId: string) : Promise<Result<null, string>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("open_ai_app_download", { appId }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async saveAiAppConfig(draft: AiAppConfigDraft) : Promise<Result<string, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("save_ai_app_config", { draft }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async deleteOrHideAiApp(appId: string) : Promise<Result<null, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("delete_or_hide_ai_app", { appId }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async restoreHiddenAiApp(appId: string) : Promise<Result<null, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("restore_hidden_ai_app", { appId }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async resetBuiltinAiApp(appId: string) : Promise<Result<null, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("reset_builtin_ai_app", { appId }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async pickExeFile() : Promise<Result<PickedExe | null, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("pick_exe_file") };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -622,6 +680,11 @@ async relaunchAsAdmin(connectTun: boolean) : Promise<Result<null, string>> {
 
 /** user-defined types **/
 
+export type AiAppConfigDraft = { id: string | null; name: string; launch_path: string | null; processes: string[]; test_url: string | null; on_fault: FaultPolicy; reset_on_change: boolean; interface: InterfaceGuid | null; 
+/**
+ * 若提供，则在单事务中将对应手动进程分流规则原子转换为该应用并移除原手动规则。
+ */
+from_rule_id: ProcessRuleId | null }
 export type AiAppConflict = { rule_id: ProcessRuleId; rule_name: string; process: string; removes_rule: boolean }
 export type AiAppView = { id: string; name: string; 
 /**
@@ -631,7 +694,7 @@ icon: string; download_url: string; installed: boolean; running: boolean; rule_i
 /**
  * 开关开着时，列表里这个应用的进程中仍由手动规则管着的那些（列表更新新增、同步时跳过的）。
  */
-held: AiAppConflict[] }
+held: AiAppConflict[]; source: string; hidden: boolean; customized: boolean; can_launch: boolean; launch_path: string | null; processes: string[]; test_url: string; on_fault: FaultPolicy; reset_on_change: boolean; interface: InterfaceGuid | null }
 export type ApplyOutcome = { Reloaded: { cut: number; 
 /**
  * Affected connections that could not be closed even after a retry.
@@ -859,6 +922,7 @@ export type ParsedProxy = { raw: JsonValue;
  * `["interface-name", "routing-mark", "dialer-proxy"]` in that order.
  */
 stripped: string[] }
+export type PickedExe = { path: string; name: string; icon: string | null }
 export type PortRule = { matcher: RuleMatch; value: string; action: RuleAction }
 export type ProcRouteStatus = { component: ComponentState; 
 /**
@@ -881,7 +945,7 @@ export type ProcessEntry = { kind: ProcessKind; value: string }
  * 规则里 `exe_path` 的含义。
  */
 export type ProcessKind = "Name" | "Path"
-export type ProcessRouting = { rules: ProcessRule[];
+export type ProcessRouting = { rules: ProcessRule[]; 
 /**
  * 退出 Routa 时是否提示（默认提示）。
  */
@@ -1002,7 +1066,7 @@ export type SubscriptionDeleted = { token: string; outcome: ApplyOutcome }
 export type SubscriptionId = string
 export type SubscriptionInfo = { usage: SubscriptionUsage | null; last_success: number | null; history: SubscriptionUpdate[] }
 export type SubscriptionPreview = { subscription: Subscription; base: string; added: string[]; removed: string[]; affected: string[]; skipped_tailscale: number; via_proxy: boolean }
-export type SubscriptionUpdate = { at: number; result: FetchResult; added: string[]; removed: string[]; via_proxy: boolean;
+export type SubscriptionUpdate = { at: number; result: FetchResult; added: string[]; removed: string[]; via_proxy: boolean; 
 /**
  * None means download failed before application was attempted.
  */

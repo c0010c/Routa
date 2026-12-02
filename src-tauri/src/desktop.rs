@@ -162,13 +162,28 @@ impl Desktop {
     pub fn open(dir: PathBuf) -> Result<Self, String> {
         let file = dir.join("ui-preferences.json");
         let fresh = !dir.join("state.json").exists() && !file.exists();
-        let prefs = read_json::<UiPreferences>(&file)
-            .map_err(|e| format!("读取界面设置失败：{e}"))?
-            .unwrap_or_else(|| UiPreferences {
-                mode: if fresh { None } else { Some(InterfaceMode::Full) },
-                close_to_tray: true,
-                ..Default::default()
-            });
+        let loaded = read_json::<UiPreferences>(&file)
+            .map_err(|e| format!("读取界面设置失败：{e}"))?;
+        let had_file = loaded.is_some();
+        let mut prefs = loaded.unwrap_or_else(|| UiPreferences {
+            mode: Some(InterfaceMode::Full),
+            close_to_tray: true,
+            ..Default::default()
+        });
+        let mut normalized = false;
+        if prefs.mode != Some(InterfaceMode::Full) {
+            prefs.mode = Some(InterfaceMode::Full);
+            normalized = true;
+        }
+        if prefs.capture_mode == CaptureMode::Apps {
+            prefs.capture_mode = CaptureMode::System;
+            prefs.managed_rules.clear();
+            prefs.selected_apps.clear();
+            normalized = true;
+        }
+        if had_file && normalized {
+            let _ = write_json_atomic(&file, &prefs);
+        }
         let proxy = SystemProxy::new(dir.join("system-proxy-lease.json"));
         // Recover a previous interrupted run, but never clobber a newer proxy owner.
         proxy.release()?;
@@ -816,6 +831,16 @@ pub async fn get_connection_details(rt: Rt<'_>) -> Result<Vec<crate::runtime::Co
 }
 #[tauri::command]
 #[specta::specta]
+pub async fn close_connection(rt: Rt<'_>, id: String) -> Result<(), String> {
+    rt.close_connection(&id).await
+}
+#[tauri::command]
+#[specta::specta]
+pub async fn close_all_connections(rt: Rt<'_>) -> Result<(), String> {
+    rt.close_all_connections().await
+}
+#[tauri::command]
+#[specta::specta]
 pub async fn read_core_log(rt: Rt<'_>) -> Result<String, String> {
     read_log_tail(&rt.core_workdir().join("mihomo.log"), 64 * 1024)
 }
@@ -1384,14 +1409,21 @@ mod tests {
         assert!(dt.prefs().skip_ai_reset_prompt);
     }
     #[test]
-    fn new_install_asks_once_and_saves_mode() {
+    fn normalizes_legacy_mode_and_apps_capture_mode() {
         let td = tempfile::tempdir().unwrap();
         let dt = Desktop::open(td.path().into()).unwrap();
-        assert_eq!(dt.prefs().mode, None);
+        assert_eq!(dt.prefs().mode, Some(InterfaceMode::Full));
+        assert_eq!(dt.prefs().capture_mode, CaptureMode::System);
         let mut p = dt.prefs();
         p.mode = Some(InterfaceMode::Simple);
+        p.capture_mode = CaptureMode::Apps;
+        p.managed_rules.push(ProcessRuleId("r1".into()));
+        p.selected_apps.push(ProcessRuleId("r1".into()));
         dt.persist(p).unwrap();
         let dt = Desktop::open(td.path().into()).unwrap();
-        assert_eq!(dt.prefs().mode, Some(InterfaceMode::Simple));
+        assert_eq!(dt.prefs().mode, Some(InterfaceMode::Full));
+        assert_eq!(dt.prefs().capture_mode, CaptureMode::System);
+        assert!(dt.prefs().managed_rules.is_empty());
+        assert!(dt.prefs().selected_apps.is_empty());
     }
 }
