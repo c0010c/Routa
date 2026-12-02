@@ -28,8 +28,8 @@ export function AdminRelaunchModal({
       visible={visible}
       title="需要管理员权限"
       onCancel={busy ? undefined : onCancel}
-      width={440}
-      className="routa-fixed-modal"
+      width={460}
+      className="routa-fixed-modal routa-modal-h-delete"
       getPopupContainer={getWindowBodyContainer}
       footer={
         <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>

@@ -49,6 +49,28 @@ const NAV_GROUPS: NavGroupDef[] = [
   },
 ];
 
+let lastNonDiagRoute = "/settings";
+
+export const ROUTE_LABEL_BY_PATH: Record<string, string> = {
+  "/": "概览",
+  "/listeners": "代理",
+  "/ai-apps": "应用",
+  "/process-routing": "进程分流",
+  "/subscriptions": "订阅",
+  "/nodes": "节点",
+  "/connections": "连接",
+  "/logs": "日志",
+  "/settings": "设置",
+};
+
+export function getLastNonDiagRoute(): { path: string; label: string } {
+  const cleanPath = lastNonDiagRoute.split("?")[0] || "/settings";
+  return {
+    path: lastNonDiagRoute,
+    label: ROUTE_LABEL_BY_PATH[cleanPath] ?? "设置",
+  };
+}
+
 function isPathActive(path: string, current: string): boolean {
   return path === "/"
     ? current === "/"
@@ -82,7 +104,7 @@ export function useMonitorFocusNavigation() {
 }
 
 export function AppShell({ children }: { children: ReactNode }) {
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
   const navigate = useNavigate();
   const { data: status } = useStatus();
   useMonitorFocusNavigation();
@@ -103,8 +125,9 @@ export function AppShell({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (pathname !== "/diagnostics") {
       lastNonDiagPath.current = pathname;
+      lastNonDiagRoute = `${pathname}${search}`;
     }
-  }, [pathname]);
+  }, [pathname, search]);
 
   useEffect(() => {
     let prevNarrow = window.innerWidth < 1024;
@@ -330,7 +353,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               background: "#f4f6f9",
               display: "flex",
               flexDirection: "column",
-              overflowY: "auto",
+              overflow: "hidden",
             }}
           >
             {children}

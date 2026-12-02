@@ -1,20 +1,32 @@
-import { Button, Card, Tag, Typography } from "@douyinfe/semi-ui-19";
-import { IconArrowLeft, IconFolderOpen, IconRefresh } from "@douyinfe/semi-icons";
+import { useMemo, useState, type ReactNode } from "react";
+import { Button, Card, Toast, Typography } from "@douyinfe/semi-ui-19";
+import { IconArrowLeft } from "@douyinfe/semi-icons";
 import { useNavigate } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCoreControl, useModel, useOpenLogDir, useStatus } from "../api/client";
-import { useProcRouteInstall, useProcRouteRetry, useProcRouteStatus } from "../api/procroute";
 import { useDesktopState } from "../api/desktop";
-import { applyOutcomeMessages } from "../lib/format";
+import {
+  useProcRouteInstall,
+  useProcRouteRetry,
+  useProcRouteStatus,
+} from "../api/procroute";
+import { visibleListeners } from "../lib/hidden";
+import { getLastNonDiagRoute } from "../components/AppShell";
 import { PageFrame } from "../components/Primitives";
 
-interface CheckItem {
-  id: string;
-  title: string;
-  status: "ok" | "warn" | "error";
-  detail: string;
-  action?: { label: string; onClick: () => void };
+interface DiagRow {
+  label: string;
+  value: string;
+  tone: "ok" | "warn" | "err" | "neutral";
+  action?: ReactNode;
 }
+
+const TONE_STYLES = {
+  ok: { dot: "#12A150", text: "#0F7B0F", bg: "transparent", border: "transparent" },
+  warn: { dot: "#D97706", text: "#B45309", bg: "#fffbeb", border: "#fde68a" },
+  err: { dot: "#C42B1C", text: "#B91C1C", bg: "#fef2f2", border: "#fecaca" },
+  neutral: { dot: "#94A3B8", text: "#647082", bg: "transparent", border: "transparent" },
+} as const;
 
 export function DiagnosticsPage() {
   const navigate = useNavigate();
@@ -28,172 +40,244 @@ export function DiagnosticsPage() {
   const installComp = useProcRouteInstall();
   const retryComp = useProcRouteRetry();
 
-  const coreRunning = status?.core === "Running";
-  const failedSubs = (model?.subscriptions ?? []).filter(
-    (s) => s.last_result && "Failed" in s.last_result,
-  );
-  const failedPorts = status?.failed_listeners ?? [];
-  const downMonitors = (status?.monitor.targets ?? []).filter((t) => t.down);
-  const applyMsgs = status?.last_apply ? applyOutcomeMessages(status.last_apply) : [];
+  const [checking, setChecking] = useState(false);
 
-  const checks: CheckItem[] = [
+  const backRoute = getLastNonDiagRoute();
+  const backPath = backRoute.path;
+  const backName = backRoute.label;
+
+  const core = status?.core;
+  const component = procStatus?.component;
+  const connectionMode = desktop?.connection ?? null;
+  const listeners = useMemo(() => (model ? visibleListeners(model) : []), [model]);
+  const effectiveIds = useMemo(
+    () => new Set(status?.effective_listeners ?? []),
+    [status],
+  );
+
+  const defaultListenerId =
+    desktop?.system_listener_id ??
+    desktop?.preferences.system_listener_id ??
+    desktop?.preferences.listener_id ??
+    null;
+  const listener = listeners.find((l) => l.id === defaultListenerId) ?? listeners[0];
+  const conflictListener = status?.failed_listeners[0];
+
+  const captureLabel =
+    connectionMode === "System"
+      ? "系统代理已开启"
+      : connectionMode === "Tun"
+        ? "TUN 虚拟网卡已开启"
+        : "未开启（仅本地端口）";
+
+  const componentLabel = !component
+    ? "检测中…"
+    : component === "Running"
+      ? "运行正常"
+      : component === "NotInstalled"
+        ? "未安装"
+        : component === "Stopped"
+          ? "已停止"
+          : component === "NeedsUpdate"
+            ? "版本不匹配，需更新"
+            : component === "OwnedByOtherUser"
+              ? "被其他 Windows 用户占用"
+              : `异常（${component.Error.message}）`;
+
+  const componentBusy = installComp.isPending || retryComp.isPending;
+  const coreBusy =
+    coreCtrl.start.isPending || coreCtrl.restart.isPending || coreCtrl.stop.isPending;
+
+  const listenerEffective = Boolean(
+    listener && core === "Running" && listener.user_enabled && effectiveIds.has(listener.id),
+  );
+
+  const rows: DiagRow[] = [
     {
-      id: "core",
-      title: "mihomo 内核状态",
-      status: coreRunning ? "ok" : "error",
-      detail: coreRunning
-        ? `运行正常（控制端口 :${model?.settings.controller_port ?? 9090}）`
-        : status?.core === "Starting"
-          ? "正在启动…"
-          : "内核未运行或已异常退出",
-      action: !coreRunning
-        ? { label: "启动内核", onClick: () => coreCtrl.start.mutate() }
-        : undefined,
-    },
-    {
-      id: "ports",
-      title: "本地代理端口监听",
-      status: failedPorts.length === 0 ? "ok" : "error",
-      detail:
-        failedPorts.length === 0
-          ? `全部启用端口监听正常（有效 ${status?.effective_listeners.length ?? 0} 个）`
-          : `端口被占用：${failedPorts.map((f) => `${f.name} (:${f.port})`).join("、")}`,
+      label: "mihomo 内核",
+      value:
+        core === "Running"
+          ? "运行正常"
+          : core === "Starting"
+            ? "启动中…"
+            : !core || core === "Stopped"
+              ? "已停止"
+              : "异常退出",
+      tone: core === "Running" ? "ok" : core === "Starting" ? "warn" : "err",
       action:
-        failedPorts.length > 0
-          ? { label: "前往代理页", onClick: () => navigate("/listeners") }
-          : undefined,
+        core !== "Running" && core !== "Starting" ? (
+          <Button
+            size="small"
+            theme="light"
+            type="primary"
+            loading={coreBusy}
+            onClick={() =>
+              typeof core === "object" && core !== null
+                ? coreCtrl.restart.mutate()
+                : coreCtrl.start.mutate()
+            }
+          >
+            {typeof core === "object" && core !== null ? "重启内核" : "启动内核"}
+          </Button>
+        ) : undefined,
     },
     {
-      id: "apply",
-      title: "配置生效状态",
-      status: applyMsgs.length === 0 ? "ok" : "warn",
-      detail: applyMsgs.length === 0 ? "当前配置已完整应用到内核" : applyMsgs.join("；"),
+      label: "默认接管入口",
+      value: listener ? `${listener.name}（${listener.listen}:${listener.port}）` : "尚未绑定",
+      tone: listener ? "ok" : "warn",
     },
     {
-      id: "procroute",
-      title: "进程分流组件",
-      status:
-        procStatus?.component === "Running"
+      label: "入口监听生效状态",
+      value: listenerEffective ? "已生效" : "未生效",
+      tone: listenerEffective ? "ok" : "warn",
+    },
+    {
+      label: "本地端口冲突检查",
+      value: conflictListener ? `端口 ${conflictListener.port} 冲突` : "无冲突",
+      tone: conflictListener ? "err" : "ok",
+    },
+    {
+      label: "系统代理 / TUN",
+      value: captureLabel,
+      tone: connectionMode ? "ok" : "neutral",
+    },
+    {
+      label: "应用与进程分流组件",
+      value: componentLabel,
+      tone:
+        component === "Running"
           ? "ok"
-          : procStatus?.component === "NotInstalled"
-            ? "warn"
-            : "error",
-      detail:
-        procStatus?.component === "Running"
-          ? "分流服务运行正常"
-          : procStatus?.component === "NotInstalled"
-            ? "尚未安装进程分流组件"
-            : typeof procStatus?.component === "object" && "Error" in procStatus.component
-              ? procStatus.component.Error.message
-              : "进程分流组件未运行",
+          : typeof component === "object" && component !== null
+            ? "err"
+            : "warn",
       action:
-        procStatus?.component === "NotInstalled"
-          ? { label: "立即安装", onClick: () => installComp.mutate() }
-          : procStatus?.component && procStatus.component !== "Running"
-            ? { label: "重新连接", onClick: () => retryComp.mutate() }
-            : undefined,
-    },
-    {
-      id: "subs",
-      title: "订阅同步健康度",
-      status: failedSubs.length === 0 ? "ok" : "warn",
-      detail:
-        failedSubs.length === 0
-          ? `共 ${model?.subscriptions.length ?? 0} 个订阅，均同步正常`
-          : `${failedSubs.length} 个订阅同步失败：${failedSubs.map((s) => s.name).join("、")}`,
-      action:
-        failedSubs.length > 0
-          ? { label: "前往订阅页", onClick: () => navigate("/subscriptions") }
-          : undefined,
-    },
-    {
-      id: "monitor",
-      title: "节点监测与管理员权限",
-      status: downMonitors.length === 0 ? "ok" : "warn",
-      detail: `${downMonitors.length === 0 ? "监测节点均正常" : `${downMonitors.length} 个监测节点不可用`} · 当前${desktop?.is_admin ? "已具备" : "未具备"}管理员权限`,
+        component && component !== "Running" && component !== "OwnedByOtherUser" ? (
+          <Button
+            size="small"
+            theme="light"
+            type="warning"
+            loading={componentBusy}
+            onClick={() =>
+              component === "Stopped" || (typeof component === "object" && component !== null)
+                ? retryComp.mutate()
+                : installComp.mutate()
+            }
+          >
+            {component === "Stopped" ? "启动组件" : "立即修复"}
+          </Button>
+        ) : undefined,
     },
   ];
 
-  const handleRecheck = () => {
-    void Promise.all([
-      qc.invalidateQueries({ queryKey: ["model"] }),
-      qc.invalidateQueries({ queryKey: ["status"] }),
-      qc.invalidateQueries({ queryKey: ["procroute"] }),
-      qc.invalidateQueries({ queryKey: ["desktop"] }),
-    ]);
+  const handleRecheck = async () => {
+    setChecking(true);
+    try {
+      await Promise.all([
+        qc.refetchQueries({ queryKey: ["model"] }),
+        qc.refetchQueries({ queryKey: ["status"] }),
+        qc.refetchQueries({ queryKey: ["procroute"] }),
+        qc.refetchQueries({ queryKey: ["desktop"] }),
+      ]);
+      Toast.success({
+        content: "诊断检查已完成，当前状态已更新",
+        duration: 1.6,
+        showClose: false,
+      });
+    } finally {
+      setChecking(false);
+    }
   };
 
   return (
     <PageFrame
+      maxWidth={680}
       title={
-        <div style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
           <Button
             size="small"
-            theme="borderless"
-            icon={<IconArrowLeft />}
-            aria-label="返回"
-            onClick={() => navigate(-1)}
-          />
+            className="routa-btn-neutral"
+            icon={<IconArrowLeft size="small" />}
+            onClick={() => navigate(backPath)}
+          >
+            返回{backName}
+          </Button>
           <Typography.Title heading={3} style={{ margin: 0, lineHeight: 1.25 }}>
             故障诊断
           </Typography.Title>
         </div>
       }
-      extra={
-        <div style={{ display: "flex", gap: 8 }}>
+    >
+      <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+        <Card
+          bodyStyle={{ padding: 0 }}
+          style={{ borderRadius: 12, border: "1px solid #e5e8ef", overflow: "hidden" }}
+        >
+          {rows.map((r, i) => {
+            const st = TONE_STYLES[r.tone];
+            const isPill = r.tone === "warn" || r.tone === "err";
+            return (
+              <div
+                key={r.label}
+                style={{
+                  padding: "13px 18px",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: 12,
+                  borderTop: i > 0 ? "1px solid #eef1f6" : "none",
+                }}
+              >
+                <Typography.Text strong style={{ color: "#0B1B33", fontSize: 13.5 }}>
+                  {r.label}
+                </Typography.Text>
+
+                <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                  <span
+                    className="tabular-nums"
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: 6,
+                      fontSize: 13,
+                      fontWeight: r.tone === "neutral" ? 400 : 600,
+                      color: st.text,
+                      background: st.bg,
+                      border: isPill ? `1px solid ${st.border}` : "none",
+                      borderRadius: 999,
+                      padding: isPill ? "2px 10px" : 0,
+                    }}
+                  >
+                    <span
+                      style={{
+                        width: 7,
+                        height: 7,
+                        borderRadius: "50%",
+                        background: st.dot,
+                        flexShrink: 0,
+                      }}
+                    />
+                    <span>{r.value}</span>
+                  </span>
+                  {r.action}
+                </div>
+              </div>
+            );
+          })}
+        </Card>
+
+        <div style={{ display: "flex", gap: 10 }}>
           <Button
-            className="routa-btn-neutral"
-            icon={<IconFolderOpen />}
-            onClick={() => openLogDir.mutate()}
+            theme="solid"
+            type="primary"
+            loading={checking}
+            onClick={() => void handleRecheck()}
           >
-            打开内核日志目录
-          </Button>
-          <Button theme="solid" type="primary" icon={<IconRefresh />} onClick={handleRecheck}>
             重新检查
           </Button>
+          <Button className="routa-btn-neutral" onClick={() => openLogDir.mutate()}>
+            打开内核日志目录
+          </Button>
         </div>
-      }
-    >
-      <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-        {checks.map((item) => (
-          <Card
-            key={item.id}
-            style={{ borderRadius: 12, border: "1px solid #e5e8ef" }}
-            bodyStyle={{
-              padding: "14px 18px",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "space-between",
-              gap: 12,
-            }}
-          >
-            <div style={{ minWidth: 0 }}>
-              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                <Typography.Text strong>{item.title}</Typography.Text>
-                <Tag
-                  size="small"
-                  color={
-                    item.status === "ok"
-                      ? "green"
-                      : item.status === "warn"
-                        ? "amber"
-                        : "red"
-                  }
-                >
-                  {item.status === "ok" ? "正常" : item.status === "warn" ? "注意" : "异常"}
-                </Tag>
-              </div>
-              <Typography.Text type="secondary" size="small" style={{ display: "block", marginTop: 4 }}>
-                {item.detail}
-              </Typography.Text>
-            </div>
-            {item.action && (
-              <Button size="small" className="routa-btn-neutral" onClick={item.action.onClick}>
-                {item.action.label}
-              </Button>
-            )}
-          </Card>
-        ))}
       </div>
     </PageFrame>
   );

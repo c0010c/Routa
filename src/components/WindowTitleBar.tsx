@@ -54,7 +54,7 @@ function TitleBarUpdatePill() {
   const { data: update } = useUpdate();
   const { showError } = useApplyResult();
   const [open, setOpen] = useState(false);
-  const [viewed, setViewed] = useState(false);
+  const [viewedVersion, setViewedVersion] = useState<string | null>(null);
   const [installing, setInstalling] = useState(false);
 
   const state = update?.state;
@@ -112,12 +112,14 @@ function TitleBarUpdatePill() {
     }
   };
 
+  const viewed = viewedVersion === state.version;
+
   return (
     <Popover
       visible={open}
       onVisibleChange={(next) => {
         setOpen(next);
-        if (next) setViewed(true);
+        if (next) setViewedVersion(state.version);
       }}
       trigger="click"
       position="bottomRight"
@@ -160,7 +162,7 @@ function TitleBarUpdatePill() {
               size="small"
               className="routa-btn-neutral"
               onClick={() => {
-                setViewed(true);
+                setViewedVersion(state.version);
                 setOpen(false);
               }}
             >
@@ -180,7 +182,7 @@ function TitleBarUpdatePill() {
         onClick={(e) => {
           e.stopPropagation();
           setOpen((v) => !v);
-          setViewed(true);
+          setViewedVersion(state.version);
         }}
       >
         <span className="routa-update-dot" />

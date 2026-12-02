@@ -75,7 +75,7 @@ export function ExitConfirmDialog() {
       title="退出 Routa？"
       onCancel={close}
       width={480}
-      className="routa-fixed-modal"
+      className="routa-fixed-modal routa-modal-h-delete"
       getPopupContainer={getWindowBodyContainer}
       footer={
         <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>

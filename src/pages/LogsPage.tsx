@@ -7,6 +7,7 @@ import {
   Select,
   Tag,
   Toast,
+  Tooltip,
   Typography,
 } from "@douyinfe/semi-ui-19";
 import {
@@ -21,49 +22,23 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { desktopApi } from "../api/desktop";
 import { errorMessage } from "../api/client";
+import {
+  filterCoreLogs,
+  logTime,
+  parseCoreLogs,
+  type CoreLogEntry,
+  type LogFilter,
+  type LogLevel,
+} from "../lib/coreLogs";
 import { InlineAlert, PageFrame } from "../components/Primitives";
 
-interface ParsedLog {
-  id: string;
-  timestamp: string;
-  level: "error" | "warning" | "info" | "debug";
-  message: string;
-  raw: string;
-}
-
-const LEVEL_TAG = {
-  error: { label: "错误", color: "red" as const },
-  warning: { label: "警告", color: "amber" as const },
-  info: { label: "信息", color: "blue" as const },
-  debug: { label: "调试", color: "grey" as const },
+const LEVEL_TAG: Record<LogLevel, { label: string; color: "red" | "amber" | "blue" | "grey" }> = {
+  error: { label: "错误", color: "red" },
+  warning: { label: "警告", color: "amber" },
+  info: { label: "信息", color: "blue" },
+  debug: { label: "调试", color: "grey" },
+  unknown: { label: "未知", color: "grey" },
 };
-
-function parseLogText(text: string): ParsedLog[] {
-  if (!text.trim()) return [];
-  const lines = text.split(/\r?\n/).filter((l) => l.trim().length > 0);
-  return lines.map((raw, idx) => {
-    const timeMatch = raw.match(/time="([^"]+)"/);
-    const levelMatch = raw.match(/level=(\w+)/);
-    const msgMatch = raw.match(/msg="((?:\\.|[^"\\])*)"/);
-    const rawLevel = (levelMatch?.[1] ?? "info").toLowerCase();
-    const level: ParsedLog["level"] =
-      rawLevel === "error" || rawLevel === "fatal"
-        ? "error"
-        : rawLevel === "warning" || rawLevel === "warn"
-          ? "warning"
-          : rawLevel === "debug"
-            ? "debug"
-            : "info";
-    const message = msgMatch ? msgMatch[1].replace(/\\"/g, '"') : raw;
-    return {
-      id: `${idx}-${raw.slice(0, 32)}`,
-      timestamp: timeMatch?.[1] ?? "",
-      level,
-      message,
-      raw,
-    };
-  });
-}
 
 function RawLogBlock({ raw }: { raw: string }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -81,7 +56,14 @@ function RawLogBlock({ raw }: { raw: string }) {
         border: "1px solid #e5e8ef",
       }}
     >
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 4 }}>
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          marginBottom: 4,
+        }}
+      >
         <Typography.Text type="tertiary" size="small">
           原始日志
         </Typography.Text>
@@ -131,46 +113,41 @@ function RawLogBlock({ raw }: { raw: string }) {
 export function LogsPage() {
   const [query, setQuery] = useState("");
   const deferredQuery = useDeferredValue(query);
-  const [levelFilter, setLevelFilter] = useState<string>("all");
-  const [paused, setPaused] = useState(false);
-  const [frozenLogs, setFrozenLogs] = useState<ParsedLog[] | null>(null);
+  const [levelFilter, setLevelFilter] = useState<LogFilter>("all");
+  const [frozenLogs, setFrozenLogs] = useState<CoreLogEntry[] | null>(null);
   const [expandedIds, setExpandedIds] = useState<Set<string>>(() => new Set());
 
   const logsQuery = useQuery({
     queryKey: ["core-log"],
     queryFn: desktopApi.logs,
-    enabled: !paused,
     retry: false,
-    refetchInterval: !paused ? 3000 : false,
+    refetchInterval: 3000,
   });
 
-  const liveLogs = useMemo(() => parseLogText(logsQuery.data ?? ""), [logsQuery.data]);
-  const activeSource = paused && frozenLogs ? frozenLogs : liveLogs;
+  const liveLogs = useMemo(() => parseCoreLogs(logsQuery.data ?? ""), [logsQuery.data]);
+  const paused = frozenLogs !== null;
+  const activeSource = frozenLogs ?? liveLogs;
+
+  const pendingNewCount = useMemo(() => {
+    if (!frozenLogs) return 0;
+    if (frozenLogs.length === 0) return liveLogs.length;
+    const lastId = frozenLogs[frozenLogs.length - 1].id;
+    const idx = liveLogs.findIndex((entry) => entry.id === lastId);
+    return idx >= 0 ? Math.max(0, liveLogs.length - 1 - idx) : liveLogs.length;
+  }, [frozenLogs, liveLogs]);
 
   const pauseNow = () => {
-    setFrozenLogs(liveLogs);
-    setPaused(true);
+    if (!frozenLogs) setFrozenLogs(liveLogs);
   };
 
   const resumeNow = () => {
-    setPaused(false);
     setFrozenLogs(null);
-    void logsQuery.refetch();
   };
 
-  const visible = useMemo(() => {
-    const q = deferredQuery.trim().toLowerCase();
-    return [...activeSource].reverse().filter((entry) => {
-      const matchLevel =
-        levelFilter === "all" ||
-        (levelFilter === "problems"
-          ? entry.level === "error" || entry.level === "warning"
-          : entry.level === levelFilter);
-      const matchQuery =
-        !q || `${entry.message} ${entry.timestamp} ${entry.raw}`.toLowerCase().includes(q);
-      return matchLevel && matchQuery;
-    });
-  }, [activeSource, levelFilter, deferredQuery]);
+  const visible = useMemo(
+    () => filterCoreLogs([...activeSource].reverse(), levelFilter, deferredQuery),
+    [activeSource, levelFilter, deferredQuery],
+  );
 
   const toggleExpand = (id: string) => {
     const isOpening = !expandedIds.has(id);
@@ -223,19 +200,24 @@ export function LogsPage() {
           <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
             <Button
               size="small"
-              className="routa-btn-neutral"
+              type={paused && pendingNewCount > 0 ? "primary" : "tertiary"}
+              theme={paused && pendingNewCount > 0 ? "light" : undefined}
+              className={paused && pendingNewCount > 0 ? undefined : "routa-btn-neutral"}
               icon={paused ? <IconPlay /> : <IconPause />}
               onClick={() => (paused ? resumeNow() : pauseNow())}
             >
-              {paused ? "继续更新" : "暂停更新"}
+              {paused
+                ? pendingNewCount > 0
+                  ? `继续更新 (+${pendingNewCount})`
+                  : "继续更新"
+                : "暂停更新"}
             </Button>
             <Button
               size="small"
               className="routa-btn-neutral"
-              loading={logsQuery.isFetching}
+              loading={logsQuery.isFetching && !paused}
               icon={<IconRefresh />}
               onClick={() => {
-                setPaused(false);
                 setFrozenLogs(null);
                 void logsQuery.refetch();
               }}
@@ -265,7 +247,7 @@ export function LogsPage() {
           />
           <Select
             value={levelFilter}
-            onChange={(v) => setLevelFilter(String(v))}
+            onChange={(v) => setLevelFilter(String(v) as LogFilter)}
             style={{ width: 150 }}
             optionList={[
               { value: "all", label: "全部级别" },
@@ -286,7 +268,16 @@ export function LogsPage() {
           }}
         >
           {visible.length === 0 ? (
-            <div style={{ height: "100%", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 10 }}>
+            <div
+              style={{
+                height: "100%",
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: 10,
+              }}
+            >
               <Empty description={query || levelFilter !== "all" ? "没有匹配的日志" : "暂无内核日志"} />
               {(query.trim() || levelFilter !== "all") && (
                 <Button
@@ -305,11 +296,11 @@ export function LogsPage() {
             visible.map((entry) => {
               const open = expandedIds.has(entry.id);
               const tag = LEVEL_TAG[entry.level];
-              const date = entry.timestamp ? new Date(entry.timestamp) : null;
-              const timeLabel =
-                date && !Number.isNaN(date.getTime())
-                  ? `${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")} ${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}:${String(date.getSeconds()).padStart(2, "0")}`
-                  : "—";
+              const timeLabel = logTime(entry.timestamp);
+              const firstLine = entry.message.split("\n")[0] ?? entry.message;
+              const routeMatch = firstLine.match(/^(.*?)\s+(?:match\s+\S+\s+using|using|via)\s+(.+)$/i);
+              const mainMessage = routeMatch ? routeMatch[1] : firstLine;
+              const matchedExit = routeMatch ? routeMatch[2] : null;
               return (
                 <div key={entry.id} style={{ borderBottom: "1px solid #f1f4f9" }}>
                   <div
@@ -338,9 +329,36 @@ export function LogsPage() {
                     <Tag size="small" color={tag.color}>
                       {tag.label}
                     </Tag>
-                    <span className="routa-ellipsis" style={{ fontSize: 13, color: "#0B1B33" }}>
-                      {entry.message}
-                    </span>
+                    <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
+                      <span
+                        className="routa-ellipsis"
+                        style={{ fontSize: 13, flex: 1, minWidth: 0, color: "#0B1B33" }}
+                      >
+                        {mainMessage}
+                      </span>
+                      {matchedExit && (
+                        <Tooltip content={matchedExit} position="left">
+                          <span
+                            style={{
+                              flexShrink: 0,
+                              maxWidth: 230,
+                              overflow: "hidden",
+                              textOverflow: "ellipsis",
+                              whiteSpace: "nowrap",
+                              fontSize: 11.5,
+                              fontWeight: 500,
+                              color: "#3b4656",
+                              background: "#f1f5f9",
+                              border: "1px solid #e2e8f0",
+                              borderRadius: 6,
+                              padding: "1px 7px",
+                            }}
+                          >
+                            → {matchedExit}
+                          </span>
+                        </Tooltip>
+                      )}
+                    </div>
                     <span style={{ color: "#8c96a6", display: "inline-flex" }}>
                       {open ? <IconChevronDown size="small" /> : <IconChevronRight size="small" />}
                     </span>

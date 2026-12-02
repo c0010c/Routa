@@ -26,6 +26,7 @@ import {
   IconSearch,
 } from "@douyinfe/semi-icons";
 import type {
+  DelayResult,
   Exit,
   ExitKind,
   ExitMember,
@@ -270,7 +271,8 @@ export function ListenerFormModal({
 
   const nameInputRef = useRef<HTMLInputElement>(null);
   const portInputRef = useRef<HTMLInputElement>(null);
-  const advRef = useRef<HTMLDivElement>(null);
+  const verifyCollapseRef = useRef<HTMLDivElement>(null);
+  const advCollapseRef = useRef<HTMLDivElement>(null);
 
   const updateRules = (next: PortRule[]) => {
     setRules(next);
@@ -327,17 +329,20 @@ export function ListenerFormModal({
 
     if (!name.trim()) {
       setNameErr("请输入代理名称");
+      nameInputRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
       nameInputRef.current?.focus();
       return;
     }
     const p = Number(port);
     if (!Number.isInteger(p) || p < 1 || p > 65535) {
       setPortErr("端口需在 1–65535 之间");
+      portInputRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
       portInputRef.current?.focus();
       return;
     }
     if (listeners.some((x) => x.id !== listener.id && x.port === p)) {
       setPortErr(`端口 ${p} 已被其他代理占用`);
+      portInputRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
       portInputRef.current?.focus();
       return;
     }
@@ -410,18 +415,21 @@ export function ListenerFormModal({
     }
   };
 
-  const singleNodeLabel =
-    singleNode && model ? nodeLabel(model, singleNode) : "选择出口节点";
-  const groupNodeLabel =
-    selectedInGroup && model ? nodeLabel(model, selectedInGroup) : "默认（第一个可用节点）";
+  const expandedGroupMembers = useMemo(
+    () => (model ? expandMembers(model, members) : []),
+    [model, members],
+  );
+  const singleNodeLabel = singleNode && model ? nodeLabel(model, singleNode) : "选择节点";
+  const groupNodeLabel = selectedInGroup && model ? nodeLabel(model, selectedInGroup) : "选择节点";
+  const advSummary = `${allowLan ? "0.0.0.0 局域网" : "仅本机"} · ${authEnabled ? "账号认证" : "无认证"}`;
 
   return (
     <>
       <Modal
         visible
-        title={isEdit ? `编辑代理 · ${listener.name}` : "新增代理"}
+        title={isEdit ? "编辑代理" : "新增代理"}
         onCancel={saveProxy.isPending ? undefined : onClose}
-        width={620}
+        width={580}
         className="routa-fixed-modal routa-modal-h-lg"
         getPopupContainer={getWindowBodyContainer}
         footer={
@@ -439,59 +447,58 @@ export function ListenerFormModal({
               loading={saveProxy.isPending}
               onClick={() => void submit()}
             >
-              {isEdit ? "保存修改" : "创建代理"}
+              保存
             </Button>
           </div>
         }
       >
-        <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+        <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
           {error && <InlineAlert type="danger" description={error} />}
 
-          <div style={{ display: "grid", gridTemplateColumns: "1.4fr 0.7fr 0.9fr", gap: 12 }}>
-            <div>
-              <Typography.Text size="small" strong style={{ display: "block", marginBottom: 6 }}>
-                名称
+          <div>
+            <Typography.Text strong size="small" style={{ display: "block", marginBottom: 6 }}>
+              名称
+            </Typography.Text>
+            <Input
+              ref={nameInputRef}
+              placeholder="例如：日常混合"
+              value={name}
+              validateStatus={nameErr ? "error" : "default"}
+              onChange={(v) => {
+                setName(v);
+                if (nameErr) setNameErr("");
+              }}
+            />
+            {nameErr && (
+              <Typography.Text type="danger" size="small" style={{ display: "block", marginTop: 4 }}>
+                {nameErr}
               </Typography.Text>
-              <Input
-                ref={nameInputRef}
-                value={name}
-                onChange={(v) => {
-                  setName(v);
-                  if (nameErr) setNameErr("");
-                }}
-                placeholder="例如：日常混合"
-                validateStatus={nameErr ? "error" : "default"}
-              />
-              {nameErr && (
-                <Typography.Text type="danger" size="small">
-                  {nameErr}
-                </Typography.Text>
-              )}
-            </div>
+            )}
+          </div>
 
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
             <div>
-              <Typography.Text size="small" strong style={{ display: "block", marginBottom: 6 }}>
+              <Typography.Text strong size="small" style={{ display: "block", marginBottom: 6 }}>
                 端口
               </Typography.Text>
               <Input
                 ref={portInputRef}
+                type="number"
                 value={port}
+                validateStatus={portErr ? "error" : "default"}
                 onChange={(v) => {
                   setPort(v);
                   if (portErr) setPortErr("");
                 }}
-                placeholder="7881"
-                validateStatus={portErr ? "error" : "default"}
               />
               {portErr && (
-                <Typography.Text type="danger" size="small">
+                <Typography.Text type="danger" size="small" style={{ display: "block", marginTop: 4 }}>
                   {portErr}
                 </Typography.Text>
               )}
             </div>
-
             <div>
-              <Typography.Text size="small" strong style={{ display: "block", marginBottom: 6 }}>
+              <Typography.Text strong size="small" style={{ display: "block", marginBottom: 6 }}>
                 协议
               </Typography.Text>
               <Select
@@ -499,16 +506,16 @@ export function ListenerFormModal({
                 value={listenerType}
                 onChange={(v) => setListenerType(v as ListenerType)}
                 optionList={[
-                  { value: "Mixed", label: "Mixed" },
-                  { value: "Socks", label: "SOCKS5" },
+                  { value: "Mixed", label: "Mixed（HTTP + SOCKS5）" },
                   { value: "Http", label: "HTTP" },
+                  { value: "Socks", label: "SOCKS5" },
                 ]}
               />
             </div>
           </div>
 
           <div>
-            <Typography.Text size="small" strong style={{ display: "block", marginBottom: 6 }}>
+            <Typography.Text strong size="small" style={{ display: "block", marginBottom: 6 }}>
               流量处理
             </Typography.Text>
             <RadioGroup
@@ -516,8 +523,8 @@ export function ListenerFormModal({
               value={mode}
               onChange={(e) => setMode(e.target.value as "rules" | "forward" | "direct")}
             >
-              <Radio value="forward">统一转发</Radio>
               <Radio value="rules">规则分流</Radio>
+              <Radio value="forward">统一转发</Radio>
               <Radio value="direct">直连</Radio>
             </RadioGroup>
           </div>
@@ -525,35 +532,38 @@ export function ListenerFormModal({
           {mode !== "direct" && (
             <div
               style={{
-                padding: 14,
-                borderRadius: 10,
-                background: "#f8fafc",
-                border: "1px solid #e5e8ef",
                 display: "flex",
                 flexDirection: "column",
                 gap: 12,
+                padding: 12,
+                borderRadius: 8,
+                background: "#f8fafc",
+                border: "1px solid #e5e8ef",
               }}
             >
-              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-                <Typography.Text size="small" strong>
-                  出口方式
+              <div>
+                <Typography.Text strong size="small" style={{ display: "block", marginBottom: 6 }}>
+                  去向类型
                 </Typography.Text>
-                <RadioGroup
-                  type="button"
-                  buttonSize="small"
+                <Select
+                  style={{ width: "100%" }}
                   value={destKind}
-                  onChange={(e) => {
-                    setDestKind(e.target.value as "Node" | "Group");
+                  onChange={(v) => {
+                    setDestKind(v as "Node" | "Group");
                     setDestErr("");
                   }}
-                >
-                  <Radio value="Node">单节点</Radio>
-                  <Radio value="Group">策略组</Radio>
-                </RadioGroup>
+                  optionList={[
+                    { value: "Node", label: "单个节点" },
+                    { value: "Group", label: "策略组" },
+                  ]}
+                />
               </div>
 
               {destKind === "Node" ? (
                 <div>
+                  <Typography.Text strong size="small" style={{ display: "block", marginBottom: 6 }}>
+                    目标节点
+                  </Typography.Text>
                   <PickerTrigger
                     label={singleNodeLabel}
                     hasValue={Boolean(singleNode)}
@@ -561,35 +571,49 @@ export function ListenerFormModal({
                     onClick={() => setPickingSingle(true)}
                   />
                   {destErr && (
-                    <Typography.Text type="danger" size="small" style={{ marginTop: 4, display: "block" }}>
+                    <Typography.Text type="danger" size="small" style={{ display: "block", marginTop: 4 }}>
                       {destErr}
                     </Typography.Text>
                   )}
                 </div>
               ) : (
-                <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-                  <div style={{ display: "grid", gridTemplateColumns: "150px 1fr", gap: 10 }}>
+                <>
+                  <div>
+                    <Typography.Text strong size="small" style={{ display: "block", marginBottom: 6 }}>
+                      策略
+                    </Typography.Text>
                     <Select
+                      style={{ width: "100%" }}
                       value={strategy}
                       onChange={(v) => setStrategy(v as GroupStrategy)}
                       optionList={[
-                        { value: "Select", label: "手动选择" },
                         { value: "UrlTest", label: "自动测速" },
                         { value: "Fallback", label: "故障转移" },
                         { value: "LoadBalance", label: "负载均衡" },
+                        { value: "Select", label: "手动选择" },
                       ]}
                     />
+                  </div>
+                  <div>
+                    <Typography.Text strong size="small" style={{ display: "block", marginBottom: 6 }}>
+                      策略成员
+                    </Typography.Text>
                     <MemberMultiSelect
                       model={model}
                       delays={status?.delays ?? {}}
                       value={members}
                       onChange={handleMembersChange}
                     />
+                    {destErr && (
+                      <Typography.Text type="danger" size="small" style={{ display: "block", marginTop: 4 }}>
+                        {destErr}
+                      </Typography.Text>
+                    )}
                   </div>
-                  {strategy === "Select" && members.length > 0 && (
+                  {strategy === "Select" && (
                     <div>
-                      <Typography.Text type="secondary" size="small" style={{ display: "block", marginBottom: 4 }}>
-                        当前选用节点
+                      <Typography.Text strong size="small" style={{ display: "block", marginBottom: 6 }}>
+                        当前选中节点
                       </Typography.Text>
                       <PickerTrigger
                         label={groupNodeLabel}
@@ -598,31 +622,16 @@ export function ListenerFormModal({
                       />
                     </div>
                   )}
-                  {destErr && (
-                    <Typography.Text type="danger" size="small">
-                      {destErr}
-                    </Typography.Text>
-                  )}
-                </div>
+                </>
               )}
             </div>
           )}
 
           {mode === "rules" && (
-            <div
-              style={{
-                padding: 14,
-                borderRadius: 10,
-                background: "#f8fafc",
-                border: "1px solid #e5e8ef",
-                display: "flex",
-                flexDirection: "column",
-                gap: 10,
-              }}
-            >
-              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-                <Typography.Text size="small" strong>
-                  端口分流规则（自上而下匹配）
+            <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                <Typography.Text strong size="small">
+                  按顺序匹配规则
                 </Typography.Text>
                 <Button
                   size="small"
@@ -631,7 +640,7 @@ export function ListenerFormModal({
                   onClick={() =>
                     updateRules([
                       ...rules,
-                      { matcher: "DomainSuffix", value: "", action: "Direct" },
+                      { matcher: "DomainSuffix", value: "", action: "Proxy" },
                     ])
                   }
                 >
@@ -644,173 +653,173 @@ export function ListenerFormModal({
                   key={i}
                   style={{
                     display: "grid",
-                    gridTemplateColumns: "110px 1fr 88px auto",
+                    gridTemplateColumns: "116px minmax(0, 1fr) 86px 26px 26px 28px",
                     gap: 6,
                     alignItems: "center",
                   }}
                 >
                   <Select
-                    size="small"
                     value={r.matcher}
-                    onChange={(v) => {
-                      const next = [...rules];
-                      next[i] = { ...r, matcher: v as PortRule["matcher"] };
-                      updateRules(next);
-                    }}
+                    onChange={(v) =>
+                      updateRules(
+                        rules.map((x, j) =>
+                          j === i ? { ...x, matcher: v as PortRule["matcher"] } : x,
+                        ),
+                      )
+                    }
                     optionList={[
+                      { value: "Domain", label: "完整域名" },
                       { value: "DomainSuffix", label: "域名后缀" },
-                      { value: "Domain", label: "精确域名" },
                       { value: "Ipv4Cidr", label: "IPv4 CIDR" },
                     ]}
                   />
                   <Input
-                    size="small"
+                    placeholder="example.com 或 192.168.0.0/16"
                     value={r.value}
-                    placeholder="如 cn 或 192.168.0.0/16"
-                    onChange={(v) => {
-                      const next = [...rules];
-                      next[i] = { ...r, value: v };
-                      updateRules(next);
-                    }}
+                    onChange={(v) =>
+                      updateRules(rules.map((x, j) => (j === i ? { ...x, value: v.trim() } : x)))
+                    }
                   />
                   <Select
-                    size="small"
                     value={r.action}
-                    onChange={(v) => {
-                      const next = [...rules];
-                      next[i] = { ...r, action: v as RuleAction };
-                      updateRules(next);
-                    }}
+                    onChange={(v) =>
+                      updateRules(
+                        rules.map((x, j) => (j === i ? { ...x, action: v as RuleAction } : x)),
+                      )
+                    }
                     optionList={[
                       { value: "Proxy", label: "代理" },
                       { value: "Direct", label: "直连" },
                       { value: "Reject", label: "阻断" },
                     ]}
                   />
-                  <div style={{ display: "inline-flex", gap: 2 }}>
-                    <Button
-                      size="small"
-                      theme="borderless"
-                      disabled={i === 0}
-                      icon={<IconArrowUp size="extra-small" />}
-                      onClick={() => moveRule(i, -1)}
-                    />
-                    <Button
-                      size="small"
-                      theme="borderless"
-                      disabled={i === rules.length - 1}
-                      icon={<IconArrowDown size="extra-small" />}
-                      onClick={() => moveRule(i, 1)}
-                    />
-                    <Button
-                      size="small"
-                      theme="borderless"
-                      className="routa-icon-danger"
-                      icon={<IconDelete size="extra-small" />}
-                      onClick={() => updateRules(rules.filter((_, idx) => idx !== i))}
-                    />
-                  </div>
+                  <Button
+                    size="small"
+                    theme="borderless"
+                    type="tertiary"
+                    aria-label="上移规则"
+                    disabled={i === 0}
+                    icon={<IconArrowUp size="small" />}
+                    onClick={() => moveRule(i, -1)}
+                  />
+                  <Button
+                    size="small"
+                    theme="borderless"
+                    type="tertiary"
+                    aria-label="下移规则"
+                    disabled={i === rules.length - 1}
+                    icon={<IconArrowDown size="small" />}
+                    onClick={() => moveRule(i, 1)}
+                  />
+                  <Button
+                    size="small"
+                    theme="borderless"
+                    type="tertiary"
+                    className="routa-icon-danger"
+                    aria-label="移除规则"
+                    icon={<IconDelete size="small" />}
+                    onClick={() => updateRules(rules.filter((_, j) => j !== i))}
+                  />
                 </div>
               ))}
 
-              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
-                <Typography.Text size="small" type="secondary">
-                  未匹配规则的流量
+              <div>
+                <Typography.Text type="secondary" size="small" style={{ display: "block", marginBottom: 4 }}>
+                  未匹配去向
                 </Typography.Text>
                 <Select
-                  size="small"
-                  style={{ width: 110 }}
+                  style={{ width: 160 }}
                   value={unmatched}
-                  onChange={(v) => setUnmatched(v as RuleAction)}
+                  onChange={(v) => {
+                    setUnmatched(v as RuleAction);
+                    setProbeResult("");
+                  }}
                   optionList={[
-                    { value: "Proxy", label: "走代理" },
+                    { value: "Proxy", label: "代理" },
                     { value: "Direct", label: "直连" },
                     { value: "Reject", label: "阻断" },
                   ]}
                 />
               </div>
 
-              <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
-                <Input
-                  size="small"
-                  value={probeInput}
-                  onChange={setProbeInput}
-                  placeholder="输入域名或 IPv4 测试匹配结果"
-                  onEnterPress={verifyRule}
-                  style={{ flex: 1 }}
-                />
-                <Button size="small" className="routa-btn-neutral" onClick={verifyRule}>
-                  测试匹配
-                </Button>
+              <div ref={verifyCollapseRef}>
+                <Collapse
+                  onChange={(keys) => {
+                    if (Array.isArray(keys) ? keys.length > 0 : Boolean(keys)) {
+                      scrollExpandedIntoView(verifyCollapseRef.current);
+                    }
+                  }}
+                >
+                  <Collapse.Panel header="验证规则" itemKey="verify">
+                    <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                      <Input
+                        placeholder="输入域名或 IPv4 地址后回车，例如 api.openai.com"
+                        value={probeInput}
+                        onChange={setProbeInput}
+                        onEnterPress={verifyRule}
+                        style={{ flex: 1 }}
+                      />
+                      <Button className="routa-btn-neutral" onClick={verifyRule}>
+                        验证
+                      </Button>
+                    </div>
+                    {probeResult && (
+                      <Typography.Text strong style={{ display: "block", marginTop: 8, color: "#0071E6" }}>
+                        {probeResult}
+                      </Typography.Text>
+                    )}
+                  </Collapse.Panel>
+                </Collapse>
               </div>
-              {probeResult && (
-                <Typography.Text size="small" type="secondary">
-                  {probeResult}
-                </Typography.Text>
-              )}
             </div>
           )}
 
-          <div ref={advRef}>
+          <div ref={advCollapseRef}>
             <Collapse
               onChange={(keys) => {
-                if (Array.isArray(keys) && keys.length > 0) {
-                  scrollExpandedIntoView(advRef.current);
+                if (Array.isArray(keys) ? keys.length > 0 : Boolean(keys)) {
+                  scrollExpandedIntoView(advCollapseRef.current);
                 }
               }}
             >
               <Collapse.Panel
-                itemKey="adv"
                 header={
-                  <span style={{ fontSize: 13 }}>
-                    高级选项{" "}
-                    <span style={{ color: "#8c96a6", fontWeight: 400, marginLeft: 6 }}>
-                      {allowLan ? "允许局域网" : "仅本机"} · {authEnabled ? "已设认证" : "无认证"}
+                  <div
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      width: "100%",
+                      paddingRight: 8,
+                    }}
+                  >
+                    <span>高级选项</span>
+                    <span style={{ fontSize: 12, fontWeight: 400, color: "#647082" }}>
+                      {advSummary}
                     </span>
-                  </span>
+                  </div>
                 }
+                itemKey="advanced"
               >
-                <div style={{ display: "flex", flexDirection: "column", gap: 12, paddingTop: 4 }}>
+                <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                    <Typography.Text size="small">启用此代理</Typography.Text>
-                    <Switch size="small" checked={userEnabled} onChange={setUserEnabled} />
+                    <span>启用代理</span>
+                    <Switch checked={userEnabled} onChange={setUserEnabled} />
                   </div>
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                    <Typography.Text size="small">允许局域网设备连接（0.0.0.0）</Typography.Text>
-                    <Switch size="small" checked={allowLan} onChange={setAllowLan} />
+                    <span>允许局域网设备连接（0.0.0.0）</span>
+                    <Switch checked={allowLan} onChange={setAllowLan} />
                   </div>
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                    <Typography.Text size="small">启用用户名密码认证</Typography.Text>
-                    <Switch size="small" checked={authEnabled} onChange={setAuthEnabled} />
-                  </div>
-                  {authEnabled && (
-                    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
-                      <Input
-                        size="small"
-                        value={username}
-                        onChange={setUsername}
-                        placeholder="用户名"
-                      />
-                      <Input
-                        size="small"
-                        mode="password"
-                        value={password}
-                        onChange={setPassword}
-                        placeholder="密码"
-                      />
-                    </div>
-                  )}
                   <div>
-                    <Typography.Text size="small" type="secondary" style={{ display: "block", marginBottom: 4 }}>
+                    <Typography.Text size="small" style={{ display: "block", marginBottom: 4 }}>
                       出站网卡
                     </Typography.Text>
                     <Select
-                      size="small"
                       style={{ width: "100%" }}
-                      value={iface ?? "__auto__"}
-                      onChange={(v) => setIface(v === "__auto__" ? null : String(v))}
+                      value={iface ?? ""}
+                      onChange={(v) => setIface(v ? String(v) : null)}
                       optionList={[
-                        { value: "__auto__", label: "系统默认网卡" },
+                        { value: "", label: "系统默认网卡" },
                         ...(status?.interfaces ?? []).map((n) => ({
                           value: n.guid,
                           label: `${n.friendly_name}${n.is_up ? "" : "（未连接）"}`,
@@ -818,6 +827,21 @@ export function ListenerFormModal({
                       ]}
                     />
                   </div>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                    <span>启用账号密码认证</span>
+                    <Switch checked={authEnabled} onChange={setAuthEnabled} />
+                  </div>
+                  {authEnabled && (
+                    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+                      <Input placeholder="用户名" value={username} onChange={setUsername} />
+                      <Input
+                        placeholder="密码"
+                        mode="password"
+                        value={password}
+                        onChange={setPassword}
+                      />
+                    </div>
+                  )}
                 </div>
               </Collapse.Panel>
             </Collapse>
@@ -829,7 +853,7 @@ export function ListenerFormModal({
         <NodePickerModal
           visible
           nested
-          title="选择出口节点"
+          title="选择目标节点"
           value={singleNode}
           onCancel={() => setPickingSingle(false)}
           onPick={(node) => {
@@ -844,17 +868,206 @@ export function ListenerFormModal({
         <NodePickerModal
           visible
           nested
-          title="选择当前节点"
+          title="选择策略组默认节点"
           value={selectedInGroup}
-          members={members}
+          members={expandedGroupMembers.length ? members : undefined}
           onCancel={() => setPickingGroupNode(false)}
           onPick={(node) => {
             setSelectedInGroup(node);
+            if (!members.some((m) => memberKey(m) === nodeKey(node))) {
+              setMembers([...members, node]);
+            }
             setPickingGroupNode(false);
           }}
         />
       )}
     </>
+  );
+}
+
+interface ListenerVM {
+  listener: Listener;
+  target: Exit | undefined;
+  protoLabel: string;
+  endpoint: string;
+  strategy: string;
+  switchable: boolean;
+  nodeName: string;
+  nodeValid: boolean;
+  sourceName: string;
+  customIfaceName: string | null;
+  isActive: boolean;
+  isPortFailed: boolean;
+  isSystemActive: boolean;
+  canBeSystem: boolean;
+  proxyKey: string | null;
+  delay?: DelayResult;
+  delayPending: boolean;
+  upRate: number;
+  downRate: number;
+  totalBytes: number;
+}
+
+function EndpointChip({ endpoint, protoLabel }: { endpoint: string; protoLabel: string }) {
+  return (
+    <Tooltip content="点击复制本地监听地址">
+      <button
+        type="button"
+        className="lr-endpoint-chip tabular-nums"
+        onClick={(e) => {
+          e.stopPropagation();
+          navigator.clipboard?.writeText(endpoint).catch(() => {});
+          Toast.success({ content: `已复制地址 ${endpoint}`, duration: 1.5, showClose: false });
+        }}
+      >
+        <span>{endpoint}</span>
+        <span className="lr-endpoint-proto">{protoLabel}</span>
+        <IconCopy size="extra-small" className="lr-endpoint-copy" />
+      </button>
+    </Tooltip>
+  );
+}
+
+function DelayInline({
+  vm,
+  coreRunning,
+  onTest,
+}: {
+  vm: ListenerVM;
+  coreRunning: boolean;
+  onTest: () => void;
+}) {
+  const canClick = Boolean(
+    vm.proxyKey && vm.listener.user_enabled && coreRunning && !vm.delayPending,
+  );
+  const text = vm.delayPending
+    ? "测速中"
+    : !vm.listener.user_enabled
+      ? "—"
+      : !coreRunning
+        ? "未运行"
+        : vm.delay?.stale
+          ? "待重测"
+          : vm.delay
+            ? delayText(vm.delay)
+            : "测速";
+  const tone =
+    vm.delayPending || !vm.listener.user_enabled || !coreRunning || !vm.delay || vm.delay.stale
+      ? "muted"
+      : delayTone(vm.delay.ms);
+  const color =
+    tone === "green"
+      ? "#0F8A43"
+      : tone === "amber"
+        ? "#B45309"
+        : tone === "red"
+          ? "#C42B1C"
+          : "#5B677A";
+
+  return (
+    <button
+      type="button"
+      className="lr-delay-btn tabular-nums"
+      disabled={!canClick}
+      aria-label={
+        canClick
+          ? `重新测量 ${vm.listener.name} 延迟，当前 ${text}`
+          : `${vm.listener.name} 延迟 ${text}`
+      }
+      style={{ color }}
+      onClick={(e) => {
+        e.stopPropagation();
+        if (canClick) onTest();
+      }}
+    >
+      {text}
+    </button>
+  );
+}
+
+function ExitPill({
+  vm,
+  coreRunning,
+  onPick,
+  onTest,
+}: {
+  vm: ListenerVM;
+  coreRunning: boolean;
+  onPick: () => void;
+  onTest: () => void;
+}) {
+  const dim = !vm.listener.user_enabled;
+  return (
+    <div className={`lr-exit-pill ${dim ? "dim" : ""} ${!vm.nodeValid ? "err" : ""}`}>
+      {vm.target && vm.switchable ? (
+        <button type="button" className="lr-exit-main" onClick={onPick}>
+          <span className="lr-exit-name" title={vm.nodeName}>
+            {vm.nodeName}
+          </span>
+          <IconChevronDown size="small" className="lr-chev" />
+        </button>
+      ) : (
+        <span className="lr-exit-static">
+          <span className="lr-exit-name" title={vm.nodeName}>
+            {vm.nodeName}
+          </span>
+        </span>
+      )}
+      {vm.proxyKey && vm.listener.user_enabled && (
+        <DelayInline vm={vm} coreRunning={coreRunning} onTest={onTest} />
+      )}
+    </div>
+  );
+}
+
+function ListenerActionsMenu({
+  vm,
+  coreRunning,
+  onToggleSystem,
+  onEdit,
+  onDelete,
+}: {
+  vm: ListenerVM;
+  coreRunning: boolean;
+  onToggleSystem: () => void;
+  onEdit: () => void;
+  onDelete: () => void;
+}) {
+  const sysDisabled =
+    !vm.listener.user_enabled ||
+    !vm.target ||
+    !coreRunning ||
+    Boolean(vm.listener.auth) ||
+    vm.isPortFailed;
+  return (
+    <Dropdown
+      trigger="click"
+      clickToHide
+      position="bottomRight"
+      render={
+        <Dropdown.Menu>
+          {vm.canBeSystem && (
+            <Dropdown.Item disabled={sysDisabled && !vm.isSystemActive} onClick={onToggleSystem}>
+              {vm.isSystemActive ? "取消系统代理" : "设为系统代理"}
+            </Dropdown.Item>
+          )}
+          <Dropdown.Item onClick={onEdit}>编辑代理</Dropdown.Item>
+          <Dropdown.Divider />
+          <Dropdown.Item type="danger" onClick={onDelete}>
+            删除代理
+          </Dropdown.Item>
+        </Dropdown.Menu>
+      }
+    >
+      <button
+        type="button"
+        className="lr-more-btn"
+        aria-label={`${vm.listener.name} 更多操作`}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <IconMore size="small" />
+      </button>
+    </Dropdown>
   );
 }
 
@@ -874,12 +1087,7 @@ export function ListenersPage() {
   const [search, setSearch] = useState("");
   const [editing, setEditing] = useState<Listener | null>(null);
   const [deleting, setDeleting] = useState<Listener | null>(null);
-  const [pickingFor, setPickingFor] = useState<{
-    listener: Listener;
-    exit: Exit;
-    members?: ExitMember[];
-    current: NodeRef | null;
-  } | null>(null);
+  const [choosingExit, setChoosingExit] = useState<{ listener: Listener; exit: Exit } | null>(null);
 
   const listeners = useMemo(() => (model ? visibleListeners(model) : []), [model]);
   const exits = useMemo(() => (model ? visibleExits(model) : []), [model]);
@@ -895,20 +1103,113 @@ export function ListenersPage() {
   const systemListenerId =
     desktop?.connection === "System" ? desktop.system_listener_id : null;
 
-  const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    if (!q) return listeners;
-    return listeners.filter((l) =>
-      `${l.name} ${l.port} ${l.listener_type}`.toLowerCase().includes(q),
-    );
-  }, [listeners, search]);
+  const allItems = useMemo<ListenerVM[]>(() => {
+    return listeners.map((listener) => {
+      const target = exits.find((e) => e.id === listener.exit);
+      const kind = target?.kind;
+      const group = kind && typeof kind === "object" && "Group" in kind ? kind.Group : null;
+      const manualGroup = group?.strategy === "Select";
+      const fixedNode = kind && typeof kind === "object" && "Node" in kind ? kind.Node.node : null;
+      const switchable = manualGroup || Boolean(fixedNode);
 
-  const handleCopyEndpoint = (l: Listener) => {
-    const host = l.listen === "0.0.0.0" ? "127.0.0.1" : l.listen;
-    const text = `${host}:${l.port}`;
-    navigator.clipboard?.writeText(text).catch(() => {});
-    Toast.success({ content: `已复制 ${text}`, duration: 1.5, showClose: false });
-  };
+      const strategy = group
+        ? STRATEGY_LABEL[group.strategy]
+        : kind === "Direct"
+          ? "直连"
+          : kind
+            ? "固定节点"
+            : "未设置";
+
+      const selected = (manualGroup ? group?.selected : null) ?? fixedNode;
+      const nodeValid = !model || !selected || expandMembers(model, [selected]).length > 0;
+      const nodeName =
+        selected && model
+          ? nodeLabel(model, selected)
+          : group
+            ? manualGroup
+              ? "尚未选择"
+              : "由内核自动选择"
+            : strategy;
+
+      const sourceName =
+        selected && model
+          ? "subscription_id" in selected
+            ? (model.subscriptions.find((s) => s.id === selected.subscription_id)?.name ?? "")
+            : "手动节点"
+          : "";
+      const customIfaceName = target?.interface
+        ? ((status?.interfaces ?? []).find((i) => i.guid === target.interface)?.friendly_name ??
+          "网卡不可用")
+        : null;
+
+      const isPortFailed = failedIds.has(listener.id);
+      const isActive = coreRunning && effectiveIds.has(listener.id) && !isPortFailed;
+      const isSystemActive = systemListenerId === listener.id;
+      const rate = traffic?.per_listener_rate[listener.id] ?? { up: 0, down: 0 };
+      const bytes = traffic?.totals.per_listener[listener.id] ?? { up: 0, down: 0 };
+
+      const proxyKey =
+        model && selected
+          ? proxyNameOf(model, selected)
+          : target && target.kind !== "Direct"
+            ? target.name
+            : null;
+      const delay =
+        (proxyKey ? status?.delays[proxyKey] : undefined) ??
+        (target ? status?.delays[target.name] : undefined);
+      const delayPending = testDelays.waiting(proxyKey ?? target?.name, delay);
+
+      return {
+        listener,
+        target,
+        protoLabel: TYPE_LABEL[listener.listener_type],
+        endpoint: `${listener.listen}:${listener.port}`,
+        strategy,
+        switchable,
+        nodeName,
+        nodeValid,
+        sourceName,
+        customIfaceName,
+        isActive,
+        isPortFailed,
+        isSystemActive,
+        canBeSystem: listener.listener_type === "Mixed",
+        proxyKey,
+        delay,
+        delayPending,
+        upRate: rate.up,
+        downRate: rate.down,
+        totalBytes: bytes.up + bytes.down,
+      };
+    });
+  }, [
+    listeners,
+    exits,
+    model,
+    status,
+    failedIds,
+    effectiveIds,
+    coreRunning,
+    systemListenerId,
+    traffic,
+    testDelays,
+  ]);
+
+  const items = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return allItems;
+    return allItems.filter((vm) =>
+      `${vm.listener.name} ${vm.listener.port} ${vm.endpoint} ${vm.protoLabel}`
+        .toLowerCase()
+        .includes(q),
+    );
+  }, [allItems, search]);
+
+  const runningCount = allItems.filter((x) => x.isActive).length;
+  const sysItem = allItems.find((x) => x.isSystemActive);
+  const subtitle = sysItem
+    ? `${runningCount} / ${listeners.length} 运行中 · 系统代理：${sysItem.listener.name}`
+    : `${runningCount} / ${listeners.length} 运行中`;
 
   const handleFixPort = async (l: Listener) => {
     const nextPort = proposePort(listeners);
@@ -933,9 +1234,9 @@ export function ListenersPage() {
   };
 
   const handlePickNode = async (node: NodeRef) => {
-    if (!pickingFor) return;
-    const { exit } = pickingFor;
-    setPickingFor(null);
+    if (!choosingExit) return;
+    const { exit } = choosingExit;
+    setChoosingExit(null);
     try {
       if (typeof exit.kind === "object" && "Group" in exit.kind) {
         await selectGroupMember.mutateAsync(exit.id, node);
@@ -953,6 +1254,7 @@ export function ListenersPage() {
   return (
     <PageFrame
       title="代理"
+      subtitle={subtitle}
       extra={
         <Button
           theme="solid"
@@ -964,29 +1266,29 @@ export function ListenersPage() {
         </Button>
       }
       toolbar={
-        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-          <Input
-            prefix={<IconSearch />}
-            placeholder="搜索代理名称或端口"
-            value={search}
-            onChange={setSearch}
-            showClear
-            style={{ width: 260 }}
-          />
-        </div>
+        <Input
+          prefix={<IconSearch />}
+          placeholder="搜索代理名称或端口"
+          value={search}
+          onChange={setSearch}
+          showClear
+          style={{ maxWidth: 320 }}
+        />
       }
     >
-      {filtered.length === 0 ? (
+      {items.length === 0 ? (
         <div
           style={{
-            padding: "64px 0",
+            height: "100%",
+            minHeight: 280,
             display: "flex",
             flexDirection: "column",
             alignItems: "center",
+            justifyContent: "center",
             gap: 10,
           }}
         >
-          <Empty description={search.trim() ? "未找到匹配代理" : "暂无本地代理"} />
+          <Empty description={search.trim() ? "未找到匹配代理" : "暂无代理，点击右上角新增"} />
           {search.trim() && (
             <Button size="small" className="routa-btn-neutral" onClick={() => setSearch("")}>
               清空筛选条件
@@ -995,98 +1297,41 @@ export function ListenersPage() {
         </div>
       ) : (
         <div className="lr-stack">
-          {filtered.map((l) => {
-            const exit = exits.find((e) => e.id === l.exit);
-            const isSys = systemListenerId === l.id;
-            const isFailed = failedIds.has(l.id);
-            const active = coreRunning && effectiveIds.has(l.id) && !isFailed;
-            const rate = traffic?.per_listener_rate[l.id] ?? { up: 0, down: 0 };
-            const total = traffic?.totals.per_listener[l.id] ?? { up: 0, down: 0 };
-
-            let exitText = "未配置出口";
-            let switchable = false;
-            let currentRef: NodeRef | null = null;
-            let groupMembers: ExitMember[] | undefined;
-            let proxyKey: string | null = null;
-
-            if (model && exit) {
-              if (exit.kind === "Direct") {
-                exitText = "直连";
-              } else if ("Node" in exit.kind) {
-                currentRef = exit.kind.Node.node;
-                exitText = nodeLabel(model, currentRef);
-                proxyKey = proxyNameOf(model, currentRef);
-                switchable = true;
-              } else {
-                const g = exit.kind.Group;
-                groupMembers = g.members;
-                if (g.strategy === "Select") {
-                  currentRef = g.selected;
-                  exitText = currentRef ? nodeLabel(model, currentRef) : "未选择节点";
-                  proxyKey = currentRef ? proxyNameOf(model, currentRef) : exit.name;
-                  switchable = true;
-                } else {
-                  exitText = `${STRATEGY_LABEL[g.strategy]}（${g.members.length} 项）`;
-                  proxyKey = exit.name;
-                }
-              }
-            }
-
-            const delay = proxyKey ? status?.delays[proxyKey] : undefined;
-            const pending = testDelays.waiting(proxyKey, delay);
-            const delayToneKey =
-              !coreRunning || !delay || delay.stale ? "muted" : delayTone(delay.ms);
-            const delayColor =
-              delayToneKey === "green"
-                ? "#0F7B0F"
-                : delayToneKey === "amber"
-                  ? "#B45309"
-                  : delayToneKey === "red"
-                    ? "#C42B1C"
-                    : "#647082";
-
-            const canSetSys =
-              coreRunning && l.user_enabled && l.listener_type === "Mixed" && !l.auth && !isFailed;
+          {items.map((vm) => {
+            const { listener } = vm;
+            const enabled = listener.user_enabled;
+            const dotColor = !enabled
+              ? "#94A3B8"
+              : vm.isPortFailed
+                ? "#C42B1C"
+                : vm.isActive
+                  ? "#12A150"
+                  : "#D97706";
+            const extras = [vm.strategy, vm.sourceName, vm.customIfaceName].filter(Boolean);
 
             return (
               <div
-                key={l.id}
-                className={`lr-pipe-card ${isSys ? "is-sys" : ""} ${!l.user_enabled ? "is-off" : ""}`}
+                key={listener.id}
+                className={`lr-pipe-card ${vm.isSystemActive ? "is-sys" : ""} ${!enabled ? "is-off" : ""}`}
               >
                 <div className="lr-pipe-head">
                   <div className="lr-pipe-id">
-                    <span
-                      className="lr-status-dot"
-                      style={{
-                        background: isFailed ? "#C42B1C" : active ? "#0F7B0F" : "#CBD5E1",
-                      }}
-                    />
-                    <span className="lr-name">{l.name}</span>
-                    {isSys && (
+                    <span className="lr-status-dot" style={{ background: dotColor }} />
+                    <span className="lr-name">{listener.name}</span>
+                    {vm.isSystemActive && (
                       <span className="lr-sys-badge">
                         <IconGlobe size="extra-small" />
                         <span>系统代理</span>
                       </span>
                     )}
-                    {l.routing && <span className="lr-soft-tag">规则分流</span>}
-                    {!l.user_enabled && <span className="lr-soft-tag">已停用</span>}
-                    <Tooltip content="点击复制代理地址">
-                      <button
-                        type="button"
-                        className="lr-endpoint-chip tabular-nums"
-                        onClick={() => handleCopyEndpoint(l)}
-                      >
-                        <span>:{l.port}</span>
-                        <span className="lr-endpoint-proto">{TYPE_LABEL[l.listener_type]}</span>
-                        <IconCopy size="extra-small" className="lr-endpoint-copy" />
-                      </button>
-                    </Tooltip>
-                    {isFailed && (
+                    {listener.routing && <span className="lr-soft-tag">规则分流</span>}
+                    <EndpointChip endpoint={vm.endpoint} protoLabel={vm.protoLabel} />
+                    {vm.isPortFailed && (
                       <Button
                         size="small"
                         type="danger"
                         theme="light"
-                        onClick={() => void handleFixPort(l)}
+                        onClick={() => void handleFixPort(listener)}
                       >
                         端口冲突 · 自动换端口
                       </Button>
@@ -1094,113 +1339,59 @@ export function ListenersPage() {
                   </div>
 
                   <div className="lr-head-controls">
+                    {!enabled && <span className="lr-off-hint">已停用</span>}
+                    <ListenerActionsMenu
+                      vm={vm}
+                      coreRunning={coreRunning}
+                      onToggleSystem={() =>
+                        void handleSetSystemProxy(listener, !vm.isSystemActive)
+                      }
+                      onEdit={() => setEditing(listener)}
+                      onDelete={() => setDeleting(listener)}
+                    />
                     <Switch
                       size="small"
-                      aria-label={`启用 ${l.name}`}
-                      checked={l.user_enabled}
-                      onChange={(checked) => saveListener.mutate({ ...l, user_enabled: checked })}
-                    />
-                    <Dropdown
-                      trigger="click"
-                      clickToHide
-                      position="bottomRight"
-                      render={
-                        <Dropdown.Menu>
-                          {isSys ? (
-                            <Dropdown.Item onClick={() => void handleSetSystemProxy(l, false)}>
-                              取消系统代理
-                            </Dropdown.Item>
-                          ) : (
-                            <Dropdown.Item
-                              disabled={!canSetSys}
-                              onClick={() => void handleSetSystemProxy(l, true)}
-                            >
-                              设为系统代理
-                            </Dropdown.Item>
-                          )}
-                          <Dropdown.Item onClick={() => setEditing(l)}>编辑代理</Dropdown.Item>
-                          <Dropdown.Divider />
-                          <Dropdown.Item type="danger" onClick={() => setDeleting(l)}>
-                            删除代理
-                          </Dropdown.Item>
-                        </Dropdown.Menu>
+                      aria-label={`启用 ${listener.name}`}
+                      checked={enabled}
+                      onChange={(checked) =>
+                        saveListener.mutate({ ...listener, user_enabled: checked })
                       }
-                    >
-                      <button
-                        type="button"
-                        className="lr-more-btn"
-                        aria-label={`${l.name}更多操作`}
-                      >
-                        <IconMore size="small" />
-                      </button>
-                    </Dropdown>
+                    />
                   </div>
                 </div>
 
-                <div className="lr-pipe-body">
-                  <div className="lr-pipe-exit">
-                    <div className={`lr-exit-pill ${!l.user_enabled ? "dim" : ""}`}>
-                      {switchable && exit ? (
-                        <button
-                          type="button"
-                          className="lr-exit-main"
-                          onClick={() =>
-                            setPickingFor({
-                              listener: l,
-                              exit,
-                              members: groupMembers,
-                              current: currentRef,
-                            })
-                          }
-                        >
-                          <span className="lr-exit-name" title={exitText}>
-                            {exitText}
-                          </span>
-                          <IconChevronDown size="extra-small" className="lr-chev" />
-                        </button>
-                      ) : (
-                        <span className="lr-exit-static">
-                          <span className="lr-exit-name" title={exitText}>
-                            {exitText}
-                          </span>
-                        </span>
-                      )}
-
-                      {proxyKey && (
-                        <button
-                          type="button"
-                          className="lr-delay-btn tabular-nums"
-                          style={{ color: delayColor }}
-                          disabled={!coreRunning || pending}
-                          onClick={() => testDelays.mutate([proxyKey!])}
-                        >
-                          {pending
-                            ? "测速中"
-                            : !coreRunning
-                              ? "—"
-                              : delay
-                                ? delayText(delay)
-                                : "测速"}
-                        </button>
+                {enabled && (
+                  <div className="lr-pipe-body">
+                    <div className="lr-pipe-exit">
+                      <ExitPill
+                        vm={vm}
+                        coreRunning={coreRunning}
+                        onPick={() =>
+                          vm.target && setChoosingExit({ listener, exit: vm.target })
+                        }
+                        onTest={() => vm.proxyKey && testDelays.mutate([vm.proxyKey])}
+                      />
+                      {extras.length > 0 && (
+                        <span className="lr-meta-sub">{extras.join(" · ")}</span>
                       )}
                     </div>
-                  </div>
 
-                  <div className="lr-telemetry tabular-nums">
-                    <span className="lr-rate-item">
-                      <span className="lr-arrow-down">↓</span>
-                      <span>{active ? formatRate(rate.down) : "—"}</span>
-                    </span>
-                    <span className="lr-rate-item">
-                      <span className="lr-arrow-up">↑</span>
-                      <span>{active ? formatRate(rate.up) : "—"}</span>
-                    </span>
-                    <span className="lr-sep" />
-                    <span className="lr-total-item">
-                      累计 {formatBytes(total.up + total.down)}
-                    </span>
+                    <div className="lr-telemetry tabular-nums">
+                      <span className="lr-rate-item" title="上传速率">
+                        <IconArrowUp size="extra-small" className="lr-arrow-up" />
+                        {vm.isActive ? formatRate(vm.upRate) : "—"}
+                      </span>
+                      <span className="lr-rate-item" title="下载速率">
+                        <IconArrowDown size="extra-small" className="lr-arrow-down" />
+                        {vm.isActive ? formatRate(vm.downRate) : "—"}
+                      </span>
+                      <span className="lr-sep" />
+                      <span className="lr-total-item" title="累计流量">
+                        {formatBytes(vm.totalBytes)}
+                      </span>
+                    </div>
                   </div>
-                </div>
+                )}
               </div>
             );
           })}
@@ -1209,23 +1400,34 @@ export function ListenersPage() {
 
       {editing && <ListenerFormModal listener={editing} onClose={() => setEditing(null)} />}
 
-      {pickingFor && (
-        <NodePickerModal
-          visible
-          title={`切换节点 · ${pickingFor.listener.name}`}
-          value={pickingFor.current}
-          currentValue={pickingFor.current}
-          members={pickingFor.members}
-          hintText="单击卡片立即切换并生效"
-          onCancel={() => setPickingFor(null)}
-          onPick={(node) => void handlePickNode(node)}
-        />
-      )}
+      {choosingExit &&
+        (() => {
+          const k = choosingExit.exit.kind;
+          const isGroup = typeof k === "object" && "Group" in k;
+          const current = isGroup
+            ? k.Group.selected
+            : typeof k === "object" && "Node" in k
+              ? k.Node.node
+              : null;
+          const members: ExitMember[] | undefined = isGroup ? k.Group.members : undefined;
+          return (
+            <NodePickerModal
+              visible
+              title={`切换节点 · ${choosingExit.listener.name}`}
+              value={current}
+              currentValue={current}
+              members={members}
+              hintText="单击卡片立即切换"
+              onCancel={() => setChoosingExit(null)}
+              onPick={(node) => void handlePickNode(node)}
+            />
+          );
+        })()}
 
       <ConfirmDeleteModal
         visible={deleting !== null}
         title="删除代理"
-        text={`确定要删除代理「${deleting?.name ?? ""}」（:${deleting?.port ?? ""}）吗？`}
+        text={`确定删除代理「${deleting?.name ?? ""}」吗？引用它的订阅备用连接将取消；进程分流引用需先解除。`}
         warningNote={
           deleting && systemListenerId === deleting.id
             ? "该代理当前正在作为系统代理使用，删除后系统代理将关闭。"

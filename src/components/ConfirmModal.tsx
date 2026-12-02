@@ -31,7 +31,7 @@ export function ConfirmDeleteModal({
       title={title}
       onCancel={loading ? undefined : onCancel}
       width={440}
-      className="routa-fixed-modal"
+      className="routa-fixed-modal routa-modal-h-delete"
       getPopupContainer={getWindowBodyContainer}
       footer={
         <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>

@@ -3,7 +3,14 @@ import { Button, Popover, Progress, Spin, Switch, Tooltip } from "@douyinfe/semi
 import { IconChevronRight, IconRefresh } from "@douyinfe/semi-icons";
 import { useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { commands, type CaptureMode, type NodeRef } from "../bindings";
+import {
+  commands,
+  type AiAppConflict,
+  type AiAppView,
+  type CaptureMode,
+  type DelayResult,
+  type NodeRef,
+} from "../bindings";
 import {
   errorMessage,
   useCoreControl,
@@ -20,16 +27,21 @@ import {
 } from "../api/client";
 import { desktopApi, useDesktopMutation, useDesktopState } from "../api/desktop";
 import { useAiApps, useDisableAiApp, useEnableAiApp } from "../api/aiApps";
-import { useProcRouteStatus } from "../api/procroute";
+import {
+  useProcRouteInstall,
+  useProcRouteRetry,
+  useProcRouteStatus,
+} from "../api/procroute";
 import { visibleListeners } from "../lib/hidden";
-import { formatBytes, formatRate } from "../lib/format";
-import { nodeLabel } from "../lib/refs";
+import { delayText, delayTone, formatBytes, formatRate } from "../lib/format";
+import { nodeLabel, proxyNameOf } from "../lib/refs";
 import {
   collectOverviewProblems,
   getHeroStateMeta,
   resolveOverviewSummary,
   TYPE_LABEL,
 } from "../lib/overviewModel";
+import { AiAppIcon } from "../components/AiAppIcons";
 import { DualSparklineChart } from "../components/OverviewCharts";
 import {
   CaptureModeSegment,
@@ -42,6 +54,15 @@ import { AdminRelaunchModal } from "../components/AdminRelaunchModal";
 import { NodePickerModal } from "../components/NodePickerModal";
 import { getWindowBodyContainer, InfoButton, PageFrame } from "../components/Primitives";
 import { useApplyResult } from "../components/ApplyResultSnackbar";
+import { deriveStatus, UnifiedActionModal } from "./ai/shared";
+
+interface PendingAppModalState {
+  app: AiAppView;
+  mode: "transfer" | "enable" | "disconnect-only";
+  conflicts: AiAppConflict[];
+  showDisconnect: boolean;
+  run: () => Promise<void>;
+}
 
 export function OverviewPage() {
   const navigate = useNavigate();
@@ -64,6 +85,8 @@ export function OverviewPage() {
   const resetTraffic = useResetTraffic();
   const enableAiApp = useEnableAiApp();
   const disableAiApp = useDisableAiApp();
+  const procRouteInstall = useProcRouteInstall();
+  const procRouteRetry = useProcRouteRetry();
   const desktopMut = useDesktopMutation((fn: () => Promise<unknown>) => fn());
 
   const [pickingNode, setPickingNode] = useState(false);
@@ -71,6 +94,8 @@ export function OverviewPage() {
   const [switchingMode, setSwitchingMode] = useState<CaptureMode | null>(null);
   const [probingMonitor, setProbingMonitor] = useState(false);
   const [confirmClearOpen, setConfirmClearOpen] = useState(false);
+  const [busyAppIds, setBusyAppIds] = useState<Set<string>>(() => new Set());
+  const [pendingAppModal, setPendingAppModal] = useState<PendingAppModalState | null>(null);
   const [compactHeight, setCompactHeight] = useState(
     () => typeof window !== "undefined" && window.innerHeight < 700,
   );
@@ -142,13 +167,104 @@ export function OverviewPage() {
   );
 
   const installedApps = useMemo(
-    () => aiApps.filter((a) => a.installed).slice(0, 4),
+    () => aiApps.filter((a) => a.installed && !a.hidden).slice(0, 4),
     [aiApps],
   );
-  const effectiveAppCount = installedApps.filter(
-    (a) => a.enabled && a.held.length === 0 && coreRunning,
+  const appEntries = useMemo(
+    () =>
+      installedApps.map((app) => ({
+        app,
+        status: deriveStatus(app, procroute?.actions, status?.core, procroute?.component),
+      })),
+    [installedApps, procroute?.actions, status?.core, procroute?.component],
+  );
+  const effectiveAppCount = appEntries.filter(({ status: s }) => s.tone === "ok").length;
+  const issueAppCount = appEntries.filter(
+    ({ app, status: s }) => app.enabled && (s.tone === "warn" || s.tone === "error"),
   ).length;
-  const issueAppCount = installedApps.filter((a) => a.enabled && a.held.length > 0).length;
+
+  const setAppBusy = (id: string, on: boolean) => {
+    setBusyAppIds((prev) => {
+      const next = new Set(prev);
+      if (on) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  };
+
+  const firstFallbackNode = (): NodeRef | null => {
+    if (summary.selectedRef) return summary.selectedRef;
+    for (const s of model?.subscriptions ?? []) {
+      if (s.nodes.length > 0) return { subscription_id: s.id, name: s.nodes[0].name };
+    }
+    if (model && model.manual_nodes.length > 0) {
+      return { manual_id: model.manual_nodes[0].id };
+    }
+    return null;
+  };
+
+  const handleToggleAiApp = async (app: AiAppView, checked: boolean) => {
+    const skipPrompt = Boolean(desktop?.preferences.skip_ai_reset_prompt);
+    const showDisconnect = app.running && app.reset_on_change && !skipPrompt;
+
+    if (checked) {
+      const targetNode = app.node ?? firstFallbackNode();
+      if (!targetNode) {
+        navigate("/ai-apps");
+        return;
+      }
+      setAppBusy(app.id, true);
+      try {
+        const res = await commands.aiAppConflicts(app.id);
+        const conflicts = res.status === "ok" ? res.data : [];
+        const doEnable = async () => {
+          setAppBusy(app.id, true);
+          try {
+            await enableAiApp.mutateAsync(app.id, targetNode);
+            await qc.invalidateQueries({ queryKey: ["aiApps"] });
+          } finally {
+            setAppBusy(app.id, false);
+          }
+        };
+        if (conflicts.length > 0 || showDisconnect) {
+          setPendingAppModal({
+            app,
+            mode: conflicts.length > 0 ? "enable" : "disconnect-only",
+            conflicts,
+            showDisconnect,
+            run: doEnable,
+          });
+          return;
+        }
+        await doEnable();
+      } catch (e) {
+        showError(errorMessage(e));
+      } finally {
+        setAppBusy(app.id, false);
+      }
+    } else {
+      const doDisable = async () => {
+        setAppBusy(app.id, true);
+        try {
+          await disableAiApp.mutateAsync(app.id);
+          await qc.invalidateQueries({ queryKey: ["aiApps"] });
+        } finally {
+          setAppBusy(app.id, false);
+        }
+      };
+      if (showDisconnect) {
+        setPendingAppModal({
+          app,
+          mode: "disconnect-only",
+          conflicts: [],
+          showDisconnect: true,
+          run: doDisable,
+        });
+        return;
+      }
+      await doDisable().catch((e) => showError(errorMessage(e)));
+    }
+  };
 
   const quotaSubs = useMemo(
     () =>
@@ -192,14 +308,14 @@ export function OverviewPage() {
     try {
       if (connectionMode === "System") {
         await desktopMut.mutateAsync(() => desktopApi.systemListener(id));
-      } else if (desktop) {
-        await desktopMut.mutateAsync(() =>
-          desktopApi.preferences({
-            ...desktop.preferences,
-            listener_id: id,
-            system_listener_id: id,
-          }),
-        );
+      } else if (connectionMode === "Tun") {
+        await desktopMut.mutateAsync(async () => {
+          await desktopApi.connect(null);
+          await desktopApi.bind(id);
+          await desktopApi.connect("Tun");
+        });
+      } else {
+        await desktopMut.mutateAsync(() => desktopApi.bind(id));
       }
       showMessage("已切换默认接管入口", "success");
     } catch (e) {
@@ -255,7 +371,7 @@ export function OverviewPage() {
           className="tabular-nums"
           style={{ fontSize: 12.5, color: "#647082", whiteSpace: "nowrap" }}
         >
-          mihomo · :{model?.settings.controller_port ?? 9090}
+          mihomo v1.19.33 · :{model?.settings.controller_port ?? 9090}
         </span>
         <CoreActionGroup
           core={status?.core}
@@ -664,14 +780,77 @@ export function OverviewPage() {
             </div>
 
             <div style={{ flex: 1, display: "flex", flexDirection: "column", justifyContent: "space-between", gap: 6 }}>
-              {installedApps.length === 0 ? (
+              {appEntries.length === 0 ? (
                 <div style={{ fontSize: 12.5, color: "#8c96a6", padding: "12px 0" }}>
                   暂未检测到已安装的 AI 应用
                 </div>
               ) : (
-                installedApps.map((app) => {
+                appEntries.map(({ app, status: appStatus }) => {
+                  const busy = busyAppIds.has(app.id);
                   const nName = model && app.node ? nodeLabel(model, app.node) : "未选节点";
-                  const hasIssue = app.enabled && app.held.length > 0;
+                  const hasIssue =
+                    app.enabled && (appStatus.tone === "warn" || appStatus.tone === "error");
+                  const dotColor =
+                    appStatus.tone === "ok"
+                      ? "#12A150"
+                      : appStatus.tone === "error"
+                        ? "#C42B1C"
+                        : appStatus.tone === "warn"
+                          ? "#D97706"
+                          : app.running
+                            ? "#94A3B8"
+                            : null;
+                  const proxyKey = model && app.node ? proxyNameOf(model, app.node) : null;
+                  const appDelay =
+                    (proxyKey
+                      ? qc.getQueryData<DelayResult>(["aiDelay", app.id, proxyKey])
+                      : undefined) ?? (proxyKey ? status?.delays[proxyKey] : undefined);
+                  const hasNumericDelay =
+                    appStatus.tone === "ok" && appDelay && !appDelay.stale && appDelay.ms != null;
+                  const delayColor =
+                    hasNumericDelay && appDelay.ms != null
+                      ? delayTone(appDelay.ms) === "green"
+                        ? "#0F7B0F"
+                        : delayTone(appDelay.ms) === "amber"
+                          ? "#B45309"
+                          : "#C42B1C"
+                      : "#647082";
+
+                  const handleIssueClick = () => {
+                    if (appStatus.action === "start-core") {
+                      coreCtrl.start.mutate();
+                    } else if (appStatus.action === "fix-component") {
+                      if (typeof procroute?.component === "object") {
+                        procRouteRetry.mutate();
+                      } else {
+                        procRouteInstall.mutate();
+                      }
+                    } else if (appStatus.action === "diagnostics") {
+                      navigate("/diagnostics");
+                    } else if (appStatus.action === "transfer" && app.node) {
+                      const skipPrompt = Boolean(desktop?.preferences.skip_ai_reset_prompt);
+                      const showDisconnect = app.running && app.reset_on_change && !skipPrompt;
+                      const nodeToKeep = app.node;
+                      setPendingAppModal({
+                        app,
+                        mode: "transfer",
+                        conflicts: app.held,
+                        showDisconnect,
+                        run: async () => {
+                          setAppBusy(app.id, true);
+                          try {
+                            await enableAiApp.mutateAsync(app.id, nodeToKeep);
+                            await qc.invalidateQueries({ queryKey: ["aiApps"] });
+                          } finally {
+                            setAppBusy(app.id, false);
+                          }
+                        },
+                      });
+                    } else {
+                      navigate("/ai-apps");
+                    }
+                  };
+
                   return (
                     <div
                       key={app.id}
@@ -682,63 +861,56 @@ export function OverviewPage() {
                         padding: "3px 0",
                       }}
                     >
-                      {app.icon ? (
-                        <img
-                          src={app.icon}
-                          alt=""
-                          width={24}
-                          height={24}
-                          style={{ borderRadius: 6, flexShrink: 0 }}
-                        />
-                      ) : (
-                        <span
-                          style={{
-                            width: 24,
-                            height: 24,
-                            borderRadius: 6,
-                            background: "#eef5ff",
-                            color: "#0071e6",
-                            fontSize: 11,
-                            fontWeight: 700,
-                            display: "inline-flex",
-                            alignItems: "center",
-                            justifyContent: "center",
-                            flexShrink: 0,
-                          }}
-                        >
-                          {app.name.slice(0, 1).toUpperCase()}
-                        </span>
-                      )}
+                      <AiAppIcon id={app.id} name={app.name} icon={app.icon} size={24} />
                       <div style={{ flex: 1, minWidth: 0 }}>
                         <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
                           <span className="routa-ellipsis" style={{ fontSize: 13, fontWeight: 600, color: "#0B1B33" }}>
                             {app.name}
                           </span>
-                          {hasIssue && (
-                            <button
-                              type="button"
-                              onClick={() => navigate("/ai-apps")}
-                              style={{
-                                border: "1px solid #fde68a",
-                                background: "#fffbeb",
-                                color: "#b45309",
-                                borderRadius: 999,
-                                height: 18,
-                                padding: "0 6px",
-                                fontSize: 10.5,
-                                fontWeight: 600,
-                                whiteSpace: "nowrap",
-                                cursor: "pointer",
-                                flexShrink: 0,
-                              }}
+                          {dotColor && !hasIssue && (
+                            <Tooltip
+                              content={`${appStatus.detail}${app.running ? "（进程运行中）" : ""}`}
                             >
-                              规则冲突
-                            </button>
+                              <span
+                                style={{
+                                  width: 6,
+                                  height: 6,
+                                  borderRadius: "50%",
+                                  background: dotColor,
+                                  flexShrink: 0,
+                                }}
+                              />
+                            </Tooltip>
+                          )}
+                          {hasIssue && (
+                            <Tooltip content={appStatus.detail}>
+                              <button
+                                type="button"
+                                onClick={handleIssueClick}
+                                style={{
+                                  border: `1px solid ${appStatus.tone === "error" ? "#fecaca" : "#fde68a"}`,
+                                  background: appStatus.tone === "error" ? "#fef2f2" : "#fffbeb",
+                                  color: appStatus.tone === "error" ? "#b91c1c" : "#b45309",
+                                  borderRadius: 999,
+                                  height: 18,
+                                  padding: "0 6px",
+                                  fontSize: 10.5,
+                                  fontWeight: 600,
+                                  whiteSpace: "nowrap",
+                                  cursor: "pointer",
+                                  flexShrink: 0,
+                                }}
+                              >
+                                {appStatus.short || appStatus.label}
+                              </button>
+                            </Tooltip>
                           )}
                         </div>
-                        <span className="routa-ellipsis" style={{ fontSize: 11.5, color: "#8c96a6" }}>
-                          {nName}
-                        </span>
+                        <Tooltip content={nName} position="bottomLeft">
+                          <span className="routa-ellipsis" style={{ fontSize: 11.5, color: "#8c96a6" }}>
+                            {nName}
+                          </span>
+                        </Tooltip>
                       </div>
 
                       <span
@@ -747,34 +919,43 @@ export function OverviewPage() {
                           minWidth: 42,
                           textAlign: "right",
                           fontSize: 11.5,
-                          fontWeight: app.enabled ? 600 : 400,
-                          color: hasIssue ? "#b45309" : app.enabled ? "#0F7B0F" : "#9aa5b5",
+                          fontWeight: appStatus.tone === "ok" || hasIssue ? 600 : 400,
+                          color: hasIssue
+                            ? appStatus.tone === "error"
+                              ? "#b91c1c"
+                              : "#b45309"
+                            : hasNumericDelay
+                              ? delayColor
+                              : "#9aa5b5",
                           flexShrink: 0,
                           whiteSpace: "nowrap",
                         }}
                       >
-                        {hasIssue ? "未生效" : app.enabled ? "生效中" : "直连"}
+                        {hasIssue
+                          ? "未生效"
+                          : hasNumericDelay && appDelay
+                            ? delayText(appDelay)
+                            : app.enabled
+                              ? "生效中"
+                              : "直连"}
                       </span>
 
-                      <Switch
-                        size="small"
-                        className={hasIssue ? "routa-switch-pending" : undefined}
-                        aria-label={`${app.name} 代理开关`}
-                        checked={app.enabled}
-                        disabled={!coreRunning || enableAiApp.isPending || disableAiApp.isPending}
-                        onChange={(checked) => {
-                          if (checked) {
-                            const fallbackNode = app.node ?? summary.selectedRef;
-                            if (!fallbackNode) {
-                              navigate("/ai-apps");
-                              return;
-                            }
-                            enableAiApp.mutate(app.id, fallbackNode);
-                          } else {
-                            disableAiApp.mutate(app.id);
-                          }
-                        }}
-                      />
+                      <Tooltip
+                        content={
+                          hasIssue ? `${appStatus.detail}（点击移交后正式生效）` : undefined
+                        }
+                      >
+                        <span style={{ display: "inline-flex", flexShrink: 0 }}>
+                          <Switch
+                            size="small"
+                            className={hasIssue ? "routa-switch-pending" : undefined}
+                            aria-label={`${app.name} 代理开关`}
+                            checked={app.enabled}
+                            disabled={busy || !coreRunning}
+                            onChange={(checked) => void handleToggleAiApp(app, checked)}
+                          />
+                        </span>
+                      </Tooltip>
                     </div>
                   );
                 })
@@ -804,7 +985,7 @@ export function OverviewPage() {
             </div>
 
             <div style={{ flex: 1, display: "flex", flexDirection: "column", justifyContent: "space-between", gap: 6 }}>
-              {listeners.slice(0, 4).map((l) => {
+              {listeners.map((l) => {
                 const rate = perListenerRate[l.id] ?? { up: 0, down: 0 };
                 const isFailed = failedIds.has(l.id);
                 const active = coreRunning && effectiveIds.has(l.id) && !isFailed;
@@ -985,6 +1166,30 @@ export function OverviewPage() {
           hintText="单击卡片立即切换并生效"
           onCancel={() => setPickingNode(false)}
           onPick={(node) => void handlePickNode(node)}
+        />
+      )}
+
+      {pendingAppModal && (
+        <UnifiedActionModal
+          visible
+          app={pendingAppModal.app}
+          conflicts={pendingAppModal.conflicts}
+          showDisconnect={pendingAppModal.showDisconnect}
+          mode={pendingAppModal.mode}
+          onCancel={() => setPendingAppModal(null)}
+          onConfirm={(dontAskAgain) => {
+            const action = pendingAppModal;
+            setPendingAppModal(null);
+            if (dontAskAgain && desktop) {
+              void desktopMut.mutateAsync(() =>
+                desktopApi.preferences({
+                  ...desktop.preferences,
+                  skip_ai_reset_prompt: true,
+                }),
+              );
+            }
+            void action.run().catch((e) => showError(errorMessage(e)));
+          }}
         />
       )}
 

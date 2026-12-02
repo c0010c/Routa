@@ -3,8 +3,10 @@ import {
   delayColor,
   delayFailure,
   delayText,
+  delayTone,
   exitStatusLabel,
   formatBytes,
+  formatDuration,
   formatRate,
   listenerNotEffective,
   listenerStatusLabel,
@@ -167,4 +169,24 @@ describe("delayFailure", () => {
 describe("delayText", () => {
   it("formats a number", () => expect(delayText({ ms: 42, tested_at: 0 })).toBe("42 ms"));
   it("labels a failure", () => expect(delayText({ ms: null, tested_at: 0, error: "Failed" })).toBe("连接失败"));
+});
+
+describe("delayTone", () => {
+  it.each([
+    [48, "green"],
+    [120, "green"],
+    [121, "amber"],
+    [300, "amber"],
+    [301, "red"],
+    [null, "red"],
+  ] as const)("%s ms -> %s", (ms, tone) => expect(delayTone(ms)).toBe(tone));
+});
+
+describe("formatDuration", () => {
+  it("formats seconds, minutes and hours", () => {
+    expect(formatDuration(null)).toBe("—");
+    expect(formatDuration(8500)).toBe("8 秒");
+    expect(formatDuration(125_000)).toBe("2 分 5 秒");
+    expect(formatDuration(3_720_000)).toBe("1 时 2 分");
+  });
 });

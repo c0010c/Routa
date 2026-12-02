@@ -24,6 +24,7 @@ function Events() {
 function ApplicationShell() {
   return (
     <AppShell>
+      <ExitConfirmDialog />
       <Routes>
         <Route path="/" element={<OverviewPage />} />
         <Route path="/listeners" element={<ListenersPage />} />
@@ -49,7 +50,6 @@ export default function App() {
     <QueryClientProvider client={queryClient}>
       <ApplyResultProvider>
         <Events />
-        <ExitConfirmDialog />
         <HashRouter>
           <ApplicationShell />
         </HashRouter>

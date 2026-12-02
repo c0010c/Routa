@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState, type ReactNode } from "react";
 import {
   Button,
   Card,
+  Divider,
   Input,
   Select,
   Switch,
@@ -9,217 +10,221 @@ import {
   Toast,
   Typography,
 } from "@douyinfe/semi-ui-19";
-import { IconChevronRight, IconFolderOpen, IconRefresh } from "@douyinfe/semi-icons";
+import { IconChevronRight, IconExternalOpen } from "@douyinfe/semi-icons";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   commands,
-  type ExitMember,
+  type NodeRef,
   type Settings,
   type TaskbarStatusMode,
   type TaskbarTraffic,
 } from "../bindings";
-import {
-  errorMessage,
-  useModel,
-  useOpenLogDir,
-  useSaveSettings,
-  useStatus,
-} from "../api/client";
+import { errorMessage, useModel, useOpenLogDir, useStatus } from "../api/client";
 import { desktopApi, useDesktopMutation, useDesktopState } from "../api/desktop";
 import {
   useProcRouteCleanup,
+  useProcRouteStatus,
   useProcRouteUninstall,
   useSetExitPrompt,
 } from "../api/procroute";
+import { settingsSaveMessage, useSettingsSave } from "../api/settings";
 import { checkUpdate, installUpdate, useUpdate } from "../api/update";
 import { visibleListeners } from "../lib/hidden";
-import { expandMembers, memberKey } from "../lib/refs";
+import { failureText } from "../lib/monitor";
+import { expandMembers, nodeKey } from "../lib/refs";
 import { ConfirmDeleteModal } from "../components/ConfirmModal";
 import { InfoButton, InlineAlert, PageFrame } from "../components/Primitives";
 import { useApplyResult } from "../components/ApplyResultSnackbar";
 import pkg from "../../package.json";
 
-function SettingRow({
-  title,
-  info,
-  desc,
-  control,
+export function SettingsRow({
+  label,
+  hint,
+  description,
+  below,
+  children,
 }: {
-  title: string;
-  info?: string;
-  desc?: string;
-  control: React.ReactNode;
+  label: ReactNode;
+  hint?: string;
+  description?: ReactNode;
+  below?: ReactNode;
+  children?: ReactNode;
 }) {
   return (
-    <div
-      style={{
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "space-between",
-        gap: 16,
-        padding: "12px 0",
-        borderBottom: "1px solid #f1f4f9",
-      }}
-    >
-      <div style={{ minWidth: 0 }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-          <Typography.Text strong style={{ fontSize: 13.5 }}>
-            {title}
-          </Typography.Text>
-          {info && <InfoButton content={info} />}
+    <div style={{ padding: "13px 18px" }}>
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: 16,
+          minHeight: 34,
+          flexWrap: "wrap",
+        }}
+      >
+        <div style={{ flex: "1 1 240px", minWidth: 0 }}>
+          <div
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 6,
+              fontSize: 14,
+              fontWeight: 500,
+              color: "#0B1B33",
+            }}
+          >
+            <span>{label}</span>
+            {hint && (
+              <InfoButton
+                content={hint}
+                label={`${typeof label === "string" ? label : "设置项"}说明`}
+              />
+            )}
+          </div>
+          {description && (
+            <Typography.Text
+              type="secondary"
+              size="small"
+              style={{ display: "block", marginTop: 2 }}
+            >
+              {description}
+            </Typography.Text>
+          )}
         </div>
-        {desc && (
-          <Typography.Text type="tertiary" size="small" style={{ display: "block", marginTop: 2 }}>
-            {desc}
-          </Typography.Text>
-        )}
+        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>{children}</div>
       </div>
-      <div style={{ flexShrink: 0 }}>{control}</div>
+      {below && <div style={{ marginTop: 12 }}>{below}</div>}
     </div>
   );
 }
 
-function formatClock(unix: number | null | undefined): string {
-  if (!unix) return "—";
-  const d = new Date(unix * 1000);
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+export function SettingsSection({
+  title,
+  action,
+  footer,
+  children,
+}: {
+  title: string;
+  action?: ReactNode;
+  footer?: ReactNode;
+  children: ReactNode[];
+}) {
+  const rows = children.filter(Boolean);
+  return (
+    <section style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+        <Typography.Text strong size="small" style={{ color: "#647082" }}>
+          {title}
+        </Typography.Text>
+        {action}
+      </div>
+      <Card
+        bodyStyle={{ padding: 0 }}
+        style={{ borderRadius: 10, border: "1px solid #e5e8ef", overflow: "hidden" }}
+      >
+        {rows.map((row, idx) => (
+          <Fragment key={idx}>
+            {idx > 0 && <Divider margin={0} />}
+            {row}
+          </Fragment>
+        ))}
+        {footer}
+      </Card>
+    </section>
+  );
 }
 
-export function SettingsPage() {
-  const navigate = useNavigate();
-  const [searchParams, setSearchParams] = useSearchParams();
+function NodeMonitorSection({
+  savePatch,
+}: {
+  savePatch: (patch: Partial<Settings>) => Promise<void>;
+}) {
   const qc = useQueryClient();
-  const { showError } = useApplyResult();
-
   const { data: model } = useModel();
   const { data: status } = useStatus();
-  const { data: desktop } = useDesktopState();
-  const { data: update } = useUpdate();
-  const saveSettings = useSaveSettings();
-  const setExitPrompt = useSetExitPrompt();
-  const openLogDir = useOpenLogDir();
-  const cleanupRules = useProcRouteCleanup();
-  const uninstallComp = useProcRouteUninstall();
-  const desktopMut = useDesktopMutation((fn: () => Promise<unknown>) => fn());
-
-  const activeTab = searchParams.get("tab") ?? "general";
-
-  const [delayUrl, setDelayUrl] = useState("");
-  const [controllerPort, setControllerPort] = useState("9090");
+  const [showAll, setShowAll] = useState(false);
   const [probing, setProbing] = useState(false);
-  const [addingInUse, setAddingInUse] = useState(false);
-  const [checkingUpdate, setCheckingUpdate] = useState(false);
-  const [installingUpdate, setInstallingUpdate] = useState(false);
-  const [confirmCleanup, setConfirmCleanup] = useState(false);
-  const [confirmUninstall, setConfirmUninstall] = useState(false);
+  const [limitDraft, setLimitDraft] = useState<string>("");
+
+  const nm = model?.settings.node_monitor;
 
   useEffect(() => {
-    if (model) {
-      setDelayUrl(model.settings.delay_test_url);
-      setControllerPort(String(model.settings.controller_port));
+    if (nm) {
+      setLimitDraft(nm.latency_limit_ms == null ? "" : String(nm.latency_limit_ms));
     }
-  }, [model]);
+  }, [nm?.latency_limit_ms]);
 
-  const settings = model?.settings;
-  const prefs = desktop?.preferences;
-  const listeners = useMemo(() => (model ? visibleListeners(model) : []), [model]);
-
-  const updateSettingsPatch = async (patch: Partial<Settings>) => {
-    if (!settings) return;
-    await saveSettings.mutateAsync({ ...settings, ...patch });
-  };
-
-  const updatePrefsPatch = async (patch: Partial<NonNullable<typeof prefs>>) => {
-    if (!prefs) return;
-    await desktopMut.mutateAsync(() => desktopApi.preferences({ ...prefs, ...patch }));
-  };
-
-  // Full NodeMonitor member options (whole subscription groups, custom groups, individual nodes)
-  const monitorOptionGroups = useMemo(() => {
+  const nodeOptions = useMemo(() => {
     if (!model) return [];
     return [
-      {
-        label: "订阅整组",
-        children: model.subscriptions.map((s) => ({
-          key: `gs:${s.id}`,
-          member: { group: { Subscription: s.id } } as ExitMember,
-          label: `${s.name}（整组 · ${s.nodes.length}）`,
+      ...model.subscriptions.flatMap((s) =>
+        s.nodes.map((n) => ({
+          ref: { subscription_id: s.id, name: n.name } as NodeRef,
+          label: `${n.name} · ${s.name}`,
         })),
-      },
-      {
-        label: "自建分组",
-        children: model.node_groups.map((g) => ({
-          key: `gc:${g.id}`,
-          member: { group: { Custom: g.id } } as ExitMember,
-          label: `${g.name}（整组 · ${expandMembers(model, [{ group: { Custom: g.id } }]).length}）`,
-        })),
-      },
-      ...model.subscriptions.map((s) => ({
-        label: s.name,
-        children: s.nodes.map((n) => ({
-          key: `s:${s.id}/${n.name}`,
-          member: { subscription_id: s.id, name: n.name } as ExitMember,
-          label: n.name,
-        })),
+      ),
+      ...model.manual_nodes.map((n) => ({
+        ref: { manual_id: n.id } as NodeRef,
+        label: `${n.name} · 手动`,
       })),
-      {
-        label: "手动节点",
-        children: model.manual_nodes.map((n) => ({
-          key: `m:${n.id}`,
-          member: { manual_id: n.id } as ExitMember,
-          label: n.name,
-        })),
-      },
     ];
   }, [model]);
 
-  const flatMonitorOptions = useMemo(
-    () => monitorOptionGroups.flatMap((g) => g.children),
-    [monitorOptionGroups],
-  );
+  if (!nm || !model) return null;
 
-  const handleToggleMonitor = async (enabled: boolean) => {
-    if (!settings) return;
-    let members = settings.node_monitor.members;
-    // First enable with empty list: auto-prefill currently in-use nodes (accepted behavior).
+  const selectedKeys = expandMembers(model, nm.members).map(nodeKey);
+  const monitorTargets = status?.monitor.targets ?? [];
+  const okCount = monitorTargets.filter((t) => t.probed && !t.down).length;
+  const downCount = monitorTargets.filter((t) => t.down).length;
+  const shownTargets = showAll ? monitorTargets : monitorTargets.slice(0, 5);
+
+  const baseIntervals = [
+    { value: 60, label: "1 分钟" },
+    { value: 300, label: "5 分钟" },
+    { value: 600, label: "10 分钟" },
+    { value: 1800, label: "30 分钟" },
+  ];
+  const intervalOptions = baseIntervals.some((o) => o.value === nm.interval_secs)
+    ? baseIntervals
+    : [
+        ...baseIntervals,
+        {
+          value: nm.interval_secs,
+          label:
+            nm.interval_secs < 60
+              ? `${nm.interval_secs} 秒`
+              : `${Math.round(nm.interval_secs / 60)} 分钟`,
+        },
+      ].sort((a, b) => a.value - b.value);
+
+  const handleToggleEnable = async (enabled: boolean) => {
+    let members = nm.members;
     if (enabled && members.length === 0) {
       const res = await commands.monitorInUseNodes();
       if (res.status === "ok" && res.data.nodes.length > 0) {
         members = res.data.nodes;
       }
     }
-    await updateSettingsPatch({
-      node_monitor: { ...settings.node_monitor, enabled, members },
-    });
+    await savePatch({ node_monitor: { ...nm, enabled, members } });
   };
 
-  const handleAddInUseNodes = async () => {
-    if (!settings) return;
-    setAddingInUse(true);
-    try {
-      const res = await commands.monitorInUseNodes();
-      if (res.status === "error") return;
-      const existing = new Set(settings.node_monitor.members.map(memberKey));
-      const added = res.data.nodes.filter((n) => !existing.has(memberKey(n)));
-      if (added.length === 0) {
-        Toast.info({ content: "当前正在使用的节点均已在监测列表中", duration: 1.6, showClose: false });
-        return;
+  const commitLimit = () => {
+    const trimmed = limitDraft.trim();
+    if (trimmed === "") {
+      if (nm.latency_limit_ms !== null) {
+        void savePatch({ node_monitor: { ...nm, latency_limit_ms: null } });
       }
-      await updateSettingsPatch({
-        node_monitor: {
-          ...settings.node_monitor,
-          members: [...settings.node_monitor.members, ...added],
-        },
-      });
-      Toast.success({
-        content: `已加入 ${added.length} 个正在使用的节点`,
-        duration: 1.6,
-        showClose: false,
-      });
-    } finally {
-      setAddingInUse(false);
+      return;
+    }
+    const n = Number(trimmed);
+    if (!Number.isInteger(n) || n < 1 || n > 60_000) {
+      setLimitDraft(nm.latency_limit_ms == null ? "" : String(nm.latency_limit_ms));
+      Toast.warning({ content: "延迟上限需在 1–60000 ms 之间，留空表示不限", duration: 2 });
+      return;
+    }
+    if (n !== nm.latency_limit_ms) {
+      void savePatch({ node_monitor: { ...nm, latency_limit_ms: n } });
     }
   };
 
@@ -233,604 +238,816 @@ export function SettingsPage() {
     }
   };
 
-  const handleSaveCorePort = async () => {
-    const p = Number(controllerPort);
-    if (!Number.isInteger(p) || p < 1 || p > 65535) {
-      showError("控制端口需在 1–65535 之间");
-      return;
-    }
-    await updateSettingsPatch({ controller_port: p });
-    Toast.success({ content: "控制端口已保存", duration: 1.5, showClose: false });
-  };
+  return (
+    <SettingsSection
+      title="节点监测"
+      footer={
+        nm.enabled ? (
+          <div
+            style={{
+              padding: "12px 18px",
+              borderTop: "1px solid #e5e8ef",
+              background: "#f8fafc",
+              display: "flex",
+              flexDirection: "column",
+              gap: 10,
+            }}
+          >
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                gap: 12,
+              }}
+            >
+              <Typography.Text type="secondary" size="small" className="tabular-nums">
+                {monitorTargets.length === 0
+                  ? "尚未选择监测节点"
+                  : `${okCount} 正常${downCount > 0 ? ` · ${downCount} 不可用` : ""}`}
+              </Typography.Text>
+              <Button
+                size="small"
+                className="routa-btn-neutral"
+                loading={probing}
+                disabled={!monitorTargets.length || status?.core !== "Running"}
+                onClick={() => void handleProbeNow()}
+              >
+                {probing ? "探测中…" : "立即探测"}
+              </Button>
+            </div>
 
-  const mon = status?.monitor;
-  const monPauseText =
-    mon?.paused_reason === "CoreNotRunning"
-      ? "mihomo 内核未运行，节点监测已暂停"
-      : mon?.network_down
-        ? "检测到本机网络离线，节点监测已暂停"
-        : mon?.paused_reason === "ConfigNotApplied"
-          ? "新配置尚未生效，节点监测暂缓探测"
-          : null;
+            {shownTargets.length > 0 && (
+              <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                {shownTargets.map((t) => (
+                  <div
+                    key={t.proxy}
+                    style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13 }}
+                  >
+                    <span
+                      style={{
+                        width: 7,
+                        height: 7,
+                        borderRadius: "50%",
+                        background: !t.probed ? "#94A3B8" : t.down ? "#C42B1C" : "#0F7B0F",
+                        flexShrink: 0,
+                      }}
+                    />
+                    <span style={{ fontWeight: 500 }}>{t.label}</span>
+                    <Typography.Text type="tertiary" size="small" style={{ flex: 1 }}>
+                      {t.used_by.join(" · ")}
+                    </Typography.Text>
+                    <Typography.Text
+                      size="small"
+                      className="tabular-nums"
+                      style={{ color: t.down ? "#C42B1C" : "#647082" }}
+                    >
+                      {!t.probed
+                        ? "等待探测"
+                        : t.down
+                          ? `不可用 · ${t.last_failure ? failureText(t.last_failure) : "超时"}`
+                          : `${t.last_ms} ms`}
+                    </Typography.Text>
+                  </div>
+                ))}
+                {monitorTargets.length > 5 && (
+                  <Button
+                    size="small"
+                    theme="borderless"
+                    style={{ alignSelf: "flex-start", padding: 0 }}
+                    onClick={() => setShowAll(!showAll)}
+                  >
+                    {showAll ? "收起" : `查看全部 ${monitorTargets.length} 个`}
+                  </Button>
+                )}
+              </div>
+            )}
+          </div>
+        ) : undefined
+      }
+    >
+      {[
+        <SettingsRow
+          key="mon-enable"
+          label="节点监测"
+          hint="定时探测节点，不可用时发送系统通知"
+        >
+          <Switch
+            aria-label="节点监测"
+            checked={nm.enabled}
+            onChange={(v) => void handleToggleEnable(v)}
+          />
+        </SettingsRow>,
+        nm.enabled ? (
+          <SettingsRow
+            key="mon-members"
+            label={`监测节点（${monitorTargets.length}）`}
+            below={
+              <Select
+                multiple
+                filter
+                style={{ width: "100%" }}
+                placeholder="选择需要定时监测的节点"
+                value={selectedKeys}
+                onChange={(vals) => {
+                  const keys = Array.isArray(vals) ? vals.map(String) : [];
+                  const next = keys
+                    .map((k) => nodeOptions.find((o) => nodeKey(o.ref) === k)?.ref)
+                    .filter((r): r is NodeRef => !!r);
+                  void savePatch({ node_monitor: { ...nm, members: next } });
+                }}
+                optionList={nodeOptions.map((o) => ({ value: nodeKey(o.ref), label: o.label }))}
+              />
+            }
+          />
+        ) : null,
+        nm.enabled ? (
+          <SettingsRow key="mon-interval" label="探测间隔">
+            <Select
+              style={{ width: 160 }}
+              value={nm.interval_secs}
+              onChange={(v) =>
+                void savePatch({ node_monitor: { ...nm, interval_secs: Number(v) } })
+              }
+              optionList={intervalOptions}
+            />
+          </SettingsRow>
+        ) : null,
+        nm.enabled ? (
+          <SettingsRow
+            key="mon-threshold"
+            label="判定为不可用"
+            hint="连续失败达到次数才通知，避免偶发抖动误报"
+          >
+            <Select
+              style={{ width: 160 }}
+              value={nm.fail_threshold}
+              onChange={(v) =>
+                void savePatch({ node_monitor: { ...nm, fail_threshold: Number(v) } })
+              }
+              optionList={[
+                { value: 1, label: "失败 1 次即通知" },
+                { value: 2, label: "连续失败 2 次" },
+                { value: 3, label: "连续失败 3 次" },
+                { value: 5, label: "连续失败 5 次" },
+              ]}
+            />
+          </SettingsRow>
+        ) : null,
+        nm.enabled ? (
+          <SettingsRow
+            key="mon-limit"
+            label="延迟上限"
+            hint="超过上限也算异常；留空只检查能否连通"
+          >
+            <Input
+              type="number"
+              placeholder="不限"
+              suffix="ms"
+              style={{ width: 160 }}
+              value={limitDraft}
+              onChange={setLimitDraft}
+              onBlur={commitLimit}
+              onEnterPress={(e) => {
+                commitLimit();
+                (e.target as HTMLInputElement)?.blur?.();
+              }}
+            />
+          </SettingsRow>
+        ) : null,
+        nm.enabled ? (
+          <SettingsRow
+            key="mon-recovery"
+            label="恢复时通知"
+            hint="不可用的节点重新连通后再通知一次"
+          >
+            <Switch
+              aria-label="恢复时通知"
+              checked={nm.notify_recovery}
+              onChange={(v) =>
+                void savePatch({ node_monitor: { ...nm, notify_recovery: v } })
+              }
+            />
+          </SettingsRow>
+        ) : null,
+      ]}
+    </SettingsSection>
+  );
+}
 
-  const monOk = (mon?.targets ?? []).filter((t) => t.probed && !t.down).length;
-  const monDown = (mon?.targets ?? []).filter((t) => t.down).length;
-  const taskbarModeVal =
-    prefs?.taskbar_status.mode === "Rotate"
-      ? "Rotate"
-      : prefs?.taskbar_status.mode && typeof prefs.taskbar_status.mode === "object"
-        ? prefs.taskbar_status.mode.Fixed
-        : "Rotate";
+export function UpdateSection() {
+  const qc = useQueryClient();
+  const { data: update } = useUpdate();
+  const { showError } = useApplyResult();
+  const [checking, setChecking] = useState(false);
+  const [installing, setInstalling] = useState(false);
+
+  const appVersion = update?.current_version ?? pkg.version;
+  const st = update?.state;
+  const unsupported = st?.kind === "Unsupported";
+  const busy =
+    checking || installing || st?.kind === "Checking" || st?.kind === "Downloading";
+
+  const dlPct =
+    st?.kind === "Downloading" && st.total && st.total > 0
+      ? Math.min(100, Math.round((st.received / st.total) * 100))
+      : null;
+
+  const desc = !st || st.kind === "Idle"
+    ? "已是最新版本"
+    : st.kind === "Unsupported"
+      ? "当前为开发版或解压版，不支持自动更新"
+      : st.kind === "Checking"
+        ? "正在检查新版本…"
+        : st.kind === "Downloading"
+          ? `正在下载 v${st.version}${dlPct != null ? ` (${dlPct}%)` : "…"}`
+          : st.kind === "Failed"
+            ? `检查更新失败：${st.message}`
+            : `v${st.version} 已就绪（也可在顶部标题栏一键升级）`;
 
   return (
-    <PageFrame title="设置" scrollable={false}>
-      <Tabs
-        className="routa-tabs"
-        activeKey={activeTab}
-        onChange={(k) => setSearchParams({ tab: k })}
-        style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }}
-        contentStyle={{ flex: 1, minHeight: 0, overflowY: "auto", paddingTop: 14 }}
+    <SettingsSection
+      title="更新"
+      action={
+        <InfoButton
+          label="查看自动更新说明"
+          content="仅安装版（NSIS）支持自动更新；安装前会校验签名"
+        />
+      }
+    >
+      {[
+        <SettingsRow key="ver" label={`当前版本 v${appVersion}`} description={desc}>
+          <Button
+            className="routa-btn-neutral"
+            loading={busy && st?.kind !== "Ready"}
+            disabled={unsupported}
+            onClick={async () => {
+              setChecking(true);
+              try {
+                await checkUpdate();
+                void qc.invalidateQueries({ queryKey: ["update"] });
+              } catch (e) {
+                showError(errorMessage(e));
+              } finally {
+                setChecking(false);
+              }
+            }}
+          >
+            检查更新
+          </Button>
+          {st?.kind === "Ready" && (
+            <Button
+              theme="solid"
+              type="primary"
+              loading={installing}
+              onClick={async () => {
+                setInstalling(true);
+                try {
+                  await installUpdate();
+                } catch (e) {
+                  setInstalling(false);
+                  showError(errorMessage(e));
+                }
+              }}
+            >
+              立即升级
+            </Button>
+          )}
+        </SettingsRow>,
+      ]}
+    </SettingsSection>
+  );
+}
+
+export function SettingsPage() {
+  const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const { show: showOutcome, showError } = useApplyResult();
+
+  const { data: model } = useModel();
+  const { data: status } = useStatus();
+  const { data: desktop } = useDesktopState();
+  const { data: procStatus } = useProcRouteStatus();
+  const saveSettings = useSettingsSave();
+  const setExitPrompt = useSetExitPrompt();
+  const openLogDir = useOpenLogDir();
+  const cleanupRules = useProcRouteCleanup();
+  const uninstallComp = useProcRouteUninstall();
+  const desktopMut = useDesktopMutation((fn: () => Promise<unknown>) => fn());
+
+  const activeTab = searchParams.get("tab") ?? "general";
+
+  const [portDraft, setPortDraft] = useState("9090");
+  const [urlDraft, setUrlDraft] = useState("");
+  const [urlErr, setUrlErr] = useState("");
+  const [portErr, setPortErr] = useState("");
+  const [confirmAction, setConfirmAction] = useState<"cleanup" | "uninstall" | null>(null);
+
+  const settings = model?.settings;
+  const prefs = desktop?.preferences;
+  const listeners = useMemo(() => (model ? visibleListeners(model) : []), [model]);
+  const activeListeners = useMemo(
+    () => listeners.filter((l) => l.user_enabled),
+    [listeners],
+  );
+
+  useEffect(() => {
+    if (settings) {
+      setPortDraft(String(settings.controller_port));
+      setUrlDraft(settings.delay_test_url);
+    }
+  }, [settings?.controller_port, settings?.delay_test_url]);
+
+  const saveSettingsPatch = async (patch: Partial<Settings>, showApply = false) => {
+    try {
+      const outcome = await saveSettings.mutateAsync(patch);
+      if (showApply) showOutcome(outcome);
+    } catch (e) {
+      showError(settingsSaveMessage(e));
+    }
+  };
+
+  const savePrefsPatch = async (patch: Partial<NonNullable<typeof prefs>>) => {
+    if (!prefs) return;
+    try {
+      await desktopMut.mutateAsync(() => desktopApi.preferences({ ...prefs, ...patch }));
+    } catch (e) {
+      showError(errorMessage(e));
+    }
+  };
+
+  const portDirty = Boolean(settings && portDraft !== String(settings.controller_port));
+  const coreStarting = status?.core === "Starting" || saveSettings.isPending;
+
+  const commitDelayUrl = () => {
+    if (!settings) return;
+    const trimmed = urlDraft.trim();
+    if (!trimmed) {
+      setUrlDraft(settings.delay_test_url);
+      setUrlErr("");
+      return;
+    }
+    let valid = false;
+    try {
+      valid = ["http:", "https:"].includes(new URL(trimmed).protocol);
+    } catch {
+      valid = false;
+    }
+    if (!valid) {
+      setUrlErr("请输入有效的 http:// 或 https:// 测速地址");
+      return;
+    }
+    setUrlErr("");
+    if (trimmed !== settings.delay_test_url) {
+      void saveSettingsPatch({ delay_test_url: trimmed }).then(() => {
+        Toast.success({ content: "测速 URL 已更新", duration: 1.5, showClose: false });
+      });
+    }
+  };
+
+  const savePort = async () => {
+    if (!settings) return;
+    const p = Number(portDraft);
+    if (!Number.isInteger(p) || p < 1 || p > 65535) {
+      setPortErr("端口必须在 1–65535 之间");
+      return;
+    }
+    const conflict = listeners.find((l) => l.port === p);
+    if (conflict) {
+      setPortErr(`控制端口 ${p} 与代理「${conflict.name}」冲突`);
+      return;
+    }
+    setPortErr("");
+    await saveSettingsPatch({ controller_port: p }, true);
+    Toast.success({ content: "控制端口已更新", duration: 1.6, showClose: false });
+  };
+
+  const taskbar = prefs?.taskbar_status;
+  const pinnedId =
+    taskbar && typeof taskbar.mode === "object" ? taskbar.mode.Fixed : null;
+  const taskbarCandidates = activeListeners.length > 0 ? activeListeners : listeners;
+  const modeVal =
+    pinnedId && taskbarCandidates.some((l) => l.id === pinnedId) ? "fixed" : "rotate";
+  const connectionMode = desktop?.connection ?? null;
+
+  const baseDelayIntervals = [
+    { value: 0, label: "关闭" },
+    { value: 5, label: "每 5 分钟" },
+    { value: 10, label: "每 10 分钟" },
+    { value: 30, label: "每 30 分钟" },
+  ];
+  const curDelayMins = settings?.delay_test_interval_mins;
+  const delayIntervalOptions =
+    curDelayMins != null && !baseDelayIntervals.some((o) => o.value === curDelayMins)
+      ? [...baseDelayIntervals, { value: curDelayMins, label: `每 ${curDelayMins} 分钟` }]
+      : baseDelayIntervals;
+
+  return (
+    <PageFrame
+      title={
+        <div style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+          <Typography.Title heading={3} style={{ margin: 0, lineHeight: 1.25 }}>
+            设置
+          </Typography.Title>
+        </div>
+      }
+      maxWidth={820}
+      scrollable={false}
+      toolbar={
+        <Tabs
+          activeKey={activeTab}
+          onChange={(k) => setSearchParams({ tab: k })}
+          className="routa-tabs"
+        >
+          <Tabs.TabPane tab="常规" itemKey="general" />
+          <Tabs.TabPane tab="网络与内核" itemKey="network" />
+          <Tabs.TabPane tab="进程分流" itemKey="procroute" />
+          <Tabs.TabPane tab="关于" itemKey="about" />
+        </Tabs>
+      }
+    >
+      <div
+        className="routa-scroll-panel"
+        style={{ flex: 1, minHeight: 0, paddingRight: 4, paddingBottom: 12 }}
       >
-        {/* Tab 1: 常规 */}
-        <Tabs.TabPane tab="常规" itemKey="general">
-          <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-            <Card style={{ borderRadius: 12, border: "1px solid #e5e8ef" }} bodyStyle={{ padding: "8px 20px" }}>
-              <Typography.Text type="tertiary" size="small" style={{ display: "block", paddingTop: 8 }}>
-                启动与窗口
-              </Typography.Text>
-              <SettingRow
-                title="开机自启"
-                info="登录 Windows 后自动在后台启动 Routa"
-                control={
+        {activeTab === "general" && (
+          <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
+            <SettingsSection title="启动与窗口">
+              {[
+                <SettingsRow
+                  key="autostart"
+                  label="开机自启"
+                  hint="登录 Windows 后自动启动 Routa"
+                >
                   <Switch
+                    aria-label="开机自启"
                     checked={settings?.autostart ?? false}
-                    onChange={(v) => void updateSettingsPatch({ autostart: v })}
+                    onChange={(v) => {
+                      void saveSettingsPatch({ autostart: v }).then(() => {
+                        Toast.success({
+                          content: "已保存开机自启设置",
+                          duration: 1.5,
+                          showClose: false,
+                        });
+                      });
+                    }}
                   />
-                }
-              />
-              <SettingRow
-                title="启动后自动连接"
-                info="启动 Routa 后自动恢复上次的系统代理或 TUN 接管"
-                control={
+                </SettingsRow>,
+                <SettingsRow
+                  key="autoconnect"
+                  label="启动后自动连接"
+                  hint="启动时自动恢复上次选择的节点和接管方式"
+                >
                   <Switch
+                    aria-label="启动后自动连接"
                     checked={prefs?.auto_connect ?? false}
-                    onChange={(v) => void updatePrefsPatch({ auto_connect: v })}
+                    onChange={(v) => {
+                      void savePrefsPatch({ auto_connect: v }).then(() => {
+                        Toast.success({
+                          content: "已保存启动连接设置",
+                          duration: 1.5,
+                          showClose: false,
+                        });
+                      });
+                    }}
                   />
-                }
-              />
-              <SettingRow
-                title="关闭窗口时"
-                control={
+                </SettingsRow>,
+                <SettingsRow key="tray" label="关闭窗口时">
                   <Select
-                    style={{ width: 160 }}
-                    value={prefs?.close_to_tray ? "tray" : "quit"}
-                    onChange={(v) => void updatePrefsPatch({ close_to_tray: v === "tray" })}
+                    style={{ width: 150 }}
+                    value={prefs?.close_to_tray ? "tray" : "exit"}
+                    onChange={(v) => void savePrefsPatch({ close_to_tray: v === "tray" })}
                     optionList={[
                       { value: "tray", label: "最小化到托盘" },
-                      { value: "quit", label: "退出程序" },
+                      { value: "exit", label: "退出程序" },
                     ]}
                   />
-                }
-              />
-            </Card>
+                </SettingsRow>,
+              ]}
+            </SettingsSection>
 
-            <Card style={{ borderRadius: 12, border: "1px solid #e5e8ef" }} bodyStyle={{ padding: "8px 20px" }}>
-              <Typography.Text type="tertiary" size="small" style={{ display: "block", paddingTop: 8 }}>
-                任务栏
-              </Typography.Text>
-              <SettingRow
-                title="任务栏状态栏"
-                info="在 Windows 任务栏嵌入实时速率与代理状态悬浮条"
-                desc={
-                  desktop && !desktop.taskbar_status_supported
-                    ? "当前系统环境不支持嵌入任务栏状态栏"
-                    : desktop?.connection
-                      ? "已开启系统接管，状态栏优先显示接管流量"
+            <SettingsSection title="任务栏">
+              {[
+                <SettingsRow
+                  key="taskbar"
+                  label="任务栏状态栏"
+                  hint="在 Windows 11 托盘旁显示实时速率、节点与延迟，空间不足时自动隐藏"
+                  description={
+                    desktop && !desktop.taskbar_status_supported
+                      ? "当前系统环境不支持嵌入任务栏状态栏"
                       : undefined
-                }
-                control={
+                  }
+                  below={
+                    taskbar?.enabled && desktop?.taskbar_status_supported ? (
+                      <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                        <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+                          <Select
+                            style={{ width: 120 }}
+                            value={taskbar.traffic}
+                            onChange={(v) =>
+                              void savePrefsPatch({
+                                taskbar_status: {
+                                  ...taskbar,
+                                  traffic: v as TaskbarTraffic,
+                                },
+                              })
+                            }
+                            optionList={[
+                              { value: "Values", label: "数值" },
+                              { value: "Chart", label: "折线图" },
+                            ]}
+                          />
+                          <Select
+                            style={{ width: 120 }}
+                            value={modeVal}
+                            onChange={(v) => {
+                              const first = taskbarCandidates[0]?.id;
+                              const nextMode: TaskbarStatusMode =
+                                v === "fixed" && first ? { Fixed: first } : "Rotate";
+                              void savePrefsPatch({
+                                taskbar_status: { ...taskbar, mode: nextMode },
+                              });
+                            }}
+                            optionList={[
+                              { value: "rotate", label: "轮播" },
+                              { value: "fixed", label: "固定" },
+                            ]}
+                          />
+                          {modeVal === "fixed" && (
+                            <Select
+                              style={{ width: 170 }}
+                              value={pinnedId ?? taskbarCandidates[0]?.id}
+                              onChange={(v) =>
+                                void savePrefsPatch({
+                                  taskbar_status: {
+                                    ...taskbar,
+                                    mode: { Fixed: String(v) },
+                                  },
+                                })
+                              }
+                              optionList={taskbarCandidates.map((l) => ({
+                                value: l.id,
+                                label: `${l.name}（${l.port}）`,
+                              }))}
+                            />
+                          )}
+                        </div>
+                        {connectionMode && (
+                          <Typography.Text type="tertiary" size="small">
+                            已开启{connectionMode === "System" ? "系统代理" : "TUN"}
+                            ，状态栏优先显示接管流量
+                          </Typography.Text>
+                        )}
+                      </div>
+                    ) : null
+                  }
+                >
                   <Switch
+                    aria-label="任务栏状态栏"
                     disabled={desktop ? !desktop.taskbar_status_supported : false}
-                    checked={prefs?.taskbar_status.enabled ?? false}
+                    checked={taskbar?.enabled ?? false}
                     onChange={(v) =>
-                      prefs &&
-                      void updatePrefsPatch({
-                        taskbar_status: { ...prefs.taskbar_status, enabled: v },
+                      taskbar &&
+                      void savePrefsPatch({
+                        taskbar_status: { ...taskbar, enabled: v },
                       })
                     }
                   />
-                }
-              />
-              {prefs?.taskbar_status.enabled && desktop?.taskbar_status_supported && (
-                <>
-                  <SettingRow
-                    title="显示样式"
-                    control={
-                      <Select
-                        style={{ width: 160 }}
-                        value={prefs.taskbar_status.traffic}
-                        onChange={(v) =>
-                          void updatePrefsPatch({
-                            taskbar_status: {
-                              ...prefs.taskbar_status,
-                              traffic: v as TaskbarTraffic,
-                            },
-                          })
-                        }
-                        optionList={[
-                          { value: "Values", label: "数值" },
-                          { value: "Chart", label: "折线图" },
-                        ]}
-                      />
-                    }
-                  />
-                  <SettingRow
-                    title="显示模式"
-                    control={
-                      <Select
-                        style={{ width: 180 }}
-                        value={taskbarModeVal}
-                        onChange={(v) => {
-                          const mode: TaskbarStatusMode =
-                            v === "Rotate" ? "Rotate" : { Fixed: String(v) };
-                          void updatePrefsPatch({
-                            taskbar_status: { ...prefs.taskbar_status, mode },
-                          });
-                        }}
-                        optionList={[
-                          { value: "Rotate", label: "轮播全部活跃代理" },
-                          ...listeners.map((l) => ({
-                            value: l.id,
-                            label: `固定 · ${l.name}`,
-                          })),
-                        ]}
-                      />
-                    }
-                  />
-                </>
-              )}
-            </Card>
+                </SettingsRow>,
+              ]}
+            </SettingsSection>
           </div>
-        </Tabs.TabPane>
+        )}
 
-        {/* Tab 2: 网络与内核（完整保留已验收 NodeMonitor 能力） */}
-        <Tabs.TabPane tab="网络与内核" itemKey="network">
-          <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-            <Card style={{ borderRadius: 12, border: "1px solid #e5e8ef" }} bodyStyle={{ padding: "8px 20px" }}>
-              <Typography.Text type="tertiary" size="small" style={{ display: "block", paddingTop: 8 }}>
-                测速
-              </Typography.Text>
-              <SettingRow
-                title="自动测速"
-                control={
+        {activeTab === "network" && (
+          <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
+            <SettingsSection title="测速">
+              {[
+                <SettingsRow
+                  key="interval"
+                  label="自动测速"
+                  hint="按间隔自动对所有出口测量延迟"
+                >
                   <Select
                     style={{ width: 160 }}
                     value={settings?.delay_test_interval_mins ?? 0}
                     onChange={(v) =>
-                      void updateSettingsPatch({
+                      void saveSettingsPatch({
                         delay_test_interval_mins: Number(v) > 0 ? Number(v) : null,
                       })
                     }
-                    optionList={[
-                      { value: 0, label: "关闭" },
-                      { value: 5, label: "每 5 分钟" },
-                      { value: 10, label: "每 10 分钟" },
-                      { value: 30, label: "每 30 分钟" },
-                      { value: 60, label: "每 60 分钟" },
-                    ]}
+                    optionList={delayIntervalOptions}
                   />
-                }
-              />
-              <SettingRow
-                title="测速 URL"
-                control={
+                </SettingsRow>,
+                <SettingsRow
+                  key="url"
+                  label="测速 URL"
+                  below={
+                    urlErr ? <InlineAlert type="danger" description={urlErr} /> : undefined
+                  }
+                >
                   <Input
                     style={{ width: 320 }}
-                    value={delayUrl}
-                    onChange={setDelayUrl}
-                    onBlur={() => {
-                      if (settings && delayUrl.trim() && delayUrl !== settings.delay_test_url) {
-                        void updateSettingsPatch({ delay_test_url: delayUrl.trim() });
-                      }
+                    value={urlDraft}
+                    validateStatus={urlErr ? "error" : "default"}
+                    placeholder={settings?.delay_test_url}
+                    onChange={(v) => {
+                      setUrlDraft(v);
+                      if (urlErr) setUrlErr("");
                     }}
+                    onEnterPress={(e) => {
+                      commitDelayUrl();
+                      (e.target as HTMLInputElement)?.blur?.();
+                    }}
+                    onBlur={commitDelayUrl}
                   />
-                }
-              />
-            </Card>
+                </SettingsRow>,
+              ]}
+            </SettingsSection>
 
-            <Card style={{ borderRadius: 12, border: "1px solid #e5e8ef" }} bodyStyle={{ padding: "12px 20px" }}>
-              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 6 }}>
-                <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                  <Typography.Text strong>节点监测</Typography.Text>
-                  <InfoButton content="定时探测选定节点或整组可用性，连续失败达到阈值时发送系统通知；点击通知可直接定位到节点卡片。" />
-                </div>
-                <Switch
-                  checked={settings?.node_monitor.enabled ?? false}
-                  onChange={(v) => void handleToggleMonitor(v)}
-                />
-              </div>
+            <NodeMonitorSection
+              savePatch={(patch) => saveSettingsPatch(patch)}
+            />
 
-              {monPauseText && (
-                <div style={{ margin: "8px 0" }}>
-                  <InlineAlert type="warning" description={monPauseText} />
-                </div>
-              )}
-
-              {settings && (
-                <div style={{ display: "flex", flexDirection: "column", gap: 10, marginTop: 8 }}>
-                  <div>
-                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 6 }}>
-                      <Typography.Text size="small" type="secondary">
-                        监测目标（{settings.node_monitor.members.length} 项，支持整组与单节点）
-                      </Typography.Text>
-                      <Button
-                        size="small"
-                        className="routa-btn-neutral"
-                        loading={addingInUse}
-                        onClick={() => void handleAddInUseNodes()}
-                      >
-                        加入正在使用的节点
-                      </Button>
-                    </div>
-                    <Select
-                      multiple
-                      filter
-                      style={{ width: "100%" }}
-                      placeholder="选择要监测的订阅整组、自建分组或单个节点"
-                      value={settings.node_monitor.members.map(memberKey)}
-                      onChange={(vals) => {
-                        const keys = Array.isArray(vals) ? vals.map(String) : [];
-                        const nextMembers = keys
-                          .map((k) => flatMonitorOptions.find((o) => o.key === k)?.member)
-                          .filter((m): m is ExitMember => Boolean(m));
-                        void updateSettingsPatch({
-                          node_monitor: { ...settings.node_monitor, members: nextMembers },
-                        });
+            <SettingsSection title="内核">
+              {[
+                <SettingsRow key="bin" label="内置 mihomo">
+                  <Typography.Text type="secondary">v1.19.33 · 随 Routa 提供</Typography.Text>
+                </SettingsRow>,
+                <SettingsRow
+                  key="port"
+                  label="控制端口"
+                  hint="mihomo RESTful 控制接口监听端口（127.0.0.1），默认 9090"
+                  below={
+                    portErr ? (
+                      <InlineAlert type="danger" description={portErr} />
+                    ) : portDirty ? (
+                      <InlineAlert
+                        type="warning"
+                        description="保存修改后 mihomo 内核将自动重启（现有代理连接会短暂重连）；若有外部面板连接旧端口需同步调整。"
+                      />
+                    ) : undefined
+                  }
+                >
+                  <div style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+                    <Input
+                      type="number"
+                      style={{ width: 130 }}
+                      value={portDraft}
+                      validateStatus={portErr ? "error" : "default"}
+                      onChange={(v) => {
+                        setPortDraft(v);
+                        setPortErr("");
                       }}
-                    >
-                      {monitorOptionGroups.map((g) =>
-                        g.children.length > 0 ? (
-                          <Select.OptGroup key={g.label} label={g.label}>
-                            {g.children.map((c) => (
-                              <Select.Option key={c.key} value={c.key}>
-                                {c.label}
-                              </Select.Option>
-                            ))}
-                          </Select.OptGroup>
-                        ) : null,
-                      )}
-                    </Select>
+                      onEnterPress={() => {
+                        if (portDirty && !coreStarting) void savePort();
+                      }}
+                    />
+                    {portDirty && (
+                      <>
+                        <Button
+                          size="small"
+                          className="routa-btn-neutral"
+                          disabled={coreStarting}
+                          onClick={() => {
+                            if (settings) setPortDraft(String(settings.controller_port));
+                            setPortErr("");
+                          }}
+                        >
+                          取消
+                        </Button>
+                        <Button
+                          size="small"
+                          theme="solid"
+                          type="primary"
+                          loading={coreStarting}
+                          onClick={() => void savePort()}
+                        >
+                          保存并重启
+                        </Button>
+                      </>
+                    )}
                   </div>
-
-                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 10 }}>
-                    <div>
-                      <Typography.Text size="small" type="secondary" style={{ display: "block", marginBottom: 4 }}>
-                        探测间隔
-                      </Typography.Text>
-                      <Select
-                        style={{ width: "100%" }}
-                        value={settings.node_monitor.interval_secs}
-                        onChange={(v) =>
-                          void updateSettingsPatch({
-                            node_monitor: {
-                              ...settings.node_monitor,
-                              interval_secs: Number(v),
-                            },
-                          })
-                        }
-                        optionList={[
-                          { value: 60, label: "1 分钟" },
-                          { value: 180, label: "3 分钟" },
-                          { value: 300, label: "5 分钟" },
-                          { value: 600, label: "10 分钟" },
-                        ]}
-                      />
-                    </div>
-                    <div>
-                      <Typography.Text size="small" type="secondary" style={{ display: "block", marginBottom: 4 }}>
-                        判定为不可用
-                      </Typography.Text>
-                      <Select
-                        style={{ width: "100%" }}
-                        value={settings.node_monitor.fail_threshold}
-                        onChange={(v) =>
-                          void updateSettingsPatch({
-                            node_monitor: {
-                              ...settings.node_monitor,
-                              fail_threshold: Number(v),
-                            },
-                          })
-                        }
-                        optionList={[
-                          { value: 1, label: "连续失败 1 次" },
-                          { value: 2, label: "连续失败 2 次" },
-                          { value: 3, label: "连续失败 3 次" },
-                          { value: 5, label: "连续失败 5 次" },
-                        ]}
-                      />
-                    </div>
-                    <div>
-                      <Typography.Text size="small" type="secondary" style={{ display: "block", marginBottom: 4 }}>
-                        延迟上限
-                      </Typography.Text>
-                      <Select
-                        style={{ width: "100%" }}
-                        value={settings.node_monitor.latency_limit_ms ?? 0}
-                        onChange={(v) =>
-                          void updateSettingsPatch({
-                            node_monitor: {
-                              ...settings.node_monitor,
-                              latency_limit_ms: Number(v) > 0 ? Number(v) : null,
-                            },
-                          })
-                        }
-                        optionList={[
-                          { value: 0, label: "不限制" },
-                          { value: 500, label: "500 ms" },
-                          { value: 800, label: "800 ms" },
-                          { value: 1500, label: "1500 ms" },
-                        ]}
-                      />
-                    </div>
-                  </div>
-
-                  <SettingRow
-                    title="恢复时通知"
-                    control={
-                      <Switch
-                        size="small"
-                        checked={settings.node_monitor.notify_recovery}
-                        onChange={(v) =>
-                          void updateSettingsPatch({
-                            node_monitor: { ...settings.node_monitor, notify_recovery: v },
-                          })
-                        }
-                      />
-                    }
-                  />
-
-                  <div
-                    style={{
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "space-between",
-                      gap: 10,
-                      paddingTop: 4,
-                      fontSize: 12.5,
-                    }}
-                  >
-                    <div className="tabular-nums" style={{ color: "#647082" }}>
-                      <strong style={{ color: "#0B1B33" }}>{monOk} 正常</strong>
-                      {monDown > 0 && <span style={{ color: "#C42B1C" }}> · {monDown} 不可用</span>}
-                      {" · "}上次探测 {formatClock(mon?.last_run)} · 下次探测{" "}
-                      {formatClock(mon?.next_run)}
-                    </div>
-                    <Button
-                      size="small"
-                      className="routa-btn-neutral"
-                      icon={<IconRefresh size="extra-small" />}
-                      loading={probing}
-                      disabled={status?.core !== "Running"}
-                      onClick={() => void handleProbeNow()}
-                    >
-                      立即探测
-                    </Button>
-                  </div>
-                </div>
-              )}
-            </Card>
-
-            <Card style={{ borderRadius: 12, border: "1px solid #e5e8ef" }} bodyStyle={{ padding: "8px 20px" }}>
-              <Typography.Text type="tertiary" size="small" style={{ display: "block", paddingTop: 8 }}>
-                内核
-              </Typography.Text>
-              <SettingRow
-                title="内置 mihomo 内核"
-                desc="随 Routa 提供并自动管理"
-                control={
+                </SettingsRow>,
+                <SettingsRow key="log" label="日志">
                   <Button
-                    size="small"
                     className="routa-btn-neutral"
-                    icon={<IconFolderOpen size="small" />}
                     onClick={() => openLogDir.mutate()}
                   >
                     打开日志目录
                   </Button>
-                }
-              />
-              <SettingRow
-                title="控制端口"
-                control={
-                  <div style={{ display: "flex", gap: 8 }}>
-                    <Input
-                      style={{ width: 110 }}
-                      value={controllerPort}
-                      onChange={setControllerPort}
-                    />
-                    <Button
-                      size="small"
-                      className="routa-btn-neutral"
-                      onClick={() => void handleSaveCorePort()}
-                    >
-                      保存
-                    </Button>
-                  </div>
-                }
-              />
-            </Card>
+                </SettingsRow>,
+              ]}
+            </SettingsSection>
           </div>
-        </Tabs.TabPane>
+        )}
 
-        {/* Tab 3: 进程分流 */}
-        <Tabs.TabPane tab="进程分流" itemKey="procroute">
-          <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-            <Card style={{ borderRadius: 12, border: "1px solid #e5e8ef" }} bodyStyle={{ padding: "8px 20px" }}>
-              <Typography.Text type="tertiary" size="small" style={{ display: "block", paddingTop: 8 }}>
-                确认提示
-              </Typography.Text>
-              <SettingRow
-                title="退出时阻断提示"
-                desc="存在已启用的故障阻断规则时，退出前弹出确认"
-                control={
+        {activeTab === "procroute" && (
+          <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
+            <SettingsSection title="确认提示">
+              {[
+                <SettingsRow
+                  key="exit-prompt"
+                  label="退出时阻断提示"
+                  hint="退出 Routa 会让选了故障阻断的程序断网时，先弹出确认提示"
+                >
                   <Switch
+                    aria-label="退出时阻断提示"
                     checked={model?.process_routing.exit_prompt ?? true}
                     onChange={(v) => setExitPrompt.mutate(v)}
                   />
-                }
-              />
-              <SettingRow
-                title="AI 应用断开连接前提示"
-                desc="切换正在运行的 AI 应用代理节点前询问确认"
-                control={
+                </SettingsRow>,
+                <SettingsRow
+                  key="ai-reset"
+                  label="AI 应用断开连接前提示"
+                  hint="开启、关闭代理或换节点会断开运行中 AI 应用的现有连接，操作前先询问"
+                >
                   <Switch
+                    aria-label="AI 应用断开连接前提示"
                     checked={!(prefs?.skip_ai_reset_prompt ?? false)}
-                    onChange={(v) => void updatePrefsPatch({ skip_ai_reset_prompt: !v })}
+                    onChange={(v) => void savePrefsPatch({ skip_ai_reset_prompt: !v })}
                   />
-                }
-              />
-            </Card>
+                </SettingsRow>,
+              ]}
+            </SettingsSection>
 
-            <Card style={{ borderRadius: 12, border: "1px solid #e5e8ef" }} bodyStyle={{ padding: "8px 20px" }}>
-              <Typography.Text type="tertiary" size="small" style={{ display: "block", paddingTop: 8 }}>
-                分流组件维护
-              </Typography.Text>
-              <SettingRow
-                title="清理残留阻断规则"
-                desc="清除可能残留的 Windows 防火墙阻断策略（需管理员授权）"
-                control={
+            <SettingsSection title="分流组件">
+              {[
+                <SettingsRow
+                  key="cleanup"
+                  label="清理残留阻断规则"
+                  description="解除系统防火墙中所有 Routa 阻断规则，被保护程序将立即恢复直接联网。"
+                >
                   <Button
-                    size="small"
                     className="routa-btn-warn"
                     loading={cleanupRules.isPending}
-                    onClick={() => setConfirmCleanup(true)}
+                    onClick={() => setConfirmAction("cleanup")}
                   >
                     清理规则
                   </Button>
-                }
-              />
-              <SettingRow
-                title="卸载分流组件"
-                desc="移除系统级进程分流服务与驱动（需管理员授权）"
-                control={
+                </SettingsRow>,
+                <SettingsRow
+                  key="uninstall"
+                  label="卸载组件"
+                  description="停止并删除分流服务，需要管理员授权。"
+                >
                   <Button
-                    size="small"
-                    type="danger"
-                    theme="light"
+                    className="routa-btn-disconnect"
                     loading={uninstallComp.isPending}
-                    onClick={() => setConfirmUninstall(true)}
+                    disabled={procStatus?.component === "NotInstalled"}
+                    onClick={() => setConfirmAction("uninstall")}
                   >
                     卸载
                   </Button>
-                }
-              />
-            </Card>
+                </SettingsRow>,
+              ]}
+            </SettingsSection>
           </div>
-        </Tabs.TabPane>
+        )}
 
-        {/* Tab 4: 关于 */}
-        <Tabs.TabPane tab="关于" itemKey="about">
-          <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-            <Card style={{ borderRadius: 12, border: "1px solid #e5e8ef" }} bodyStyle={{ padding: "8px 20px" }}>
-              <Typography.Text type="tertiary" size="small" style={{ display: "block", paddingTop: 8 }}>
-                版本与更新
-              </Typography.Text>
-              <SettingRow
-                title={`Routa v${update?.current_version ?? pkg.version}`}
-                desc={
-                  update?.state.kind === "Ready"
-                    ? `新版本 v${update.state.version} 已就绪`
-                    : update?.state.kind === "Unsupported"
-                      ? "当前为开发版或绿色解压版，不支持自动更新"
-                      : "已是最新版本"
-                }
-                control={
-                  <div style={{ display: "flex", gap: 8 }}>
-                    <Button
-                      size="small"
-                      className="routa-btn-neutral"
-                      loading={checkingUpdate}
-                      disabled={update?.state.kind === "Unsupported"}
-                      onClick={async () => {
-                        setCheckingUpdate(true);
-                        try {
-                          await checkUpdate();
-                          void qc.invalidateQueries({ queryKey: ["update"] });
-                        } catch (e) {
-                          showError(errorMessage(e));
-                        } finally {
-                          setCheckingUpdate(false);
-                        }
-                      }}
-                    >
-                      检查更新
-                    </Button>
-                    {update?.state.kind === "Ready" && (
-                      <Button
-                        size="small"
-                        theme="solid"
-                        type="primary"
-                        loading={installingUpdate}
-                        onClick={async () => {
-                          setInstallingUpdate(true);
-                          try {
-                            await installUpdate();
-                          } catch (e) {
-                            setInstallingUpdate(false);
-                            showError(errorMessage(e));
-                          }
-                        }}
-                      >
-                        立即升级
-                      </Button>
-                    )}
-                  </div>
-                }
-              />
-            </Card>
+        {activeTab === "about" && (
+          <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
+            <UpdateSection />
 
-            <Card style={{ borderRadius: 12, border: "1px solid #e5e8ef" }} bodyStyle={{ padding: "8px 20px" }}>
-              <Typography.Text type="tertiary" size="small" style={{ display: "block", paddingTop: 8 }}>
-                支持与链接
-              </Typography.Text>
-              <SettingRow
-                title="故障诊断"
-                desc="检查内核、端口、订阅与进程分流组件健康状态"
-                control={
+            <SettingsSection title="支持">
+              {[
+                <SettingsRow
+                  key="diag"
+                  label="故障诊断"
+                  hint="查看内核、监听端口、系统代理和分流组件状态"
+                >
                   <Button
-                    size="small"
-                    theme="borderless"
-                    icon={<IconChevronRight size="small" />}
+                    className="routa-btn-neutral"
+                    icon={<IconChevronRight />}
                     iconPosition="right"
                     onClick={() => navigate("/diagnostics")}
                   >
                     打开
                   </Button>
-                }
-              />
-              <SettingRow
-                title="官网"
-                desc="www.routa.cn"
-                control={
+                </SettingsRow>,
+                <SettingsRow key="web" label="官网" description="www.routa.cn">
                   <Button
-                    size="small"
                     className="routa-btn-neutral"
+                    icon={<IconExternalOpen />}
+                    iconPosition="right"
                     onClick={() =>
                       void commands.openProjectLink("Website").then((r) => {
                         if (r.status === "error") showError(r.error);
                       })
                     }
                   >
-                    访问
+                    打开
                   </Button>
-                }
-              />
-              <SettingRow
-                title="GitHub"
-                desc="github.com/c0010c/Routa"
-                control={
+                </SettingsRow>,
+                <SettingsRow
+                  key="gh"
+                  label="GitHub"
+                  description="github.com/c0010c/Routa"
+                >
                   <Button
-                    size="small"
                     className="routa-btn-neutral"
+                    icon={<IconExternalOpen />}
+                    iconPosition="right"
                     onClick={() =>
                       void commands.openProjectLink("GitHub").then((r) => {
                         if (r.status === "error") showError(r.error);
@@ -839,41 +1056,46 @@ export function SettingsPage() {
                   >
                     打开
                   </Button>
-                }
-              />
-            </Card>
+                </SettingsRow>,
+              ]}
+            </SettingsSection>
           </div>
-        </Tabs.TabPane>
-      </Tabs>
+        )}
+      </div>
 
-      <ConfirmDeleteModal
-        visible={confirmCleanup}
-        title="清理残留阻断规则"
-        text="将清除系统中可能残留的 Routa 防火墙阻断策略，期间会请求管理员授权。"
-        confirmLabel="确认清理"
-        danger={false}
-        loading={cleanupRules.isPending}
-        onCancel={() => setConfirmCleanup(false)}
-        onConfirm={async () => {
-          await cleanupRules.mutateAsync();
-          Toast.success({ content: "已清理残留阻断规则", duration: 1.8, showClose: false });
-          setConfirmCleanup(false);
-        }}
-      />
+      {confirmAction === "cleanup" && (
+        <ConfirmDeleteModal
+          visible
+          title="清理残留阻断规则？"
+          confirmLabel="确认清理并放行"
+          danger
+          loading={cleanupRules.isPending}
+          text="将移除系统防火墙中所有由 Routa 写入的断网阻断规则（可能需要管理员授权）。"
+          warningNote="清理后，原本处于「故障阻断」保护下的程序将立即允许直接裸连联网，可能暴露真实网络 IP。"
+          onConfirm={async () => {
+            await cleanupRules.mutateAsync();
+            Toast.success({ content: "已清理残留阻断规则", duration: 1.8, showClose: false });
+            setConfirmAction(null);
+          }}
+          onCancel={() => setConfirmAction(null)}
+        />
+      )}
 
-      <ConfirmDeleteModal
-        visible={confirmUninstall}
-        title="卸载进程分流组件"
-        text="卸载后应用与进程分流功能将不可用，需要时可重新安装。卸载过程会请求管理员授权。"
-        confirmLabel="确认卸载"
-        loading={uninstallComp.isPending}
-        onCancel={() => setConfirmUninstall(false)}
-        onConfirm={async () => {
-          await uninstallComp.mutateAsync();
-          Toast.success({ content: "已卸载进程分流组件", duration: 1.8, showClose: false });
-          setConfirmUninstall(false);
-        }}
-      />
+      {confirmAction === "uninstall" && (
+        <ConfirmDeleteModal
+          visible
+          title="卸载组件"
+          confirmLabel="卸载"
+          loading={uninstallComp.isPending}
+          text="将停止并删除分流服务，并清除它的所有阻断规则。需要管理员授权。"
+          onConfirm={async () => {
+            await uninstallComp.mutateAsync();
+            Toast.success({ content: "已卸载进程分流组件", duration: 1.8, showClose: false });
+            setConfirmAction(null);
+          }}
+          onCancel={() => setConfirmAction(null)}
+        />
+      )}
     </PageFrame>
   );
 }

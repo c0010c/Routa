@@ -24,6 +24,15 @@ export function formatRate(n: number): string {
   return `${formatBytes(n)}/s`;
 }
 
+export function formatDuration(ms: number | null): string {
+  if (ms === null) return "—";
+  const s = Math.floor(ms / 1000);
+  if (s < 60) return `${s} 秒`;
+  const m = Math.floor(s / 60);
+  if (m < 60) return `${m} 分 ${s % 60} 秒`;
+  return `${Math.floor(m / 60)} 时 ${m % 60} 分`;
+}
+
 export function exitStatusLabel(s: ExitStatus): Label {
   switch (s) {
     case "Ok":
@@ -101,8 +110,8 @@ export function delayColor(ms: number | null): "success" | "warning" | "error" {
 }
 
 export function delayTone(ms: number | null): "green" | "amber" | "red" {
-  if (ms === null || ms > 600) return "red";
-  return ms <= 300 ? "green" : "amber";
+  if (ms === null || ms > 300) return "red";
+  return ms <= 120 ? "green" : "amber";
 }
 
 /** Short label and explanation for a delay test that produced no number. */
