@@ -286,6 +286,7 @@ export function WindowTitleBar() {
 
       <div style={{ display: "flex", alignItems: "center", height: "100%" }}>
         <div style={{ display: "flex", alignItems: "center", gap: 6, paddingRight: 10 }}>
+          <div style={{ width: 1, height: 14, background: "#e5e8ef", margin: "0 2px" }} />
           <TitleBarUpdatePill />
           <Tooltip content="GitHub 仓库 · github.com/c0010c/Routa" position="bottom">
             <button

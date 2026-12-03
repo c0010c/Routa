@@ -1379,7 +1379,7 @@ export function ManualNodeModal({
         {mode === "form" && (
           <div>
             <Typography.Text strong size="small" style={{ display: "block", marginBottom: 4 }}>
-              分享链接自动填写（支持 vless:// 等分享链接）
+              分享链接自动填写（支持 vless://）
             </Typography.Text>
             <Input
               placeholder="粘贴 vless://... 分享链接可自动填入表单"
@@ -1837,7 +1837,7 @@ export function TailscaleModal({
   const keyRef = useRef<HTMLInputElement>(null);
   const tsAdvRef = useRef<HTMLDivElement>(null);
 
-  const { peers, error: peersError } = useTailnetPeers(!isWizard || step === 2);
+  const { peers } = useTailnetPeers(!isWizard || step === 2);
   const candidates = useMemo(() => exitCandidates(peers), [peers]);
 
   const proxyKey = name.trim() ? `${MANUAL_PREFIX}/${name.trim()}` : null;
@@ -2285,53 +2285,35 @@ export function TailscaleModal({
             <Typography.Text strong size="small">
               选择 Tailnet 出口节点（Exit Node）
             </Typography.Text>
-            {candidates.length > 0 ? (
-              <RadioGroup
-                direction="vertical"
-                value={exitNode}
-                onChange={(e) => {
-                  setExitNode(String(e.target.value));
-                  setProbeMs(null);
-                }}
-              >
-                {candidates.map((p) => (
-                  <Radio key={p.ips[0]} value={p.ips[0]}>
-                    <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
-                      <span>{p.host_name}</span>
-                      <span
-                        style={{
-                          fontFamily: "Consolas, monospace",
-                          color: "#647082",
-                          fontSize: 12,
-                        }}
-                      >
-                        {p.ips[0]}
-                      </span>
-                      <Tag size="small" color={p.online ? "green" : "grey"}>
-                        {p.online ? "在线" : "离线"}
-                      </Tag>
+            <RadioGroup
+              direction="vertical"
+              value={exitNode}
+              onChange={(e) => {
+                setExitNode(String(e.target.value));
+                setProbeMs(null);
+              }}
+            >
+              {candidates.map((p) => (
+                <Radio key={p.ips[0]} value={p.ips[0]}>
+                  <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+                    <span>{p.host_name}</span>
+                    <span
+                      style={{
+                        fontFamily: "Consolas, monospace",
+                        color: "#647082",
+                        fontSize: 12,
+                      }}
+                    >
+                      {p.ips[0]}
                     </span>
-                  </Radio>
-                ))}
-                <Radio value="">不使用出口节点（只访问 tailnet 内设备）</Radio>
-              </RadioGroup>
-            ) : (
-              <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                <Input
-                  value={exitNode}
-                  onChange={(v) => {
-                    setExitNode(v);
-                    setProbeMs(null);
-                  }}
-                  placeholder="输入 Exit Node 主机名或 Tailnet IP（留空只访问内网）"
-                />
-                {peersError && (
-                  <Typography.Text type="tertiary" size="small">
-                    {peersError}（可直接手动输入 Exit Node 地址）
-                  </Typography.Text>
-                )}
-              </div>
-            )}
+                    <Tag size="small" color={p.online ? "green" : "grey"}>
+                      {p.online ? "在线" : "离线"}
+                    </Tag>
+                  </span>
+                </Radio>
+              ))}
+              <Radio value="">不使用出口节点（只访问 tailnet 内设备）</Radio>
+            </RadioGroup>
 
             {exitNode.trim() ? (
               <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 4 }}>
@@ -2513,8 +2495,6 @@ export function BatchYamlModal({ onClose }: { onClose: () => void }) {
               borderRadius: 8,
               background: "#f8fafc",
               border: "1px solid #e5e8ef",
-              maxHeight: 160,
-              overflowY: "auto",
             }}
           >
             <Typography.Text strong size="small" style={{ display: "block", marginBottom: 6 }}>
@@ -2530,11 +2510,6 @@ export function BatchYamlModal({ onClose }: { onClose: () => void }) {
                 <div key={i} style={{ fontSize: 13, color: "#3b4656", padding: "2px 0" }}>
                   {pName} · {pType} ({pServer}
                   {pPort})
-                  {p.stripped.length > 0 && (
-                    <span style={{ fontSize: 12, color: "#b45309", marginLeft: 6 }}>
-                      · 已忽略字段：{p.stripped.join("、")}
-                    </span>
-                  )}
                 </div>
               );
             })}

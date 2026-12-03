@@ -1204,16 +1204,6 @@ export function ListenersPage() {
     ? `${runningCount} / ${listeners.length} 运行中 · 系统代理：${sysItem.listener.name}`
     : `${runningCount} / ${listeners.length} 运行中`;
 
-  const handleFixPort = async (l: Listener) => {
-    const nextPort = proposePort(listeners);
-    try {
-      await saveListener.mutateAsync({ ...l, port: nextPort });
-      Toast.success({ content: `已更换为端口 :${nextPort}`, duration: 1.8, showClose: false });
-    } catch (e) {
-      showError(errorMessage(e));
-    }
-  };
-
   const handleSetSystemProxy = async (l: Listener, enable: boolean) => {
     try {
       if (enable) {
@@ -1305,11 +1295,9 @@ export function ListenersPage() {
             const enabled = listener.user_enabled;
             const dotColor = !enabled
               ? "#94A3B8"
-              : vm.isPortFailed
-                ? "#C42B1C"
-                : vm.isActive
-                  ? "#12A150"
-                  : "#D97706";
+              : vm.isActive
+                ? "#12A150"
+                : "#D97706";
             const extras = [vm.strategy, vm.sourceName, vm.customIfaceName].filter(Boolean);
 
             return (
@@ -1329,16 +1317,6 @@ export function ListenersPage() {
                     )}
                     {listener.routing && <span className="lr-soft-tag">规则分流</span>}
                     <EndpointChip endpoint={vm.endpoint} protoLabel={vm.protoLabel} />
-                    {vm.isPortFailed && (
-                      <Button
-                        size="small"
-                        type="danger"
-                        theme="light"
-                        onClick={() => void handleFixPort(listener)}
-                      >
-                        端口冲突 · 自动换端口
-                      </Button>
-                    )}
                   </div>
 
                   <div className="lr-head-controls">

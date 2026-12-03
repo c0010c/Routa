@@ -32,26 +32,6 @@ export function AppIcon({
 }) {
   const radius = Math.round(size * 0.23);
 
-  if (icon) {
-    return (
-      <img
-        src={icon}
-        alt=""
-        width={size}
-        height={size}
-        style={{
-          width: size,
-          height: size,
-          borderRadius: radius,
-          objectFit: "cover",
-          flexShrink: 0,
-          display: "block",
-          boxShadow: "inset 0 0 0 1px rgba(11, 27, 51, 0.06)",
-        }}
-      />
-    );
-  }
-
   const s: CSSProperties = {
     width: size,
     height: size,
@@ -150,6 +130,27 @@ export function AppIcon({
           />
         </svg>
       </div>
+    );
+  }
+
+  // Preset apps use the finalized, consistent artwork; other apps retain their supplied icon.
+  if (icon) {
+    return (
+      <img
+        src={icon}
+        alt=""
+        width={size}
+        height={size}
+        style={{
+          width: size,
+          height: size,
+          borderRadius: radius,
+          objectFit: "cover",
+          flexShrink: 0,
+          display: "block",
+          boxShadow: "inset 0 0 0 1px rgba(11, 27, 51, 0.06)",
+        }}
+      />
     );
   }
 

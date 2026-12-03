@@ -3,8 +3,8 @@ import { commands, type TailnetPeer } from "../bindings";
 
 /**
  * Devices of the system Tailscale client's tailnet. `error` says why there is
- * no list (no client installed, not logged in, ...); the UI then falls back to
- * typing the exit node by hand.
+ * no list (no client installed, not logged in, ...), distinct from an empty
+ * tailnet with no available devices.
  */
 export function useTailnetPeers(enabled = true) {
   const q = useQuery({

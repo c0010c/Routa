@@ -60,7 +60,7 @@ export function CardGlow(p: CardProps) {
               <IconMore size="small" />
             </button>
           </Dropdown>
-          <ProxySwitch app={app} busy={busy} hasIssue={isIssue} onToggle={p.onToggle} />
+          <ProxySwitch app={app} busy={busy} onToggle={p.onToggle} />
         </div>
       </div>
 

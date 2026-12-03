@@ -135,7 +135,7 @@ html body .semi-button-content-right {
 .routa-btn-warn.semi-button {
   background-color: #fffbeb;
   border: 1px solid rgba(217, 119, 6, 0.36);
-  color: #b45309;
+  color: var(--semi-color-primary);
 }
 .routa-btn-warn.semi-button:hover:not(.semi-button-disabled) {
   background-color: #fef3c7;
@@ -190,7 +190,7 @@ html body .semi-input-textarea-wrapper:not(.semi-input-textarea-wrapper-disabled
 .routa-btn-neutral.semi-button {
   background-color: #ffffff;
   border: 1px solid #dce2ec;
-  color: #0b1b33;
+  color: var(--semi-color-primary);
 }
 .routa-btn-neutral.semi-button:hover:not(.semi-button-disabled) {
   background-color: #f8fafc;
@@ -201,7 +201,7 @@ html body .semi-input-textarea-wrapper:not(.semi-input-textarea-wrapper-disabled
 .routa-btn-disconnect.semi-button {
   background-color: #fff7f7;
   border: 1px solid rgba(196, 43, 28, 0.28);
-  color: #b91c1c;
+  color: var(--semi-color-primary);
 }
 .routa-btn-disconnect.semi-button:hover:not(.semi-button-disabled) {
   background-color: #feecec;
