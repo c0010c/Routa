@@ -31,7 +31,7 @@ const ICON_DISCONNECTED: &[u8] = include_bytes!("../icons/tray/tray-disconnected
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TrayState {
-    /// Before the first start finishes: grey tile without a slash.
+    /// Before the first start finishes: grey orbit without a slash.
     Idle,
     Connected,
     /// The core runs but something configured is not in effect.

@@ -1,14 +1,17 @@
-"""Routa 最终图标（C7「钉钉蓝 · 轨道」精修版）：主图标、小尺寸版、托盘状态图标，以及多尺寸 ICO。"""
+"""Routa 最终图标（C7「钉钉蓝 · 轨道」透明底版）：主图标、小尺寸版、托盘状态图标，以及多尺寸 ICO。"""
 import math
 import struct
 from pathlib import Path
 
 ROOT = Path(__file__).parent
 SVG = ROOT / "svg"
+PNG = ROOT / "png"
 SVG.mkdir(exist_ok=True)
+PNG.mkdir(exist_ok=True)
 
 BLUE_TOP, BLUE_BOTTOM = "#2BA6FF", "#0071E6"
-LIGHT = "#BFE3FF"          # 远处小节点：比原稿 #9FD4FF 更亮，避免小尺寸时和背景糊在一起
+FAR_NODE = "#7CC4FF"
+FAR_NODE_SMALL = "#5CB8FF"
 
 
 def pt(a):
@@ -28,44 +31,78 @@ def doc(body, defs=""):
     return f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256"><defs>{defs}</defs>{body}</svg>'
 
 
-GRAD = (f'<linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="{BLUE_TOP}"/>'
-        f'<stop offset="1" stop-color="{BLUE_BOTTOM}"/></linearGradient>')
-
-# 1) 主图标（48 px 及以上）
-# 图形在底板中的占比：参考钉钉，主图标图形宽约占底板 63%，小尺寸版留得稍满（约 72%）保证可读。
-# 轨道图形的视觉外框中心约在 (122, 135)，以它为基准缩放后放到画布中心。
-MASTER_SCALE, SMALL_SCALE = 0.72, 0.74
+BLUE_GRAD = (f'<linearGradient id="sg" x1="0" y1="0" x2="1" y2="1">'
+             f'<stop offset="0" stop-color="{BLUE_TOP}"/>'
+             f'<stop offset="1" stop-color="{BLUE_BOTTOM}"/></linearGradient>')
 
 
-def fit(glyph, s):
-    return f'<g transform="translate(128 128) scale({s}) translate(-122 -135)">{glyph}</g>'
+def fit(glyph, s, cx=124, cy=136):
+    """将轨道图形视觉外框中心 (cx, cy) 对齐到画布中心 (128, 128)。"""
+    return f'<g transform="translate(128 128) scale({s}) translate({-cx} {-cy})">{glyph}</g>'
 
 
-master = doc('<rect width="256" height="256" rx="58" fill="url(#bg)"/>'
-             + fit(orbit(100, 44, 14, (25, 19, 33), ("#fff", LIGHT, "#fff")), MASTER_SCALE), GRAD)
-# 2) 小尺寸版（16 / 24 / 32 px）：圆角更小、轨道加粗、节点放大、远处节点也用纯白
-small = doc('<rect width="256" height="256" rx="44" fill="url(#bg)"/>'
-            + fit(orbit(98, 50, 24, (33, 27, 42), ("#fff", "#fff", "#fff")), SMALL_SCALE), GRAD)
-# 3) 托盘状态：实心底板 + 加粗轨道，底色表示状态，不依赖任务栏深浅。
-# 16 px 下轨道也有约 1.5 px 粗；未连接额外加一道斜杠，只靠形状也能区分。
-TRAY_SCALE = 0.80
-TRAY_BLUE, TRAY_AMBER, TRAY_GREY = "#0A84FF", "#FBBF24", "#64748B"
+# 1) 主图标（48 px 及以上，无背景底板）
+MASTER_SCALE = 1.05
+master = doc(
+    fit(orbit(100, 44, 16, (25, 19, 33), (BLUE_BOTTOM, FAR_NODE, BLUE_TOP), ring_color="url(#sg)"), MASTER_SCALE, cx=122, cy=135),
+    BLUE_GRAD,
+)
+
+# 2) 小尺寸版（16 / 24 / 32 px，无背景底板）：轨道加粗、节点放大、远处节点稍深以保证浅色任务栏清晰度
+SMALL_SCALE = 1.02
+small = doc(
+    fit(orbit(96, 52, 24, (30, 24, 38), (BLUE_BOTTOM, FAR_NODE_SMALL, BLUE_TOP), ring_color="url(#sg)"), SMALL_SCALE, cx=123, cy=136),
+    BLUE_GRAD,
+)
+
+# 3) 托盘状态（无背景底板，纯透明底）：图形本身配色表达状态，兼顾浅色与深色任务栏对比度。
+# 未连接使用 SVG mask 镂空斜杠后的透明间隙，避免实心底色遮挡。
+TRAY_SCALE = 1.00
 
 
-def tray_tile(bg, ink="#fff", slash=False):
-    glyph = fit(orbit(100, 62, 28, (28, 22, 34), (ink, ink, ink), ring_color=ink), TRAY_SCALE)
-    cut = (f'<path d="M48 48 208 208" stroke="{bg}" stroke-width="58" stroke-linecap="round"/>'
-           f'<path d="M48 48 208 208" stroke="{ink}" stroke-width="26" stroke-linecap="round"/>') if slash else ""
-    return doc(f'<rect width="256" height="256" rx="56" fill="{bg}"/>{glyph}{cut}')
+def tray_bare(ring_color, node_colors, defs="", slash_color=None):
+    glyph = fit(orbit(94, 58, 26, (28, 22, 36), node_colors, ring_color=ring_color), TRAY_SCALE, cx=123, cy=138)
+    if slash_color:
+        mask = (
+            '<mask id="slash-cut">'
+            '<rect width="256" height="256" fill="#fff"/>'
+            '<path d="M36 36 220 220" stroke="#000" stroke-width="58" stroke-linecap="round"/>'
+            '</mask>'
+        )
+        slash = f'<path d="M36 36 220 220" stroke="{slash_color}" stroke-width="26" stroke-linecap="round"/>'
+        return doc(f'<g mask="url(#slash-cut)">{glyph}</g>{slash}', defs + mask)
+    return doc(glyph, defs)
 
 
-tray = {"tray-idle": tray_tile(TRAY_GREY), "tray-connected": tray_tile(TRAY_BLUE),
-        "tray-warning": tray_tile(TRAY_AMBER, ink="#1A1A1A"), "tray-disconnected": tray_tile(TRAY_GREY, slash=True)}
+tray = {
+    "tray-connected": tray_bare("url(#sg)", (BLUE_BOTTOM, FAR_NODE_SMALL, BLUE_TOP), defs=BLUE_GRAD),
+    "tray-warning": tray_bare("#F59E0B", ("#D97706", "#FBBF24", "#F59E0B")),
+    "tray-idle": tray_bare("#73849A", ("#5B6C82", "#9AA8BA", "#73849A")),
+    "tray-disconnected": tray_bare("#73849A", ("#5B6C82", "#9AA8BA", "#73849A"), slash_color="#64748B"),
+}
 
 files = {"master": master, "small": small, **tray}
 for name, content in files.items():
     (SVG / f"{name}.svg").write_text(content, encoding="utf-8")
 print("svg:", ", ".join(files))
+
+
+def render_pngs():
+    import resvg_py
+    specs = [
+        ("master", (48, 64, 128, 256, 1024)),
+        ("small", (16, 24, 32)),
+        ("tray-connected", (16, 32, 64)),
+        ("tray-warning", (16, 32, 64)),
+        ("tray-idle", (16, 32, 64)),
+        ("tray-disconnected", (16, 32, 64)),
+    ]
+    for name, sizes in specs:
+        svg_str = (SVG / f"{name}.svg").read_text(encoding="utf-8")
+        for s in sizes:
+            data = resvg_py.svg_to_bytes(svg_string=svg_str, width=s, height=s)
+            (PNG / f"{name}-{s}.png").write_bytes(data)
+    print("rendered pngs")
 
 
 def build_ico(out, entries):
@@ -82,8 +119,9 @@ def build_ico(out, entries):
 
 if __name__ == "__main__":
     import sys
-    if len(sys.argv) > 1 and sys.argv[1] == "ico":
-        png = ROOT / "png"
+    if len(sys.argv) > 1 and sys.argv[1] in ("all", "png"):
+        render_pngs()
+    if len(sys.argv) > 1 and sys.argv[1] in ("all", "ico"):
         build_ico(ROOT / "icon.ico",
-                  [(s, png / f"small-{s}.png") for s in (16, 24, 32)] + [(s, png / f"master-{s}.png") for s in (48, 64, 128, 256)])
+                  [(s, PNG / f"small-{s}.png") for s in (16, 24, 32)] + [(s, PNG / f"master-{s}.png") for s in (48, 64, 128, 256)])
         print("wrote icon.ico")
