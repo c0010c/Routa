@@ -57,13 +57,75 @@ export function useApplyResult(): ApplyResultApi {
   return useContext(ApplyResultContext);
 }
 
+export const MAX_TOAST_COUNT = 3;
+export const MAX_TOAST_DURATION = 2;
+
 const EXTRA_TOAST_OPTS: Record<string, unknown> =
   import.meta.env.MODE === "test" ? { motion: false } : {};
 
 semiGlobal.config.createRoot = createRoot;
 
+let toastPatched = false;
+const activeToastIds: string[] = [];
+
+function removeActiveToastId(id: string) {
+  const idx = activeToastIds.indexOf(id);
+  if (idx !== -1) activeToastIds.splice(idx, 1);
+}
+
+function clampToastDuration(duration: unknown): number {
+  if (typeof duration !== "number" || !Number.isFinite(duration) || duration <= 0) {
+    return MAX_TOAST_DURATION;
+  }
+  return Math.min(duration, MAX_TOAST_DURATION);
+}
+
+function patchRoutaToast() {
+  if (toastPatched) return;
+  toastPatched = true;
+
+  const origCreate = Toast.create.bind(Toast);
+  const origClose = Toast.close.bind(Toast);
+  const origDestroyAll = Toast.destroyAll.bind(Toast);
+
+  Toast.create = ((opts) => {
+    const rawOpts = typeof opts === "string" ? { content: opts } : { ...opts };
+    const origOnClose = rawOpts.onClose;
+    let createdId = rawOpts.id;
+
+    const id = origCreate({
+      ...rawOpts,
+      duration: clampToastDuration(rawOpts.duration),
+      onClose: () => {
+        if (createdId) removeActiveToastId(createdId);
+        origOnClose?.();
+      },
+    });
+    createdId = id;
+
+    removeActiveToastId(id);
+    activeToastIds.push(id);
+    while (activeToastIds.length > MAX_TOAST_COUNT) {
+      const oldestId = activeToastIds.shift();
+      if (oldestId) origClose(oldestId);
+    }
+    return id;
+  }) as typeof Toast.create;
+
+  Toast.close = ((id: string) => {
+    removeActiveToastId(id);
+    origClose(id);
+  }) as typeof Toast.close;
+
+  Toast.destroyAll = (() => {
+    activeToastIds.length = 0;
+    origDestroyAll();
+  }) as typeof Toast.destroyAll;
+}
+
 export function configureRoutaToast() {
   semiGlobal.config.createRoot = createRoot;
+  patchRoutaToast();
   Toast.config({
     getPopupContainer: getWindowBodyContainer,
     duration: 1.8,
@@ -84,18 +146,18 @@ export function ApplyResultProvider({ children }: { children: ReactNode }) {
     const failed = !("Reloaded" in outcome);
     const content = <span style={{ whiteSpace: "pre-line" }}>{lines.join("\n")}</span>;
     if (failed) {
-      Toast.error({ content, duration: 0, showClose: true, ...EXTRA_TOAST_OPTS });
+      Toast.error({ content, duration: MAX_TOAST_DURATION, showClose: true, ...EXTRA_TOAST_OPTS });
     } else {
-      Toast.warning({ content, duration: 5, showClose: true, ...EXTRA_TOAST_OPTS });
+      Toast.warning({ content, duration: MAX_TOAST_DURATION, showClose: true, ...EXTRA_TOAST_OPTS });
     }
   }, []);
 
   const showMessage = useCallback((text: string, severity: Severity) => {
     const content = <span style={{ whiteSpace: "pre-line" }}>{text}</span>;
     if (severity === "error") {
-      Toast.error({ content, duration: 0, showClose: true, ...EXTRA_TOAST_OPTS });
+      Toast.error({ content, duration: MAX_TOAST_DURATION, showClose: true, ...EXTRA_TOAST_OPTS });
     } else if (severity === "info") {
-      Toast.info({ content, duration: 10, showClose: true, ...EXTRA_TOAST_OPTS });
+      Toast.info({ content, duration: MAX_TOAST_DURATION, showClose: true, ...EXTRA_TOAST_OPTS });
     } else {
       Toast.success({ content, duration: 1.8, showClose: false, ...EXTRA_TOAST_OPTS });
     }
@@ -104,7 +166,7 @@ export function ApplyResultProvider({ children }: { children: ReactNode }) {
   const showError = useCallback((text: string) => {
     Toast.error({
       content: <span style={{ whiteSpace: "pre-line" }}>{text}</span>,
-      duration: 0,
+      duration: MAX_TOAST_DURATION,
       showClose: true,
       ...EXTRA_TOAST_OPTS,
     });
