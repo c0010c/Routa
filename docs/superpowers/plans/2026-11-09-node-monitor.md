@@ -20,7 +20,6 @@
 - 只有有效结果 ≥2 个且全部是「无延迟」（超时或连接失败，不含超过上限）时，才判定为疑似断网。
 - 修改监测设置不能触发 mihomo 重启或重新 apply（现有 `save_settings` 在 `!core_changed` 时已经满足，不要破坏）。
 - 探测期间不能一直持有 engine 锁（复用 `test_delays` 的「先取快照再释放」做法）。`monitor` 锁和 `status` 锁不能同时持有。
-- 简洁模式（`preferences.mode === "Simple"`）不显示监测设置和卡片菜单项，但监测照常运行。
 - 只处理 Routa 进程存活时的通知点击。不注册 COM 激活或 `routa://` 协议，不改安装器。
 - 提交 `docs/` 下的文件要用 `git add -f`（全局 gitignore 忽略了 `docs/`）。
 - 改了 Rust 类型或命令后要重新生成 `src/bindings.ts`：在 `src-tauri` 下运行 `cargo run -- --export-bindings`。
@@ -373,12 +372,11 @@
     - `monitored node shows mark`：status.monitor 有该节点的 target，对应卡片里有「监测中」标记；如果卡片已有 Tailscale 状态，就不显示监测标记。
     - `menu adds node to monitor`：未监测节点的「⋯」菜单里有「加入监测」，点击后 `saveSettings` 收到的 `node_monitor` 为 `{enabled:true, scope:"Custom", members:[该节点]}`（初始为关闭）。
     - `menu removes node and reports dropped auto group`：InUse 范围下有一个自动组 target → 点「移出监测」后 members 不含该节点，并出现 Snackbar 文案 `自动选择的出口「工作出口」不能加入指定节点，已不再监测`。
-    - `simple mode has no monitor menu item`。
     - `monitor_focus_navigates_and_highlights_node`：`setMonitorFocus({ Node: ref })` 后，该节点所在的折叠分组被展开，卡片被 `scrollIntoView`（mock）并带上 `data-monitor-focus="true"`；3 秒后该属性被移除（fake timers）。
   - `events.test.tsx`：触发 `"monitor-focus"` 事件后，`useMonitorFocus()` 返回该 payload。
 - [ ] **Step 2: 运行，确认失败** `pnpm vitest run src/components/MonitorMark.test.tsx src/pages/ResourceCenter.test.tsx src/api/events.test.tsx`
 - [ ] **Step 3: 实现。**
-  - 菜单项追加在 `actions` 末尾，只在 `!simple` 时添加。
+  - 菜单项追加在 `actions` 末尾。
   - 保存走 `useSettingsSave`，传 `{ node_monitor: result.settings }`；`dropped` 非空时调用 `showMessage(droppedMessage(dropped), "info")`。
   - 高亮用 MUI 的 `outline`，3 秒后清除，处理完调用 `clearMonitorFocus()`。
 - [ ] **Step 4: 运行，确认通过** `pnpm test && pnpm typecheck`（全部 PASS）

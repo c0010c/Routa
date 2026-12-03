@@ -33,21 +33,19 @@ async fn desktop_initialization_creates_one_loopback_listener_and_keeps_its_iden
     assert_eq!(first.listener_id,second.listener_id);
     assert_eq!(h.rt.model().listeners.len(),1);
     let l=&h.rt.model().listeners[0];assert_eq!(l.port,7881);assert_eq!(l.listen,"127.0.0.1");assert_eq!(l.listener_type,ListenerType::Mixed);
-    assert_eq!(first.mode, Some(crate::desktop::InterfaceMode::Full));
 }
 
 #[tokio::test]
-async fn simple_node_selection_does_not_overwrite_existing_user_exit_or_listener() {
+async fn tray_node_selection_does_not_overwrite_existing_user_exit_or_listener() {
     let original=model_with_listener(false);
     let h=harness(&original);
     let ui=crate::desktop::Desktop::open(h.data.clone()).unwrap();
     ui.bind(&h.rt,None).await.unwrap();
-    let n=ManualNode{id:ManualNodeId("simple-node".into()),name:"用户节点".into(),groups:vec![],kind:ManualNodeKind::Proxy{raw:serde_json::json!({"name":"用户节点","type":"socks5","server":"127.0.0.1","port":1080})}};
+    let n=ManualNode{id:ManualNodeId("tray-node".into()),name:"用户节点".into(),groups:vec![],kind:ManualNodeKind::Proxy{raw:serde_json::json!({"name":"用户节点","type":"socks5","server":"127.0.0.1","port":1080})}};
     h.rt.mutate(|m|m.manual_nodes.push(n.clone())).await.unwrap();
     ui.select_node(&h.rt,NodeRef::Manual{manual_id:n.id}).await.unwrap();
     let after=h.rt.model();assert_eq!(after.listeners[0],original.listeners[0]);assert_eq!(after.exits[0],original.exits[0]);
     assert_ne!(after.listeners[0].exit,after.listeners[1].exit);
-    assert_eq!(ui.state(&h.rt).preferences.mode,Some(crate::desktop::InterfaceMode::Full));
 }
 const PORT: u16 = 7891;
 const NIC_GUID: &str = "{11111111-0000-0000-0000-000000000001}";
@@ -1856,7 +1854,7 @@ async fn change_process_node_switches_hidden_listener() {
     assert_eq!(ui.change_process_node(&h.rt, rule.id.clone(), gone).await.unwrap_err(), "节点已失效，请重新选择");
 }
 
-fn simple_model_with_two_nodes() -> Model {
+fn model_with_two_nodes() -> Model {
     let mut m = model_with_node();
     m.manual_nodes.push(ManualNode {
         id: ManualNodeId("m2".into()),
@@ -1868,49 +1866,11 @@ fn simple_model_with_two_nodes() -> Model {
 }
 
 #[tokio::test(start_paused = true)]
-async fn simple_app_rule_uses_simple_node() {
-    let h = harness(&simple_model_with_two_nodes());
-    h.rt.restart_core().await;
-    let ui = crate::desktop::Desktop::open(h.data.clone()).unwrap();
-    ui.bind(&h.rt, Some(ListenerId("lis-1".into()))).await.unwrap();
-    assert_eq!(ui.save_app(&h.rt, r"C:\a\a.exe".into(), true).await.unwrap_err(), "请先选择节点");
-    ui.select_node(&h.rt, m1_ref()).await.unwrap();
-    ui.save_app(&h.rt, r"C:\a\a.exe".into(), true).await.unwrap();
-    let rules = h.rt.model().process_routing.rules;
-    assert_eq!(rules.len(), 1);
-    assert_eq!(rules[0].node, Some(m1_ref()));
-    assert_eq!(rules[0].interface, None);
-}
-
-#[tokio::test(start_paused = true)]
-async fn simple_node_switch_moves_managed_rules() {
-    let h = harness(&simple_model_with_two_nodes());
-    h.rt.restart_core().await;
-    let ui = crate::desktop::Desktop::open(h.data.clone()).unwrap();
-    ui.bind(&h.rt, Some(ListenerId("lis-1".into()))).await.unwrap();
-    ui.select_node(&h.rt, m1_ref()).await.unwrap();
-    ui.save_app(&h.rt, r"C:\a\a.exe".into(), true).await.unwrap();
-    ui.save_app(&h.rt, r"C:\b\b.exe".into(), true).await.unwrap();
-    assert_eq!(hidden(&h.rt.model()).len(), 1);
-    let m2 = NodeRef::Manual { manual_id: ManualNodeId("m2".into()) };
-
-    ui.select_node(&h.rt, m2.clone()).await.unwrap();
-
-    let m = h.rt.model();
-    assert_eq!(m.process_routing.rules.len(), 2);
-    assert!(m.process_routing.rules.iter().all(|r| r.node == Some(m2.clone())));
-    let hid = hidden(&m);
-    assert_eq!(hid.len(), 1);
-    let exit = m.exits.iter().find(|e| Some(&e.id) == hid[0].exit.as_ref()).unwrap();
-    assert!(matches!(&exit.kind, ExitKind::Node { node } if *node == m2));
-}
-
-#[tokio::test(start_paused = true)]
 async fn desktop_init_fills_node_for_managed_rules() {
     let rule = ProcessRule { processes: vec![ProcessEntry::path(r"C:\a\a.exe")], ..ProcessRule::default() };
-    let mut m = simple_model_with_two_nodes();
+    let mut m = model_with_two_nodes();
     m.exits.push(Exit {
-        id: ExitId("simple-exit".into()),
+        id: ExitId("legacy-exit".into()),
         name: "默认代理".into(),
         kind: ExitKind::Node { node: m1_ref() },
         interface: None,
@@ -1918,10 +1878,9 @@ async fn desktop_init_fills_node_for_managed_rules() {
     });
     m.process_routing.rules.push(rule.clone());
     let prefs = crate::desktop::UiPreferences {
-        mode: Some(crate::desktop::InterfaceMode::Simple),
         listener_id: Some(ListenerId("lis-1".into())),
-        exit_id: Some(ExitId("simple-exit".into())),
-        managed_rules: vec![rule.id.clone()],
+        exit_id: Some(ExitId("legacy-exit".into())),
+        legacy_rule_ids: vec![rule.id.clone()],
         ..Default::default()
     };
     let h = harness_with(Some(&m), |data| {
@@ -1939,9 +1898,9 @@ async fn desktop_init_fills_node_for_managed_rules() {
 async fn desktop_init_survives_failed_node_fill() {
     // A relative path matched by full path fails validation, so the fill cannot be saved.
     let rule = ProcessRule { processes: vec![ProcessEntry::path("a.exe")], ..ProcessRule::default() };
-    let mut m = simple_model_with_two_nodes();
+    let mut m = model_with_two_nodes();
     m.exits.push(Exit {
-        id: ExitId("simple-exit".into()),
+        id: ExitId("legacy-exit".into()),
         name: "默认代理".into(),
         kind: ExitKind::Node { node: m1_ref() },
         interface: None,
@@ -1949,10 +1908,9 @@ async fn desktop_init_survives_failed_node_fill() {
     });
     m.process_routing.rules.push(rule.clone());
     let prefs = crate::desktop::UiPreferences {
-        mode: Some(crate::desktop::InterfaceMode::Simple),
         listener_id: Some(ListenerId("lis-1".into())),
-        exit_id: Some(ExitId("simple-exit".into())),
-        managed_rules: vec![rule.id.clone()],
+        exit_id: Some(ExitId("legacy-exit".into())),
+        legacy_rule_ids: vec![rule.id.clone()],
         ..Default::default()
     };
     let h = harness_with(Some(&m), |data| {
@@ -2041,7 +1999,7 @@ async fn process_rule_save_and_delete_return_the_reload_outcome() {
 
 #[tokio::test(start_paused = true)]
 async fn change_process_node_reverts_when_the_reload_fails() {
-    let h = harness(&simple_model_with_two_nodes());
+    let h = harness(&model_with_two_nodes());
     h.rt.restart_core().await;
     let ui = crate::desktop::Desktop::open(h.data.clone()).unwrap();
     let rule = node_rule(r"C:\Apps\game.exe");
@@ -2098,7 +2056,7 @@ async fn confirmed_rule_save_without_component_saves_and_returns_outcome() {
 
 #[tokio::test(start_paused = true)]
 async fn confirmed_rule_save_reverts_when_the_reload_fails() {
-    let h = harness(&simple_model_with_two_nodes());
+    let h = harness(&model_with_two_nodes());
     h.rt.restart_core().await;
     let ui = crate::desktop::Desktop::open(h.data.clone()).unwrap();
     let rule = node_rule(r"C:\Apps\game.exe");

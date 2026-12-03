@@ -67,13 +67,12 @@
 | `src-tauri/src/procroute/client.rs` | 合并服务回报的学习结果、商店事件 |
 | `src-tauri/src/commands.rs`、`src-tauri/src/lib.rs` | 保存时预记录、移除记录命令、`save_process_routing_settings(enabled)`、退出相关命令 |
 | `src-tauri/src/tray.rs` | 托盘「停用 / 启用进程分流」「停用进程分流并退出」、退出确认 |
-| `src-tauri/src/desktop.rs` | 简洁版规则改用条目 |
 | `src/lib/processRule.ts` | 前端分组、冲突、占用、学习相关纯函数 |
 | `src/components/ProcessEntriesField.tsx`（新） | 进程标签 + 多选菜单 |
 | `src/components/LearnedLocations.tsx`（新） | 已记录的位置 |
 | `src/components/ExitConfirmDialog.tsx`（新） | 退出确认对话框 |
 | `src/pages/ProcessRuleDialog.tsx` | 新表单 + toast |
-| `src/pages/ProcessRouting.tsx`、`src/pages/SimpleConnection.tsx`、`src/pages/Settings.tsx` | 列表与简洁版改用条目；去掉全局「退出 Routa 后」；「停用并退出」按钮 |
+| `src/pages/ProcessRouting.tsx`、`src/pages/Settings.tsx` | 列表改用条目；去掉全局「退出 Routa 后」；「停用并退出」按钮 |
 | `src/components/ApplyResultSnackbar.tsx` | `showMessage` 支持 `info` |
 | `src/api/procroute.ts` | `useRemoveLearnedPath`、`useDisableRoutingAndQuit` |
 
@@ -200,7 +199,7 @@
   - `entries_round_trip`（`types.rs`）：`[Name "a.exe", Path r"C:\x\a.exe"]` 序列化为对象数组并读回相等。
   - `learned_defaults_empty_and_exit_prompt_defaults_true`。
 - [ ] **Step 2:** `cargo test --manifest-path src-tauri/Cargo.toml --lib model:: store::` → 编译失败。
-- [ ] **Step 3: 实现** 并修全部编译错误（`desktop.rs` 简洁版：判重改为"任一规则有同文件名的 `Name` 条目或同路径的 `Path` 条目"，新规则 `processes: vec![ProcessEntry::path(path)]`）。
+- [ ] **Step 3: 实现** 并修全部编译错误。
 - [ ] **Step 4:** `cargo test --manifest-path src-tauri/Cargo.toml --lib` → PASS。
 - [ ] **Step 5: Commit** `feat(model): explicit process entry kind; drop old-format rules on load`
 
@@ -351,11 +350,11 @@
 
 ---
 
-### Task 12: 规则对话框、规则列表、简洁版、toast
+### Task 12: 规则对话框、规则列表、toast
 
 **Files:**
-- Modify: `src/pages/ProcessRuleDialog.tsx`、`src/pages/ProcessRouting.tsx`、`src/pages/SimpleConnection.tsx`、`src/components/ApplyResultSnackbar.tsx`、`src/api/procroute.ts`
-- Test: `src/pages/ProcessRuleDialog.test.tsx`、`src/pages/ProcessRouting.test.tsx`、`src/pages/SimpleConnection.test.tsx`、`src/components/ProcessNodeSelect.test.tsx`（修测试数据）
+- Modify: `src/pages/ProcessRuleDialog.tsx`、`src/pages/ProcessRouting.tsx`、`src/components/ApplyResultSnackbar.tsx`、`src/api/procroute.ts`
+- Test: `src/pages/ProcessRuleDialog.test.tsx`、`src/pages/ProcessRouting.test.tsx`、`src/components/ProcessNodeSelect.test.tsx`（修测试数据）
 
 **Interfaces:**
 - Consumes: Task 10、11。
@@ -370,7 +369,7 @@
   - 编辑学习中的规则显示 `LearnedLocations`，移除后保存的 `learned` 不含该路径。
 - [ ] **Step 2: 写失败测试**（`ProcessRouting.test.tsx`）：标签用 `chipLabel`；阻断规则卡片显示 `不可用时阻断`；学习中的规则显示 `已记录 N 个位置`，移除调用 `removeLearnedProcessPath`；搜索按条目 `value` 匹配。
 - [ ] **Step 3:** `pnpm vitest run src/pages src/components` → FAIL。
-- [ ] **Step 4: 实现**（对话框以原型 `RuleDialog` 为准，保留现有 `useSaveProcessRuleConfirmed`、`NodePickerDialog`、`InterfacePicker`、Tailscale 网卡锁定与 `ruleErrors` 映射；`SimpleConnection` 的 `processes[0]` → `processes[0]?.value`）。
+- [ ] **Step 4: 实现**（对话框以原型 `RuleDialog` 为准，保留现有 `useSaveProcessRuleConfirmed`、`NodePickerDialog`、`InterfacePicker`、Tailscale 网卡锁定与 `ruleErrors` 映射）。
 - [ ] **Step 5:** `pnpm typecheck && pnpm test` → PASS。
 - [ ] **Step 6: Commit** `feat(ui): rule dialog with per-entry kinds, process-name block and learned locations`
 

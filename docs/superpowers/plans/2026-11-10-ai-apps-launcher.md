@@ -4,7 +4,7 @@
 
 **Goal:** 新增"AI 应用"页：远程拉取的内置应用卡片（ChatGPT / Claude / Cursor），一个开关让应用走自己选的节点，"启动"按钮自动备好内核、分流服务和规则后打开应用。
 
-**Architecture:** AI 应用的规则就是普通的 `ProcessRule`，存放在 `process_routing.rules` 里，用新字段 `ai_app: Option<String>`（应用 id）做标记。这样隐藏监听器、`decide`、断网守护、退出提示、已知路径学习都能直接复用。进程分流页和简洁版把带标记的规则过滤掉，界面上两边仍然完全分开。新的 Rust 模块 `aiapps` 负责：应用列表（远程拉取 + 缓存 + 内置兜底）、本机检测、启动和置前、规则变换（冲突移除、启用、停用）。`Desktop` 层负责编排"自动备好一切"，并等服务确认规则生效。分流服务改为：换代理目标、删除规则时，也断开旧连接。
+**Architecture:** AI 应用的规则就是普通的 `ProcessRule`，存放在 `process_routing.rules` 里，用新字段 `ai_app: Option<String>`（应用 id）做标记。这样隐藏监听器、`decide`、断网守护、退出提示、已知路径学习都能直接复用。进程分流页把带标记的规则过滤掉，界面上两边仍然完全分开。新的 Rust 模块 `aiapps` 负责：应用列表（远程拉取 + 缓存 + 内置兜底）、本机检测、启动和置前、规则变换（冲突移除、启用、停用）。`Desktop` 层负责编排"自动备好一切"，并等服务确认规则生效。分流服务改为：换代理目标、删除规则时，也断开旧连接。
 
 **Tech Stack:** Rust（Tauri 2、tauri-specta、tokio、reqwest、`windows` 0.62 / `windows-sys` 0.61），React 19 + MUI 9 + TanStack Query，vitest。
 
@@ -13,8 +13,8 @@
 ## Global Constraints
 
 - 仅 Windows。非 Windows 用 `cfg(not(windows))` 桩函数，只为能编译（沿用 `desktop.rs` 的做法）。
-- 菜单项"AI 应用"放在"进程分流"上面。简洁版（`SimpleLayout`）**不加**入口。
-- AI 应用规则不出现在进程分流列表里，也不出现在简洁版的应用列表里。
+- 菜单项"AI 应用"放在"进程分流"上面。
+- AI 应用规则不出现在进程分流列表里。
 - 卡片上只有：图标、名称、节点按钮 + 延迟 + 开关、一个主按钮、右上角小圆点。不要状态文字。
 - 远程列表只能描述应用。启动的程序必须来自本机检测结果；列表里不能写命令行或参数。
 - 被启动的应用一律以普通用户权限运行：通过 `explorer.exe` 启动，即使 Routa 自己是管理员身份也一样。
@@ -76,7 +76,7 @@
 | `src/components/AiAppCard.tsx` | 新建：卡片 |
 | `src/components/AiAppDialogs.tsx` | 新建：冲突框、断开框 |
 | `src/components/Layout.tsx`、`src/App.tsx` | 修改：菜单和路由 |
-| `src/pages/ProcessRouting.tsx`、`src/pages/ProcessRuleDialog.tsx`、`src/pages/SimpleConnection.tsx` | 修改：过滤 AI 规则 |
+| `src/pages/ProcessRouting.tsx`、`src/pages/ProcessRuleDialog.tsx` | 修改：过滤 AI 规则 |
 | `src/pages/Settings.tsx`、`src/lib/validation.ts` | 修改：设置项、错误文案 |
 
 ---
@@ -170,13 +170,13 @@ git commit -m "feat(procsvc): reset connections on proxy target change and rule 
 
 ---
 
-### Task 2: 模型标记 AI 规则；进程分流页和简洁版不显示、不能编辑 AI 规则
+### Task 2: 模型标记 AI 规则；进程分流页不显示、不能编辑 AI 规则
 
 **Files:**
 - Modify: `src-tauri/src/model/types.rs:385-432`（`ProcessRule` 及其 `Default`）
 - Modify: `src-tauri/src/model/validate.rs`（新增错误变体，并在 `validate_process_routing` 中使用）
 - Modify: `src-tauri/src/commands.rs:241-252`（`save_process_rule_seeded`）、`:266`（`delete_process_rule`）
-- Modify: `src/pages/ProcessRouting.tsx:426`、`src/pages/ProcessRuleDialog.tsx:101`、`src/pages/SimpleConnection.tsx:138,512`、`src/lib/validation.ts`
+- Modify: `src/pages/ProcessRouting.tsx:426`、`src/pages/ProcessRuleDialog.tsx:101`、`src/lib/validation.ts`
 - Test: `src-tauri/src/model/validate.rs`、`src-tauri/src/commands.rs` 的 tests 模块，以及 `src/pages/ProcessRouting.test.tsx`、`src/lib/validation.test.ts`
 
 **Interfaces:**
@@ -229,7 +229,6 @@ Expected: 编译失败（没有 `ai_app` 字段）
 - `src/lib/processRule.ts` 新增 `export const isAiRule = (r: ProcessRule) => r.ai_app != null;`
 - `ProcessRouting.tsx` 的 `shown` 先过滤 `!isAiRule(r)`。
 - `ProcessRuleDialog.tsx:101` 的 `rules` 也过滤掉 AI 规则（用于前端查重和展示）。
-- `SimpleConnection.tsx` 第 138 行和第 512 行的规则集合排除 AI 规则。
 - `validation.ts` 给 `AiAppProcess` 返回 `${exe_path} 已由 AI 应用「${app}」管理，请在 AI 应用页操作`。
 
 测试要求：
@@ -574,7 +573,6 @@ pub async fn test_delay_at(&self, name: String, url: String) -> DelayResult;  //
   - `OwnedByOtherUser` 或 `Error` → 返回对应文案。
   - 之后最多等 10 秒变成 `Running`。
 - **回滚：** 修改前先 `let before = rt.model().process_routing.clone()`。回滚闭包为 `|pr| if *pr == after { *pr = before.clone() }`，其中 `after` 是修改后的快照。
-- **简洁版遗留 id：** `enable` 返回被删除的规则 id，从 `UiPreferences.managed_rules` 和 `selected_apps` 中移除这些 id，然后保存偏好。
 - **确认生效：** 只有 `procroute_running()` 时才需要确认。
 - **`launch_ai_app` 的顺序：**
   1. `detect`，结果为 None 时返回 `Err("未安装")`；
@@ -597,7 +595,6 @@ pub async fn test_delay_at(&self, name: String, url: String) -> DelayResult;  //
 #[tokio::test] async fn enable_fails_without_core_and_leaves_routing_unchanged() {
     // 测试 runtime 用 NoLauncher，内核起不来 → Err("内核未能启动，请查看日志")，process_routing 与之前相等
 }
-#[test] fn prune_simple_ids_removes_deleted_rules() {}  // 抽出纯函数 prune_simple_ids(prefs: &mut UiPreferences, deleted: &[ProcessRuleId])
 #[test] fn startup_core_needed_only_for_enabled_ai_rules() {
     // 抽出纯函数 pub(crate) fn ai_needs_core(model: &Model) -> bool，并测试：总开关关 / 规则停用 / 非 AI 规则 → false
 }
@@ -656,7 +653,7 @@ export function AiAppCard(props: { app: AiAppView; model: Model; paused: boolean
 
 **页面和卡片要点：**
 
-- **菜单：** 在 `pages` 数组的"进程分流"之前插入 `{ path: "/ai-apps", label: "AI 应用", icon: <SmartToyOutlined /> }`；完整版路由加 `<Route path="/ai-apps" element={<AiAppsPage />} />`。
+- **菜单：** 在 `pages` 数组的"进程分流"之前插入 `{ path: "/ai-apps", label: "AI 应用", icon: <SmartToyOutlined /> }`；桌面路由加 `<Route path="/ai-apps" element={<AiAppsPage />} />`。
 - **页头：** 标题"AI 应用"，右侧放总开关（`Switch`，值为 `model.process_routing.enabled`，切换时调用 `useSaveProcessRoutingSettings`）。总开关为关时，开关外圈加一层淡蓝色光晕：`boxShadow: 0 0 0 3px alpha(primary, .25)`。
 - **卡片网格：** 用 CSS grid，`repeat(auto-fill, minmax(180px, 1fr))`。
 - **未安装的卡片：** `opacity: .45`，只显示图标、名称和"未安装 · 下载"链接。链接调用 `commands.openAiAppDownload(app.id)`。

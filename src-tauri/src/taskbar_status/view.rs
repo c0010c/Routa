@@ -53,12 +53,8 @@ pub struct Capture {
     pub listener: ListenerId,
 }
 
-/// Per-app capture has no traffic of its own: the bar keeps rotating.
 pub fn capture_of(active: Option<(CaptureMode, ListenerId)>) -> Option<Capture> {
-    match active? {
-        (CaptureMode::Apps, _) => None,
-        (mode, listener) => Some(Capture { mode, listener }),
-    }
+    active.map(|(mode, listener)| Capture { mode, listener })
 }
 
 /// System proxy traffic is its listener's own; TUN traffic comes in on no
@@ -574,8 +570,7 @@ mod tests {
     }
 
     #[test]
-    fn per_app_capture_keeps_rotating() {
-        assert_eq!(capture_of(Some((CaptureMode::Apps, lid("l")))), None);
+    fn capture_tracks_the_active_listener() {
         assert_eq!(capture_of(None), None);
         assert_eq!(capture_of(Some((CaptureMode::Tun, lid("l")))), Some(capture(CaptureMode::Tun, "l")));
     }

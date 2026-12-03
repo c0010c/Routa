@@ -7,7 +7,6 @@ use crate::{
     store::{read_json, write_json_atomic},
     system_proxy::SystemProxy,
 };
-use crate::model::validate::{process_file_name, process_rule_label};
 use serde::{Deserialize, Serialize};
 use std::{
     path::PathBuf,
@@ -15,16 +14,10 @@ use std::{
     time::Duration,
 };
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
-pub enum InterfaceMode {
-    Simple,
-    Full,
-}
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 pub enum CaptureMode {
     #[default]
     System,
-    Apps,
     Tun,
 }
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
@@ -55,15 +48,17 @@ impl Default for TaskbarStatusPrefs {
 #[derive(Clone, Debug, Default, Serialize, Deserialize, specta::Type)]
 #[serde(default)]
 pub struct UiPreferences {
-    pub mode: Option<InterfaceMode>,
     pub listener_id: Option<ListenerId>,
     pub exit_id: Option<ExitId>,
     pub system_listener_id: Option<ListenerId>,
+    #[serde(deserialize_with = "read_capture_preference")]
     pub capture_mode: CaptureMode,
     pub auto_connect: bool,
     pub close_to_tray: bool,
-    pub managed_rules: Vec<ProcessRuleId>,
-    pub selected_apps: Vec<ProcessRuleId>,
+    // Retain pending rule IDs until older installations have saved their missing nodes.
+    #[serde(default, rename = "managed_rules", skip_serializing_if = "Vec::is_empty")]
+    #[specta(skip)]
+    pub(crate) legacy_rule_ids: Vec<ProcessRuleId>,
     pub taskbar_status: TaskbarStatusPrefs,
     /// The apps page no longer asks before resetting an app's connections.
     #[serde(default, alias = "skip_ai_reset_prompt")]
@@ -85,8 +80,15 @@ fn taskbar_status_supported() -> bool {
     #[cfg(not(windows))]
     false
 }
-/// The node the simple-mode default exit points at.
-fn simple_node(model: &Model, prefs: &UiPreferences) -> Option<NodeRef> {
+fn read_capture_preference<'de, D: serde::Deserializer<'de>>(d: D) -> Result<CaptureMode, D::Error> {
+    match String::deserialize(d)?.as_str() {
+        "System" | "Apps" => Ok(CaptureMode::System),
+        "Tun" => Ok(CaptureMode::Tun),
+        other => Err(serde::de::Error::unknown_variant(other, &["System", "Tun"])),
+    }
+}
+
+fn default_exit_node(model: &Model, prefs: &UiPreferences) -> Option<NodeRef> {
     let id = prefs.exit_id.as_ref()?;
     match &model.exits.iter().find(|e| &e.id == id)?.kind {
         ExitKind::Node { node } => Some(node.clone()),
@@ -165,26 +167,10 @@ impl Desktop {
         let fresh = !dir.join("state.json").exists() && !file.exists();
         let loaded = read_json::<UiPreferences>(&file)
             .map_err(|e| format!("读取界面设置失败：{e}"))?;
-        let had_file = loaded.is_some();
-        let mut prefs = loaded.unwrap_or_else(|| UiPreferences {
-            mode: Some(InterfaceMode::Full),
+        let prefs = loaded.unwrap_or_else(|| UiPreferences {
             close_to_tray: true,
             ..Default::default()
         });
-        let mut normalized = false;
-        if prefs.mode != Some(InterfaceMode::Full) {
-            prefs.mode = Some(InterfaceMode::Full);
-            normalized = true;
-        }
-        if prefs.capture_mode == CaptureMode::Apps {
-            prefs.capture_mode = CaptureMode::System;
-            prefs.managed_rules.clear();
-            prefs.selected_apps.clear();
-            normalized = true;
-        }
-        if had_file && normalized {
-            let _ = write_json_atomic(&file, &prefs);
-        }
         let proxy = SystemProxy::new(dir.join("system-proxy-lease.json"));
         // Recover a previous interrupted run, but never clobber a newer proxy owner.
         proxy.release()?;
@@ -218,29 +204,32 @@ impl Desktop {
         }
         Ok(())
     }
-    /// Rules made before rules carried a node follow the simple-mode node.
+    /// Backfill rules written before nodes were stored per rule.
     async fn fill_managed_rule_nodes(&self, rt: &Runtime) -> Result<(), String> {
-        let p = self.prefs();
+        let mut p = self.prefs();
+        if p.legacy_rule_ids.is_empty() { return Ok(()); }
         let model = rt.model();
-        let Some(node) = simple_node(&model, &p) else { return Ok(()) };
+        let Some(node) = default_exit_node(&model, &p) else { return Ok(()) };
         if !model
             .process_routing
             .rules
             .iter()
-            .any(|r| p.managed_rules.contains(&r.id) && r.node.is_none())
+            .any(|r| p.legacy_rule_ids.contains(&r.id) && r.node.is_none())
         {
-            return Ok(());
+            p.legacy_rule_ids.clear();
+            return self.persist(p).map(|_| ());
         }
         rt.mutate_process_routing(|pr| {
             for r in &mut pr.rules {
-                if p.managed_rules.contains(&r.id) && r.node.is_none() {
+                if p.legacy_rule_ids.contains(&r.id) && r.node.is_none() {
                     r.node = Some(node.clone());
                 }
             }
         })
         .await
         .map_err(validation)?;
-        Ok(())
+        p.legacy_rule_ids.clear();
+        self.persist(p).map(|_| ())
     }
     pub fn state(&self, rt: &Runtime) -> DesktopState {
         let prefs = self.prefs();
@@ -262,22 +251,6 @@ impl Desktop {
                         .find(|l| Some(&l.id) == id)
                         .is_some_and(|l| self.proxy.owns_port(l.port))
                 }
-                Some(CaptureMode::Apps) => {
-                    let status = crate::procroute::client::status();
-                    let model = rt.model();
-                    let node = simple_node(&model, &prefs);
-                    node.is_some()
-                        && !prefs.selected_apps.is_empty()
-                        && crate::procroute::client::current_rules_confirmed(rt)
-                        && prefs.selected_apps.iter().all(|id| {
-                            status.actions.get(id).is_some_and(|a| a.action == "Proxy")
-                                && model
-                                    .process_routing
-                                    .rules
-                                    .iter()
-                                    .any(|r| &r.id == id && r.node == node)
-                        })
-                }
                 Some(CaptureMode::Tun) => rt.tun_adapter_ready(),
                 None => false,
             };
@@ -295,7 +268,6 @@ impl Desktop {
         let _guard = self.operation.lock().await;
         let mut p = self.prefs();
         // Management IDs are backend-owned, not mutable presentation settings.
-        p.mode = input.mode;
         p.auto_connect = input.auto_connect;
         p.close_to_tray = input.close_to_tray;
         p.taskbar_status = input.taskbar_status;
@@ -353,7 +325,7 @@ impl Desktop {
             l
         };
         if listener.listener_type == ListenerType::Http || listener.auth.is_some() {
-            return Err("简洁版需要无需认证的混合或 SOCKS5 监听器".into());
+            return Err("默认监听器需要使用无认证的混合或 SOCKS5 端口".into());
         }
         p.listener_id = Some(listener.id.clone());
         p.exit_id = Some(ExitId::new());
@@ -381,13 +353,6 @@ impl Desktop {
             .cloned()
             .ok_or("默认监听器已删除，请重新选择")?;
         let previous_exit = before.exits.iter().find(|e| e.id == exit_id).cloned();
-        let previous_rule_nodes: Vec<(ProcessRuleId, Option<NodeRef>)> = before
-            .process_routing
-            .rules
-            .iter()
-            .filter(|r| p.managed_rules.contains(&r.id))
-            .map(|r| (r.id.clone(), r.node.clone()))
-            .collect();
         let outcome = rt
             .mutate(|m| {
                 let name = previous_exit.as_ref().map(|e| e.name.clone()).unwrap_or_else(|| {
@@ -414,11 +379,6 @@ impl Desktop {
                 let l = m.listeners.iter_mut().find(|l| l.id == id).unwrap();
                 l.exit = Some(exit_id.clone());
                 l.user_enabled = true;
-                for r in &mut m.process_routing.rules {
-                    if p.managed_rules.contains(&r.id) {
-                        r.node = Some(node.clone());
-                    }
-                }
             })
             .await
             .map_err(validation)?;
@@ -434,11 +394,6 @@ impl Desktop {
                         if let Some(e) = previous_exit {
                             m.exits.push(e);
                         }
-                        for (id, node) in previous_rule_nodes {
-                            if let Some(r) = m.process_routing.rules.iter_mut().find(|r| r.id == id) {
-                                r.node = node;
-                            }
-                        }
                     })
                     .await;
                 return Err(error);
@@ -449,74 +404,11 @@ impl Desktop {
         }
         Ok(())
     }
-    pub async fn save_app(&self, rt: &Runtime, path: String, selected: bool) -> Result<(), String> {
-        let _guard = self.operation.lock().await;
-        let mut p = self.prefs();
-        p.listener_id.as_ref().ok_or("请先设置默认代理")?;
-        let model = rt.model();
-        let node = simple_node(&model, &p).ok_or("请先选择节点")?;
-        let normalized = crate::model::normalize::normalize_exe_path(&path);
-        let file_name = process_file_name(&normalized).to_lowercase();
-        let full_path = normalized.to_lowercase();
-        // 同一程序只能属于一条规则：同文件名的按名字条目或同路径的按路径条目都会命中它。
-        let same_program = |x: &ProcessEntry| match x.kind {
-            ProcessKind::Name => x.value.to_lowercase() == file_name,
-            ProcessKind::Path => crate::model::normalize::normalize_exe_path(&x.value).to_lowercase() == full_path,
-        };
-        let existing = model.process_routing.rules.iter().find(|r| r.processes.iter().any(same_program));
-        if existing.is_some_and(|r| !p.managed_rules.contains(&r.id)) {
-            return Err("该程序已有完整版规则，请在进程分流中修改".into());
-        }
-        // 简洁版的规则一条一个程序，按完整路径匹配，组件故障时阻断。
-        let mut rule = existing.cloned().unwrap_or_else(|| ProcessRule {
-            processes: vec![ProcessEntry::path(path)],
-            on_fault: crate::model::FaultPolicy::Block,
-            ..Default::default()
-        });
-        rule.node = Some(node);
-        rule.interface = None;
-        rule.user_enabled = selected && self.active.lock().unwrap().as_ref() == Some(&CaptureMode::Apps);
-        if !p.managed_rules.contains(&rule.id) {
-            p.managed_rules.push(rule.id.clone());
-        }
-        p.selected_apps.retain(|id| id != &rule.id);
-        if selected {
-            p.selected_apps.push(rule.id.clone());
-        }
-        let old_preferences = self.prefs();
-        self.persist(p)?;
-        if let Err(errors) = rt
-            .mutate_process_routing(|pr| {
-                if let Some(r) = pr.rules.iter_mut().find(|r| r.id == rule.id) {
-                    *r = rule;
-                } else {
-                    pr.rules.push(rule);
-                }
-            })
-            .await
-        {
-            self.persist(old_preferences)?;
-            return Err(validation(errors));
-        }
-        Ok(())
-    }
     async fn disable_capture(&self, rt: &Runtime) -> Result<(), String> {
         self.proxy.release()?;
         let active = *self.active.lock().unwrap();
         if active == Some(CaptureMode::Tun) {
             rt.set_tun_exit(None).await?;
-        }
-        if active == Some(CaptureMode::Apps) {
-            let ids = self.prefs().managed_rules;
-            rt.mutate_process_routing(|pr| {
-                for r in &mut pr.rules {
-                    if ids.contains(&r.id) {
-                        r.user_enabled = false;
-                    }
-                }
-            })
-            .await
-            .map_err(validation)?;
         }
         *self.active.lock().unwrap() = None;
         *self.active_system_listener.lock().unwrap() = None;
@@ -573,59 +465,6 @@ impl Desktop {
                     return Err("TUN 网卡未就绪，请检查管理员权限和内核日志".into());
                 }
             }
-            CaptureMode::Apps => {
-                if p.selected_apps.is_empty() {
-                    return Err("请先选择需要代理的应用".into());
-                }
-                let node = simple_node(&model, &p).ok_or("请先选择节点")?;
-                if let Some(rule) = model
-                    .process_routing
-                    .rules
-                    .iter()
-                    .find(|r| p.selected_apps.contains(&r.id) && r.node.as_ref() != Some(&node))
-                {
-                    return Err(format!(
-                        "{} 在完整版使用了其他节点，请在简洁版关闭并重新勾选该应用，再开启代理",
-                        process_rule_label(rule)
-                    ));
-                }
-                if !matches!(
-                    crate::procroute::client::status().component,
-                    crate::procroute::client::ComponentState::Running
-                ) {
-                    return Err("请先安装或启动应用分流组件".into());
-                }
-                rt.mutate_process_routing(|pr| {
-                    for r in &mut pr.rules {
-                        if p.managed_rules.contains(&r.id) {
-                            r.user_enabled = p.selected_apps.contains(&r.id);
-                        }
-                    }
-                })
-                .await
-                .map_err(validation)?;
-                for _ in 0..30 {
-                    let actions = crate::procroute::client::status().actions;
-                    if crate::procroute::client::current_rules_confirmed(rt)
-                        && p.selected_apps
-                            .iter()
-                            .all(|id| actions.get(id).is_some_and(|a| a.action == "Proxy"))
-                    {
-                        return Ok(());
-                    }
-                    tokio::time::sleep(Duration::from_millis(100)).await;
-                }
-                let _ = rt
-                    .mutate_process_routing(|pr| {
-                        for r in &mut pr.rules {
-                            if p.managed_rules.contains(&r.id) {
-                                r.user_enabled = false;
-                            }
-                        }
-                    })
-                    .await;
-                return Err("应用规则未确认生效，请检查组件状态后重试".into());
-            }
         }
         Ok(())
     }
@@ -678,56 +517,6 @@ impl Desktop {
         }
         *self.error.lock().unwrap() = None;
         Ok(self.state(rt))
-    }
-    pub async fn set_port(&self, rt: &Runtime, port: u16) -> Result<(), String> {
-        let _guard = self.operation.lock().await;
-        let id = self.prefs().listener_id.ok_or("没有默认监听器")?;
-        let old = rt
-            .model()
-            .listeners
-            .iter()
-            .find(|l| l.id == id)
-            .cloned()
-            .ok_or("默认监听器已删除")?;
-        let outcome = rt
-            .mutate(|m| {
-                if let Some(l) = m.listeners.iter_mut().find(|l| l.id == id) {
-                    l.port = port;
-                }
-            })
-            .await
-            .map_err(validation)?;
-        let applied = if matches!(outcome, ApplyOutcome::NotRunning { .. }) {
-            Ok(())
-        } else {
-            result_ok(&outcome)
-        };
-        let capture_listener = self
-            .active_system_listener
-            .lock()
-            .unwrap()
-            .clone()
-            .or(self.prefs().listener_id);
-        let update = applied.and_then(|_| {
-            if self.active.lock().unwrap().as_ref() == Some(&CaptureMode::System)
-                && capture_listener.as_ref() == Some(&id)
-            {
-                self.proxy.enable(port)
-            } else {
-                Ok(())
-            }
-        });
-        if let Err(error) = update {
-            let _ = rt
-                .mutate(|m| {
-                    if let Some(l) = m.listeners.iter_mut().find(|l| l.id == id) {
-                        *l = old;
-                    }
-                })
-                .await;
-            return Err(error);
-        }
-        Ok(())
     }
     pub async fn shutdown(&self, rt: &Runtime) {
         let _guard = self.operation.lock().await;
@@ -804,11 +593,6 @@ pub async fn bind_default_listener(dt: Dt<'_>, rt: Rt<'_>, id: Option<ListenerId
 }
 #[tauri::command]
 #[specta::specta]
-pub async fn select_simple_node(dt: Dt<'_>, rt: Rt<'_>, node: NodeRef) -> Result<(), String> {
-    dt.select_node(&rt, node).await
-}
-#[tauri::command]
-#[specta::specta]
 pub async fn set_desktop_connection(dt: Dt<'_>, rt: Rt<'_>, mode: Option<CaptureMode>) -> Result<DesktopState, String> {
     dt.connect(&rt, mode).await
 }
@@ -816,16 +600,6 @@ pub async fn set_desktop_connection(dt: Dt<'_>, rt: Rt<'_>, mode: Option<Capture
 #[specta::specta]
 pub async fn set_system_proxy_listener(dt: Dt<'_>, rt: Rt<'_>, id: ListenerId) -> Result<DesktopState, String> {
     dt.system_for_listener(&rt, id).await
-}
-#[tauri::command]
-#[specta::specta]
-pub async fn save_simple_app(dt: Dt<'_>, rt: Rt<'_>, path: String, selected: bool) -> Result<(), String> {
-    dt.save_app(&rt, path, selected).await
-}
-#[tauri::command]
-#[specta::specta]
-pub async fn set_simple_port(dt: Dt<'_>, rt: Rt<'_>, port: u16) -> Result<(), String> {
-    dt.set_port(&rt, port).await
 }
 #[tauri::command]
 #[specta::specta]
@@ -1066,12 +840,6 @@ pub(crate) fn revert_to(before: ProcessRouting, after: ProcessRouting) -> impl F
     }
 }
 
-/// Simple-mode ids of rules that enabling an AI app deleted.
-fn prune_simple_ids(prefs: &mut UiPreferences, deleted: &[ProcessRuleId]) {
-    prefs.managed_rules.retain(|id| !deleted.contains(id));
-    prefs.selected_apps.retain(|id| !deleted.contains(id));
-}
-
 /// At startup, an enabled app needs the core even without auto connect.
 pub(crate) fn apps_need_core(model: &Model) -> bool {
     model.process_routing.rules.iter().any(|r| r.app_id.is_some() && r.user_enabled)
@@ -1142,14 +910,7 @@ impl Desktop {
         if !node_ok() {
             return Err("节点已失效，请重新选择".into());
         }
-        let mut deleted = vec![];
-        apply_confirmed(rt, |pr| deleted = app_rules::enable(pr, app, node), "应用代理").await?;
-        if deleted.is_empty() {
-            return Ok(());
-        }
-        let mut p = self.prefs();
-        prune_simple_ids(&mut p, &deleted);
-        self.persist(p).map(|_| ())
+        apply_confirmed(rt, |pr| { app_rules::enable(pr, app, node); }, "应用代理").await
     }
 
     /// `rules::disable`, then waits for the service to confirm; on failure restores.
@@ -1247,13 +1008,6 @@ mod tests {
         assert_eq!(read_log_tail(&path, 65536).unwrap(), "");
         std::fs::write(&path, "启动成功\n").unwrap();
         assert_eq!(read_log_tail(&path, 65536).unwrap(), "启动成功\n");
-    }
-    #[test]
-    fn legacy_install_keeps_full_interface() {
-        let td = tempfile::tempdir().unwrap();
-        std::fs::write(td.path().join("state.json"), "{}").unwrap();
-        let dt = Desktop::open(td.path().into()).unwrap();
-        assert_eq!(dt.prefs().mode, Some(InterfaceMode::Full));
     }
     #[test]
     fn old_preferences_file_defaults_taskbar_status_to_on_and_rotate() {
@@ -1373,18 +1127,6 @@ mod tests {
         assert_eq!(dt.prepare_app(&rt, "chatgpt").await.unwrap_err(), "请先选择节点");
     }
     #[test]
-    fn prune_simple_ids_removes_deleted_rules() {
-        let (a, b) = (ProcessRuleId("a".into()), ProcessRuleId("b".into()));
-        let mut p = UiPreferences {
-            managed_rules: vec![a.clone(), b.clone()],
-            selected_apps: vec![a.clone(), b.clone()],
-            ..Default::default()
-        };
-        prune_simple_ids(&mut p, std::slice::from_ref(&a));
-        assert_eq!(p.managed_rules, vec![b.clone()]);
-        assert_eq!(p.selected_apps, vec![b]);
-    }
-    #[test]
     fn startup_core_needed_only_for_enabled_app_rules() {
         let rule = |managed: bool, enabled: bool| ProcessRule {
             app_id: managed.then(|| "chatgpt".to_string()),
@@ -1412,22 +1154,14 @@ mod tests {
         assert!(dt.prefs().skip_app_reset_prompt);
     }
     #[test]
-    fn normalizes_legacy_mode_and_apps_capture_mode() {
+    fn opens_legacy_capture_preferences() {
         let td = tempfile::tempdir().unwrap();
+        std::fs::write(td.path().join("ui-preferences.json"),
+            r#"{"mode":"Simple","capture_mode":"Apps","listener_id":"existing","close_to_tray":true}"#).unwrap();
         let dt = Desktop::open(td.path().into()).unwrap();
-        assert_eq!(dt.prefs().mode, Some(InterfaceMode::Full));
         assert_eq!(dt.prefs().capture_mode, CaptureMode::System);
-        let mut p = dt.prefs();
-        p.mode = Some(InterfaceMode::Simple);
-        p.capture_mode = CaptureMode::Apps;
-        p.managed_rules.push(ProcessRuleId("r1".into()));
-        p.selected_apps.push(ProcessRuleId("r1".into()));
-        dt.persist(p).unwrap();
-        let dt = Desktop::open(td.path().into()).unwrap();
-        assert_eq!(dt.prefs().mode, Some(InterfaceMode::Full));
-        assert_eq!(dt.prefs().capture_mode, CaptureMode::System);
-        assert!(dt.prefs().managed_rules.is_empty());
-        assert!(dt.prefs().selected_apps.is_empty());
+        assert_eq!(dt.prefs().listener_id, Some(ListenerId("existing".into())));
+        assert!(dt.prefs().close_to_tray);
     }
     #[tokio::test]
     async fn bind_keeps_system_listener_preference_in_sync_with_default_listener() {

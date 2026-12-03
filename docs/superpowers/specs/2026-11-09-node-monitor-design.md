@@ -26,7 +26,6 @@
 - 不做自动切换节点（故障转移已由 mihomo 的 Fallback / UrlTest 组负责）。
 - 不做邮件 / Webhook / 声音等其它通知渠道。
 - 不做每个节点单独的间隔或阈值，所有监测节点共用一套参数。
-- 简洁模式（Simple）下不显示监测设置和卡片菜单项（见 7.3）。
 
 **反目标（做到了也算失败）**
 - 刷屏：节点持续不可用时每个周期都弹通知；或本机断网时每个节点各弹一条。
@@ -184,7 +183,6 @@ Windows toast 需要能收到点击回调，所以不用 `tauri-plugin-notificat
 
 1. 探测不能持有 engine 锁等待网络（参照 `test_delays` 的做法：拿快照后释放）。
 2. 每轮最多探测的节点数不设上限，但用现有并发上限 `DEFAULT_CONCURRENCY`。
-3. 简洁模式：不显示监测设置和卡片菜单项，但已开启的监测照常运行、照常通知。
 4. 所有文案为中文；新增 UI 必须有 aria-label（与现有页面一致）。
 
 ## 8. 测试要点
@@ -203,7 +201,6 @@ Windows toast 需要能收到点击回调，所以不用 `tauri-plugin-notificat
 - 合并通知门槛：同一轮 ≥3 个。
 - 自动选择的组（UrlTest / Fallback / LoadBalance）监测组本身，不监测成员。
 - 「指定节点」不经过出口网卡；「正在使用」经过出口网卡。
-- 简洁模式不显示监测 UI。
 - 通知用 WinRT toast 而不是 `tauri-plugin-notification`，为了点击定位。
 - 「正在使用」按路径去重（同节点经不同网卡 = 多个 target），卡片标记取最差状态。
 - 出口未生效（`NotFound`）的 target 只显示「出口未生效」，不报警，不影响其它 target。

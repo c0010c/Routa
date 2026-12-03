@@ -5,7 +5,6 @@ import type { Model, RuntimeStatus, ProcRouteStatus } from "../src/bindings";
 import type { DesktopState } from "../src/api/desktop";
 
 const params = new URLSearchParams(location.search);
-const mode = params.get("mode");
 const empty = params.get("empty") === "1";
 const m: Model = {
   settings: {
@@ -93,15 +92,12 @@ const m: Model = {
 };
 const desktop: DesktopState = {
   preferences: {
-    mode: mode === "Welcome" ? null : mode === "Full" ? "Full" : "Simple",
     listener_id: "l1",
     exit_id: "e1",
     system_listener_id: null,
     capture_mode: "System",
     auto_connect: false,
     close_to_tray: true,
-    managed_rules: ["r1", "r2"],
-    selected_apps: ["r1"],
   },
   connection: null,
   requested: null,

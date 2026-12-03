@@ -371,7 +371,7 @@ export function CaptureModeSegment({
           isSwitchingHere ||
           (switchingMode == null &&
             (item.key === "Off"
-              ? connectionMode === null || connectionMode === "Apps"
+              ? connectionMode === null
               : connectionMode === item.key));
         const disabled =
           Boolean(switchingMode) || (item.key !== "Off" && !active && !!item.reason);

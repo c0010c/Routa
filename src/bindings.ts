@@ -443,14 +443,6 @@ async bindDefaultListener(id: ListenerId | null) : Promise<Result<UiPreferences,
     else return { status: "error", error: e  as any };
 }
 },
-async selectSimpleNode(node: NodeRef) : Promise<Result<null, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("select_simple_node", { node }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
 async setDesktopConnection(mode: CaptureMode | null) : Promise<Result<DesktopState, string>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("set_desktop_connection", { mode }) };
@@ -462,22 +454,6 @@ async setDesktopConnection(mode: CaptureMode | null) : Promise<Result<DesktopSta
 async setSystemProxyListener(id: ListenerId) : Promise<Result<DesktopState, string>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("set_system_proxy_listener", { id }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-async saveSimpleApp(path: string, selected: boolean) : Promise<Result<null, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("save_simple_app", { path, selected }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-async setSimplePort(port: number) : Promise<Result<null, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("set_simple_port", { port }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -715,7 +691,7 @@ uncut: number } } | { FailedCoreStopped: { error: string } } |
 { NotRunning: { error: string } }
 export type Auth = { username: string; password: string }
 export type Bytes = { up: number; down: number }
-export type CaptureMode = "System" | "Apps" | "Tun"
+export type CaptureMode = "System" | "Tun"
 export type ComponentState = "NotInstalled" | "Stopped" | "Running" | 
 /**
  * 服务的协议版本与本程序不一致，需要重新安装组件；此时不下发任何状态。
@@ -823,7 +799,6 @@ auto_exits: string[] }
  * Windows 网卡标识（GUID）。
  */
 export type InterfaceGuid = string
-export type InterfaceMode = "Simple" | "Full"
 export type InterruptionView = { at_unix: number; reason: string }
 export type JsonValue = null | boolean | number | string | JsonValue[] | Partial<{ [key in string]: JsonValue }>
 export type LaunchOutcome = "Launched" | "Focused"
@@ -975,7 +950,7 @@ node?: NodeRef | null;
  */
 interface?: InterfaceGuid | null; on_fault: FaultPolicy; reset_on_change: boolean; user_enabled: boolean; 
 /**
- * 由「应用」页管理的规则所属的应用 id；进程分流页与简洁版不显示、不可编辑。
+ * 由「应用」页管理的规则所属的应用 id；进程分流页不显示、不可编辑。
  */
 app_id?: string | null }
 export type ProcessRuleId = string
@@ -1108,7 +1083,7 @@ per_listener_rate: Partial<{ [key in ListenerId]: Rate }>;
  */
 tun_rate: Rate; totals: TrafficTotals }
 export type TrafficTotals = { total: Bytes; per_listener: Partial<{ [key in ListenerId]: Bytes }> }
-export type UiPreferences = { mode: InterfaceMode | null; listener_id: ListenerId | null; exit_id: ExitId | null; system_listener_id: ListenerId | null; capture_mode: CaptureMode; auto_connect: boolean; close_to_tray: boolean; managed_rules: ProcessRuleId[]; selected_apps: ProcessRuleId[]; taskbar_status: TaskbarStatusPrefs; 
+export type UiPreferences = { listener_id: ListenerId | null; exit_id: ExitId | null; system_listener_id: ListenerId | null; capture_mode: CaptureMode; auto_connect: boolean; close_to_tray: boolean; taskbar_status: TaskbarStatusPrefs;
 /**
  * The apps page no longer asks before resetting an app's connections.
  */

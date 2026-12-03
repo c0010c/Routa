@@ -434,7 +434,7 @@ pub struct ProcessRule {
     pub on_fault: FaultPolicy,
     pub reset_on_change: bool,
     pub user_enabled: bool,
-    /// 由「应用」页管理的规则所属的应用 id；进程分流页与简洁版不显示、不可编辑。
+    /// 由「应用」页管理的规则所属的应用 id；进程分流页不显示、不可编辑。
     #[serde(default, alias = "ai_app")]
     pub app_id: Option<String>,
 }

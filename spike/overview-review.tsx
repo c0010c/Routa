@@ -6,9 +6,8 @@ import type { ConnectionInfo, DesktopState } from "../src/bindings";
 const params = new URLSearchParams(location.search);
 const desktop: DesktopState = {
   preferences: {
-    mode: "Full", listener_id: null, exit_id: null, system_listener_id: null,
+    listener_id: null, exit_id: null, system_listener_id: null,
     capture_mode: "System", auto_connect: false, close_to_tray: true,
-    managed_rules: [], selected_apps: [],
   },
   connection: null, requested: null, error: null, is_admin: false, system_listener_id: null,
 };

@@ -10,7 +10,6 @@ import type {
 export type {
   DesktopState,
   UiPreferences,
-  InterfaceMode,
   CaptureMode,
 } from "../bindings";
 
@@ -20,14 +19,10 @@ export const desktopApi = {
     invoke<UiPreferences>("save_ui_preferences", { input }),
   bind: (id: string | null) =>
     invoke<UiPreferences>("bind_default_listener", { id }),
-  select: (node: NodeRef) => invoke<void>("select_simple_node", { node }),
   connect: (mode: CaptureMode | null) =>
     invoke<DesktopState>("set_desktop_connection", { mode }),
   systemListener: (id: string) =>
     invoke<DesktopState>("set_system_proxy_listener", { id }),
-  app: (path: string, selected: boolean) =>
-    invoke<void>("save_simple_app", { path, selected }),
-  port: (port: number) => invoke<void>("set_simple_port", { port }),
   changeNode: (id: string, node: NodeRef) =>
     invoke<void>("change_process_node", { id, node }),
   setRuleEnabled: (id: string, enabled: boolean) =>

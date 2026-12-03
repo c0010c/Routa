@@ -19,7 +19,6 @@ vi.mock("./bindings", () => ({
 
 const desktop: DesktopState = {
   preferences: {
-    mode: "Full",
     listener_id: null,
     exit_id: null,
     system_listener_id: null,
@@ -27,8 +26,6 @@ const desktop: DesktopState = {
     auto_connect: false,
     close_to_tray: true,
     taskbar_status: { enabled: true, mode: "Rotate", traffic: "Values" },
-    managed_rules: [],
-    selected_apps: [],
     skip_app_reset_prompt: false,
   },
   connection: null,
@@ -84,12 +81,4 @@ describe("App", () => {
     expect(selected).toEqual(["概览"]);
   });
 
-  it("ignores legacy mode=null and enters the unified workspace directly", async () => {
-    const legacy = structuredClone(desktop);
-    legacy.preferences.mode = null;
-    vi.mocked(invoke).mockResolvedValue(legacy);
-    render(<App />);
-    expect(await screen.findByRole("navigation", { name: "主导航" })).toBeInTheDocument();
-    expect(screen.queryByText("先选一种使用方式")).not.toBeInTheDocument();
-  });
 });
