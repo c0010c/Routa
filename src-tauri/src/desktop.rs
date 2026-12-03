@@ -3,7 +3,7 @@ use crate::{
     apps::{rules as app_rules, CatalogApp, ManagedApps},
     core::{apply::ApplyOutcome, process::CoreState},
     model::*,
-    procroute::{ComponentState, ProcRouteManager},
+    procroute::{ComponentState, ForwardMode, ProcRouteManager},
     runtime::Runtime,
     store::{read_json, write_json_atomic},
     system_proxy::SystemProxy,
@@ -405,10 +405,14 @@ impl Desktop {
         }
         Ok(())
     }
-    async fn disable_capture(&self, rt: &Runtime) -> Result<(), String> {
+    async fn disable_capture(&self, rt: &Runtime, pr: Option<&ProcRouteManager>) -> Result<(), String> {
         self.proxy.release()?;
         let active = *self.active.lock().unwrap();
         if active == Some(CaptureMode::Tun) {
+            // 关 TUN 双向零空窗：先切回右路并等待平台后端确认接管，再关闭 TUN。
+            if let Some(pr) = pr {
+                pr.switch_mode(rt, ForwardMode::Native).await?;
+            }
             rt.set_tun_exit(None).await?;
         }
         *self.active.lock().unwrap() = None;
@@ -418,6 +422,7 @@ impl Desktop {
     async fn enable_capture(
         &self,
         rt: &Runtime,
+        pr: &ProcRouteManager,
         mode: CaptureMode,
         listener_override: Option<&ListenerId>,
     ) -> Result<(), String> {
@@ -437,6 +442,9 @@ impl Desktop {
         if mode == CaptureMode::Tun && !is_admin() {
             return Err("TUN 需要管理员权限。请退出后以管理员身份运行 Routa，再开启 TUN。".into());
         }
+        if mode == CaptureMode::Tun && pr.capabilities().requires_helper_for_tun && !pr.is_running() {
+            return Err("开启 TUN 需要进程分流组件处于运行状态，请先安装或启动组件".into());
+        }
         if !matches!(rt.status().core, crate::core::process::CoreState::Running) {
             rt.start().await.map_err(|e| e.to_string())?;
         }
@@ -454,6 +462,7 @@ impl Desktop {
                 self.proxy.enable(l.port)?;
             }
             CaptureMode::Tun => {
+                // 开 TUN 双向零空窗：先开 TUN 等网卡就绪，再通知平台后端切左路（Action::Tun）。
                 rt.set_tun_exit(l.exit.clone()).await?;
                 for _ in 0..20 {
                     if rt.tun_adapter_ready() {
@@ -465,22 +474,47 @@ impl Desktop {
                     let _ = rt.set_tun_exit(None).await;
                     return Err("TUN 网卡未就绪，请检查管理员权限和内核日志".into());
                 }
+                if let Err(e) = pr.switch_mode(rt, ForwardMode::Tun).await {
+                    pr.set_forward_mode(ForwardMode::Native);
+                    let _ = rt.set_tun_exit(None).await;
+                    return Err(e);
+                }
             }
         }
         Ok(())
     }
-    pub async fn connect(&self, rt: &Runtime, mode: Option<CaptureMode>) -> Result<DesktopState, String> {
-        self.connect_for(rt, mode, None).await
+    pub async fn connect(
+        &self,
+        rt: &Runtime,
+        pr: &Arc<ProcRouteManager>,
+        mode: Option<CaptureMode>,
+    ) -> Result<DesktopState, String> {
+        self.connect_for(rt, pr, mode, None).await
     }
-    pub async fn system_for_listener(&self, rt: &Runtime, id: ListenerId) -> Result<DesktopState, String> {
-        self.connect_for(rt, Some(CaptureMode::System), Some(id)).await
+    pub async fn system_for_listener(
+        &self,
+        rt: &Runtime,
+        pr: &Arc<ProcRouteManager>,
+        id: ListenerId,
+    ) -> Result<DesktopState, String> {
+        self.connect_for(rt, pr, Some(CaptureMode::System), Some(id)).await
     }
     async fn connect_for(
         &self,
         rt: &Runtime,
+        pr: &Arc<ProcRouteManager>,
         mode: Option<CaptureMode>,
         listener_override: Option<ListenerId>,
     ) -> Result<DesktopState, String> {
+        // 在拿 operation 锁前做 TUN 准入检查：UAC 安装/等待不阻塞监控或退出。
+        if mode == Some(CaptureMode::Tun) {
+            if !is_admin() {
+                return Err("TUN 需要管理员权限。请退出后以管理员身份运行 Routa，再开启 TUN。".into());
+            }
+            if pr.capabilities().requires_helper_for_tun {
+                ensure_component(pr).await?;
+            }
+        }
         let _guard = self.operation.lock().await;
         let previous = *self.active.lock().unwrap();
         let previous_listener = self.active_system_listener.lock().unwrap().clone();
@@ -491,12 +525,12 @@ impl Desktop {
         {
             return Ok(self.state(rt));
         }
-        self.disable_capture(rt).await?;
+        self.disable_capture(rt, Some(pr)).await?;
         if let Some(mode) = mode {
-            if let Err(error) = self.enable_capture(rt, mode, listener_override.as_ref()).await {
+            if let Err(error) = self.enable_capture(rt, pr, mode, listener_override.as_ref()).await {
                 *self.error.lock().unwrap() = Some(error.clone());
                 if let Some(old) = previous {
-                    if self.enable_capture(rt, old, previous_listener.as_ref()).await.is_ok() {
+                    if self.enable_capture(rt, pr, old, previous_listener.as_ref()).await.is_ok() {
                         *self.active.lock().unwrap() = Some(old);
                         *self.active_system_listener.lock().unwrap() = previous_listener;
                     }
@@ -512,7 +546,7 @@ impl Desktop {
                 p.listener_id = Some(id);
             }
             if let Err(e) = self.persist(p) {
-                let _ = self.disable_capture(rt).await;
+                let _ = self.disable_capture(rt, Some(pr)).await;
                 return Err(e);
             }
         }
@@ -521,7 +555,7 @@ impl Desktop {
     }
     pub async fn shutdown(&self, rt: &Runtime) {
         let _guard = self.operation.lock().await;
-        if let Err(e) = self.disable_capture(rt).await {
+        if let Err(e) = self.disable_capture(rt, None).await {
             eprintln!("restore capture on exit: {e}");
         }
     }
@@ -595,13 +629,23 @@ pub async fn bind_default_listener(dt: Dt<'_>, rt: Rt<'_>, id: Option<ListenerId
 }
 #[tauri::command]
 #[specta::specta]
-pub async fn set_desktop_connection(dt: Dt<'_>, rt: Rt<'_>, mode: Option<CaptureMode>) -> Result<DesktopState, String> {
-    dt.connect(&rt, mode).await
+pub async fn set_desktop_connection(
+    dt: Dt<'_>,
+    rt: Rt<'_>,
+    pr: Pr<'_>,
+    mode: Option<CaptureMode>,
+) -> Result<DesktopState, String> {
+    dt.connect(&rt, &pr, mode).await
 }
 #[tauri::command]
 #[specta::specta]
-pub async fn set_system_proxy_listener(dt: Dt<'_>, rt: Rt<'_>, id: ListenerId) -> Result<DesktopState, String> {
-    dt.system_for_listener(&rt, id).await
+pub async fn set_system_proxy_listener(
+    dt: Dt<'_>,
+    rt: Rt<'_>,
+    pr: Pr<'_>,
+    id: ListenerId,
+) -> Result<DesktopState, String> {
+    dt.system_for_listener(&rt, &pr, id).await
 }
 #[tauri::command]
 #[specta::specta]

@@ -1383,7 +1383,10 @@ impl Runtime {
         if !errors.is_empty() {
             return Err(errors);
         }
-        let outcome = if m.listeners != eng.model.listeners || m.exits != eng.model.exits {
+        let tun_rules_changed = eng.tun_exit.is_some()
+            && crate::procroute::tun::rules_signature(&eng.model)
+                != crate::procroute::tun::rules_signature(&m);
+        let outcome = if m.listeners != eng.model.listeners || m.exits != eng.model.exits || tun_rules_changed {
             Some(self.inner.check_commit_apply(&mut eng, m).await?)
         } else {
             self.inner.commit_model(&mut eng, m);
@@ -1492,6 +1495,11 @@ impl Runtime {
             .into_iter()
             .map(|c| connection_info(c, &names))
             .collect())
+    }
+
+    pub async fn connections_snapshot(&self) -> Option<crate::core::api::ConnectionsSnapshot> {
+        let api = self.inner.live.lock().unwrap().api.clone()?;
+        api.connections().await.ok()
     }
 
     pub async fn close_connection(&self, id: &str) -> Result<(), String> {

@@ -1,7 +1,7 @@
 //! Fail-closed apply pipeline: write config, hot-reload, verify listeners,
 //! cut stale connections. Safety rule: better disconnected than leaking.
 
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -11,7 +11,8 @@ use serde::{Deserialize, Serialize};
 use super::api::{ApiError, MihomoApi};
 use super::ports::PortOwners;
 use crate::config_gen::{empty_config, EffectivePlan, Generated};
-use crate::model::ListenerId;
+use crate::model::{ListenerId, ProcessEntry};
+use crate::procroute::tun::{affected_tun_processes, conn_matches_entry};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, specta::Type)]
 pub struct FailedListener {
@@ -122,7 +123,7 @@ impl Applier {
 
     /// One list-and-close pass: `Ok((closed, failed))`, `Err` if the list failed.
     /// A 404 on close means the connection is already gone: counts as closed.
-    async fn cut_once(&self, wanted: &HashSet<&str>) -> Result<(usize, usize), ()> {
+    async fn cut_once(&self, wanted: &HashSet<&str>, tun_entries: &[ProcessEntry]) -> Result<(usize, usize), ()> {
         let snapshot = match self.api.connections().await {
             Ok(s) => s,
             Err(e) => {
@@ -131,11 +132,10 @@ impl Applier {
             }
         };
         let (mut closed, mut failed) = (0, 0);
-        for c in snapshot
-            .connections
-            .iter()
-            .filter(|c| wanted.contains(c.metadata.inbound_name.as_str()))
-        {
+        for c in snapshot.connections.iter().filter(|c| {
+            wanted.contains(c.metadata.inbound_name.as_str())
+                || tun_entries.iter().any(|e| conn_matches_entry(c, e))
+        }) {
             match self.api.close_connection(&c.id).await {
                 Ok(()) | Err(ApiError::Rejected { status: 404, .. }) => closed += 1,
                 Err(e) => {
@@ -147,24 +147,23 @@ impl Applier {
         Ok((closed, failed))
     }
 
-    /// Closes every connection coming in through one of `names`; returns
-    /// `(cut, uncut)`. Any failure retries the whole pass once after 200 ms.
-    /// If the list is unavailable on the retry too, `uncut` is `names.len()`
-    /// (a lower bound, at least 1).
-    async fn cut(&self, names: &[String]) -> (usize, usize) {
-        if names.is_empty() {
+    /// Closes every connection coming in through one of `names` or matching `tun_entries`;
+    /// returns `(cut, uncut)`. Any failure retries the whole pass once after 200 ms.
+    /// If the list is unavailable on the retry too, `uncut` is `(names.len() + tun_entries.len()).max(1)`.
+    async fn cut(&self, names: &[String], tun_entries: &[ProcessEntry]) -> (usize, usize) {
+        if names.is_empty() && tun_entries.is_empty() {
             return (0, 0);
         }
         let wanted: HashSet<&str> = names.iter().map(String::as_str).collect();
-        let first = self.cut_once(&wanted).await;
+        let first = self.cut_once(&wanted, tun_entries).await;
         if let Ok((closed, 0)) = first {
             return (closed, 0);
         }
         let first_closed = first.map(|(c, _)| c).unwrap_or(0);
         tokio::time::sleep(PORT_POLL_INTERVAL).await;
-        match self.cut_once(&wanted).await {
+        match self.cut_once(&wanted, tun_entries).await {
             Ok((closed, failed)) => (first_closed + closed, failed),
-            Err(()) => (first_closed, names.len().max(1)),
+            Err(()) => (first_closed, (names.len() + tun_entries.len()).max(1)),
         }
     }
 
@@ -235,9 +234,7 @@ impl Applier {
         match self.write_and_reload(&empty).await {
             Ok(()) => {
                 self.last_yaml = Some(empty);
-                self.last_plan = Some(EffectivePlan {
-                    listeners: BTreeMap::new(),
-                });
+                self.last_plan = Some(EffectivePlan::default());
                 let names: Vec<String> = old
                     .listeners
                     .keys()
@@ -246,7 +243,13 @@ impl Applier {
                     .collect::<BTreeSet<_>>()
                     .into_iter()
                     .collect();
-                let (_, uncut) = self.cut(&names).await;
+                let tun_entries: Vec<ProcessEntry> = old
+                    .tun_rules
+                    .values()
+                    .chain(new.tun_rules.values())
+                    .flat_map(|r| r.processes.iter().cloned())
+                    .collect();
+                let (_, uncut) = self.cut(&names, &tun_entries).await;
                 ApplyOutcome::FailedClosed { error, uncut }
             }
             Err((_, e2)) => {
@@ -266,10 +269,9 @@ impl Applier {
         core_pid: u32,
         stop_core: impl AsyncFnOnce(),
     ) -> ApplyOutcome {
-        let old_plan = self.last_plan.clone().unwrap_or(EffectivePlan {
-            listeners: BTreeMap::new(),
-        });
+        let old_plan = self.last_plan.clone().unwrap_or_default();
         let affected = affected_listeners(&old_plan, &generated.plan);
+        let affected_tun = affected_tun_processes(&old_plan.tun_rules, &generated.plan.tun_rules);
 
         match self.write_and_reload(&generated.yaml).await {
             Ok(()) => {
@@ -305,7 +307,7 @@ impl Applier {
                         .await;
                 }
                 let first_cut_at = tokio::time::Instant::now();
-                let (mut cut, mut uncut) = self.cut(&affected).await;
+                let (mut cut, mut uncut) = self.cut(&affected, &affected_tun).await;
                 let failed_listeners = self.failed_listeners(&generated.plan, core_pid).await;
                 // Affected listeners whose port mihomo keeps (changed in place,
                 // or the port now belongs to another listener) cannot be
@@ -317,7 +319,7 @@ impl Applier {
                     .collect();
                 if !same_port.is_empty() {
                     tokio::time::sleep_until(first_cut_at + PORT_POLL_INTERVAL).await;
-                    let (c2, u2) = self.cut(&same_port).await;
+                    let (c2, u2) = self.cut(&same_port, &[]).await;
                     cut += c2;
                     uncut += u2;
                 }
@@ -377,6 +379,7 @@ mod tests {
     fn plan(items: Vec<(String, PlannedListener)>) -> EffectivePlan {
         EffectivePlan {
             listeners: items.into_iter().collect(),
+            ..Default::default()
         }
     }
 

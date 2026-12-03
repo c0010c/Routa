@@ -42,10 +42,12 @@ pub struct PlannedListener {
     pub port: u16,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct EffectivePlan {
     /// Keyed by listener name; user listeners only, never `__fetch__`.
     pub listeners: BTreeMap<String, PlannedListener>,
+    /// Active process rules applied under TUN mode, for reload diff connection cutting.
+    pub tun_rules: BTreeMap<ProcessRuleId, crate::procroute::tun::PlannedTunRule>,
 }
 
 pub fn node_proxy_name(sub: &Subscription, node: &Node) -> String {
@@ -375,6 +377,10 @@ pub fn nodes_check_config(controller_port: u16, secret: &str, sub: &Subscription
 }
 
 pub fn generate(input: &GenInput) -> Generated {
+    generate_inner(input).0
+}
+
+fn generate_inner(input: &GenInput) -> (Generated, BTreeMap<ExitId, u64>) {
     let model = input.model;
 
     // Every subscription node, for the node page's delay tests.
@@ -395,7 +401,7 @@ pub fn generate(input: &GenInput) -> Generated {
 
     let mut groups = Vec::new();
     let mut selects = Vec::new();
-    let mut fingerprints: BTreeMap<&ExitId, u64> = BTreeMap::new();
+    let mut fingerprints: BTreeMap<ExitId, u64> = BTreeMap::new();
 
     for exit in &model.exits {
         let Some(h) = input.health.exits.get(&exit.id) else {
@@ -407,7 +413,7 @@ pub fn generate(input: &GenInput) -> Generated {
         let Some(parts) = exit_parts(model, exit, h, input.nics) else {
             continue;
         };
-        fingerprints.insert(&exit.id, fingerprint(&parts));
+        fingerprints.insert(exit.id.clone(), fingerprint(&parts));
         proxies.extend(parts.proxies);
         groups.extend(parts.group);
 
@@ -517,17 +523,21 @@ pub fn generate(input: &GenInput) -> Generated {
 
     let mut root: Value = serde_yaml_ng::from_str(&base_config(model.settings.controller_port, input.secret, proxies, groups, listeners)).expect("generated config");
     if !sub_rules.is_empty() { root["sub-rules"] = Value::Mapping(sub_rules); }
-    Generated {
-        yaml: serde_yaml_ng::to_string(&root).expect("routing config"),
-        plan: EffectivePlan { listeners: plan },
-        selects,
-    }
+    (
+        Generated {
+            yaml: serde_yaml_ng::to_string(&root).expect("routing config"),
+            plan: EffectivePlan { listeners: plan, tun_rules: BTreeMap::new() },
+            selects,
+        },
+        fingerprints,
+    )
 }
 
 /// TUN has its own explicit exit. User listeners keep their per-listener proxy.
 /// An invalid exit is rejected rather than falling back to DIRECT.
+/// Enabled process rules are prepended ahead of the default TUN rules (`PROCESS-PATH` before `PROCESS-NAME`).
 pub fn generate_for_capture(input: &GenInput, tun_exit: Option<&ExitId>) -> Generated {
-    let mut generated = generate(input);
+    let (mut generated, fingerprints) = generate_inner(input);
     let Some(id) = tun_exit else { return generated };
     let mut root: Value = serde_yaml_ng::from_str(&generated.yaml).expect("generated yaml");
     let target = input
@@ -544,19 +554,33 @@ pub fn generate_for_capture(input: &GenInput, tun_exit: Option<&ExitId>) -> Gene
         })
         .map(|e| e.name.as_str())
         .unwrap_or("REJECT");
+    let tun_plan = crate::procroute::tun::tun_rules(input.model, input.health, &fingerprints);
     // A reserved alias keeps user names (including commas) out of the rule grammar.
-    root["proxy-groups"]
-        .as_sequence_mut()
-        .expect("proxy groups")
-        .push(map(vec![
-            ("name", s("__routa_tun__")),
+    let pg = root["proxy-groups"].as_sequence_mut().expect("proxy groups");
+    for g in &tun_plan.alias_groups {
+        pg.push(map(vec![
+            ("name", s(&g.alias)),
             ("type", s("select")),
-            ("proxies", Value::Sequence(vec![s(target)])),
+            ("proxies", Value::Sequence(vec![s(&g.exit_name)])),
         ]));
-    root["rules"] = Value::Sequence(vec![s("MATCH,__routa_tun__")]);
-    if let Some(l) = input.model.listeners.iter().find(|l| l.exit.as_ref() == Some(id) && l.routing.is_some()) {
-        if let Some(rules) = root.get("sub-rules").and_then(|v| v.get(format!("__port_{}", l.id.0))).cloned() { root["rules"] = rules; }
     }
+    pg.push(map(vec![
+        ("name", s("__routa_tun__")),
+        ("type", s("select")),
+        ("proxies", Value::Sequence(vec![s(target)])),
+    ]));
+    let mut rules: Vec<Value> = tun_plan.rules.iter().map(|r| s(r)).collect();
+    if let Some(l) = input.model.listeners.iter().find(|l| l.exit.as_ref() == Some(id) && l.routing.is_some()) {
+        if let Some(sub) = root.get("sub-rules").and_then(|v| v.get(format!("__port_{}", l.id.0))).and_then(Value::as_sequence) {
+            rules.extend(sub.iter().cloned());
+        } else {
+            rules.push(s("MATCH,__routa_tun__"));
+        }
+    } else {
+        rules.push(s("MATCH,__routa_tun__"));
+    }
+    root["rules"] = Value::Sequence(rules);
+    generated.plan.tun_rules = tun_plan.planned;
     root["auto-detect-interface"] = Value::Bool(true);
     root["tun"] = map(vec![
         ("enable", Value::Bool(true)),

@@ -595,9 +595,10 @@ fn refresh_menu(app: &AppHandle) {
 fn switch_capture(app: &AppHandle, mode: Option<CaptureMode>) {
     let Some(rt) = app.try_state::<Arc<Runtime>>().map(|s| Arc::clone(&*s)) else { return };
     let Some(dt) = app.try_state::<Arc<Desktop>>().map(|s| Arc::clone(&*s)) else { return };
+    let Some(pr) = app.try_state::<Arc<ProcRouteManager>>().map(|s| Arc::clone(&*s)) else { return };
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
-        if let Err(e) = dt.connect(&rt, mode).await {
+        if let Err(e) = dt.connect(&rt, &pr, mode).await {
             report_error(&app, e);
         }
         refresh(&app);
@@ -779,6 +780,9 @@ mod tests {
     fn pr() -> ProcRouteStatus {
         ProcRouteStatus {
             component: ComponentState::NotInstalled,
+            forward_mode: crate::procroute::ForwardMode::Native,
+            forwarding_ready: false,
+            guard_state: crate::procroute::GuardState::Inactive,
             actions: HashMap::new(),
             last_interruption: None,
             conflicts: vec![],

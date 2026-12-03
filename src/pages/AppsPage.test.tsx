@@ -140,6 +140,9 @@ function makeStatus(core: RuntimeStatus["core"] = "Running"): RuntimeStatus {
 function makeProcRoute(component: ProcRouteStatus["component"] = "Running"): ProcRouteStatus {
   return {
     component,
+    forward_mode: "Native",
+    forwarding_ready: component === "Running",
+    guard_state: component === "Running" ? "Active" : "Inactive",
     actions: {},
     last_interruption: null,
     conflicts: [],

@@ -2,7 +2,7 @@
 
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 
-pub const PROTO_VERSION: u32 = 6;
+pub const PROTO_VERSION: u32 = 7;
 pub const PIPE_NAME: &str = r"\\.\pipe\RoutaProcSvc";
 pub const SERVICE_NAME: &str = "RoutaProcSvc";
 /// 单帧 JSON 正文的最大字节数。
@@ -35,6 +35,9 @@ pub enum Action {
     Proxy(ProxyTarget),
     Direct,
     Block,
+    /// 由上层 TUN 接管转发：ProxyBridge 不下发拦截规则（全部为 Tun 时停止 WinDivert），
+    /// WFP 按 `on_fault=Block` 照常守护并在异常退出时回落。
+    Tun,
 }
 
 /// 规则里 `exe_path` 的含义。
@@ -302,7 +305,9 @@ mod tests {
 
         let ds = serde_json::to_string(&DesiredState { rules: vec![], routa_pid: 1 }).unwrap();
         assert!(!ds.contains("on_routa_exit"));
-        assert_eq!(PROTO_VERSION, 6);
+        assert_eq!(PROTO_VERSION, 7);
+        let tun_json = serde_json::to_string(&Action::Tun).unwrap();
+        assert_eq!(serde_json::from_str::<Action>(&tun_json).unwrap(), Action::Tun);
         let lp = LearnedPath { rule_id: "r1".into(), path: r"C:\a\x.exe".into() };
         let buf = encode(&lp).unwrap();
         assert_eq!(decode::<LearnedPath>(&buf[4..]).unwrap(), lp);

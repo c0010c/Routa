@@ -327,18 +327,18 @@ pub fn run() {
                 desktop.clone().spawn_monitor(rt.clone());
                 let preferences = desktop.state(&rt).preferences;
                 if relaunch::connect_tun_requested() && desktop::is_admin() {
-                    if let Err(e) = desktop.connect(&rt, Some(desktop::CaptureMode::Tun)).await {
+                    if let Err(e) = desktop.connect(&rt, &procroute, Some(desktop::CaptureMode::Tun)).await {
                         eprintln!("connect TUN after relaunch: {e}");
                     }
                 } else if preferences.auto_connect {
                     let result = if preferences.capture_mode == desktop::CaptureMode::System {
                         if let Some(id) = preferences.system_listener_id {
-                            desktop.system_for_listener(&rt, id).await
+                            desktop.system_for_listener(&rt, &procroute, id).await
                         } else {
-                            desktop.connect(&rt, Some(preferences.capture_mode)).await
+                            desktop.connect(&rt, &procroute, Some(preferences.capture_mode)).await
                         }
                     } else {
-                        desktop.connect(&rt, Some(preferences.capture_mode)).await
+                        desktop.connect(&rt, &procroute, Some(preferences.capture_mode)).await
                     };
                     if let Err(e) = result {
                         eprintln!("auto connect: {e}");

@@ -4,6 +4,7 @@ use std::collections::HashMap;
 
 use routa_procsvc_proto::{Action, DesiredState, FaultPolicy, ProcessKind, ProxyKind, ProxyTarget, RuleSpec};
 
+use super::backend::ForwardMode;
 use super::learn;
 
 use crate::core::process::CoreState;
@@ -13,27 +14,53 @@ use crate::model::validate::process_proxy_host;
 use crate::model::{Listener, Model, ProcessRule, ProcessRuleId};
 use crate::runtime::{CoreStopReason, RuntimeStatus};
 
-/// 根据模型和运行状态算出下发给助手的期望状态。规则被禁用时，
-/// 规则不出现在结果里（助手不再管理该进程）；其余规则保持原顺序。
-///
-/// 服务端一条规则对应一个程序：每条规则按进程展开，id 为 [`spec_id`]，用 [`rule_of_spec`] 还原。
+/// 根据模型和运行状态算出下发给助手的期望状态（默认右路 `ForwardMode::Native`）。
 pub fn decide(model: &Model, status: &RuntimeStatus, routa_pid: u32) -> DesiredState {
+    decide_with_mode(model, status, routa_pid, ForwardMode::Native)
+}
+
+/// 根据模型、运行状态与当前转发模式算出下发给平台后端的期望状态。
+///
+/// - `ForwardMode::Native`：所有启用规则下发 `Proxy` / `Direct` / `Block`。
+/// - `ForwardMode::Tun`：转发由 Mihomo TUN 接管；`on_fault=Block` 且正常代理时下发 `Action::Tun`
+///   （停 ProxyBridge、保 WFP 守护），`on_fault=Direct` 正常代理或直连时不下发给后端（仅由 TUN 生效）；
+///   需要阻断的场景仍下发 `Action::Block` 由 WFP 兜底。
+pub fn decide_with_mode(
+    model: &Model,
+    status: &RuntimeStatus,
+    routa_pid: u32,
+    mode: ForwardMode,
+) -> DesiredState {
     let rules = active_rules(model)
         .flat_map(|r| {
-            let action = rule_action(model, status, r).0;
-            r.processes.iter().map(move |p| RuleSpec {
-                id: spec_id(&r.id, &p.value),
-                exe_path: p.value.clone(),
-                kind: p.kind,
-                // 只有按进程名阻断的条目需要守护已知位置。
-                guard_paths: if p.kind == ProcessKind::Name && r.on_fault == FaultPolicy::Block {
-                    learn::guard_paths(model, r, &p.value)
-                } else {
-                    vec![]
+            let base = rule_action(model, status, r).0;
+            let action = match mode {
+                ForwardMode::Native => Some(base),
+                ForwardMode::Tun => match base {
+                    Action::Proxy(_) => match r.on_fault {
+                        FaultPolicy::Block => Some(Action::Tun),
+                        FaultPolicy::Direct => None,
+                    },
+                    Action::Direct => None,
+                    Action::Block => Some(Action::Block),
+                    Action::Tun => Some(Action::Tun),
                 },
-                action: action.clone(),
-                on_fault: r.on_fault.clone(),
-                reset_on_change: r.reset_on_change,
+            };
+            action.into_iter().flat_map(move |act| {
+                r.processes.iter().map(move |p| RuleSpec {
+                    id: spec_id(&r.id, &p.value),
+                    exe_path: p.value.clone(),
+                    kind: p.kind,
+                    // 只有按进程名阻断的条目需要守护已知位置。
+                    guard_paths: if p.kind == ProcessKind::Name && r.on_fault == FaultPolicy::Block {
+                        learn::guard_paths(model, r, &p.value)
+                    } else {
+                        vec![]
+                    },
+                    action: act.clone(),
+                    on_fault: r.on_fault.clone(),
+                    reset_on_change: r.reset_on_change,
+                })
             })
         })
         .collect();
@@ -434,5 +461,27 @@ mod tests {
         let d = decide(&m, &running(), PID);
         assert_eq!(d.rules[0].kind, ProcessKind::Path);
         assert!(d.rules[0].guard_paths.is_empty());
+    }
+
+    #[test]
+    fn tun_mode_sends_tun_for_block_omits_direct_and_blocks_on_crash() {
+        let d_block = decide_with_mode(&model(FaultPolicy::Block), &running(), PID, ForwardMode::Tun);
+        assert_eq!(only_action(&d_block), Action::Tun);
+
+        let d_direct = decide_with_mode(&model(FaultPolicy::Direct), &running(), PID, ForwardMode::Tun);
+        assert!(d_direct.rules.is_empty());
+
+        let d_crash = decide_with_mode(
+            &model(FaultPolicy::Block),
+            &status(crashed(), None, true),
+            PID,
+            ForwardMode::Tun,
+        );
+        assert_eq!(only_action(&d_crash), Action::Block);
+
+        let mut no_node = model(FaultPolicy::Direct);
+        no_node.process_routing.rules[0].node = None;
+        let d_no_node = decide_with_mode(&no_node, &running(), PID, ForwardMode::Tun);
+        assert_eq!(only_action(&d_no_node), Action::Block);
     }
 }

@@ -777,11 +777,37 @@ export type FetchResult = { Ok: { node_count: number;
  */
 skipped_tailscale?: number } } | { Failed: { reason: string } }
 export type Flow = { pid: number; rule_id: string | null; exe_path: string | null; host: string; port: number; udp: boolean; age_ms: number | null; sent: number; received: number }
+export type ForwardMode = 
+/**
+ * 右路：平台内核转发（Windows = WinDivert / ProxyBridge）。
+ */
+"Native" | 
+/**
+ * 左路：Mihomo TUN 转发（三端通用）。
+ */
+"Tun"
 /**
  * 指向一组节点：一个订阅的全部节点，或一个自定义节点组。
  */
 export type GroupRef = { Subscription: SubscriptionId } | { Custom: NodeGroupId }
 export type GroupStrategy = "UrlTest" | "Fallback" | "LoadBalance" | "Select"
+export type GuardState = 
+/**
+ * 存在需要守护的规则且平台门卫已确认生效。
+ */
+"Active" | 
+/**
+ * 存在需要守护的规则但平台门卫未就绪或出错。
+ */
+{ Degraded: { reason: string } } | 
+/**
+ * 当前无需要守护的规则（无需门卫介入）。
+ */
+"Inactive" | 
+/**
+ * 当前平台不支持原生防火墙门卫。
+ */
+"Unsupported"
 export type Health = { exits: Partial<{ [key in ExitId]: ExitHealth }>; listeners: Partial<{ [key in ListenerId]: ListenerStatus }> }
 /**
  * What proxies and process routing use right now: the default monitor members.
@@ -899,7 +925,7 @@ export type ParsedProxy = { raw: JsonValue;
 stripped: string[] }
 export type PickedExe = { path: string; name: string; icon: string | null }
 export type PortRule = { matcher: RuleMatch; value: string; action: RuleAction }
-export type ProcRouteStatus = { component: ComponentState; 
+export type ProcRouteStatus = { component: ComponentState; forward_mode: ForwardMode; forwarding_ready: boolean; guard_state: GuardState; 
 /**
  * 当前启用规则的服务确认结果；未确认时为 Pending / Failed / Unknown。
  */
@@ -1083,7 +1109,7 @@ per_listener_rate: Partial<{ [key in ListenerId]: Rate }>;
  */
 tun_rate: Rate; totals: TrafficTotals }
 export type TrafficTotals = { total: Bytes; per_listener: Partial<{ [key in ListenerId]: Bytes }> }
-export type UiPreferences = { listener_id: ListenerId | null; exit_id: ExitId | null; system_listener_id: ListenerId | null; capture_mode: CaptureMode; auto_connect: boolean; close_to_tray: boolean; taskbar_status: TaskbarStatusPrefs;
+export type UiPreferences = { listener_id: ListenerId | null; exit_id: ExitId | null; system_listener_id: ListenerId | null; capture_mode: CaptureMode; auto_connect: boolean; close_to_tray: boolean; taskbar_status: TaskbarStatusPrefs; 
 /**
  * The apps page no longer asks before resetting an app's connections.
  */

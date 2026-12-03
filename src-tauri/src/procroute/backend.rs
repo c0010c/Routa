@@ -25,9 +25,33 @@ pub enum ComponentState {
     Error { message: String },
 }
 
+#[derive(Serialize, Clone, Copy, Debug, Default, PartialEq, Eq, specta::Type)]
+pub enum ForwardMode {
+    /// 右路：平台内核转发（Windows = WinDivert / ProxyBridge）。
+    #[default]
+    Native,
+    /// 左路：Mihomo TUN 转发（三端通用）。
+    Tun,
+}
+
+#[derive(Serialize, Clone, Debug, PartialEq, Eq, specta::Type)]
+pub enum GuardState {
+    /// 存在需要守护的规则且平台门卫已确认生效。
+    Active,
+    /// 存在需要守护的规则但平台门卫未就绪或出错。
+    Degraded { reason: String },
+    /// 当前无需要守护的规则（无需门卫介入）。
+    Inactive,
+    /// 当前平台不支持原生防火墙门卫。
+    Unsupported,
+}
+
 #[derive(Serialize, Clone, Debug, PartialEq, specta::Type)]
 pub struct ProcRouteStatus {
     pub component: ComponentState,
+    pub forward_mode: ForwardMode,
+    pub forwarding_ready: bool,
+    pub guard_state: GuardState,
     /// 当前启用规则的服务确认结果；未确认时为 Pending / Failed / Unknown。
     pub actions: HashMap<ProcessRuleId, RuleView>,
     pub last_interruption: Option<InterruptionView>,
@@ -58,6 +82,9 @@ impl ProcRouteStatus {
     pub fn initial() -> Self {
         Self {
             component: ComponentState::Stopped,
+            forward_mode: ForwardMode::Native,
+            forwarding_ready: false,
+            guard_state: GuardState::Inactive,
             actions: HashMap::new(),
             last_interruption: None,
             conflicts: Vec::new(),

@@ -73,10 +73,11 @@ pub fn plan(old: &[RuleSpec], new: &[RuleSpec]) -> Vec<Op> {
     let moved =
         |id: &str| matches!((old_of(id), new_of(id)), (Some(o), Some(n)) if key(o) != key(n));
 
-    // 需要（重新）下发 ProxyBridge 规则：新增、动作种类变化或 exe 字符串变化。
-    let needs_set = |n: &RuleSpec| match prev(n) {
-        None => true,
-        Some(o) => kind(&o.action) != kind(&n.action) || o.exe_path != n.exe_path,
+    // 需要（重新）下发 ProxyBridge 规则：新规则有 ProxyBridge 动作，且新增、动作种类变化或 exe 字符串变化。
+    let needs_set = |n: &RuleSpec| match (pb_action(&n.action), prev(n)) {
+        (None, _) => false,
+        (Some(_), None) => true,
+        (Some(nk), Some(o)) => pb_action(&o.action) != Some(nk) || o.exe_path != n.exe_path,
     };
 
     // 涉及到的 exe（规则本身与守护路径），按首次出现的顺序；WFP 操作使用新规则里的写法。
@@ -92,8 +93,8 @@ pub fn plan(old: &[RuleSpec], new: &[RuleSpec]) -> Vec<Op> {
     let any = |rules: &[RuleSpec], k: &str, f: fn(&RuleSpec, &str) -> bool| {
         rules.iter().any(|r| f(r, k))
     };
-    // 规则 r 的 ProxyBridge 规则管着 exe 键 k：k 就是它的 exe，或是它守护的路径。
-    let covers = |r: &RuleSpec, k: &str| key(r) == k || guarded(r, k);
+    // 规则 r 的 ProxyBridge 规则管着 exe 键 k：有 ProxyBridge 规则，且 k 是它的 exe 或守护路径。
+    let covers = |r: &RuleSpec, k: &str| pb_action(&r.action).is_some() && (key(r) == k || guarded(r, k));
     // 第 5 步会删掉管着该 exe 的某条旧规则，而第 5 步之前没有别的规则管着它：
     // 这段时间要靠 WFP 阻断兜底，所以先撤放行、最后再放行。
     let disturbed = |k: &str| {
@@ -128,7 +129,7 @@ pub fn plan(old: &[RuleSpec], new: &[RuleSpec]) -> Vec<Op> {
     }
     // 2
     for n in new {
-        if !moved(&n.id) && kind(&n.action) == PbAction::Block && needs_set(n) {
+        if !moved(&n.id) && pb_action(&n.action) == Some(PbAction::Block) && needs_set(n) {
             ops.push(set_rule(n, PbAction::Block));
         }
     }
@@ -142,29 +143,41 @@ pub fn plan(old: &[RuleSpec], new: &[RuleSpec]) -> Vec<Op> {
     }
     // 4
     for n in new {
-        if !moved(&n.id) && kind(&n.action) != PbAction::Block {
-            set_proxy(n, &mut ops);
-            if needs_set(n) {
-                ops.push(set_rule(n, kind(&n.action)));
+        if !moved(&n.id) {
+            if let Some(a) = pb_action(&n.action) {
+                if a != PbAction::Block {
+                    set_proxy(n, &mut ops);
+                    if needs_set(n) {
+                        ops.push(set_rule(n, a));
+                    }
+                }
             }
         }
     }
     // 5
     for o in old {
-        if moved(&o.id) {
+        if moved(&o.id) && pb_action(&o.action).is_some() {
             ops.push(Op::RemoveRule { rule: o.id.clone() });
         }
     }
     for n in new {
         if moved(&n.id) {
-            set_proxy(n, &mut ops);
-            ops.push(set_rule(n, kind(&n.action)));
+            if let Some(a) = pb_action(&n.action) {
+                set_proxy(n, &mut ops);
+                ops.push(set_rule(n, a));
+            }
         }
     }
     // 6
     for o in old {
-        if new_of(&o.id).is_none() {
-            ops.push(Op::RemoveRule { rule: o.id.clone() });
+        if pb_action(&o.action).is_some() {
+            let gone_from_pb = match new_of(&o.id) {
+                None => true,
+                Some(n) => !moved(&o.id) && pb_action(&n.action).is_none(),
+            };
+            if gone_from_pb {
+                ops.push(Op::RemoveRule { rule: o.id.clone() });
+            }
         }
     }
     // 7、8
@@ -363,9 +376,10 @@ impl<I: Interceptor, G: Guard, K: ConnKiller> Reconciler<I, G, K> {
             }
         }
 
-        // 没有任何规则时停止拦截，不让全机流量白白经过用户态（WFP 阻断不依赖拦截器）。
-        // 有规则删除失败时不停：那条规则仍记在 current 里，停掉会让它在下次 plan 认为"未变"时失效。
-        if self.current.is_empty() && self.installed.rules.is_empty() {
+        // 没有任何 ProxyBridge 规则时停止拦截（空规则集或全部为 Action::Tun），
+        // 不让全机流量白白经过用户态（WFP 阻断与放行不依赖拦截器）。
+        // 有规则删除失败时不停：那条规则仍记在 installed.rules 里，停掉会让它在下次 plan 认为"未变"时失效。
+        if self.installed.rules.is_empty() {
             if let Err(e) = self.interceptor.suspend() {
                 fail.errors.push(format!("停止 ProxyBridge 失败：{e}"));
             }
@@ -383,7 +397,12 @@ impl<I: Interceptor, G: Guard, K: ConnKiller> Reconciler<I, G, K> {
             } else if failed {
                 (Some("Block".into()), Some("应用失败，已阻断；请手动重试".into()))
             } else {
-                let action = match r.action { Action::Proxy(_) => "Proxy", Action::Direct => "Direct", Action::Block => "Block" };
+                let action = match r.action {
+                    Action::Proxy(_) => "Proxy",
+                    Action::Direct => "Direct",
+                    Action::Block => "Block",
+                    Action::Tun => "Tun",
+                };
                 (Some(action.into()), self.pending_resets.get(&k).cloned())
             };
             RuleStatus { id: r.id.clone(), action, reason }
@@ -612,11 +631,12 @@ fn describe(op: &Op) -> String {
     }
 }
 
-fn kind(a: &Action) -> PbAction {
+fn pb_action(a: &Action) -> Option<PbAction> {
     match a {
-        Action::Proxy(_) => PbAction::Proxy,
-        Action::Direct => PbAction::Direct,
-        Action::Block => PbAction::Block,
+        Action::Proxy(_) => Some(PbAction::Proxy),
+        Action::Direct => Some(PbAction::Direct),
+        Action::Block => Some(PbAction::Block),
+        Action::Tun => None,
     }
 }
 
@@ -2122,6 +2142,43 @@ mod tests {
         #[test]
         fn single_failure_fails_closed_and_recovers_3() {
             single_failures_shard(3);
+        }
+
+        #[test]
+        fn tun_action_suspends_proxybridge_while_keeping_wfp_guard_and_restores_on_exit() {
+            let (mut r, w) = rig();
+            let proxy_rule = spec("a", EXE, Action::Proxy(target(1)), FaultPolicy::Block, true);
+            let tun_rule = spec("a", EXE, Action::Tun, FaultPolicy::Block, true);
+            let block_rule = spec("a", EXE, Action::Block, FaultPolicy::Block, true);
+
+            // 1. Proxy 生效：ProxyBridge 有规则、WFP 永久阻断 + 会话放行
+            assert!(r.apply(vec![proxy_rule.clone()]).is_empty());
+            assert!(w.borrow().rules.contains_key("a"));
+            assert!(w.borrow().blocks.contains_key(&exe_key(EXE)));
+            assert!(w.borrow().permits.contains(&exe_key(EXE)));
+            assert_eq!(r.status()[0].action.as_deref(), Some("Proxy"));
+
+            // 2. 切换到 Action::Tun：ProxyBridge 规则被移除并 suspend，WFP 阻断与放行保持不变
+            let before_suspend = w.borrow().suspends;
+            assert!(r.apply(vec![tun_rule.clone()]).is_empty());
+            assert!(w.borrow().rules.is_empty());
+            assert_eq!(w.borrow().suspends, before_suspend + 1);
+            assert!(w.borrow().blocks.contains_key(&exe_key(EXE)));
+            assert!(w.borrow().permits.contains(&exe_key(EXE)));
+            assert_eq!(r.status()[0].action.as_deref(), Some("Tun"));
+
+            // 3. 切回 Action::Proxy：重新下发 ProxyBridge 规则，WFP 保持不中断
+            assert!(r.apply(vec![proxy_rule]).is_empty());
+            assert_eq!(w.borrow().rules.get("a").map(|(_, a)| *a), Some(PbAction::Proxy));
+            assert!(w.borrow().blocks.contains_key(&exe_key(EXE)));
+            assert!(w.borrow().permits.contains(&exe_key(EXE)));
+
+            // 4. 从 Action::Tun 回落到 Action::Block（例如核心崩溃/Routa 退出）：撤放行 + Block
+            assert!(r.apply(vec![tun_rule]).is_empty());
+            assert!(r.apply(vec![block_rule]).is_empty());
+            assert_eq!(w.borrow().rules.get("a").map(|(_, a)| *a), Some(PbAction::Block));
+            assert!(w.borrow().blocks.contains_key(&exe_key(EXE)));
+            assert!(!w.borrow().permits.contains(&exe_key(EXE)));
         }
     }
 }
