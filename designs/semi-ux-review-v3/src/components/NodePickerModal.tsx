@@ -1,0 +1,503 @@
+import { useDeferredValue, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { Button, Empty, Input, Modal, Tag, Tooltip, Typography } from '@douyinfe/semi-ui';
+import {
+  IconCheckCircleStroked,
+  IconExpand,
+  IconRefresh,
+  IconSearch,
+  IconShrink,
+  IconSort,
+} from '@douyinfe/semi-icons';
+import type { ExitMember, NodeRef } from '../types/routa';
+import { useRouta } from '../store/RoutaStore';
+import { expandMembers, nodeKey } from '../lib/refs';
+import { getWindowBodyContainer } from './Primitives';
+import {
+  buildRawNodeSections,
+  matchesSearch,
+  NodeFilterChips,
+  NodeGlowCard,
+  NodeSectionHeader,
+  sortNodesByDelay,
+  testableProxies,
+  useNodeInventory,
+  type NodeVM,
+} from '../pages/nodes/shared';
+import '../pages/nodes/nodes.css';
+
+export function NodePickerModal({
+  visible,
+  title,
+  value,
+  members,
+  currentValue,
+  hintText = '单击卡片立即选用',
+  nested = false,
+  onCancel,
+  onPick,
+}: {
+  visible: boolean;
+  title: string;
+  value: NodeRef | null;
+  members?: ExitMember[];
+  currentValue?: NodeRef | null;
+  hintText?: string;
+  nested?: boolean;
+  onCancel: () => void;
+  onPick: (node: NodeRef) => void;
+}) {
+  const { subscriptions, nodeGroups, manualNodes, pendingDelays, testDelays, core } = useRouta();
+  const { allNodes, sortDelays, countFailures } = useNodeInventory();
+  const coreRunning = core === 'Running';
+
+  const [search, setSearch] = useState('');
+  const deferredSearch = useDeferredValue(search);
+  const [groupFilter, setGroupFilter] = useState<string>('all');
+  const [sortByDelay, setSortByDelay] = useState(false);
+  const [openMap, setOpenMap] = useState<Record<string, boolean>>({});
+  const [searchOpenMap, setSearchOpenMap] = useState<Record<string, boolean>>({});
+
+  const searchRef = useRef<HTMLInputElement>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  const prevVisibleRef = useRef(false);
+
+  useEffect(() => {
+    const justOpened = visible && !prevVisibleRef.current;
+    prevVisibleRef.current = visible;
+    if (!justOpened) return;
+
+    setSearch('');
+    setGroupFilter('all');
+    setOpenMap({});
+    setSearchOpenMap({});
+
+    const timer = window.setTimeout(() => {
+      searchRef.current?.focus();
+      const container = scrollRef.current;
+      const selectedEl = listRef.current?.querySelector<HTMLElement>('[aria-selected="true"]');
+      if (container && selectedEl) {
+        const cRect = container.getBoundingClientRect();
+        const eRect = selectedEl.getBoundingClientRect();
+        if (eRect.top < cRect.top + 8 || eRect.bottom > cRect.bottom - 8) {
+          container.scrollTop += eRect.top - cRect.top - 16;
+        }
+      }
+    }, 60);
+    return () => window.clearTimeout(timer);
+  }, [visible]);
+
+  const hasSearch = Boolean(deferredSearch.trim());
+
+  useEffect(() => {
+    if (!hasSearch) {
+      setSearchOpenMap({});
+    }
+  }, [hasSearch]);
+
+  const candidateNodes = useMemo(() => {
+    if (!members) return allNodes;
+    const allowedKeys = new Set(
+      expandMembers(subscriptions, manualNodes, nodeGroups, members).map(nodeKey),
+    );
+    return allNodes.filter((n) => allowedKeys.has(n.key));
+  }, [members, allNodes, subscriptions, manualNodes, nodeGroups]);
+
+  const chosenKey = value ? nodeKey(value) : null;
+  const curKey = currentValue ? nodeKey(currentValue) : null;
+
+  const allRawSections = useMemo(
+    () =>
+      buildRawNodeSections({
+        nodes: candidateNodes,
+        nodeGroups,
+        subscriptions,
+        includeEmpty: false,
+      }),
+    [candidateNodes, nodeGroups, subscriptions],
+  );
+
+  const sectionsWithMatches = useMemo(
+    () =>
+      allRawSections.map((sec) => {
+        const matched = hasSearch
+          ? sec.nodes.filter((n) => matchesSearch(n, deferredSearch, sec.name, false))
+          : sec.nodes;
+        return { ...sec, matched };
+      }),
+    [allRawSections, hasSearch, deferredSearch],
+  );
+
+  const allPillCount = useMemo(() => {
+    if (!hasSearch) return candidateNodes.length;
+    return new Set(sectionsWithMatches.flatMap((s) => s.matched.map((n) => n.key))).size;
+  }, [hasSearch, candidateNodes.length, sectionsWithMatches]);
+
+  const effectiveFilter = useMemo(() => {
+    if (groupFilter === 'all') return 'all';
+    return allRawSections.some((s) => s.id === groupFilter) ? groupFilter : 'all';
+  }, [groupFilter, allRawSections]);
+
+  const isSingleSection = effectiveFilter !== 'all';
+
+  const firstSubId = useMemo(
+    () => allRawSections.find((s) => s.kind === 'sub')?.id ?? null,
+    [allRawSections],
+  );
+
+  const hasSelectedInCandidates = useMemo(
+    () =>
+      candidateNodes.some(
+        (n) => (chosenKey !== null && n.key === chosenKey) || (curKey !== null && n.key === curKey),
+      ),
+    [candidateNodes, chosenKey, curKey],
+  );
+
+  const sections = useMemo(() => {
+    const base = isSingleSection
+      ? sectionsWithMatches.filter((s) => s.id === effectiveFilter)
+      : sectionsWithMatches;
+
+    return base.flatMap((sec) => {
+      if (hasSearch && sec.matched.length === 0) return [];
+      const shown = sortByDelay ? sortNodesByDelay(sec.matched, sortDelays) : sec.matched;
+      if (isSingleSection && shown.length === 0) return [];
+      const hasSelectedHere = shown.some(
+        (n) => (chosenKey !== null && n.key === chosenKey) || (curKey !== null && n.key === curKey),
+      );
+      const defaultOpen =
+        sec.kind !== 'sub' ||
+        base.length <= 2 ||
+        hasSelectedHere ||
+        (!hasSelectedInCandidates && sec.id === firstSubId);
+      const open = isSingleSection
+        ? true
+        : hasSearch
+          ? (searchOpenMap[sec.id] ?? true)
+          : (openMap[sec.id] ?? defaultOpen);
+      return [{ ...sec, nodes: shown, open, failCount: countFailures(shown) }];
+    });
+  }, [
+    sectionsWithMatches,
+    isSingleSection,
+    effectiveFilter,
+    hasSearch,
+    sortByDelay,
+    sortDelays,
+    chosenKey,
+    curKey,
+    hasSelectedInCandidates,
+    firstSubId,
+    searchOpenMap,
+    openMap,
+    countFailures,
+  ]);
+
+  const customPills = sectionsWithMatches.filter((s) => s.kind === 'custom');
+  const sourcePills = sectionsWithMatches.filter((s) => s.kind !== 'custom');
+
+  const selectFilter = (id: string) => {
+    setGroupFilter(id !== 'all' && effectiveFilter === id ? 'all' : id);
+  };
+
+  const toggleSectionOpen = (secId: string, curOpen: boolean) => {
+    if (isSingleSection) return;
+    if (hasSearch) {
+      setSearchOpenMap((m) => ({ ...m, [secId]: !curOpen }));
+    } else {
+      setOpenMap((m) => ({ ...m, [secId]: !curOpen }));
+    }
+  };
+
+  const shownCount = useMemo(
+    () => new Set(sections.flatMap((s) => s.nodes.map((n) => n.key))).size,
+    [sections],
+  );
+
+  const targetProxies = useMemo(
+    () => testableProxies(sections.flatMap((s) => s.nodes)),
+    [sections],
+  );
+
+  const anyPending = targetProxies.some((p) => pendingDelays.has(p));
+  const anyCollapsed = !isSingleSection && sections.some((s) => !s.open);
+
+  const activeSingleSec = isSingleSection
+    ? sectionsWithMatches.find((s) => s.id === effectiveFilter)
+    : undefined;
+  const activeSingleSubFailed = Boolean(
+    activeSingleSec?.sub?.last_result && 'Failed' in activeSingleSec.sub.last_result,
+  );
+  const activeSingleFailCount = activeSingleSec ? countFailures(activeSingleSec.matched) : 0;
+
+  const handleCardKeyDown = (e: KeyboardEvent<HTMLElement>, ref: NodeRef) => {
+    if (e.target !== e.currentTarget) return;
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      onPick(ref);
+      return;
+    }
+    if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(e.key)) {
+      return;
+    }
+    const container = listRef.current;
+    if (!container) return;
+    const cards = Array.from(container.querySelectorAll<HTMLElement>('[role="option"]'));
+    const idx = cards.indexOf(e.currentTarget);
+    if (idx < 0) return;
+
+    let nextIdx = idx;
+    if (e.key === 'ArrowRight') {
+      nextIdx = Math.min(cards.length - 1, idx + 1);
+    } else if (e.key === 'ArrowLeft') {
+      nextIdx = Math.max(0, idx - 1);
+    } else if (e.key === 'Home') {
+      nextIdx = 0;
+    } else if (e.key === 'End') {
+      nextIdx = cards.length - 1;
+    } else {
+      const curRect = e.currentTarget.getBoundingClientRect();
+      const curCenterX = curRect.left + curRect.width / 2;
+      const isDown = e.key === 'ArrowDown';
+      const candidates = cards
+        .map((el, i) => ({ el, i, rect: el.getBoundingClientRect() }))
+        .filter(({ rect }) => (isDown ? rect.top > curRect.top + 4 : rect.top < curRect.top - 4));
+
+      if (candidates.length > 0) {
+        const targetRowTop = isDown
+          ? Math.min(...candidates.map((c) => c.rect.top))
+          : Math.max(...candidates.map((c) => c.rect.top));
+        const rowCards = candidates.filter((c) => Math.abs(c.rect.top - targetRowTop) < 8);
+        rowCards.sort((a, b) => {
+          const ax = a.rect.left + a.rect.width / 2;
+          const bx = b.rect.left + b.rect.width / 2;
+          return Math.abs(ax - curCenterX) - Math.abs(bx - curCenterX);
+        });
+        nextIdx = rowCards[0].i;
+      }
+    }
+
+    e.preventDefault();
+    const target = cards[nextIdx];
+    if (target) {
+      target.focus();
+      target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    }
+  };
+
+  const renderCard = (n: NodeVM, scopeId: string, showSource: boolean) => {
+    const isSelected = chosenKey !== null && n.key === chosenKey;
+    const isCurrent = curKey !== null && n.key === curKey;
+    return (
+      <NodeGlowCard
+        key={`${scopeId}:${n.key}`}
+        node={n}
+        showSource={showSource}
+        coreRunning={coreRunning}
+        onTestDelay={() => testDelays([n.proxy])}
+        selectable
+        selected={isSelected}
+        ariaSelected={isSelected}
+        role="option"
+        onClick={() => onPick(n.ref)}
+        onKeyDown={(e) => handleCardKeyDown(e, n.ref)}
+        actions={
+          isSelected || isCurrent ? (
+            <span className={`nd-picked-badge ${isCurrent && !isSelected ? 'current-only' : ''}`}>
+              <IconCheckCircleStroked size="extra-small" />
+              <span>{isCurrent ? '当前' : '已选'}</span>
+            </span>
+          ) : undefined
+        }
+      />
+    );
+  };
+
+  return (
+    <Modal
+      visible={visible}
+      title={title}
+      onCancel={onCancel}
+      width={920}
+      className={`routa-fixed-modal routa-modal-h-lg routa-modal-body-flex routa-node-picker-modal ${nested ? 'routa-nested-modal' : ''}`}
+      getPopupContainer={getWindowBodyContainer}
+      footer={
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0 }}>
+            <Typography.Text type="secondary" size="small" className="tabular-nums">
+              {shownCount} / {candidateNodes.length} 个候选节点
+            </Typography.Text>
+            <Typography.Text type="tertiary" size="small">
+              {hintText}
+            </Typography.Text>
+          </div>
+          <Button className="routa-btn-neutral" onClick={onCancel}>
+            关闭
+          </Button>
+        </div>
+      }
+    >
+      <div className="nd-picker-root">
+        <div className="nd-picker-toolbar">
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+            <Input
+              ref={searchRef}
+              prefix={<IconSearch />}
+              placeholder="搜索节点、来源或协议"
+              value={search}
+              onChange={setSearch}
+              showClear
+              style={{ flex: 1, minWidth: 220 }}
+            />
+            <Button
+              icon={<IconRefresh />}
+              className="routa-btn-neutral"
+              loading={anyPending}
+              disabled={!coreRunning || targetProxies.length === 0}
+              onClick={() => testDelays(targetProxies)}
+            >
+              {anyPending ? '测量中…' : '测延迟'}
+            </Button>
+            <Tooltip content={sortByDelay ? '恢复默认排序' : '按延迟排序'}>
+              <span style={{ display: 'inline-flex' }}>
+                <Button
+                  icon={<IconSort />}
+                  aria-label={sortByDelay ? '恢复默认排序' : '按延迟排序'}
+                  type={sortByDelay ? 'primary' : 'tertiary'}
+                  theme={sortByDelay ? 'light' : 'borderless'}
+                  className={sortByDelay ? undefined : 'routa-btn-neutral'}
+                  onClick={() => setSortByDelay((s) => !s)}
+                />
+              </span>
+            </Tooltip>
+            <Tooltip
+              content={
+                isSingleSection
+                  ? '单组视图无需展开或折叠'
+                  : anyCollapsed
+                    ? '全部展开'
+                    : '全部折叠'
+              }
+            >
+              <span style={{ display: 'inline-flex' }}>
+                <Button
+                  icon={anyCollapsed ? <IconExpand /> : <IconShrink />}
+                  aria-label={anyCollapsed ? '全部展开' : '全部折叠'}
+                  type="tertiary"
+                  disabled={isSingleSection || sections.length === 0}
+                  className="routa-btn-neutral"
+                  onClick={() => {
+                    const next: Record<string, boolean> = {};
+                    sections.forEach((s) => {
+                      next[s.id] = anyCollapsed;
+                    });
+                    if (hasSearch) {
+                      setSearchOpenMap((prev) => ({ ...prev, ...next }));
+                    } else {
+                      setOpenMap((prev) => ({ ...prev, ...next }));
+                    }
+                  }}
+                />
+              </span>
+            </Tooltip>
+          </div>
+
+          {allRawSections.length > 0 && (
+            <div className="nd-filter-row">
+              <NodeFilterChips
+                effectiveFilter={effectiveFilter}
+                hasSearch={hasSearch}
+                allCount={allPillCount}
+                customPills={customPills}
+                sourcePills={sourcePills}
+                onSelect={selectFilter}
+              />
+
+              {isSingleSection && (activeSingleSubFailed || activeSingleFailCount > 0) && (
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+                  {activeSingleFailCount > 0 && (
+                    <Tag size="small" color="red">
+                      {activeSingleFailCount} 异常
+                    </Tag>
+                  )}
+                  {activeSingleSubFailed && (
+                    <Tag size="small" color="amber">
+                      同步失败
+                    </Tag>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+
+        <div ref={scrollRef} className="nd-picker-scroll">
+          {sections.length === 0 ? (
+            <div
+              style={{
+                height: '100%',
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 10,
+              }}
+            >
+              <Empty description={hasSearch || isSingleSection ? '未找到匹配节点' : '暂无可选节点'} />
+              {(hasSearch || isSingleSection) && (
+                <Button
+                  size="small"
+                  className="routa-btn-neutral"
+                  onClick={() => {
+                    setSearch('');
+                    setGroupFilter('all');
+                  }}
+                >
+                  清空筛选条件
+                </Button>
+              )}
+            </div>
+          ) : (
+            <div ref={listRef} role="listbox" aria-label="候选节点列表">
+              {isSingleSection ? (
+                <section className="nd-a-section" role="group" aria-label={sections[0].name}>
+                  <div className="nd-a-grid">
+                    {sections[0].nodes.map((n) =>
+                      renderCard(n, sections[0].id, sections[0].kind === 'custom'),
+                    )}
+                  </div>
+                </section>
+              ) : (
+                <div className="nd-a-sections">
+                  {sections.map((sec) => (
+                    <section
+                      key={sec.id}
+                      className="nd-a-section"
+                      role="group"
+                      aria-label={sec.name}
+                    >
+                      <NodeSectionHeader
+                        section={sec}
+                        open={sec.open}
+                        coreRunning={coreRunning}
+                        pendingDelays={pendingDelays}
+                        onToggle={() => toggleSectionOpen(sec.id, sec.open)}
+                        onTestGroup={testDelays}
+                      />
+
+                      {sec.open && (
+                        <div className="nd-a-grid">
+                          {sec.nodes.map((n) => renderCard(n, sec.id, sec.kind === 'custom'))}
+                        </div>
+                      )}
+                    </section>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+    </Modal>
+  );
+}

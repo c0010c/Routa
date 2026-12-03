@@ -928,6 +928,30 @@ html body .semi-input-textarea-wrapper:not(.semi-input-textarea-wrapper-disabled
 .routa-horizon-col-apps,
 .routa-horizon-col-proxies {
   border-right: 1px solid #eef2f7;
+  height: 258px;
+  min-height: 0;
+  box-sizing: border-box;
+}
+
+.routa-horizon-list {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  margin-right: -8px;
+  padding-right: 8px;
+}
+
+.routa-horizon-list > * {
+  flex-shrink: 0;
+}
+
+.routa-horizon-list::-webkit-scrollbar {
+  width: 5px;
 }
 
 .routa-horizon-col-subs {
@@ -1035,6 +1059,10 @@ html body .semi-input-textarea-wrapper:not(.semi-input-textarea-wrapper-disabled
   .routa-horizon-col {
     padding: 13px 16px;
     gap: 8px;
+  }
+  .routa-horizon-col-apps,
+  .routa-horizon-col-proxies {
+    height: 214px;
   }
 }
 

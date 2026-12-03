@@ -5,6 +5,10 @@
 - [using-superpowers](.agents/skills/using-superpowers/SKILL.md)：每次开始当前项目的对话时读取，用于发现并按需使用相关技能；Codex 平台说明见技能内的 `references/codex-tools.md`。遵循上级指令及用户明确要求。
 - 安装来源：`obra/superpowers` 的 `skills/using-superpowers`，版本 `2ce8aa15d05bd57213e6f746f953aafb7ded7a8b`；技能及参考文件仅安装于当前项目的 `.agents/skills/`。
 
+## 方案规划
+
+规划方案时，须同时考虑 Linux 和 macOS 的兼容性。若平台差异会影响实现，应在方案中说明差异及相应的适配方式。
+
 ## 界面提示规则
 
 减少常驻说明：必要信息直接展示，辅助解释放入 ⓘ 或折叠区域；配置相关提示按需就近出现，重要风险明确提醒。文案简短，避免干扰主要操作。

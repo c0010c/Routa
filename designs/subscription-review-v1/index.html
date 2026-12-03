@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Routa · 订阅优化交互评审</title>
+  <link rel="icon" href="brand.png">
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="compact.css">
+</head>
+<body>
+  <div class="review-bar">
+    <span><span class="review-dot"></span>订阅交互评审 <span class="review-version">V2</span></span>
+    <span class="review-caption">示例数据 · 不发送网络请求</span>
+    <label>体验场景 <select id="scenario" aria-label="体验场景"><option value="mixed">日常管理</option><option value="first">首次使用</option><option value="failure">更新失败</option><option value="expiry">流量与到期</option></select></label>
+    <button id="reset" class="review-reset">重置演示</button>
+  </div>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <div class="brand"><img src="brand.png" alt=""><strong>Routa</strong></div>
+      <nav aria-label="主导航">
+        <span class="nav-item"><span class="nav-icon">▦</span>概览</span>
+        <span class="nav-item"><span class="nav-icon">⇄</span>代理</span>
+        <span class="nav-item"><span class="nav-icon">✧</span>AI 应用</span>
+        <span class="nav-item"><span class="nav-icon">⑂</span>进程分流</span>
+        <span class="nav-item selected" aria-current="page"><span class="nav-icon">◎</span>订阅</span>
+        <span class="nav-item"><span class="nav-icon">▤</span>节点</span>
+      </nav>
+      <div class="sidebar-bottom"><span class="nav-item"><span class="nav-icon">⚙</span>设置</span><small>v0.8.4 · 订阅设计预览</small></div>
+    </aside>
+    <main>
+      <header class="page-heading"><div><h1>订阅</h1><p id="summary" class="muted"></p></div><div class="heading-actions"><button id="update-all" class="button secondary"><span aria-hidden="true">↻</span> 全部更新</button><button id="add" class="button primary"><span aria-hidden="true">＋</span> 添加订阅</button></div></header>
+      <div class="toolbar"><div role="group" aria-label="筛选订阅" class="filters"><button class="filter active" data-filter="all">全部 <span id="all-count"></span></button><button class="filter" data-filter="attention">需要关注 <span id="attention-count"></span></button></div><label class="search"><span aria-hidden="true">⌕</span><input id="search" type="search" aria-label="搜索订阅" placeholder="搜索名称或来源"></label></div>
+      <section id="cards" class="cards" aria-label="订阅列表"></section>
+      <p id="list-footer" class="list-footer"></p>
+    </main>
+  </div>
+  <dialog id="modal" aria-labelledby="modal-title"><div id="modal-shell"></div></dialog>
+  <div id="menu" class="menu" hidden></div>
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+  <script src="app.js"></script>
+</body>
+</html>

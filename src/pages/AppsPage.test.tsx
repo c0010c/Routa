@@ -1,0 +1,443 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
+import type {
+  AppConflict,
+  AppView,
+  Model,
+  NodeRef,
+  ProcRouteStatus,
+  RuntimeStatus,
+} from "../bindings";
+import type { DesktopState } from "../api/desktop";
+import { ApplyResultProvider } from "../components/ApplyResultSnackbar";
+
+const { mockInvoke } = vi.hoisted(() => ({
+  mockInvoke: vi.fn(),
+}));
+
+vi.mock("@tauri-apps/api/core", () => ({
+  isTauri: () => false,
+  invoke: mockInvoke,
+}));
+
+vi.mock("../bindings", () => ({
+  commands: {
+    getModel: vi.fn(),
+    getStatus: vi.fn(),
+    appsList: vi.fn(),
+    procrouteStatus: vi.fn(),
+    enableApp: vi.fn(),
+    disableApp: vi.fn(),
+    launchApp: vi.fn(),
+    appConflicts: vi.fn(),
+    testAppDelay: vi.fn(),
+    testDelays: vi.fn(),
+    coreStart: vi.fn(),
+    coreStop: vi.fn(),
+    coreRestart: vi.fn(),
+    procrouteInstall: vi.fn(),
+    procrouteRetry: vi.fn(),
+    procrouteUninstall: vi.fn(),
+    procrouteCleanup: vi.fn(),
+    listRunningProcesses: vi.fn(),
+    deleteOrHideApp: vi.fn(),
+    restoreHiddenApp: vi.fn(),
+    resetBuiltinApp: vi.fn(),
+    openAppDownload: vi.fn(),
+  },
+}));
+
+import { commands } from "../bindings";
+import { AppsPage } from "./AppsPage";
+
+const VALID_NODE: NodeRef = { manual_id: "m1" };
+const INVALID_NODE: NodeRef = { manual_id: "missing-node" };
+
+const BASE_MODEL = {
+  subscriptions: [],
+  manual_nodes: [
+    {
+      id: "m1",
+      name: "香港 01",
+      groups: [],
+      kind: { Proxy: { raw: { type: "ss", name: "香港 01" } } },
+    },
+  ],
+  node_groups: [],
+  listeners: [],
+  exits: [],
+  settings: {
+    controller_port: 9090,
+    delay_test_url: "https://www.gstatic.com/generate_204",
+    delay_test_timeout_ms: 5000,
+    node_monitor: { enabled: false, members: [] },
+  },
+  process_routing: { exit_prompt: true, rules: [] },
+} as unknown as Model;
+
+const BASE_DESKTOP: DesktopState = {
+  preferences: {
+    listener_id: null,
+    exit_id: null,
+    system_listener_id: null,
+    capture_mode: "System",
+    auto_connect: false,
+    close_to_tray: true,
+    taskbar_status: { enabled: true, mode: "Rotate", traffic: "Values" },
+    skip_app_reset_prompt: false,
+  },
+  connection: null,
+  requested: null,
+  error: null,
+  is_admin: true,
+  system_listener_id: null,
+  taskbar_status_supported: true,
+};
+
+function makeApp(overrides: Partial<AppView> = {}): AppView {
+  return {
+    id: "claude",
+    name: "Claude",
+    icon: "",
+    download_url: "https://claude.ai/download",
+    installed: true,
+    running: false,
+    rule_id: null,
+    enabled: false,
+    node: null,
+    held: [],
+    source: "builtin",
+    hidden: false,
+    customized: false,
+    can_launch: true,
+    launch_path: "C:\\Apps\\Claude.exe",
+    processes: ["claude.exe"],
+    test_url: "https://claude.ai",
+    on_fault: "Block",
+    reset_on_change: true,
+    interface: null,
+    ...overrides,
+  };
+}
+
+function makeStatus(core: RuntimeStatus["core"] = "Running"): RuntimeStatus {
+  return {
+    core,
+    core_version: "1.19.0",
+    last_apply: null,
+    health: { listeners: [], exits: [] },
+    delays: {},
+    traffic: null,
+    interfaces: [],
+    failed_listeners: [],
+    effective_listeners: [],
+    tun_ready: false,
+    monitor: { targets: [], running: false, last_probe_at: null },
+  } as unknown as RuntimeStatus;
+}
+
+function makeProcRoute(component: ProcRouteStatus["component"] = "Running"): ProcRouteStatus {
+  return {
+    component,
+    actions: {},
+    last_interruption: null,
+    conflicts: [],
+    apply_errors: [],
+    truncated_flows: false,
+  };
+}
+
+function renderAppsPage(qc?: QueryClient) {
+  const client =
+    qc ??
+    new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+  return {
+    qc: client,
+    ...render(
+      <QueryClientProvider client={client}>
+        <ApplyResultProvider>
+          <MemoryRouter initialEntries={["/apps"]}>
+            <div id="routa-portal-root" />
+            <Routes>
+              <Route path="/apps" element={<AppsPage />} />
+              <Route path="/diagnostics" element={<div>故障诊断页面</div>} />
+            </Routes>
+          </MemoryRouter>
+        </ApplyResultProvider>
+      </QueryClientProvider>,
+    ),
+  };
+}
+
+describe("AppsPage Scheme B launch semantics", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockInvoke.mockResolvedValue(structuredClone(BASE_DESKTOP));
+    vi.mocked(commands.getModel).mockResolvedValue(BASE_MODEL);
+    vi.mocked(commands.getStatus).mockResolvedValue(makeStatus("Running"));
+    vi.mocked(commands.procrouteStatus).mockResolvedValue(makeProcRoute("Running"));
+    vi.mocked(commands.appsList).mockResolvedValue([]);
+    vi.mocked(commands.appConflicts).mockResolvedValue({ status: "ok", data: [] });
+    vi.mocked(commands.enableApp).mockResolvedValue({ status: "ok", data: null });
+    vi.mocked(commands.disableApp).mockResolvedValue({ status: "ok", data: null });
+    vi.mocked(commands.launchApp).mockResolvedValue({ status: "ok", data: "Launched" });
+    vi.mocked(commands.testAppDelay).mockResolvedValue({
+      status: "ok",
+      data: { ms: 42, error: null, tested_at: 1000, stale: false },
+    });
+    vi.mocked(commands.coreStart).mockResolvedValue({ status: "ok", data: null });
+    vi.mocked(commands.procrouteInstall).mockResolvedValue({ status: "ok", data: null });
+    vi.mocked(commands.procrouteRetry).mockResolvedValue({ status: "ok", data: null });
+    vi.mocked(commands.listRunningProcesses).mockResolvedValue([]);
+  });
+
+  it("preserves Direct semantics without shield or escape hatch", async () => {
+    vi.mocked(commands.appsList).mockResolvedValue([
+      makeApp({ id: "direct-idle", name: "DirectIdle", on_fault: "Direct", enabled: false }),
+      makeApp({
+        id: "direct-on",
+        name: "DirectOn",
+        on_fault: "Direct",
+        enabled: true,
+        node: VALID_NODE,
+      }),
+      makeApp({
+        id: "direct-run",
+        name: "DirectRun",
+        on_fault: "Direct",
+        enabled: false,
+        running: true,
+      }),
+    ]);
+
+    renderAppsPage();
+
+    expect(await screen.findByRole("button", { name: /直连启动/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /启动应用/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /切到前台/ })).toBeInTheDocument();
+    expect(screen.queryByLabelText("已开启故障阻断保护")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /直连启动/ }));
+    await waitFor(() => expect(commands.launchApp).toHaveBeenCalledWith("direct-idle"));
+    expect(commands.enableApp).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "DirectIdle 更多操作" }));
+    await waitFor(() => expect(screen.getByText("编辑配置")).toBeInTheDocument());
+    expect(screen.queryByText("临时直连启动")).not.toBeInTheDocument();
+  });
+
+  it("renders Block CTA states, shield indicator, and conditional escape hatch", async () => {
+    vi.mocked(commands.appsList).mockResolvedValue([
+      makeApp({ id: "b-nonode", name: "NoNodeApp", on_fault: "Block", node: null }),
+      makeApp({ id: "b-badnode", name: "BadNodeApp", on_fault: "Block", node: INVALID_NODE }),
+      makeApp({
+        id: "b-off",
+        name: "DisabledApp",
+        on_fault: "Block",
+        enabled: false,
+        node: VALID_NODE,
+      }),
+      makeApp({
+        id: "b-on",
+        name: "EnabledApp",
+        on_fault: "Block",
+        enabled: true,
+        node: VALID_NODE,
+      }),
+      makeApp({
+        id: "b-run",
+        name: "RunningApp",
+        on_fault: "Block",
+        enabled: true,
+        running: true,
+        node: VALID_NODE,
+      }),
+    ]);
+
+    renderAppsPage();
+
+    expect(await screen.findAllByRole("button", { name: /选节点并启动/ })).toHaveLength(2);
+    expect(screen.getByRole("button", { name: /开代理并启动/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /启动应用/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /切到前台/ })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /直连启动/ })).not.toBeInTheDocument();
+    expect(screen.getAllByLabelText("已开启故障阻断保护")).toHaveLength(5);
+
+    // Enabled Block app should NOT expose 临时直连启动
+    fireEvent.click(screen.getByRole("button", { name: "EnabledApp 更多操作" }));
+    await waitFor(() => expect(screen.getByText("编辑配置")).toBeInTheDocument());
+    expect(screen.queryByText("临时直连启动")).not.toBeInTheDocument();
+
+    // Disabled & idle Block app exposes 临时直连启动 and launches without enabling proxy
+    fireEvent.click(screen.getByRole("button", { name: "DisabledApp 更多操作" }));
+    const escapeItem = await screen.findByText("临时直连启动");
+    fireEvent.click(escapeItem);
+    await waitFor(() => expect(commands.launchApp).toHaveBeenCalledWith("b-off"));
+    expect(commands.enableApp).not.toHaveBeenCalled();
+  });
+
+  it("guides missing-node Block app through NodePickerModal -> enableApp -> launchApp", async () => {
+    vi.mocked(commands.appsList).mockResolvedValue([
+      makeApp({ id: "claude", name: "Claude", on_fault: "Block", enabled: false, node: null }),
+    ]);
+
+    renderAppsPage();
+
+    fireEvent.click(await screen.findByRole("button", { name: /选节点并启动/ }));
+    expect(await screen.findByText("选择节点并启动 · Claude")).toBeInTheDocument();
+    expect(screen.getByText("单击卡片将自动开启代理并启动应用")).toBeInTheDocument();
+
+    const nodeOption = await screen.findByRole("option");
+    fireEvent.click(nodeOption);
+
+    await waitFor(() => expect(commands.enableApp).toHaveBeenCalledWith("claude", VALID_NODE));
+    await waitFor(() => expect(commands.launchApp).toHaveBeenCalledWith("claude"));
+    expect(vi.mocked(commands.enableApp).mock.invocationCallOrder[0]).toBeLessThan(
+      vi.mocked(commands.launchApp).mock.invocationCallOrder[0],
+    );
+  });
+
+  it("shows 移交并启动 modal when Block app has rule conflicts before launching", async () => {
+    const conflicts: AppConflict[] = [
+      {
+        rule_id: "manual-1",
+        rule_name: "AI 手动规则",
+        process: "claude.exe",
+        removes_rule: true,
+      },
+    ];
+    vi.mocked(commands.appConflicts).mockResolvedValue({ status: "ok", data: conflicts });
+    vi.mocked(commands.appsList).mockResolvedValue([
+      makeApp({
+        id: "claude",
+        name: "Claude",
+        on_fault: "Block",
+        enabled: true,
+        rule_id: "app-claude",
+        node: VALID_NODE,
+        held: conflicts,
+      }),
+    ]);
+
+    renderAppsPage();
+
+    fireEvent.click(await screen.findByRole("button", { name: /启动应用/ }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText("与进程分流规则冲突 · Claude")).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "移交并启动" })).toBeInTheDocument();
+    expect(commands.launchApp).not.toHaveBeenCalled();
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "移交并启动" }));
+    await waitFor(() => expect(commands.enableApp).toHaveBeenCalledWith("claude", VALID_NODE));
+    await waitFor(() => expect(commands.launchApp).toHaveBeenCalledWith("claude"));
+  });
+
+  it("blocks launch via LaunchBlockedModal when core is stopped, fixes and auto-resumes", async () => {
+    vi.mocked(commands.getStatus).mockResolvedValue(makeStatus("Stopped"));
+    vi.mocked(commands.procrouteStatus).mockResolvedValue(makeProcRoute("Running"));
+    vi.mocked(commands.appsList).mockResolvedValue([
+      makeApp({
+        id: "claude",
+        name: "Claude",
+        on_fault: "Block",
+        enabled: false,
+        node: VALID_NODE,
+      }),
+    ]);
+
+    const { qc } = renderAppsPage();
+
+    fireEvent.click(await screen.findByRole("button", { name: /开代理并启动/ }));
+
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog.closest(".routa-modal-h-delete")).toBeInTheDocument();
+    expect(within(dialog).getByText("代理未就绪 · Claude")).toBeInTheDocument();
+    const fixBtn = within(dialog).getByRole("button", { name: "启动内核并启动应用" });
+    expect(commands.launchApp).not.toHaveBeenCalled();
+
+    // Update mocked status to Running when coreStart is triggered
+    vi.mocked(commands.getStatus).mockResolvedValue(makeStatus("Running"));
+    fireEvent.click(fixBtn);
+
+    await waitFor(() => expect(commands.coreStart).toHaveBeenCalled());
+    act(() => {
+      qc.setQueryData(["status"], makeStatus("Running"));
+    });
+
+    await waitFor(() => expect(commands.enableApp).toHaveBeenCalledWith("claude", VALID_NODE));
+    await waitFor(() => expect(commands.launchApp).toHaveBeenCalledWith("claude"));
+  });
+
+  it("offers 修复组件并启动应用 or 恢复代理服务并启动 based on missing runtime pieces", async () => {
+    vi.mocked(commands.getStatus).mockResolvedValue(makeStatus("Running"));
+    vi.mocked(commands.procrouteStatus).mockResolvedValue(makeProcRoute("NotInstalled"));
+    vi.mocked(commands.appsList).mockResolvedValue([
+      makeApp({ id: "claude", name: "Claude", on_fault: "Block", enabled: false, node: VALID_NODE }),
+    ]);
+
+    const { qc } = renderAppsPage();
+    fireEvent.click(await screen.findByRole("button", { name: /开代理并启动/ }));
+    expect(await screen.findByRole("button", { name: "修复组件并启动应用" })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "取消" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+
+    act(() => {
+      qc.setQueryData(["status"], makeStatus("Stopped"));
+      qc.setQueryData(["procroute"], makeProcRoute("Stopped"));
+    });
+    fireEvent.click(screen.getByRole("button", { name: /开代理并启动/ }));
+    const restoreBtn = await screen.findByRole("button", { name: "恢复代理服务并启动" });
+    vi.mocked(commands.getStatus).mockResolvedValue(makeStatus("Running"));
+    vi.mocked(commands.procrouteStatus).mockResolvedValue(makeProcRoute("Running"));
+    fireEvent.click(restoreBtn);
+
+    await waitFor(() => {
+      expect(commands.coreStart).toHaveBeenCalled();
+      expect(commands.procrouteRetry).toHaveBeenCalled();
+    });
+  });
+
+  it("offers 查看故障诊断 when component cannot be auto-fixed and cancels safely on UAC failure", async () => {
+    vi.mocked(commands.getStatus).mockResolvedValue(makeStatus("Running"));
+    vi.mocked(commands.procrouteStatus).mockResolvedValue(makeProcRoute("OwnedByOtherUser"));
+    vi.mocked(commands.appsList).mockResolvedValue([
+      makeApp({ id: "claude", name: "Claude", on_fault: "Block", enabled: false, node: VALID_NODE }),
+    ]);
+
+    const { qc } = renderAppsPage();
+    fireEvent.click(await screen.findByRole("button", { name: /开代理并启动/ }));
+    const diagBtn = await screen.findByRole("button", { name: "查看故障诊断" });
+    fireEvent.click(diagBtn);
+    expect(await screen.findByText("故障诊断页面")).toBeInTheDocument();
+
+    // Verify UAC rejection on NotInstalled resets busy state and never launches
+    vi.mocked(commands.procrouteInstall).mockResolvedValue({ status: "error", error: "已取消" });
+    const qc2 = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    vi.mocked(commands.procrouteStatus).mockResolvedValue(makeProcRoute("NotInstalled"));
+    qc.clear();
+    render(
+      <QueryClientProvider client={qc2}>
+        <ApplyResultProvider>
+          <MemoryRouter initialEntries={["/apps"]}>
+            <div id="routa-portal-root" />
+            <Routes>
+              <Route path="/apps" element={<AppsPage />} />
+            </Routes>
+          </MemoryRouter>
+        </ApplyResultProvider>
+      </QueryClientProvider>,
+    );
+
+    const launchBtn = await screen.findByRole("button", { name: /开代理并启动/ });
+    fireEvent.click(launchBtn);
+    fireEvent.click(await screen.findByRole("button", { name: "修复组件并启动应用" }));
+    await waitFor(() => expect(commands.procrouteInstall).toHaveBeenCalled());
+    await waitFor(() => expect(screen.getByRole("button", { name: /开代理并启动/ })).toBeEnabled());
+    expect(commands.enableApp).not.toHaveBeenCalled();
+    expect(commands.launchApp).not.toHaveBeenCalled();
+  });
+});

@@ -1,0 +1,538 @@
+import { useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { Button, Empty, Input, Tag, Tooltip, Typography } from '@douyinfe/semi-ui';
+import {
+  IconArrowLeft,
+  IconDeleteStroked,
+  IconEdit2Stroked,
+  IconExpand,
+  IconRefresh,
+  IconSearch,
+  IconShrink,
+  IconSort,
+} from '@douyinfe/semi-icons';
+import { useRouta } from '../../store/RoutaStore';
+import {
+  ActionMenu,
+  getWindowBodyContainer,
+  PageFrame,
+  type ActionMenuItem,
+} from '../../components/Primitives';
+import { DiffBadge } from '../../components/DiffAnnotations';
+import {
+  AddNodeMenu,
+  buildRawNodeSections,
+  matchesSearch,
+  NodeFilterChips,
+  NodeGlowCard,
+  NodeSectionHeader,
+  sortNodesByDelay,
+  testableProxies,
+  useNodeActions,
+  useNodeInventory,
+  type NodeModalCallbacks,
+  type NodeVM,
+} from './shared';
+
+function NodeContextMenu({
+  x,
+  y,
+  autoFocus,
+  items,
+  onClose,
+}: {
+  x: number;
+  y: number;
+  autoFocus: boolean;
+  items: ActionMenuItem[];
+  onClose: () => void;
+}) {
+  const host = getWindowBodyContainer();
+  const menuRef = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState<{ left: number; top: number }>({ left: x, top: y });
+
+  useLayoutEffect(() => {
+    const menu = menuRef.current;
+    if (!menu) return;
+    const hostRect = host.getBoundingClientRect();
+    const menuRect = menu.getBoundingClientRect();
+    const relX = x - hostRect.left;
+    const relY = y - hostRect.top;
+    const maxLeft = Math.max(8, hostRect.width - menuRect.width - 8);
+    const maxTop = Math.max(8, hostRect.height - menuRect.height - 8);
+    setPos({
+      left: Math.max(8, Math.min(relX, maxLeft)),
+      top: Math.max(8, Math.min(relY, maxTop)),
+    });
+    if (autoFocus) {
+      const firstBtn = menu.querySelector<HTMLButtonElement>('button.nd-ctx-item:not(:disabled)');
+      firstBtn?.focus();
+    }
+  }, [host, x, y, autoFocus]);
+
+  useEffect(() => {
+    const onPointerDown = (e: PointerEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+        onClose();
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onClose();
+        return;
+      }
+      if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+      const menu = menuRef.current;
+      if (!menu) return;
+      const btns = Array.from(
+        menu.querySelectorAll<HTMLButtonElement>('button.nd-ctx-item:not(:disabled)'),
+      );
+      if (!btns.length) return;
+      e.preventDefault();
+      const idx = btns.indexOf(document.activeElement as HTMLButtonElement);
+      const next =
+        e.key === 'ArrowDown'
+          ? idx < 0
+            ? 0
+            : (idx + 1) % btns.length
+          : idx <= 0
+            ? btns.length - 1
+            : idx - 1;
+      btns[next]?.focus();
+    };
+    const onScrollOrResize = () => onClose();
+
+    window.addEventListener('pointerdown', onPointerDown, true);
+    window.addEventListener('keydown', onKeyDown, true);
+    window.addEventListener('scroll', onScrollOrResize, true);
+    window.addEventListener('resize', onScrollOrResize);
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown, true);
+      window.removeEventListener('keydown', onKeyDown, true);
+      window.removeEventListener('scroll', onScrollOrResize, true);
+      window.removeEventListener('resize', onScrollOrResize);
+    };
+  }, [onClose]);
+
+  return createPortal(
+    <div
+      ref={menuRef}
+      role="menu"
+      className="nd-ctx-menu"
+      style={{ left: pos.left, top: pos.top }}
+      onContextMenu={(e) => e.preventDefault()}
+    >
+      {items.map((item, idx) => (
+        <div key={item.label + idx}>
+          {item.dividerBefore && <div className="nd-ctx-divider" role="separator" />}
+          <button
+            type="button"
+            role="menuitem"
+            disabled={item.disabled}
+            className={`nd-ctx-item ${item.danger ? 'danger' : ''}`}
+            onClick={() => {
+              onClose();
+              item.onClick();
+            }}
+          >
+            {item.label}
+          </button>
+        </div>
+      ))}
+    </div>,
+    host,
+  );
+}
+
+export function SchemeGlowGrid(callbacks: NodeModalCallbacks) {
+  const {
+    subscriptions,
+    nodeGroups,
+    pendingDelays,
+    testDelays,
+    nodeSourceFilter,
+    setNodeSourceFilter,
+    setRoute,
+  } = useRouta();
+
+  const { allNodes, sortDelays, countFailures } = useNodeInventory();
+  const { coreRunning, buildNodeMenuItems } = useNodeActions(callbacks);
+  const [search, setSearch] = useState('');
+  const deferredSearch = useDeferredValue(search);
+  const [groupFilter, setGroupFilter] = useState<string>(() =>
+    nodeSourceFilter ? `sub:${nodeSourceFilter}` : 'all',
+  );
+  const [sortByDelay, setSortByDelay] = useState(false);
+  const [openMap, setOpenMap] = useState<Record<string, boolean>>({});
+  const [searchOpenMap, setSearchOpenMap] = useState<Record<string, boolean>>({});
+  const [ctxMenu, setCtxMenu] = useState<{
+    x: number;
+    y: number;
+    autoFocus: boolean;
+    node: NodeVM;
+  } | null>(null);
+
+  useEffect(() => {
+    if (nodeSourceFilter) {
+      setGroupFilter(`sub:${nodeSourceFilter}`);
+    }
+  }, [nodeSourceFilter]);
+
+  const hasSearch = Boolean(deferredSearch.trim());
+
+  useEffect(() => {
+    if (!hasSearch) {
+      setSearchOpenMap({});
+    }
+  }, [hasSearch]);
+
+  const allRawSections = useMemo(
+    () => buildRawNodeSections({ nodes: allNodes, nodeGroups, subscriptions, includeEmpty: true }),
+    [allNodes, nodeGroups, subscriptions],
+  );
+
+  // Pre-compute search matches per section so group pills display live hit counts (P1-7)
+  const sectionsWithMatches = useMemo(
+    () =>
+      allRawSections.map((sec) => {
+        const matched = hasSearch
+          ? sec.nodes.filter((n) => matchesSearch(n, deferredSearch, sec.name, false))
+          : sec.nodes;
+        return { ...sec, matched };
+      }),
+    [allRawSections, hasSearch, deferredSearch],
+  );
+
+  const allPillCount = useMemo(() => {
+    if (!hasSearch) return allNodes.length;
+    return new Set(sectionsWithMatches.flatMap((s) => s.matched.map((n) => n.key))).size;
+  }, [hasSearch, allNodes.length, sectionsWithMatches]);
+
+  const effectiveFilter = useMemo(() => {
+    if (nodeSourceFilter) return `sub:${nodeSourceFilter}`;
+    if (groupFilter === 'all') return 'all';
+    return allRawSections.some((s) => s.id === groupFilter) ? groupFilter : 'all';
+  }, [nodeSourceFilter, groupFilter, allRawSections]);
+
+  const isSingleSection = effectiveFilter !== 'all';
+
+  const sections = useMemo(() => {
+    const base = isSingleSection
+      ? sectionsWithMatches.filter((s) => s.id === effectiveFilter)
+      : sectionsWithMatches;
+
+    return base.flatMap((sec) => {
+      if (hasSearch && sec.matched.length === 0) return [];
+      const shown = sortByDelay ? sortNodesByDelay(sec.matched, sortDelays) : sec.matched;
+      if (isSingleSection && shown.length === 0) return [];
+      const defaultOpen = sec.kind !== 'sub';
+      const open = isSingleSection
+        ? true
+        : hasSearch
+          ? (searchOpenMap[sec.id] ?? true)
+          : (openMap[sec.id] ?? defaultOpen);
+      return [{ ...sec, nodes: shown, open, failCount: countFailures(shown) }];
+    });
+  }, [
+    sectionsWithMatches,
+    isSingleSection,
+    effectiveFilter,
+    hasSearch,
+    sortByDelay,
+    sortDelays,
+    searchOpenMap,
+    openMap,
+    countFailures,
+  ]);
+
+  const customPills = sectionsWithMatches.filter((s) => s.kind === 'custom');
+  const sourcePills = sectionsWithMatches.filter((s) => s.kind !== 'custom');
+
+  const selectFilter = (id: string) => {
+    const next = id !== 'all' && effectiveFilter === id ? 'all' : id;
+    if (nodeSourceFilter && next !== `sub:${nodeSourceFilter}`) {
+      setNodeSourceFilter(null);
+    }
+    setGroupFilter(next);
+  };
+
+  const toggleSectionOpen = (secId: string, curOpen: boolean) => {
+    if (isSingleSection) return;
+    if (hasSearch) {
+      setSearchOpenMap((m) => ({ ...m, [secId]: !curOpen }));
+    } else {
+      setOpenMap((m) => ({ ...m, [secId]: !curOpen }));
+    }
+  };
+
+  // Top "测延迟" tests only currently matched/filtered testable nodes (P1-6, P2-10)
+  const targetProxies = useMemo(
+    () => testableProxies(sections.flatMap((s) => s.nodes)),
+    [sections],
+  );
+
+  const anyPending = pendingDelays.size > 0;
+  const anyCollapsed = !isSingleSection && sections.some((s) => !s.open);
+
+  const activeSingleSec = isSingleSection
+    ? sectionsWithMatches.find((s) => s.id === effectiveFilter)
+    : undefined;
+  const activeSingleSubFailed = Boolean(
+    activeSingleSec?.sub?.last_result && 'Failed' in activeSingleSec.sub.last_result,
+  );
+  const activeSingleFailCount = activeSingleSec ? countFailures(activeSingleSec.matched) : 0;
+
+  const renderNodeCard = (n: NodeVM, scopeId: string, showSource: boolean) => (
+    <NodeGlowCard
+      key={`${scopeId}:${n.key}`}
+      node={n}
+      showSource={showSource}
+      coreRunning={coreRunning}
+      onTestDelay={() => testDelays([n.proxy])}
+      onTailscaleSetup={() => n.manual && callbacks.onEditTailscale(n.manual)}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        setCtxMenu({ x: e.clientX, y: e.clientY, autoFocus: false, node: n });
+      }}
+      onKeyDown={(e) => {
+        if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
+          e.preventDefault();
+          const rect = e.currentTarget.getBoundingClientRect();
+          setCtxMenu({ x: rect.right - 24, y: rect.bottom - 6, autoFocus: true, node: n });
+        }
+      }}
+      actions={
+        <span className="nd-more-fade">
+          <ActionMenu label={n.name} items={buildNodeMenuItems(n)} />
+        </span>
+      }
+    />
+  );
+
+  return (
+    <PageFrame
+      title={
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          {callbacks.showBackToSubs && (
+            <Button
+              size="small"
+              className="routa-btn-neutral"
+              icon={<IconArrowLeft size="small" />}
+              onClick={() => setRoute('subscriptions')}
+            >
+              返回订阅
+            </Button>
+          )}
+            <Typography.Title heading={3} style={{ margin: 0, lineHeight: 1.25 }}>
+              节点
+            </Typography.Title>
+            <DiffBadge id={6} position="bottomLeft" />
+        </div>
+      }
+      extra={<AddNodeMenu {...callbacks} />}
+      toolbar={
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+            <Input
+              prefix={<IconSearch />}
+              placeholder="搜索节点"
+              value={search}
+              onChange={setSearch}
+              showClear
+              style={{ flex: 1, minWidth: 200 }}
+            />
+            <Button
+              className="routa-btn-neutral"
+              icon={<IconRefresh />}
+              loading={anyPending}
+              disabled={!coreRunning || targetProxies.length === 0}
+              onClick={() => testDelays(targetProxies)}
+            >
+              {anyPending ? '测量中…' : '测延迟'}
+            </Button>
+            <Tooltip content={sortByDelay ? '恢复默认排序' : '按延迟排序'}>
+              <span style={{ display: 'inline-flex' }}>
+                <Button
+                  icon={<IconSort />}
+                  aria-label={sortByDelay ? '恢复默认排序' : '按延迟排序'}
+                  type={sortByDelay ? 'primary' : 'tertiary'}
+                  theme={sortByDelay ? 'light' : 'borderless'}
+                  className={sortByDelay ? undefined : 'routa-btn-neutral'}
+                  onClick={() => setSortByDelay((s) => !s)}
+                />
+              </span>
+            </Tooltip>
+            <Tooltip
+              content={
+                isSingleSection
+                  ? '单组视图无需展开或折叠'
+                  : anyCollapsed
+                    ? '全部展开'
+                    : '全部折叠'
+              }
+            >
+              <span style={{ display: 'inline-flex' }}>
+                <Button
+                  icon={anyCollapsed ? <IconExpand /> : <IconShrink />}
+                  aria-label={anyCollapsed ? '全部展开' : '全部折叠'}
+                  type="tertiary"
+                  disabled={isSingleSection || sections.length === 0}
+                  className="routa-btn-neutral"
+                  onClick={() => {
+                    const next: Record<string, boolean> = {};
+                    sections.forEach((s) => {
+                      next[s.id] = anyCollapsed;
+                    });
+                    if (hasSearch) {
+                      setSearchOpenMap((prev) => ({ ...prev, ...next }));
+                    } else {
+                      setOpenMap((prev) => ({ ...prev, ...next }));
+                    }
+                  }}
+                />
+              </span>
+            </Tooltip>
+          </div>
+
+          <div className="nd-filter-row">
+            <NodeFilterChips
+              effectiveFilter={effectiveFilter}
+              hasSearch={hasSearch}
+              allCount={allPillCount}
+              customPills={customPills}
+              sourcePills={sourcePills}
+              onSelect={selectFilter}
+            />
+
+            {isSingleSection && (activeSingleSec?.group || activeSingleSubFailed || activeSingleFailCount > 0) && (
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+                {activeSingleFailCount > 0 && (
+                  <Tag size="small" color="red">
+                    {activeSingleFailCount} 异常
+                  </Tag>
+                )}
+                {activeSingleSubFailed && (
+                  <Tag size="small" color="amber">
+                    同步失败
+                  </Tag>
+                )}
+                {activeSingleSec?.group && (
+                  <>
+                    <Button
+                      size="small"
+                      className="routa-btn-neutral"
+                      icon={<IconEdit2Stroked size="extra-small" />}
+                      onClick={() => callbacks.onEditGroup(activeSingleSec.group!)}
+                    >
+                      编辑分组
+                    </Button>
+                    <Button
+                      size="small"
+                      theme="borderless"
+                      className="routa-icon-danger"
+                      aria-label={`删除分组 ${activeSingleSec.group.name}`}
+                      icon={<IconDeleteStroked size="extra-small" />}
+                      onClick={() => callbacks.onRequestDeleteGroup(activeSingleSec.group!)}
+                    />
+                  </>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+      }
+    >
+      {sections.length === 0 ? (
+        <div
+          style={{
+            height: '100%',
+            minHeight: 280,
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 10,
+          }}
+        >
+          <Empty description={isSingleSection && !hasSearch ? '该分组暂无节点' : '没有匹配的节点'} />
+          {isSingleSection && !hasSearch && activeSingleSec?.group ? (
+            <Button
+              size="small"
+              className="routa-btn-neutral"
+              onClick={() => callbacks.onEditGroup(activeSingleSec.group!)}
+            >
+              添加分组成员
+            </Button>
+          ) : (hasSearch || effectiveFilter !== 'all') ? (
+            <Button
+              size="small"
+              className="routa-btn-neutral"
+              onClick={() => {
+                setSearch('');
+                selectFilter('all');
+              }}
+            >
+              清空筛选条件
+            </Button>
+          ) : null}
+        </div>
+      ) : isSingleSection ? (
+        <section className="nd-a-section">
+          <div className="nd-a-grid">
+            {sections[0].nodes.map((n) =>
+              renderNodeCard(n, sections[0].id, sections[0].kind === 'custom'),
+            )}
+          </div>
+        </section>
+      ) : (
+        <div className="nd-a-sections">
+          {sections.map((sec) => (
+            <section key={sec.id} className="nd-a-section">
+              <NodeSectionHeader
+                section={sec}
+                open={sec.open}
+                coreRunning={coreRunning}
+                pendingDelays={pendingDelays}
+                onToggle={() => toggleSectionOpen(sec.id, sec.open)}
+                onTestGroup={testDelays}
+                extraTool={
+                  sec.group ? (
+                    <ActionMenu
+                      label={sec.name}
+                      items={[
+                        { label: '编辑分组', onClick: () => callbacks.onEditGroup(sec.group!) },
+                        {
+                          label: '删除分组',
+                          danger: true,
+                          dividerBefore: true,
+                          onClick: () => callbacks.onRequestDeleteGroup(sec.group!),
+                        },
+                      ]}
+                    />
+                  ) : null
+                }
+              />
+
+              {sec.open && (
+                <div className="nd-a-grid">
+                  {sec.nodes.map((n) => renderNodeCard(n, sec.id, sec.kind === 'custom'))}
+                </div>
+              )}
+            </section>
+          ))}
+        </div>
+      )}
+
+      {ctxMenu && (
+        <NodeContextMenu
+          x={ctxMenu.x}
+          y={ctxMenu.y}
+          autoFocus={ctxMenu.autoFocus}
+          items={buildNodeMenuItems(ctxMenu.node)}
+          onClose={() => setCtxMenu(null)}
+        />
+      )}
+    </PageFrame>
+  );
+}

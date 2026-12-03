@@ -1,0 +1,23 @@
+[
+  {
+    "overflow": false,
+    "page": 305,
+    "panelFits": true,
+    "panelHeight": 850,
+    "viewport": 320
+  },
+  {
+    "overflow": false,
+    "page": 753,
+    "panelFits": true,
+    "panelHeight": 900,
+    "viewport": 768
+  },
+  {
+    "overflow": false,
+    "page": 1009,
+    "panelFits": true,
+    "panelHeight": 570,
+    "viewport": 1024
+  }
+]

@@ -1,0 +1,729 @@
+﻿/* ===== 进程分流页重设计（纯浅色 Semi Design · 方案 A / B / C）===== */
+
+.pr-page-host {
+  position: relative;
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* 顶部引擎状态小胶囊（健康态紧凑呈现，异常态由 ProcessRoutingAlerts 接管） */
+.pr-engine-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
+  border: 1px solid transparent;
+}
+.pr-engine-pill.ok {
+  background: #effaf3;
+  border-color: #cdebd7;
+  color: #0f7b0f;
+}
+.pr-engine-pill.warn {
+  background: #fffbeb;
+  border-color: #fde68a;
+  color: #b45309;
+  cursor: pointer;
+}
+.pr-engine-pill.err {
+  background: #fef2f2;
+  border-color: #fecaca;
+  color: #b91c1c;
+  cursor: pointer;
+}
+
+/* ⓘ 辅助说明触发按钮（减少常驻文本，AGENTS.md；32×32 热区） */
+.pr-help-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: #647082;
+  cursor: pointer;
+  transition:
+    background-color var(--routa-dur-fast) var(--routa-ease),
+    color var(--routa-dur-fast) var(--routa-ease);
+}
+.pr-help-btn:hover,
+.pr-help-btn[aria-expanded='true'] {
+  background: rgba(15, 23, 42, 0.06);
+  color: #0b1b33;
+}
+
+.pr-help-popover {
+  width: 318px;
+  padding: 13px 15px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+.pr-help-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: #0b1b33;
+}
+.pr-help-item {
+  font-size: 12px;
+  line-height: 1.55;
+  color: #4b5668;
+}
+.pr-help-item strong {
+  color: #0b1b33;
+  font-weight: 600;
+}
+
+/* 工具栏与筛选胶囊行 */
+.pr-toolbar-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.pr-filter-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  min-height: 28px;
+}
+
+.pr-filter-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 11px;
+  border: 1px solid #e2e8f0;
+  border-radius: 999px;
+  background: #ffffff;
+  color: #4b5668;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    background-color var(--routa-dur-fast) var(--routa-ease),
+    border-color var(--routa-dur-fast) var(--routa-ease),
+    color var(--routa-dur-fast) var(--routa-ease),
+    opacity var(--routa-dur-fast) var(--routa-ease);
+}
+.pr-filter-chip:hover {
+  border-color: #cbd5e1;
+  color: #0b1b33;
+}
+.pr-filter-chip.active {
+  background: #0071e6;
+  border-color: #0071e6;
+  color: #ffffff;
+  font-weight: 600;
+}
+.pr-filter-chip.is-zero:not(.active) {
+  background: #f8fafc;
+  border-color: #e5e8ef;
+  color: #647082;
+}
+.pr-filter-chip.is-zero:not(.active):hover {
+  border-color: #cbd5e1;
+  color: #3b4656;
+}
+.pr-filter-count {
+  font-size: 11px;
+  opacity: 0.9;
+}
+
+/* 共享点状与状态标签 */
+.pr-status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.pr-guard-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.pr-guard-pill.ok {
+  background: #ecfdf3;
+  color: #0f7b0f;
+}
+.pr-guard-pill.block {
+  background: #eef2ff;
+  color: #4338ca;
+}
+.pr-guard-pill.warn {
+  background: #fffbeb;
+  color: #b45309;
+}
+.pr-guard-pill.err {
+  background: #fef2f2;
+  color: #c42b1c;
+}
+.pr-guard-pill.off {
+  background: #f1f5f9;
+  color: #64748b;
+}
+
+.pr-fault-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.pr-fault-badge.block {
+  background: #eef2ff;
+  border: 1px solid rgba(79, 70, 229, 0.2);
+  color: #4338ca;
+}
+.pr-fault-badge.direct {
+  background: #f4f6fa;
+  color: #5b677a;
+}
+
+.pr-soft-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 6px;
+  background: #f1f4f9;
+  color: #3b4656;
+  font-size: 12px;
+  font-weight: 500;
+  max-width: 248px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pr-soft-tag.path {
+  background: #eef5ff;
+  color: #0058b8;
+}
+
+/* 学习路径交互胶囊 */
+.pr-learned-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 8px;
+  border: 1px dashed #cbd5e1;
+  border-radius: 6px;
+  background: #f8fafc;
+  color: #475569;
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    background-color var(--routa-dur-fast) var(--routa-ease),
+    border-color var(--routa-dur-fast) var(--routa-ease),
+    color var(--routa-dur-fast) var(--routa-ease);
+}
+.pr-learned-trigger:hover,
+.pr-learned-trigger[aria-expanded='true'] {
+  background: #eef5ff;
+  border-color: #93c5fd;
+  color: #0066d6;
+}
+
+.pr-learned-popover {
+  width: 368px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.pr-learned-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 210px;
+  overflow-y: auto;
+}
+.pr-learned-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: 6px;
+  background: #f8fafc;
+  border: 1px solid #eef1f6;
+  font-family: Consolas, monospace;
+  font-size: 11.5px;
+  color: #334155;
+}
+
+/* 集成节点选择 + 延迟按钮胶囊（严格无延迟 Tooltip） */
+.pr-exit-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 34px;
+  padding: 0 4px 0 10px;
+  border-radius: 9px;
+  background: #f4f6fa;
+  min-width: 0;
+  transition:
+    background-color var(--routa-dur-fast) var(--routa-ease),
+    opacity var(--routa-dur-fast) var(--routa-ease);
+}
+.pr-exit-pill:hover {
+  background: #ecf0f6;
+}
+.pr-exit-pill.dim {
+  opacity: 0.68;
+}
+.pr-exit-pill.err {
+  background: #fef2f2;
+}
+
+.pr-exit-main {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: none;
+  background: transparent;
+  padding: 0;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  color: #0b1b33;
+  cursor: pointer;
+  text-align: left;
+}
+.pr-exit-main.empty {
+  color: #647082;
+  font-weight: 500;
+}
+.pr-exit-main.err {
+  color: #c42b1c;
+}
+.pr-exit-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pr-exit-divider {
+  width: 1px;
+  height: 16px;
+  background: rgba(15, 23, 42, 0.1);
+  flex-shrink: 0;
+  margin: 0 1px;
+}
+
+.pr-delay-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 6px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: background-color var(--routa-dur-fast) var(--routa-ease);
+}
+.pr-exit-pill .pr-delay-btn {
+  width: 58px;
+}
+.pr-delay-btn:hover:not(:disabled) {
+  background: rgba(15, 23, 42, 0.06);
+}
+.pr-delay-btn:disabled {
+  cursor: default;
+  opacity: 0.72;
+}
+
+/* 次级操作图标显隐 */
+.pr-more-fade {
+  display: inline-flex;
+  opacity: 0.56;
+  transition: opacity var(--routa-dur-fast) var(--routa-ease);
+}
+.pr-a-card:hover .pr-more-fade,
+.pr-c-card:hover .pr-more-fade,
+.pr-more-fade:focus-within {
+  opacity: 1;
+}
+
+.pr-flow-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 9px;
+  border: 1px solid #e2e8f0;
+  border-radius: 7px;
+  background: #ffffff;
+  color: #334155;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    background-color var(--routa-dur-fast) var(--routa-ease),
+    border-color var(--routa-dur-fast) var(--routa-ease),
+    color var(--routa-dur-fast) var(--routa-ease);
+}
+.pr-flow-btn:hover {
+  background: #eef5ff;
+  border-color: rgba(0, 113, 230, 0.35);
+  color: #0066d6;
+}
+.pr-flow-btn.has-flows {
+  background: #f0f7ff;
+  border-color: rgba(0, 113, 230, 0.22);
+  color: #0066d6;
+}
+
+.pr-convert-ghost {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 9px;
+  border: none;
+  border-radius: 7px;
+  background: #f4f6fa;
+  color: #475569;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    background-color var(--routa-dur-fast) var(--routa-ease),
+    color var(--routa-dur-fast) var(--routa-ease);
+}
+.pr-convert-ghost:hover {
+  background: #eef5ff;
+  color: #0066d6;
+}
+
+/* 空态稳定容器（不跳动） */
+.pr-empty-box {
+  flex: 1;
+  min-height: 280px;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  background: #ffffff;
+  border: 1px solid #e5e8ef;
+  border-radius: 14px;
+}
+
+/* =========================================================
+   方案 A：分流管道流（Flow Pipeline Cards）
+   ========================================================= */
+.pr-a-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+  padding-bottom: 16px;
+}
+
+.pr-a-card {
+  position: relative;
+  background: #ffffff;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  border-radius: 14px;
+  padding: 14px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+  overflow: hidden;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.025);
+  transition:
+    border-color var(--routa-dur-base) var(--routa-ease),
+    box-shadow var(--routa-dur-base) var(--routa-ease);
+}
+.pr-a-card:hover {
+  border-color: rgba(15, 23, 42, 0.14);
+  box-shadow: 0 6px 20px rgba(15, 23, 42, 0.045);
+}
+.pr-a-card.tone-block {
+  border-color: rgba(79, 70, 229, 0.16);
+}
+.pr-a-card.tone-warn {
+  border-color: rgba(217, 119, 6, 0.24);
+}
+.pr-a-card.tone-err {
+  border-color: rgba(196, 43, 28, 0.28);
+}
+.pr-a-card.is-off {
+  background: rgba(255, 255, 255, 0.72);
+}
+
+.pr-a-glow {
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 82px;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 200ms ease;
+}
+.pr-a-card.tone-ok .pr-a-glow {
+  background: radial-gradient(95% 100% at 10% 0%, rgba(0, 113, 230, 0.075) 0%, rgba(0, 113, 230, 0) 75%);
+  opacity: 1;
+}
+.pr-a-card.tone-block .pr-a-glow {
+  background: radial-gradient(95% 100% at 10% 0%, rgba(79, 70, 229, 0.065) 0%, rgba(79, 70, 229, 0) 75%);
+  opacity: 1;
+}
+.pr-a-card.tone-warn .pr-a-glow {
+  background: radial-gradient(95% 100% at 10% 0%, rgba(217, 119, 6, 0.095) 0%, rgba(217, 119, 6, 0) 75%);
+  opacity: 1;
+}
+.pr-a-card.tone-err .pr-a-glow {
+  background: radial-gradient(95% 100% at 10% 0%, rgba(220, 38, 38, 0.1) 0%, rgba(220, 38, 38, 0) 75%);
+  opacity: 1;
+}
+
+.pr-a-head {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.pr-a-id {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+.pr-a-name {
+  font-size: 15px;
+  font-weight: 600;
+  color: #0b1b33;
+  letter-spacing: -0.01em;
+}
+.pr-a-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.pr-flow-quiet {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 26px;
+  padding: 0 6px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: #647082;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    background-color var(--routa-dur-fast) var(--routa-ease),
+    color var(--routa-dur-fast) var(--routa-ease);
+}
+.pr-flow-quiet:hover {
+  background: #f1f5f9;
+  color: #0b1b33;
+}
+.pr-flow-static {
+  font-size: 12px;
+  color: #647082;
+  white-space: nowrap;
+  padding: 0 4px;
+}
+
+.pr-a-body {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1.18fr) 20px 284px 164px;
+  align-items: center;
+  gap: 12px;
+}
+
+.pr-a-procs {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+
+.pr-a-pipe-arrow {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #94a3b8;
+  transition: color var(--routa-dur-fast) var(--routa-ease);
+}
+.pr-a-pipe-arrow.live {
+  color: #60a5fa;
+}
+
+.pr-a-node-col {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+  min-width: 0;
+}
+.pr-a-node-col .pr-exit-pill {
+  width: 100%;
+  min-width: 0;
+  max-width: none;
+}
+.pr-exit-source {
+  font-size: 11.5px;
+  line-height: 1.3;
+  color: #5b677a;
+  padding-left: 4px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.pr-a-telemetry {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  width: 100%;
+}
+.pr-a-telemetry .pr-flow-btn,
+.pr-a-telemetry .pr-flow-quiet,
+.pr-a-telemetry .pr-flow-static {
+  min-width: 76px;
+  justify-content: center;
+  text-align: right;
+}
+.pr-a-telemetry .pr-flow-static {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+}
+.pr-a-rates {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  font-size: 12px;
+  line-height: 1.35;
+  color: #475569;
+  min-width: 80px;
+}
+
+@container routa-main (max-width: 860px) {
+  .pr-a-body {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      'procs procs'
+      'node telemetry';
+    gap: 10px 12px;
+  }
+  .pr-a-procs {
+    grid-area: procs;
+  }
+  .pr-a-pipe-arrow {
+    display: none;
+  }
+  .pr-a-node-col {
+    grid-area: node;
+    max-width: 284px;
+  }
+  .pr-a-telemetry {
+    grid-area: telemetry;
+    width: auto;
+    justify-content: flex-end;
+  }
+}
+
+.pr-flows-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: 12.5px;
+}
+.pr-flows-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: #f8fafc;
+  color: #647082;
+  font-size: 12px;
+  font-weight: 600;
+  text-align: left;
+  padding: 9px 10px;
+  border-bottom: 1px solid #e5e8ef;
+  white-space: nowrap;
+}
+.pr-flows-table tbody td {
+  padding: 9px 10px;
+  border-bottom: 1px solid #f1f4f9;
+  vertical-align: middle;
+}
+.pr-flows-table.compact thead th,
+.pr-flows-table.compact tbody td {
+  padding: 8px 7px;
+}
+.pr-flows-table tbody tr:hover td {
+  background: #fafcff;
+}
+.pr-flow-ellipsis {
+  display: block;
+  width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

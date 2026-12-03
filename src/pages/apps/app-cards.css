@@ -172,6 +172,14 @@
   background: #eef5ff;
   color: #0066d6;
 }
+.v2-block-shield {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #4338ca;
+  flex-shrink: 0;
+  cursor: help;
+}
 
 .v2-glow-sub {
   min-height: 24px;

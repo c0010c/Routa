@@ -117,6 +117,7 @@ export interface CardProps {
   nodeValid: boolean;
   onToggle: (on: boolean) => void;
   onLaunch: () => void;
+  onDirectLaunch?: () => void;
   onPickNode: () => void;
   onTestDelay: () => void;
   onIssueAction: (kind: IssueActionKind) => void;
@@ -280,7 +281,7 @@ export function UnifiedActionModal({
   app: AppView;
   conflicts: AppConflict[];
   showDisconnect: boolean;
-  mode: "transfer" | "enable" | "disconnect-only";
+  mode: "transfer" | "enable" | "enable-and-launch" | "disconnect-only";
   onCancel: () => void;
   onConfirm: (dontAskAgain: boolean) => void;
 }) {
@@ -289,12 +290,18 @@ export function UnifiedActionModal({
   const title =
     mode === "transfer"
       ? `移交进程冲突 · ${app.name}`
-      : mode === "enable"
+      : mode === "enable" || mode === "enable-and-launch"
         ? `与进程分流规则冲突 · ${app.name}`
         : `断开 ${app.name} 的现有连接`;
 
   const confirmText =
-    mode === "transfer" ? "确认移交" : mode === "enable" ? "移交并开启" : "继续";
+    mode === "transfer"
+      ? "确认移交"
+      : mode === "enable-and-launch"
+        ? "移交并启动"
+        : mode === "enable"
+          ? "移交并开启"
+          : "继续";
 
   return (
     <Modal
@@ -302,7 +309,7 @@ export function UnifiedActionModal({
       title={title}
       onCancel={onCancel}
       width={460}
-      className="routa-fixed-modal"
+      className="routa-fixed-modal routa-modal-h-delete"
       getPopupContainer={getWindowBodyContainer}
       footer={
         <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
