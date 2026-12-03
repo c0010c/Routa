@@ -5,19 +5,19 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   commands,
-  type AiAppConflict,
-  type AiAppView,
+  type AppConflict,
+  type AppView,
   type DelayResult,
   type NodeRef,
   type ProcessRule,
 } from "../bindings";
 import { errorMessage, useCoreControl, useModel, useStatus } from "../api/client";
 import {
-  useAiApps,
-  useDisableAiApp,
-  useEnableAiApp,
-  useLaunchAiApp,
-} from "../api/aiApps";
+  useApps,
+  useDisableApp,
+  useEnableApp,
+  useLaunchApp,
+} from "../api/apps";
 import { desktopApi, useDesktopMutation, useDesktopState } from "../api/desktop";
 import {
   useProcRouteInstall,
@@ -31,7 +31,7 @@ import { NodePickerModal } from "../components/NodePickerModal";
 import { ProcessRoutingAlerts } from "../components/ProcessRoutingAlerts";
 import { getWindowBodyContainer, PageFrame } from "../components/Primitives";
 import { useApplyResult } from "../components/ApplyResultSnackbar";
-import { AppConfigModal } from "./ai/AppConfigModal";
+import { AppConfigModal } from "./apps/AppConfigModal";
 import {
   deriveStatus,
   HiddenSection,
@@ -39,13 +39,13 @@ import {
   UninstalledSection,
   UnifiedActionModal,
   type CardProps,
-} from "./ai/shared";
-import { CardGlow } from "./ai/variants";
-import "./ai/ai-cards.css";
+} from "./apps/shared";
+import { CardGlow } from "./apps/variants";
+import "./apps/app-cards.css";
 
 export { UnifiedActionModal };
 
-export function AiAppsPage() {
+export function AppsPage() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const qc = useQueryClient();
@@ -54,35 +54,35 @@ export function AiAppsPage() {
   const { data: model } = useModel();
   const { data: status } = useStatus();
   const { data: desktop } = useDesktopState();
-  const { data: aiApps = [] } = useAiApps();
+  const { data: apps = [] } = useApps();
   const { data: procroute } = useProcRouteStatus();
   const coreCtrl = useCoreControl();
-  const enableAiApp = useEnableAiApp();
-  const disableAiApp = useDisableAiApp();
-  const launchAiApp = useLaunchAiApp();
+  const enableApp = useEnableApp();
+  const disableApp = useDisableApp();
+  const launchApp = useLaunchApp();
   const procRouteInstall = useProcRouteInstall();
   const procRouteRetry = useProcRouteRetry();
   const desktopMut = useDesktopMutation((fn: () => Promise<unknown>) => fn());
 
   const [picking, setPicking] = useState<{
-    app: AiAppView;
+    app: AppView;
     intent: "pick-only" | "enable";
   } | null>(null);
   const [confirm, setConfirm] = useState<{
-    app: AiAppView;
-    conflicts: AiAppConflict[];
+    app: AppView;
+    conflicts: AppConflict[];
     showDisconnect: boolean;
     mode: "transfer" | "enable" | "disconnect-only";
     onCommit: () => Promise<void>;
   } | null>(null);
   const [configModal, setConfigModal] = useState<{
     open: boolean;
-    editingApp: AiAppView | null;
+    editingApp: AppView | null;
     fromRule?: ProcessRule | null;
   }>({ open: false, editingApp: null, fromRule: null });
-  const [deletingApp, setDeletingApp] = useState<AiAppView | null>(null);
+  const [deletingApp, setDeletingApp] = useState<AppView | null>(null);
   const [deletingBusy, setDeletingBusy] = useState(false);
-  const [resettingApp, setResettingApp] = useState<AiAppView | null>(null);
+  const [resettingApp, setResettingApp] = useState<AppView | null>(null);
   const [resettingBusy, setResettingBusy] = useState(false);
 
   const [busyAppIds, setBusyAppIds] = useState<Set<string>>(() => new Set());
@@ -94,7 +94,7 @@ export function AiAppsPage() {
     const fromRuleId = searchParams.get("fromRule");
     if (fromRuleId && model) {
       const rule =
-        model.process_routing.rules.find((r) => r.id === fromRuleId && !r.ai_app) ?? null;
+        model.process_routing.rules.find((r) => r.id === fromRuleId && !r.app_id) ?? null;
       setConfigModal({ open: true, editingApp: null, fromRule: rule });
       setSearchParams({});
     }
@@ -122,18 +122,18 @@ export function AiAppsPage() {
 
   const visibleInstalled = useMemo(
     () =>
-      aiApps
+      apps
         .filter((a) => a.installed && !a.hidden)
         .map((a) => (a.node || !pendingNodes[a.id] ? a : { ...a, node: pendingNodes[a.id] })),
-    [aiApps, pendingNodes],
+    [apps, pendingNodes],
   );
   const uninstalled = useMemo(
-    () => aiApps.filter((a) => !a.installed && !a.hidden),
-    [aiApps],
+    () => apps.filter((a) => !a.installed && !a.hidden),
+    [apps],
   );
   const hiddenBuiltins = useMemo(
-    () => aiApps.filter((a) => a.hidden && a.source !== "custom"),
-    [aiApps],
+    () => apps.filter((a) => a.hidden && a.source !== "custom"),
+    [apps],
   );
 
   const statuses = useMemo(
@@ -160,21 +160,21 @@ export function AiAppsPage() {
   };
 
   const guardAction = async (
-    app: AiAppView,
+    app: AppView,
     mode: "transfer" | "enable" | "disconnect-only",
     commit: () => Promise<void>,
   ) => {
-    let conflicts: AiAppConflict[] = [];
+    let conflicts: AppConflict[] = [];
     if (mode !== "disconnect-only") {
       setAppBusy(app.id, true);
       try {
-        const res = await commands.aiAppConflicts(app.id);
+        const res = await commands.appConflicts(app.id);
         conflicts = res.status === "ok" ? res.data : [];
       } finally {
         setAppBusy(app.id, false);
       }
     }
-    const skipPrompt = Boolean(desktop?.preferences.skip_ai_reset_prompt);
+    const skipPrompt = Boolean(desktop?.preferences.skip_app_reset_prompt);
     const showDisconnect = app.running && app.reset_on_change && !skipPrompt;
     if (conflicts.length > 0 || showDisconnect) {
       setConfirm({
@@ -195,29 +195,29 @@ export function AiAppsPage() {
     if (!proxy) return;
     setDelayBusy(appId, true);
     try {
-      const res = await commands.testAiAppDelay(appId, proxy);
+      const res = await commands.testAppDelay(appId, proxy);
       if (res.status === "error") {
         if (!silentErrors) showError(res.error);
       } else {
         setAppDelays((prev) => ({ ...prev, [`${appId}:${proxy}`]: res.data }));
-        qc.setQueryData(["aiDelay", appId, proxy], res.data);
+        qc.setQueryData(["appDelay", appId, proxy], res.data);
       }
     } finally {
       setDelayBusy(appId, false);
     }
   };
 
-  const doEnableApp = async (app: AiAppView, node: NodeRef) => {
+  const doEnableApp = async (app: AppView, node: NodeRef) => {
     setAppBusy(app.id, true);
     try {
-      await enableAiApp.mutateAsync(app.id, node);
+      await enableApp.mutateAsync(app.id, node);
       setPendingNodes((prev) => {
         if (!(app.id in prev)) return prev;
         const next = { ...prev };
         delete next[app.id];
         return next;
       });
-      await qc.invalidateQueries({ queryKey: ["aiApps"] });
+      await qc.invalidateQueries({ queryKey: ["apps"] });
       Toast.success({ content: `已启用 ${app.name} 代理`, duration: 1.6, showClose: false });
       void probeAppDelay(app.id, node, true);
     } catch (e) {
@@ -227,11 +227,11 @@ export function AiAppsPage() {
     }
   };
 
-  const doDisableApp = async (app: AiAppView) => {
+  const doDisableApp = async (app: AppView) => {
     setAppBusy(app.id, true);
     try {
-      await disableAiApp.mutateAsync(app.id);
-      await qc.invalidateQueries({ queryKey: ["aiApps"] });
+      await disableApp.mutateAsync(app.id);
+      await qc.invalidateQueries({ queryKey: ["apps"] });
       Toast.info({ content: `已关闭 ${app.name} 代理`, duration: 1.6, showClose: false });
     } catch (e) {
       showError(errorMessage(e));
@@ -240,24 +240,24 @@ export function AiAppsPage() {
     }
   };
 
-  const doChangeAppNode = async (app: AiAppView, node: NodeRef) => {
+  const doChangeAppNode = async (app: AppView, node: NodeRef) => {
     setAppBusy(app.id, true);
     try {
       if (app.enabled) {
-        await enableAiApp.mutateAsync(app.id, node);
+        await enableApp.mutateAsync(app.id, node);
       } else if (app.rule_id) {
         await desktopMut.mutateAsync(() => desktopApi.changeNode(app.rule_id!, node));
       } else {
         setPendingNodes((prev) => ({ ...prev, [app.id]: node }));
         const manualNames = new Set(
           (model?.process_routing.rules ?? [])
-            .filter((r) => !r.ai_app)
+            .filter((r) => !r.app_id)
             .flatMap((r) => r.processes.map((p) => fileName(p.value).toLowerCase())),
         );
         const freeProcs = app.processes.filter((p) => !manualNames.has(p.toLowerCase()));
         if (freeProcs.length > 0) {
           await commands.saveProcessRule({
-            id: `ai-${app.id}`,
+            id: `app-${app.id}`,
             name: app.name,
             processes: freeProcs.map((p) => ({ kind: "Name", value: p })),
             learned: [],
@@ -266,12 +266,12 @@ export function AiAppsPage() {
             on_fault: app.on_fault,
             reset_on_change: app.reset_on_change,
             user_enabled: false,
-            ai_app: app.id,
+            app_id: app.id,
           });
         }
       }
       await Promise.all([
-        qc.invalidateQueries({ queryKey: ["aiApps"] }),
+        qc.invalidateQueries({ queryKey: ["apps"] }),
         qc.invalidateQueries({ queryKey: ["model"] }),
       ]);
       Toast.success({ content: "已切换节点并应用", duration: 1.6, showClose: false });
@@ -285,7 +285,7 @@ export function AiAppsPage() {
     }
   };
 
-  const handleToggle = (app: AiAppView, on: boolean) => {
+  const handleToggle = (app: AppView, on: boolean) => {
     if (!on) {
       void guardAction(app, "disconnect-only", () => doDisableApp(app));
       return;
@@ -298,11 +298,11 @@ export function AiAppsPage() {
     void guardAction(app, "enable", () => doEnableApp(app, targetNode));
   };
 
-  const handleLaunch = async (app: AiAppView) => {
+  const handleLaunch = async (app: AppView) => {
     setAppBusy(app.id, true);
     try {
-      const outcome = await launchAiApp.mutateAsync(app.id);
-      await qc.invalidateQueries({ queryKey: ["aiApps"] });
+      const outcome = await launchApp.mutateAsync(app.id);
+      await qc.invalidateQueries({ queryKey: ["apps"] });
       if (outcome === "Focused") {
         Toast.info({ content: `已将 ${app.name} 窗口置于前台`, duration: 1.6, showClose: false });
       } else if (app.enabled) {
@@ -321,10 +321,10 @@ export function AiAppsPage() {
     }
   };
 
-  const handlePicked = (app: AiAppView, intent: "pick-only" | "enable", node: NodeRef) => {
+  const handlePicked = (app: AppView, intent: "pick-only" | "enable", node: NodeRef) => {
     setPicking(null);
     if (intent === "pick-only") {
-      const skipPrompt = Boolean(desktop?.preferences.skip_ai_reset_prompt);
+      const skipPrompt = Boolean(desktop?.preferences.skip_app_reset_prompt);
       if (app.enabled && app.running && app.reset_on_change && !skipPrompt) {
         setConfirm({
           app,
@@ -341,7 +341,7 @@ export function AiAppsPage() {
     void guardAction(app, "enable", () => doEnableApp(app, node));
   };
 
-  const handleIssueAction = (app: AiAppView, kind: IssueActionKind) => {
+  const handleIssueAction = (app: AppView, kind: IssueActionKind) => {
     if (kind === "transfer") {
       if (app.node) {
         const targetNode = app.node;
@@ -366,14 +366,14 @@ export function AiAppsPage() {
     }
   };
 
-  const doDeleteOrHide = async (app: AiAppView) => {
-    const res = await commands.deleteOrHideAiApp(app.id);
+  const doDeleteOrHide = async (app: AppView) => {
+    const res = await commands.deleteOrHideApp(app.id);
     if (res.status === "error") {
       showError(res.error);
       return;
     }
     await Promise.all([
-      qc.invalidateQueries({ queryKey: ["aiApps"] }),
+      qc.invalidateQueries({ queryKey: ["apps"] }),
       qc.invalidateQueries({ queryKey: ["model"] }),
       qc.invalidateQueries({ queryKey: ["procroute"] }),
     ]);
@@ -392,7 +392,7 @@ export function AiAppsPage() {
     }
   };
 
-  const handleRemoveOrHide = (app: AiAppView) => {
+  const handleRemoveOrHide = (app: AppView) => {
     if (app.source === "custom") {
       setDeletingApp(app);
       return;
@@ -404,17 +404,17 @@ export function AiAppsPage() {
     }
   };
 
-  const handleRestore = async (app: AiAppView) => {
-    const res = await commands.restoreHiddenAiApp(app.id);
+  const handleRestore = async (app: AppView) => {
+    const res = await commands.restoreHiddenApp(app.id);
     if (res.status === "error") {
       showError(res.error);
       return;
     }
-    await qc.invalidateQueries({ queryKey: ["aiApps"] });
+    await qc.invalidateQueries({ queryKey: ["apps"] });
     Toast.success({ content: `已恢复应用「${app.name}」`, duration: 1.6, showClose: false });
   };
 
-  const handleTestDelay = async (app: AiAppView) => {
+  const handleTestDelay = async (app: AppView) => {
     if (!app.node || !coreRunning) return;
     await probeAppDelay(app.id, app.node, false);
   };
@@ -438,13 +438,13 @@ export function AiAppsPage() {
     if (!resettingApp) return;
     setResettingBusy(true);
     try {
-      const res = await commands.resetBuiltinAiApp(resettingApp.id);
+      const res = await commands.resetBuiltinApp(resettingApp.id);
       if (res.status === "error") {
         showError(res.error);
         return;
       }
       await Promise.all([
-        qc.invalidateQueries({ queryKey: ["aiApps"] }),
+        qc.invalidateQueries({ queryKey: ["apps"] }),
         qc.invalidateQueries({ queryKey: ["model"] }),
         qc.invalidateQueries({ queryKey: ["procroute"] }),
       ]);
@@ -516,7 +516,7 @@ export function AiAppsPage() {
               const proxyKey = model && app.node ? proxyNameOf(model, app.node) : null;
               const delay = proxyKey
                 ? (appDelays[`${app.id}:${proxyKey}`] ??
-                  qc.getQueryData<DelayResult>(["aiDelay", app.id, proxyKey]) ??
+                  qc.getQueryData<DelayResult>(["appDelay", app.id, proxyKey]) ??
                   status?.delays[proxyKey])
                 : undefined;
 
@@ -550,7 +550,7 @@ export function AiAppsPage() {
           apps={uninstalled}
           onDownload={(app) => {
             Toast.info({ content: `正在前往 ${app.name} 官方下载页`, duration: 2.2 });
-            void commands.openAiAppDownload(app.id).then((r) => {
+            void commands.openAppDownload(app.id).then((r) => {
               if (r.status === "error") showError(errorMessage(r.error));
             });
           }}
@@ -604,7 +604,7 @@ export function AiAppsPage() {
               void desktopMut.mutateAsync(() =>
                 desktopApi.preferences({
                   ...desktop.preferences,
-                  skip_ai_reset_prompt: true,
+                  skip_app_reset_prompt: true,
                 }),
               );
             }

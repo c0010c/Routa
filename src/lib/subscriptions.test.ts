@@ -29,8 +29,8 @@ it("formats subscription usages with explicit resource type prefixes", () => {
     process_routing: {
       exit_prompt: true,
       rules: [
-        { id: "r1", name: "Claude", processes: [], learned: [], node: n, ai_app: "claude" },
-        { id: "r2", name: "开发环境", processes: [], learned: [], node: n, ai_app: null },
+        { id: "r1", name: "Claude", processes: [], learned: [], node: n, app_id: "claude" },
+        { id: "r2", name: "开发环境", processes: [], learned: [], node: n, app_id: null },
       ],
     },
     node_groups: [{ id: "g1", name: "低延迟", members: [n] }],

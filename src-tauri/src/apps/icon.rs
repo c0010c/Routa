@@ -31,7 +31,7 @@ pub fn local_icon(target: &LaunchTarget) -> Option<String> {
         format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(png))
     });
     if icon.is_none() {
-        eprintln!("aiapps: no local icon for {key}");
+        eprintln!("apps: no local icon for {key}");
     }
     cache.lock().unwrap_or_else(|e| e.into_inner()).insert(key, icon.clone());
     icon
@@ -161,15 +161,15 @@ mod tests {
         assert_eq!(&png[..8], b"\x89PNG\r\n\x1a\n");
     }
 
-    /// 本机检查：把已安装列表应用的图标写到临时目录下的 routa-ai-icons。
+    /// 本机检查：把已安装列表应用的图标写到临时目录下的 routa-app-icons。
     #[test]
     #[ignore]
     fn icons_real_machine() {
         use base64::Engine;
-        let dir = std::env::temp_dir().join("routa-ai-icons");
+        let dir = std::env::temp_dir().join("routa-app-icons");
         std::fs::create_dir_all(&dir).unwrap();
-        for app in crate::aiapps::bundled().apps {
-            let icon = crate::aiapps::detect::detect(&app).and_then(|t| local_icon(&t));
+        for app in crate::apps::bundled().apps {
+            let icon = crate::apps::detect::detect(&app).and_then(|t| local_icon(&t));
             println!("{}: {}", app.id, icon.as_ref().map_or(0, |s| s.len()));
             if let Some(b64) = icon.as_deref().and_then(|s| s.strip_prefix("data:image/png;base64,")) {
                 let png = base64::engine::general_purpose::STANDARD.decode(b64).unwrap();

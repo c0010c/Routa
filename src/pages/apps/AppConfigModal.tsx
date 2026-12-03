@@ -26,8 +26,8 @@ import {
 import { useQueryClient } from "@tanstack/react-query";
 import {
   commands,
-  type AiAppConfigDraft,
-  type AiAppView,
+  type AppConfigDraft,
+  type AppView,
   type FaultPolicy,
   type NodeRef,
   type ProcessRule,
@@ -36,14 +36,14 @@ import { useModel, useStatus } from "../../api/client";
 import { useRunningProcesses } from "../../api/procroute";
 import { fileName, ruleLabel } from "../../lib/processRule";
 import { expandMembers, nodeLabel, proxyNameOf } from "../../lib/refs";
-import { AiAppIcon } from "../../components/AiAppIcons";
+import { AppIcon } from "../../components/AppIcons";
 import { NodePickerModal } from "../../components/NodePickerModal";
 import {
   getWindowBodyContainer,
   PickerTrigger,
   scrollExpandedIntoView,
 } from "../../components/Primitives";
-import "./ai-cards.css";
+import "./app-cards.css";
 
 function inferLaunchPathFromRule(rule: ProcessRule): string {
   const pathEntry = rule.processes.find((p) => p.kind === "Path");
@@ -77,7 +77,7 @@ export function AppConfigModal({
   onSaved,
 }: {
   visible: boolean;
-  editingApp?: AiAppView | null;
+  editingApp?: AppView | null;
   fromRule?: ProcessRule | null;
   onCancel: () => void;
   onSaved?: (
@@ -143,7 +143,7 @@ export function AppConfigModal({
 
   const processRules = model?.process_routing.rules ?? [];
   const importableRules = useMemo(
-    () => processRules.filter((r) => !r.ai_app),
+    () => processRules.filter((r) => !r.app_id),
     [processRules],
   );
 
@@ -278,7 +278,7 @@ export function AppConfigModal({
     }
 
     const convertedRuleId = !isEdit && sourceRuleId ? sourceRuleId : null;
-    const draft: AiAppConfigDraft = {
+    const draft: AppConfigDraft = {
       id: editingApp?.id ?? null,
       name: name.trim(),
       launch_path: launchPath.trim() || null,
@@ -293,7 +293,7 @@ export function AppConfigModal({
     setSaving(true);
     setErrors({});
     try {
-      const res = await commands.saveAiAppConfig(draft);
+      const res = await commands.saveAppConfig(draft);
       if (res.status === "error") {
         setErrors({ submit: res.error });
         return;
@@ -305,13 +305,13 @@ export function AppConfigModal({
         const persistDisabledRuleNode = async (node: NodeRef) => {
           const manualNames = new Set(
             processRules
-              .filter((r) => !r.ai_app)
+              .filter((r) => !r.app_id)
               .flatMap((r) => r.processes.map((p) => fileName(p.value).toLowerCase())),
           );
           const freeProcs = finalProcesses.filter((p) => !manualNames.has(p.toLowerCase()));
           if (freeProcs.length > 0) {
             await commands.saveProcessRule({
-              id: `ai-${savedId}`,
+              id: `app-${savedId}`,
               name: name.trim(),
               processes: freeProcs.map((p) => ({ kind: "Name", value: p })),
               learned: [],
@@ -320,13 +320,13 @@ export function AppConfigModal({
               on_fault: onFault,
               reset_on_change: resetOnChange,
               user_enabled: false,
-              ai_app: savedId,
+              app_id: savedId,
             });
           }
         };
 
         if (pickedNode && enableNow) {
-          const cRes = await commands.aiAppConflicts(savedId);
+          const cRes = await commands.appConflicts(savedId);
           const conflicts = cRes.status === "ok" ? cRes.data : [];
           if (conflicts.length > 0) {
             await persistDisabledRuleNode(pickedNode);
@@ -336,16 +336,16 @@ export function AppConfigModal({
               showClose: true,
             });
           } else {
-            const enRes = await commands.enableAiApp(savedId, pickedNode);
+            const enRes = await commands.enableApp(savedId, pickedNode);
             if (enRes.status === "error") {
               Toast.warning({ content: enRes.error, duration: 2.5 });
             } else {
               actuallyEnabled = true;
               const proxy = model ? proxyNameOf(model, pickedNode) : null;
               if (proxy) {
-                void commands.testAiAppDelay(savedId, proxy).then((r) => {
+                void commands.testAppDelay(savedId, proxy).then((r) => {
                   if (r.status === "ok") {
-                    qc.setQueryData(["aiDelay", savedId, proxy], r.data);
+                    qc.setQueryData(["appDelay", savedId, proxy], r.data);
                   }
                 });
               }
@@ -353,12 +353,12 @@ export function AppConfigModal({
           }
         } else if (convertedRuleId) {
           if (!enableNow) {
-            await commands.disableAiApp(savedId);
+            await commands.disableApp(savedId);
           }
           if (pickedNode) {
             const freshModel = await commands.getModel();
             const createdRule = freshModel.process_routing.rules.find(
-              (r) => r.ai_app === savedId,
+              (r) => r.app_id === savedId,
             );
             if (createdRule) {
               await commands.changeProcessNode(createdRule.id, pickedNode);
@@ -370,7 +370,7 @@ export function AppConfigModal({
       }
 
       await Promise.all([
-        qc.invalidateQueries({ queryKey: ["aiApps"] }),
+        qc.invalidateQueries({ queryKey: ["apps"] }),
         qc.invalidateQueries({ queryKey: ["model"] }),
         qc.invalidateQueries({ queryKey: ["procroute"] }),
         qc.invalidateQueries({ queryKey: ["status"] }),
@@ -396,13 +396,13 @@ export function AppConfigModal({
     if (!editingApp) return;
     setSaving(true);
     try {
-      const res = await commands.resetBuiltinAiApp(editingApp.id);
+      const res = await commands.resetBuiltinApp(editingApp.id);
       if (res.status === "error") {
         setErrors({ submit: res.error });
         return;
       }
       await Promise.all([
-        qc.invalidateQueries({ queryKey: ["aiApps"] }),
+        qc.invalidateQueries({ queryKey: ["apps"] }),
         qc.invalidateQueries({ queryKey: ["model"] }),
         qc.invalidateQueries({ queryKey: ["procroute"] }),
       ]);
@@ -523,7 +523,7 @@ export function AppConfigModal({
 
           <div className="v2-form-row-head">
             <div className="v2-icon-preview">
-              <AiAppIcon
+              <AppIcon
                 id={editingApp?.id ?? "custom-preview"}
                 name={name || "App"}
                 icon={pickedIcon ?? editingApp?.icon}

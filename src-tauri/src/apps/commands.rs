@@ -1,4 +1,4 @@
-//! AI 应用页的命令：列表视图、冲突预览、按应用测延迟、启动、打开下载页、用户自定义/覆盖层管理，以及规则与列表同步。
+//! 应用页的命令：列表视图、冲突预览、按应用测延迟、启动、打开下载页、用户自定义/覆盖层管理，以及规则与列表同步。
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -9,19 +9,19 @@ use tauri::{AppHandle, Manager, State};
 
 use super::catalog::{Catalog, CatalogApp};
 use super::launch::LaunchOutcome;
-use super::rules::{self, AiAppConflict};
-use super::{detect, AiApps, BuiltinAppOverride, CustomAppEntry, EffectiveApp};
+use super::rules::{self, AppConflict};
+use super::{detect, BuiltinAppOverride, CustomAppEntry, EffectiveApp, ManagedApps};
 use crate::desktop::Desktop;
 use crate::model::{InterfaceGuid, Model, NodeRef, ProcessEntry, ProcessRuleId};
 use crate::runtime::Runtime;
 use crate::stats::delay::DelayResult;
 
-type Apps<'a> = State<'a, Arc<AiApps>>;
+type Apps<'a> = State<'a, Arc<ManagedApps>>;
 type Dt<'a> = State<'a, Arc<Desktop>>;
 type Rt<'a> = State<'a, Arc<Runtime>>;
 
 #[derive(Serialize, Clone, Debug, PartialEq, specta::Type)]
-pub struct AiAppView {
+pub struct AppView {
     pub id: String,
     pub name: String,
     /// 本机已安装时为该应用自己的图标，否则为列表里的占位图。
@@ -33,7 +33,7 @@ pub struct AiAppView {
     pub enabled: bool,
     pub node: Option<NodeRef>,
     /// 开关开着时，列表里这个应用的进程中仍由手动规则管着的那些（列表更新新增、同步时跳过的）。
-    pub held: Vec<AiAppConflict>,
+    pub held: Vec<AppConflict>,
     pub source: String,
     pub hidden: bool,
     pub customized: bool,
@@ -47,7 +47,7 @@ pub struct AiAppView {
 }
 
 #[derive(Deserialize, Clone, Debug, specta::Type)]
-pub struct AiAppConfigDraft {
+pub struct AppConfigDraft {
     pub id: Option<String>,
     pub name: String,
     pub launch_path: Option<String>,
@@ -86,11 +86,11 @@ pub(crate) fn build_effective_views(
     target_for: impl Fn(&EffectiveApp) -> Option<detect::LaunchTarget>,
     running: impl Fn(&CatalogApp) -> bool,
     local_icon: impl Fn(&detect::LaunchTarget) -> Option<String>,
-) -> Vec<AiAppView> {
+) -> Vec<AppView> {
     apps.iter()
         .map(|eff| {
             let a = &eff.catalog;
-            let rule = rules::ai_rule(&model.process_routing, &a.id);
+            let rule = rules::app_rule(&model.process_routing, &a.id);
             let enabled = rule.is_some_and(|r| r.user_enabled);
             let target = target_for(eff);
             let can_launch = target.is_some();
@@ -99,7 +99,7 @@ pub(crate) fn build_effective_views(
                 .as_ref()
                 .and_then(&local_icon)
                 .unwrap_or_else(|| a.icon.clone());
-            AiAppView {
+            AppView {
                 id: a.id.clone(),
                 name: a.name.clone(),
                 icon,
@@ -129,18 +129,18 @@ pub(crate) fn build_effective_views(
         .collect()
 }
 
-pub(crate) fn find_effective_app(apps: &AiApps, app_id: &str) -> Result<EffectiveApp, String> {
+pub(crate) fn find_effective_app(apps: &ManagedApps, app_id: &str) -> Result<EffectiveApp, String> {
     apps.effective_apps()
         .into_iter()
         .find(|a| a.catalog.id == app_id)
         .ok_or_else(|| "应用不存在".to_string())
 }
 
-pub(crate) fn find_app(apps: &AiApps, app_id: &str) -> Result<CatalogApp, String> {
+pub(crate) fn find_app(apps: &ManagedApps, app_id: &str) -> Result<CatalogApp, String> {
     Ok(find_effective_app(apps, app_id)?.catalog)
 }
 
-/// 让 AI 规则跟上合并后的有效应用列表。先在副本上试跑，有改动才写入模型。
+/// 让应用规则跟上合并后的有效应用列表。先在副本上试跑，有改动才写入模型。
 pub async fn sync_rules(rt: &Runtime, catalog: &Catalog) {
     let mut pr = rt.model().process_routing;
     if !rules::sync_with_catalog(&mut pr, catalog) {
@@ -153,7 +153,7 @@ pub async fn sync_rules(rt: &Runtime, catalog: &Catalog) {
         .await
     {
         eprintln!(
-            "aiapps: syncing rules with catalog failed: {}",
+            "apps: syncing rules with catalog failed: {}",
             crate::desktop::validation(e)
         );
     }
@@ -161,8 +161,8 @@ pub async fn sync_rules(rt: &Runtime, catalog: &Catalog) {
 
 #[tauri::command]
 #[specta::specta]
-pub async fn ai_apps_list(app: AppHandle) -> Vec<AiAppView> {
-    let effective = app.state::<Arc<AiApps>>().effective_apps();
+pub async fn apps_list(app: AppHandle) -> Vec<AppView> {
+    let effective = app.state::<Arc<ManagedApps>>().effective_apps();
     let model = app.state::<Arc<Runtime>>().model();
     tauri::async_runtime::spawn_blocking(move || {
         let procs = crate::procroute::processes::running_processes();
@@ -176,18 +176,18 @@ pub async fn ai_apps_list(app: AppHandle) -> Vec<AiAppView> {
     })
     .await
     .unwrap_or_else(|e| {
-        eprintln!("aiapps: listing apps failed: {e}");
+        eprintln!("apps: listing apps failed: {e}");
         Vec::new()
     })
 }
 
 #[tauri::command]
 #[specta::specta]
-pub fn ai_app_conflicts(
+pub fn app_conflicts(
     apps: Apps<'_>,
     rt: Rt<'_>,
     app_id: String,
-) -> Result<Vec<AiAppConflict>, String> {
+) -> Result<Vec<AppConflict>, String> {
     let app = find_app(&apps, &app_id)?;
     Ok(rules::conflicts(&rt.model().process_routing, &app))
 }
@@ -195,7 +195,7 @@ pub fn ai_app_conflicts(
 /// 用该应用的 test_url 测 `proxy_name` 的延迟；留空时回退全局 `settings.delay_test_url`。
 #[tauri::command]
 #[specta::specta]
-pub async fn test_ai_app_delay(
+pub async fn test_app_delay(
     apps: Apps<'_>,
     rt: Rt<'_>,
     app_id: String,
@@ -210,13 +210,13 @@ pub async fn test_ai_app_delay(
     Ok(rt.test_delay_at(proxy_name, url).await)
 }
 
-pub(crate) fn needs_prepare(running: bool, ai_enabled: bool) -> bool {
-    !running || ai_enabled
+pub(crate) fn needs_prepare(running: bool, app_enabled: bool) -> bool {
+    !running || app_enabled
 }
 
 #[tauri::command]
 #[specta::specta]
-pub async fn launch_ai_app(
+pub async fn launch_app(
     apps: Apps<'_>,
     dt: Dt<'_>,
     rt: Rt<'_>,
@@ -231,10 +231,10 @@ pub async fn launch_ai_app(
     .await
     .map_err(|e| format!("检测安装失败：{e}"))?;
     let target = target.ok_or("未绑定启动程序或应用未安装")?;
-    let ai_enabled =
-        rules::ai_rule(&rt.model().process_routing, &app_id).is_some_and(|r| r.user_enabled);
-    if needs_prepare(running, ai_enabled) {
-        dt.prepare_ai_app(&rt, &app_id).await?;
+    let app_enabled =
+        rules::app_rule(&rt.model().process_routing, &app_id).is_some_and(|r| r.user_enabled);
+    if needs_prepare(running, app_enabled) {
+        dt.prepare_app(&rt, &app_id).await?;
     }
     let catalog_app = eff.catalog;
     tauri::async_runtime::spawn_blocking(move || super::launch::focus_or_launch(&catalog_app, &target))
@@ -244,7 +244,7 @@ pub async fn launch_ai_app(
 
 #[tauri::command]
 #[specta::specta]
-pub fn open_ai_app_download(apps: Apps<'_>, app_id: String) -> Result<(), String> {
+pub fn open_app_download(apps: Apps<'_>, app_id: String) -> Result<(), String> {
     let app = find_app(&apps, &app_id)?;
     let url = url::Url::parse(&app.download_url).map_err(|e| format!("下载地址无效: {e}"))?;
     std::process::Command::new("explorer.exe")
@@ -256,10 +256,10 @@ pub fn open_ai_app_download(apps: Apps<'_>, app_id: String) -> Result<(), String
 
 #[tauri::command]
 #[specta::specta]
-pub async fn save_ai_app_config(
+pub async fn save_app_config(
     apps: Apps<'_>,
     rt: Rt<'_>,
-    draft: AiAppConfigDraft,
+    draft: AppConfigDraft,
 ) -> Result<String, String> {
     let name = draft.name.trim().to_string();
     if name.is_empty() {
@@ -335,9 +335,9 @@ pub async fn save_ai_app_config(
 
     rt.mutate_process_routing(|pr| {
         if let Some(ref src_id) = from_rule_id {
-            if let Some(pos) = pr.rules.iter().position(|r| &r.id == src_id && r.ai_app.is_none()) {
+            if let Some(pos) = pr.rules.iter().position(|r| &r.id == src_id && r.app_id.is_none()) {
                 let mut moved = pr.rules.remove(pos);
-                moved.ai_app = Some(target_id.clone());
+                moved.app_id = Some(target_id.clone());
                 moved.name = name.clone();
                 moved.processes = processes.iter().cloned().map(ProcessEntry::name).collect();
                 moved.on_fault = on_fault.clone();
@@ -345,7 +345,7 @@ pub async fn save_ai_app_config(
                 moved.interface = interface.clone();
                 pr.rules.push(moved);
             }
-        } else if let Some(rule) = pr.rules.iter_mut().find(|r| r.ai_app.as_deref() == Some(target_id.as_str())) {
+        } else if let Some(rule) = pr.rules.iter_mut().find(|r| r.app_id.as_deref() == Some(target_id.as_str())) {
             rule.name = name.clone();
             rule.processes = processes.iter().cloned().map(ProcessEntry::name).collect();
             rule.on_fault = on_fault.clone();
@@ -362,7 +362,7 @@ pub async fn save_ai_app_config(
 
 #[tauri::command]
 #[specta::specta]
-pub async fn delete_or_hide_ai_app(
+pub async fn delete_or_hide_app(
     apps: Apps<'_>,
     rt: Rt<'_>,
     app_id: String,
@@ -381,7 +381,7 @@ pub async fn delete_or_hide_ai_app(
         if is_builtin {
             rules::disable(pr, &app_id);
         } else {
-            pr.rules.retain(|r| r.ai_app.as_deref() != Some(app_id.as_str()));
+            pr.rules.retain(|r| r.app_id.as_deref() != Some(app_id.as_str()));
         }
     })
     .await
@@ -392,7 +392,7 @@ pub async fn delete_or_hide_ai_app(
 
 #[tauri::command]
 #[specta::specta]
-pub async fn restore_hidden_ai_app(apps: Apps<'_>, app_id: String) -> Result<(), String> {
+pub async fn restore_hidden_app(apps: Apps<'_>, app_id: String) -> Result<(), String> {
     apps.mutate_user_config(|cfg| {
         if let Some(ov) = cfg.builtin_overrides.get_mut(&app_id) {
             ov.hidden = false;
@@ -406,7 +406,7 @@ pub async fn restore_hidden_ai_app(apps: Apps<'_>, app_id: String) -> Result<(),
 
 #[tauri::command]
 #[specta::specta]
-pub async fn reset_builtin_ai_app(
+pub async fn reset_builtin_app(
     apps: Apps<'_>,
     rt: Rt<'_>,
     app_id: String,
@@ -468,7 +468,7 @@ mod tests {
     #[test]
     fn find_app_rejects_unknown_ids() {
         let apps =
-            crate::aiapps::AiApps::new(std::env::temp_dir().join("routa-aiapps-cmd-missing.json"));
+            crate::apps::ManagedApps::new(std::env::temp_dir().join("routa-apps-cmd-missing.json"));
         assert_eq!(find_app(&apps, "chatgpt").unwrap().id, "chatgpt");
         assert!(find_app(&apps, "nope").is_err());
     }

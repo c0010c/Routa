@@ -27,7 +27,7 @@ export function useSubscriptionCommands() {
   const qc = useQueryClient();
   const invalidate = useCallback(async () => {
     await Promise.all(
-      ["model", "status", "procroute", "desktop", "aiApps"].map((key) =>
+      ["model", "status", "procroute", "desktop", "apps"].map((key) =>
         qc.invalidateQueries({ queryKey: [key] }),
       ),
     );

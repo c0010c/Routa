@@ -72,7 +72,7 @@ pub fn running(app: &CatalogApp, procs: &[RunningProcess]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::aiapps::bundled;
+    use crate::apps::bundled;
 
     fn app(id: &str) -> CatalogApp {
         bundled().apps.into_iter().find(|a| a.id == id).unwrap()

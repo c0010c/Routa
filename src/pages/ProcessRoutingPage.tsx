@@ -10,7 +10,7 @@ import { proxyNameOf } from "../lib/refs";
 import { ConfirmDeleteModal } from "../components/ConfirmModal";
 import { NodePickerModal } from "../components/NodePickerModal";
 import { useApplyResult } from "../components/ApplyResultSnackbar";
-import { AppConfigModal } from "./ai/AppConfigModal";
+import { AppConfigModal } from "./apps/AppConfigModal";
 import {
   ProcessRuleFormModal,
   RuleFlowsSideSheet,
@@ -77,7 +77,7 @@ export function ProcessRoutingPage() {
           onCancel={() => setConvertingRule(null)}
           onSaved={() => {
             setConvertingRule(null);
-            navigate("/ai-apps");
+            navigate("/apps");
           }}
         />
       )}

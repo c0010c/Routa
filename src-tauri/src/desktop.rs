@@ -1,6 +1,6 @@
 //! Persisted presentation preferences and the single explicitly managed proxy.
 use crate::{
-    aiapps::{rules as ai_rules, AiApps, CatalogApp},
+    apps::{rules as app_rules, CatalogApp, ManagedApps},
     core::{apply::ApplyOutcome, process::CoreState},
     model::*,
     runtime::Runtime,
@@ -65,8 +65,9 @@ pub struct UiPreferences {
     pub managed_rules: Vec<ProcessRuleId>,
     pub selected_apps: Vec<ProcessRuleId>,
     pub taskbar_status: TaskbarStatusPrefs,
-    /// The AI apps page no longer asks before resetting an app's connections.
-    pub skip_ai_reset_prompt: bool,
+    /// The apps page no longer asks before resetting an app's connections.
+    #[serde(default, alias = "skip_ai_reset_prompt")]
+    pub skip_app_reset_prompt: bool,
 }
 #[derive(Clone, Debug, Serialize, specta::Type)]
 pub struct DesktopState {
@@ -140,7 +141,7 @@ pub(crate) fn validation(e: Vec<ValidationError>) -> String {
             ValidationError::DuplicateProcessRule { exe_path } => format!("{exe_path} 已有分流规则"),
             ValidationError::TooManyProcessRules { max } => format!("走代理的「节点 + 网卡」组合最多 {max} 个"),
             ValidationError::EmptyProcessRule { rule } => format!("规则「{rule}」至少要有一个进程"),
-            ValidationError::AiAppProcess { exe_path, app } => format!("{exe_path} 已由 AI 应用「{app}」管理，请在 AI 应用页操作"),
+            ValidationError::AppProcess { exe_path, app } => format!("{exe_path} 已由应用「{app}」管理，请在应用页操作"),
         })
         .collect::<Vec<_>>()
         .join("；")
@@ -298,7 +299,7 @@ impl Desktop {
         p.auto_connect = input.auto_connect;
         p.close_to_tray = input.close_to_tray;
         p.taskbar_status = input.taskbar_status;
-        p.skip_ai_reset_prompt = input.skip_ai_reset_prompt;
+        p.skip_app_reset_prompt = input.skip_app_reset_prompt;
         if self.active.lock().unwrap().is_none() {
             p.capture_mode = input.capture_mode;
         }
@@ -1071,9 +1072,9 @@ fn prune_simple_ids(prefs: &mut UiPreferences, deleted: &[ProcessRuleId]) {
     prefs.selected_apps.retain(|id| !deleted.contains(id));
 }
 
-/// At startup, an enabled AI app needs the core even without auto connect.
-pub(crate) fn ai_needs_core(model: &Model) -> bool {
-    model.process_routing.rules.iter().any(|r| r.ai_app.is_some() && r.user_enabled)
+/// At startup, an enabled app needs the core even without auto connect.
+pub(crate) fn apps_need_core(model: &Model) -> bool {
+    model.process_routing.rules.iter().any(|r| r.app_id.is_some() && r.user_enabled)
 }
 
 async fn ensure_core(rt: &Runtime) -> Result<(), String> {
@@ -1127,7 +1128,7 @@ impl Desktop {
     /// Makes sure the core runs and the component is Running, then applies
     /// `rules::enable` and waits for the service to confirm; on failure the
     /// whole process routing is restored.
-    pub async fn enable_ai_app(&self, rt: &Runtime, app: &CatalogApp, node: NodeRef) -> Result<(), String> {
+    pub async fn enable_app(&self, rt: &Runtime, app: &CatalogApp, node: NodeRef) -> Result<(), String> {
         let node_ok = || resolve(&rt.model(), &node).is_some();
         // Checked first so a stale node fails before any UAC prompt or wait.
         if !node_ok() {
@@ -1142,7 +1143,7 @@ impl Desktop {
             return Err("节点已失效，请重新选择".into());
         }
         let mut deleted = vec![];
-        apply_confirmed(rt, |pr| deleted = ai_rules::enable(pr, app, node), "AI 应用代理").await?;
+        apply_confirmed(rt, |pr| deleted = app_rules::enable(pr, app, node), "应用代理").await?;
         if deleted.is_empty() {
             return Ok(());
         }
@@ -1152,26 +1153,26 @@ impl Desktop {
     }
 
     /// `rules::disable`, then waits for the service to confirm; on failure restores.
-    pub async fn disable_ai_app(&self, rt: &Runtime, app_id: &str) -> Result<(), String> {
+    pub async fn disable_app(&self, rt: &Runtime, app_id: &str) -> Result<(), String> {
         let _guard = self.operation.lock().await;
-        if ai_rules::ai_rule(&rt.model().process_routing, app_id).is_none() {
+        if app_rules::app_rule(&rt.model().process_routing, app_id).is_none() {
             return Ok(());
         }
-        apply_confirmed(rt, |pr| ai_rules::disable(pr, app_id), "AI 应用停用").await
+        apply_confirmed(rt, |pr| app_rules::disable(pr, app_id), "应用停用").await
     }
 
     /// Before "启动": ensure the core and component are running.
-    /// The app's AI rule must already be enabled.
-    pub async fn prepare_ai_app(&self, rt: &Runtime, app_id: &str) -> Result<(), String> {
-        let ai_enabled = || ai_rules::ai_rule(&rt.model().process_routing, app_id).is_some_and(|r| r.user_enabled);
-        if !ai_enabled() {
+    /// The app's rule must already be enabled.
+    pub async fn prepare_app(&self, rt: &Runtime, app_id: &str) -> Result<(), String> {
+        let app_enabled = || app_rules::app_rule(&rt.model().process_routing, app_id).is_some_and(|r| r.user_enabled);
+        if !app_enabled() {
             return Err("请先选择节点".into());
         }
-        // Outside the lock, as in `enable_ai_app`.
+        // Outside the lock, as in `enable_app`.
         ensure_core(rt).await?;
         ensure_component().await?;
         let _guard = self.operation.lock().await;
-        if !ai_enabled() {
+        if !app_enabled() {
             return Err("请先选择节点".into());
         }
         // A core or component that just came up: the service may still hold
@@ -1208,21 +1209,21 @@ pub async fn set_process_rule_enabled(dt: Dt<'_>, rt: Rt<'_>, id: ProcessRuleId,
 
 #[tauri::command]
 #[specta::specta]
-pub async fn enable_ai_app(
-    apps: tauri::State<'_, Arc<AiApps>>,
+pub async fn enable_app(
+    apps: tauri::State<'_, Arc<ManagedApps>>,
     dt: Dt<'_>,
     rt: Rt<'_>,
     app_id: String,
     node: NodeRef,
 ) -> Result<(), String> {
-    let app = crate::aiapps::commands::find_app(&apps, &app_id)?;
-    dt.enable_ai_app(&rt, &app, node).await
+    let app = crate::apps::commands::find_app(&apps, &app_id)?;
+    dt.enable_app(&rt, &app, node).await
 }
 
 #[tauri::command]
 #[specta::specta]
-pub async fn disable_ai_app(dt: Dt<'_>, rt: Rt<'_>, app_id: String) -> Result<(), String> {
-    dt.disable_ai_app(&rt, &app_id).await
+pub async fn disable_app(dt: Dt<'_>, rt: Rt<'_>, app_id: String) -> Result<(), String> {
+    dt.disable_app(&rt, &app_id).await
 }
 
 #[cfg(test)]
@@ -1276,7 +1277,7 @@ mod tests {
         assert!(!dt.taskbar_status().enabled);
         assert_eq!(dt.taskbar_status().mode, TaskbarStatusMode::Fixed(ListenerId("l1".into())));
     }
-    fn ai_app(id: &str, procs: &[&str]) -> CatalogApp {
+    fn catalog_app(id: &str, procs: &[&str]) -> CatalogApp {
         CatalogApp {
             id: id.into(),
             name: id.to_uppercase(),
@@ -1302,11 +1303,11 @@ mod tests {
             ..Default::default()
         };
         let mut after = before.clone();
-        crate::aiapps::rules::enable(&mut after, &ai_app("chatgpt", &["ChatGPT.exe"]), manual_node());
+        crate::apps::rules::enable(&mut after, &catalog_app("chatgpt", &["ChatGPT.exe"]), manual_node());
         let mut pr = after.clone();
         revert_to(before.clone(), after.clone())(&mut pr);
         assert_eq!(pr, before);
-        assert!(crate::aiapps::rules::ai_rule(&pr, "chatgpt").is_none());
+        assert!(crate::apps::rules::app_rule(&pr, "chatgpt").is_none());
         assert_eq!(pr.rules[0].processes.len(), 2);
         // Changed elsewhere since: left alone.
         let mut elsewhere = after.clone();
@@ -1322,7 +1323,7 @@ mod tests {
         let dt = Desktop::open(td.path().into()).unwrap();
         let before = rt.model().process_routing;
         let err = dt
-            .enable_ai_app(&rt, &ai_app("chatgpt", &["ChatGPT.exe"]), manual_node())
+            .enable_app(&rt, &catalog_app("chatgpt", &["ChatGPT.exe"]), manual_node())
             .await
             .unwrap_err();
         assert_eq!(err, "节点已失效，请重新选择");
@@ -1345,22 +1346,22 @@ mod tests {
         .unwrap();
         let before = rt.model().process_routing;
         let err = dt
-            .enable_ai_app(&rt, &ai_app("chatgpt", &["ChatGPT.exe"]), manual_node())
+            .enable_app(&rt, &catalog_app("chatgpt", &["ChatGPT.exe"]), manual_node())
             .await
             .unwrap_err();
         assert_eq!(err, "内核未能启动，请查看日志");
         assert_eq!(rt.model().process_routing, before);
     }
     #[tokio::test]
-    async fn prepare_requires_an_enabled_ai_rule() {
+    async fn prepare_requires_an_enabled_app_rule() {
         let td = tempfile::tempdir().unwrap();
         let rt = crate::commands::tests::runtime(&td);
         let dt = Desktop::open(td.path().into()).unwrap();
-        assert_eq!(dt.prepare_ai_app(&rt, "chatgpt").await.unwrap_err(), "请先选择节点");
-        // A disabled AI rule (no node needed while it is off).
+        assert_eq!(dt.prepare_app(&rt, "chatgpt").await.unwrap_err(), "请先选择节点");
+        // A disabled app rule (no node needed while it is off).
         rt.mutate_process_routing(|pr| {
             pr.rules.push(ProcessRule {
-                ai_app: Some("chatgpt".into()),
+                app_id: Some("chatgpt".into()),
                 processes: vec![ProcessEntry::name("ChatGPT.exe")],
                 user_enabled: false,
                 ..Default::default()
@@ -1368,8 +1369,8 @@ mod tests {
         })
         .await
         .unwrap();
-        assert!(crate::aiapps::rules::ai_rule(&rt.model().process_routing, "chatgpt").is_some());
-        assert_eq!(dt.prepare_ai_app(&rt, "chatgpt").await.unwrap_err(), "请先选择节点");
+        assert!(crate::apps::rules::app_rule(&rt.model().process_routing, "chatgpt").is_some());
+        assert_eq!(dt.prepare_app(&rt, "chatgpt").await.unwrap_err(), "请先选择节点");
     }
     #[test]
     fn prune_simple_ids_removes_deleted_rules() {
@@ -1384,9 +1385,9 @@ mod tests {
         assert_eq!(p.selected_apps, vec![b]);
     }
     #[test]
-    fn startup_core_needed_only_for_enabled_ai_rules() {
-        let rule = |ai: bool, enabled: bool| ProcessRule {
-            ai_app: ai.then(|| "chatgpt".to_string()),
+    fn startup_core_needed_only_for_enabled_app_rules() {
+        let rule = |managed: bool, enabled: bool| ProcessRule {
+            app_id: managed.then(|| "chatgpt".to_string()),
             user_enabled: enabled,
             processes: vec![ProcessEntry::name("ChatGPT.exe")],
             ..Default::default()
@@ -1396,19 +1397,19 @@ mod tests {
             m.process_routing.rules = vec![r];
             m
         };
-        assert!(ai_needs_core(&model(rule(true, true))));
-        assert!(!ai_needs_core(&model(rule(true, false))));
-        assert!(!ai_needs_core(&model(rule(false, true))));
-        assert!(!ai_needs_core(&Model::default()));
+        assert!(apps_need_core(&model(rule(true, true))));
+        assert!(!apps_need_core(&model(rule(true, false))));
+        assert!(!apps_need_core(&model(rule(false, true))));
+        assert!(!apps_need_core(&Model::default()));
     }
     #[tokio::test]
-    async fn ai_reset_prompt_preference_is_saved() {
+    async fn app_reset_prompt_preference_is_saved() {
         let td = tempfile::tempdir().unwrap();
         let dt = Desktop::open(td.path().into()).unwrap();
-        let p = UiPreferences { skip_ai_reset_prompt: true, ..dt.prefs() };
+        let p = UiPreferences { skip_app_reset_prompt: true, ..dt.prefs() };
         dt.save_preferences(p).await.unwrap();
         let dt = Desktop::open(td.path().into()).unwrap();
-        assert!(dt.prefs().skip_ai_reset_prompt);
+        assert!(dt.prefs().skip_app_reset_prompt);
     }
     #[test]
     fn normalizes_legacy_mode_and_apps_capture_mode() {

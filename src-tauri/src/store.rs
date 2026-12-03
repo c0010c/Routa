@@ -208,6 +208,7 @@ mod tests {
         let mut model = store.load_model().unwrap();
         assert!(model.process_routing.rules.iter().all(|r| !r.user_enabled));
         assert!(!model.process_routing.exit_prompt);
+        assert_eq!(model.process_routing.rules[0].app_id.as_deref(), Some("chatgpt"));
         assert_eq!(model.process_routing.rules[0].node, Some(crate::model::NodeRef::Manual { manual_id: crate::model::ManualNodeId("n".into()) }));
         // Enabling one app never resumes the old paused manual rule.
         model.process_routing.rules[0].user_enabled = true;

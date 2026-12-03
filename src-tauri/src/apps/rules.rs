@@ -1,4 +1,4 @@
-//! AI 应用规则的纯函数变换：冲突检测、启用、停用、与列表同步。
+//! 应用规则的纯函数变换：冲突检测、启用、停用、与列表同步。
 
 use super::catalog::{Catalog, CatalogApp};
 use crate::model::types::{NodeRef, ProcessEntry, ProcessKind, ProcessRouting, ProcessRule, ProcessRuleId};
@@ -6,15 +6,15 @@ use crate::model::validate::{process_file_name, process_rule_label};
 use serde::Serialize;
 
 #[derive(Serialize, Clone, Debug, PartialEq, specta::Type)]
-pub struct AiAppConflict {
+pub struct AppConflict {
     pub rule_id: ProcessRuleId,
     pub rule_name: String,
     pub process: String,
     pub removes_rule: bool,
 }
 
-pub fn ai_rule<'a>(pr: &'a ProcessRouting, app_id: &str) -> Option<&'a ProcessRule> {
-    pr.rules.iter().find(|r| r.ai_app.as_deref() == Some(app_id))
+pub fn app_rule<'a>(pr: &'a ProcessRouting, app_id: &str) -> Option<&'a ProcessRule> {
+    pr.rules.iter().find(|r| r.app_id.as_deref() == Some(app_id))
 }
 
 /// 条目是否指向进程名 `process`：进程名直接比，路径比文件名；不区分大小写。
@@ -30,13 +30,13 @@ fn entry_conflicts(e: &ProcessEntry, app: &CatalogApp) -> bool {
     app.processes.iter().any(|p| entry_matches(e, p))
 }
 
-pub fn conflicts(pr: &ProcessRouting, app: &CatalogApp) -> Vec<AiAppConflict> {
+pub fn conflicts(pr: &ProcessRouting, app: &CatalogApp) -> Vec<AppConflict> {
     let mut out = vec![];
-    for r in pr.rules.iter().filter(|r| r.ai_app.is_none()) {
+    for r in pr.rules.iter().filter(|r| r.app_id.is_none()) {
         let hits: Vec<&ProcessEntry> = r.processes.iter().filter(|e| entry_conflicts(e, app)).collect();
         let removes_rule = !hits.is_empty() && hits.len() == r.processes.len();
         for e in hits {
-            out.push(AiAppConflict {
+            out.push(AppConflict {
                 rule_id: r.id.clone(),
                 rule_name: process_rule_label(r),
                 process: e.value.clone(),
@@ -51,11 +51,11 @@ fn app_entries(app: &CatalogApp) -> Vec<ProcessEntry> {
     app.processes.iter().map(|p| ProcessEntry::name(p.clone())).collect()
 }
 
-/// 移除冲突条目（规则变空就删除），插入或更新 AI 规则（node、processes、on_fault、name、
+/// 移除冲突条目（规则变空就删除），插入或更新应用规则（node、processes、on_fault、name、
 /// reset_on_change=true、user_enabled=true）。返回被整条删除的规则 id。
 pub fn enable(pr: &mut ProcessRouting, app: &CatalogApp, node: NodeRef) -> Vec<ProcessRuleId> {
     let mut removed = vec![];
-    for r in pr.rules.iter_mut().filter(|r| r.ai_app.is_none()) {
+    for r in pr.rules.iter_mut().filter(|r| r.app_id.is_none()) {
         let before = r.processes.len();
         r.processes.retain(|e| !entry_conflicts(e, app));
         if before > 0 && r.processes.is_empty() {
@@ -64,10 +64,10 @@ pub fn enable(pr: &mut ProcessRouting, app: &CatalogApp, node: NodeRef) -> Vec<P
     }
     pr.rules.retain(|r| !removed.contains(&r.id));
 
-    let idx = match pr.rules.iter().position(|r| r.ai_app.as_deref() == Some(app.id.as_str())) {
+    let idx = match pr.rules.iter().position(|r| r.app_id.as_deref() == Some(app.id.as_str())) {
         Some(i) => i,
         None => {
-            pr.rules.push(ProcessRule { ai_app: Some(app.id.clone()), ..ProcessRule::default() });
+            pr.rules.push(ProcessRule { app_id: Some(app.id.clone()), ..ProcessRule::default() });
             pr.rules.len() - 1
         }
     };
@@ -83,25 +83,25 @@ pub fn enable(pr: &mut ProcessRouting, app: &CatalogApp, node: NodeRef) -> Vec<P
 }
 
 pub fn disable(pr: &mut ProcessRouting, app_id: &str) {
-    if let Some(r) = pr.rules.iter_mut().find(|r| r.ai_app.as_deref() == Some(app_id)) {
+    if let Some(r) = pr.rules.iter_mut().find(|r| r.app_id.as_deref() == Some(app_id)) {
         r.user_enabled = false;
     }
 }
 
-/// 让现有 AI 规则跟上列表：更新 name/processes/on_fault；删除列表里已经没有的应用的规则。返回是否有改动。
+/// 让现有应用规则跟上列表：更新 name/processes/on_fault；删除列表里已经没有的应用的规则。返回是否有改动。
 /// 列表新增的进程若已在手动规则里（进程名或路径的文件名），先不加入，免得整次同步因校验失败作废；
 /// 用户下次开启该应用时由冲突确认移走。全被占用时保留现有进程，避免规则变空。
 pub fn sync_with_catalog(pr: &mut ProcessRouting, catalog: &Catalog) -> bool {
     let before = pr.rules.len();
-    pr.rules.retain(|r| match &r.ai_app {
+    pr.rules.retain(|r| match &r.app_id {
         Some(id) => catalog.apps.iter().any(|a| &a.id == id),
         None => true,
     });
     let mut changed = pr.rules.len() != before;
     let manual: Vec<ProcessEntry> =
-        pr.rules.iter().filter(|r| r.ai_app.is_none()).flat_map(|r| r.processes.iter().cloned()).collect();
+        pr.rules.iter().filter(|r| r.app_id.is_none()).flat_map(|r| r.processes.iter().cloned()).collect();
     for r in pr.rules.iter_mut() {
-        let Some(app) = r.ai_app.as_ref().and_then(|id| catalog.apps.iter().find(|a| &a.id == id)) else {
+        let Some(app) = r.app_id.as_ref().and_then(|id| catalog.apps.iter().find(|a| &a.id == id)) else {
             continue;
         };
         let free: Vec<ProcessEntry> = app_entries(app)
@@ -170,9 +170,9 @@ mod tests {
     }
 
     #[test]
-    fn conflict_ignores_other_ai_rules() {
+    fn conflict_ignores_other_app_rules() {
         let mut r = rule("r", vec![ProcessEntry::name("ChatGPT.exe")]);
-        r.ai_app = Some("other".into());
+        r.app_id = Some("other".into());
         assert!(conflicts(&pr(vec![r]), &app("chatgpt", &["ChatGPT.exe"])).is_empty());
     }
 
@@ -193,8 +193,8 @@ mod tests {
         let mut p = pr(vec![]);
         let a = app("chatgpt", &["ChatGPT.exe", "Codex.exe"]);
         enable(&mut p, &a, node("n"));
-        let r = ai_rule(&p, "chatgpt").unwrap();
-        assert_eq!(r.ai_app.as_deref(), Some("chatgpt"));
+        let r = app_rule(&p, "chatgpt").unwrap();
+        assert_eq!(r.app_id.as_deref(), Some("chatgpt"));
         assert_eq!(r.name, a.name);
         assert_eq!(r.processes, vec![ProcessEntry::name("ChatGPT.exe"), ProcessEntry::name("Codex.exe")]);
         assert!(r.reset_on_change && r.user_enabled);
@@ -207,11 +207,11 @@ mod tests {
         let mut manual = rule("manual", vec![ProcessEntry::name("git.exe")]);
         manual.user_enabled = false;
         let mut other = rule("other", vec![ProcessEntry::name("Claude.exe")]);
-        other.ai_app = Some("claude".into());
+        other.app_id = Some("claude".into());
         other.user_enabled = false;
         let mut p = pr(vec![manual.clone(), other.clone()]);
         enable(&mut p, &app("chatgpt", &["ChatGPT.exe"]), node("n"));
-        assert!(ai_rule(&p, "chatgpt").unwrap().user_enabled);
+        assert!(app_rule(&p, "chatgpt").unwrap().user_enabled);
         assert_eq!(p.rules[0], manual);
         assert_eq!(p.rules[1], other);
         disable(&mut p, "chatgpt");
@@ -239,7 +239,7 @@ mod tests {
         let mut p = pr(vec![]);
         enable(&mut p, &app("chatgpt", &["ChatGPT.exe"]), node("n"));
         disable(&mut p, "chatgpt");
-        let r = ai_rule(&p, "chatgpt").unwrap();
+        let r = app_rule(&p, "chatgpt").unwrap();
         assert!(!r.user_enabled);
         assert_eq!(r.node, Some(node("n")));
     }
@@ -256,7 +256,7 @@ mod tests {
         a.name = "Renamed".into();
         a.on_fault = FaultPolicy::Direct;
         assert!(sync_with_catalog(&mut p, &cat(vec![a])));
-        let r = ai_rule(&p, "chatgpt").unwrap();
+        let r = app_rule(&p, "chatgpt").unwrap();
         assert_eq!(r.name, "Renamed");
         assert_eq!(r.processes.len(), 2);
         assert_eq!(r.on_fault, FaultPolicy::Direct);
@@ -269,7 +269,7 @@ mod tests {
         enable(&mut p, &app("gone", &["Gone.exe"]), node("n"));
         assert!(sync_with_catalog(&mut p, &cat(vec![])));
         assert_eq!(p.rules.len(), 1);
-        assert!(p.rules[0].ai_app.is_none());
+        assert!(p.rules[0].app_id.is_none());
     }
 
     #[test]
@@ -283,9 +283,9 @@ mod tests {
         enable(&mut p, &app("gone", &["Gone.exe"]), node("n"));
         let added = app("chatgpt", &["ChatGPT.exe", "Codex.exe", "helper.exe"]);
         assert!(sync_with_catalog(&mut p, &cat(vec![added])));
-        assert_eq!(ai_rule(&p, "chatgpt").unwrap().processes, vec![ProcessEntry::name("ChatGPT.exe")]);
-        assert!(ai_rule(&p, "gone").is_none());
-        assert_eq!(p.rules.iter().filter(|r| r.ai_app.is_none()).cloned().collect::<Vec<_>>(), manual);
+        assert_eq!(app_rule(&p, "chatgpt").unwrap().processes, vec![ProcessEntry::name("ChatGPT.exe")]);
+        assert!(app_rule(&p, "gone").is_none());
+        assert_eq!(p.rules.iter().filter(|r| r.app_id.is_none()).cloned().collect::<Vec<_>>(), manual);
         let model = crate::model::Model { process_routing: p, ..Default::default() };
         assert_eq!(crate::model::validate::validate(&model), Ok(()));
     }
@@ -298,7 +298,7 @@ mod tests {
         let mut moved = app("chatgpt", &["Other.exe"]);
         moved.name = "Renamed".into();
         assert!(sync_with_catalog(&mut p, &cat(vec![moved])));
-        let r = ai_rule(&p, "chatgpt").unwrap();
+        let r = app_rule(&p, "chatgpt").unwrap();
         assert_eq!(r.name, "Renamed");
         assert_eq!(r.processes, vec![ProcessEntry::name("ChatGPT.exe")]);
     }

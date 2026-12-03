@@ -1,4 +1,4 @@
-pub mod aiapps;
+pub mod apps;
 pub mod commands;
 pub mod config_gen;
 pub mod core;
@@ -200,18 +200,18 @@ fn specta_builder() -> Builder<tauri::Wry> {
             desktop::close_connection,
             desktop::close_all_connections,
             desktop::read_core_log,
-            desktop::enable_ai_app,
-            desktop::disable_ai_app,
-            aiapps::commands::ai_apps_list,
-            aiapps::commands::ai_app_conflicts,
-            aiapps::commands::test_ai_app_delay,
-            aiapps::commands::launch_ai_app,
-            aiapps::commands::open_ai_app_download,
-            aiapps::commands::save_ai_app_config,
-            aiapps::commands::delete_or_hide_ai_app,
-            aiapps::commands::restore_hidden_ai_app,
-            aiapps::commands::reset_builtin_ai_app,
-            aiapps::commands::pick_exe_file,
+            desktop::enable_app,
+            desktop::disable_app,
+            apps::commands::apps_list,
+            apps::commands::app_conflicts,
+            apps::commands::test_app_delay,
+            apps::commands::launch_app,
+            apps::commands::open_app_download,
+            apps::commands::save_app_config,
+            apps::commands::delete_or_hide_app,
+            apps::commands::restore_hidden_app,
+            apps::commands::reset_builtin_app,
+            apps::commands::pick_exe_file,
             updater::update_status,
             updater::update_check,
             updater::update_install,
@@ -276,12 +276,12 @@ pub fn run() {
             }
             let desktop = Arc::new(desktop::Desktop::open(data_dir.clone()).map_err(std::io::Error::other)?);
             let updater = Arc::new(updater::Updater::new(app.handle().clone(), data_dir.clone()));
-            let ai_apps = Arc::new(aiapps::AiApps::new(data_dir.join("ai-apps.json")));
+            let managed_apps = Arc::new(apps::ManagedApps::new(data_dir.join("ai-apps.json")));
             let rt = build_runtime(app.handle(), data_dir)?;
             app.manage(desktop.clone());
             app.manage(rt.clone());
             app.manage(updater.clone());
-            app.manage(ai_apps.clone());
+            app.manage(managed_apps.clone());
             tray::setup(app.handle())?;
             #[cfg(windows)]
             if let Some(status) = taskbar_status::spawn(app.handle(), rt.clone(), desktop.clone()) {
@@ -301,13 +301,13 @@ pub fn run() {
                 if let Err(e) = desktop.initialize(&rt).await {
                     eprintln!("default proxy initialization: {e}");
                 }
-                aiapps::commands::sync_rules(&rt, &ai_apps.effective_catalog()).await;
+                apps::commands::sync_rules(&rt, &managed_apps.effective_catalog()).await;
                 let sync_rt = rt.clone();
-                let sync_apps = ai_apps.clone();
-                aiapps::fetch::spawn_refresh(ai_apps, move |_catalog| {
+                let sync_apps = managed_apps.clone();
+                apps::fetch::spawn_refresh(managed_apps, move |_catalog| {
                     let (rt, apps) = (sync_rt.clone(), sync_apps.clone());
                     tauri::async_runtime::spawn(async move {
-                        aiapps::commands::sync_rules(&rt, &apps.effective_catalog()).await
+                        apps::commands::sync_rules(&rt, &apps.effective_catalog()).await
                     });
                 });
                 match rt.start().await {
@@ -341,8 +341,8 @@ pub fn run() {
                         eprintln!("auto connect: {e}");
                     }
                 }
-                // Enabled AI apps need the core whatever auto connect says.
-                if desktop::ai_needs_core(&rt.model())
+                // Enabled apps need the core whatever auto connect says.
+                if desktop::apps_need_core(&rt.model())
                     && matches!(rt.status().core, crate::core::process::CoreState::Stopped)
                 {
                     rt.restart_core().await;

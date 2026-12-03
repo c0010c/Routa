@@ -1,4 +1,4 @@
-//! 启动 / 置前 AI 应用。经 explorer.exe 启动，使程序以普通用户权限运行（即使 Routa 以管理员运行）。
+//! 启动 / 置前应用。经 explorer.exe 启动，使程序以普通用户权限运行（即使 Routa 以管理员运行）。
 
 use serde::Serialize;
 

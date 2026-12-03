@@ -539,28 +539,28 @@ async readCoreLog() : Promise<Result<string, string>> {
     else return { status: "error", error: e  as any };
 }
 },
-async enableAiApp(appId: string, node: NodeRef) : Promise<Result<null, string>> {
+async enableApp(appId: string, node: NodeRef) : Promise<Result<null, string>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("enable_ai_app", { appId, node }) };
+    return { status: "ok", data: await TAURI_INVOKE("enable_app", { appId, node }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
 }
 },
-async disableAiApp(appId: string) : Promise<Result<null, string>> {
+async disableApp(appId: string) : Promise<Result<null, string>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("disable_ai_app", { appId }) };
+    return { status: "ok", data: await TAURI_INVOKE("disable_app", { appId }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
 }
 },
-async aiAppsList() : Promise<AiAppView[]> {
-    return await TAURI_INVOKE("ai_apps_list");
+async appsList() : Promise<AppView[]> {
+    return await TAURI_INVOKE("apps_list");
 },
-async aiAppConflicts(appId: string) : Promise<Result<AiAppConflict[], string>> {
+async appConflicts(appId: string) : Promise<Result<AppConflict[], string>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("ai_app_conflicts", { appId }) };
+    return { status: "ok", data: await TAURI_INVOKE("app_conflicts", { appId }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -569,57 +569,57 @@ async aiAppConflicts(appId: string) : Promise<Result<AiAppConflict[], string>> {
 /**
  * 用该应用的 test_url 测 `proxy_name` 的延迟；留空时回退全局 `settings.delay_test_url`。
  */
-async testAiAppDelay(appId: string, proxyName: string) : Promise<Result<DelayResult, string>> {
+async testAppDelay(appId: string, proxyName: string) : Promise<Result<DelayResult, string>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("test_ai_app_delay", { appId, proxyName }) };
+    return { status: "ok", data: await TAURI_INVOKE("test_app_delay", { appId, proxyName }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
 }
 },
-async launchAiApp(appId: string) : Promise<Result<LaunchOutcome, string>> {
+async launchApp(appId: string) : Promise<Result<LaunchOutcome, string>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("launch_ai_app", { appId }) };
+    return { status: "ok", data: await TAURI_INVOKE("launch_app", { appId }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
 }
 },
-async openAiAppDownload(appId: string) : Promise<Result<null, string>> {
+async openAppDownload(appId: string) : Promise<Result<null, string>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("open_ai_app_download", { appId }) };
+    return { status: "ok", data: await TAURI_INVOKE("open_app_download", { appId }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
 }
 },
-async saveAiAppConfig(draft: AiAppConfigDraft) : Promise<Result<string, string>> {
+async saveAppConfig(draft: AppConfigDraft) : Promise<Result<string, string>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("save_ai_app_config", { draft }) };
+    return { status: "ok", data: await TAURI_INVOKE("save_app_config", { draft }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
 }
 },
-async deleteOrHideAiApp(appId: string) : Promise<Result<null, string>> {
+async deleteOrHideApp(appId: string) : Promise<Result<null, string>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("delete_or_hide_ai_app", { appId }) };
+    return { status: "ok", data: await TAURI_INVOKE("delete_or_hide_app", { appId }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
 }
 },
-async restoreHiddenAiApp(appId: string) : Promise<Result<null, string>> {
+async restoreHiddenApp(appId: string) : Promise<Result<null, string>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("restore_hidden_ai_app", { appId }) };
+    return { status: "ok", data: await TAURI_INVOKE("restore_hidden_app", { appId }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
 }
 },
-async resetBuiltinAiApp(appId: string) : Promise<Result<null, string>> {
+async resetBuiltinApp(appId: string) : Promise<Result<null, string>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("reset_builtin_ai_app", { appId }) };
+    return { status: "ok", data: await TAURI_INVOKE("reset_builtin_app", { appId }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -680,13 +680,13 @@ async relaunchAsAdmin(connectTun: boolean) : Promise<Result<null, string>> {
 
 /** user-defined types **/
 
-export type AiAppConfigDraft = { id: string | null; name: string; launch_path: string | null; processes: string[]; test_url: string | null; on_fault: FaultPolicy; reset_on_change: boolean; interface: InterfaceGuid | null; 
+export type AppConfigDraft = { id: string | null; name: string; launch_path: string | null; processes: string[]; test_url: string | null; on_fault: FaultPolicy; reset_on_change: boolean; interface: InterfaceGuid | null; 
 /**
  * 若提供，则在单事务中将对应手动进程分流规则原子转换为该应用并移除原手动规则。
  */
 from_rule_id: ProcessRuleId | null }
-export type AiAppConflict = { rule_id: ProcessRuleId; rule_name: string; process: string; removes_rule: boolean }
-export type AiAppView = { id: string; name: string; 
+export type AppConflict = { rule_id: ProcessRuleId; rule_name: string; process: string; removes_rule: boolean }
+export type AppView = { id: string; name: string; 
 /**
  * 本机已安装时为该应用自己的图标，否则为列表里的占位图。
  */
@@ -694,7 +694,7 @@ icon: string; download_url: string; installed: boolean; running: boolean; rule_i
 /**
  * 开关开着时，列表里这个应用的进程中仍由手动规则管着的那些（列表更新新增、同步时跳过的）。
  */
-held: AiAppConflict[]; source: string; hidden: boolean; customized: boolean; can_launch: boolean; launch_path: string | null; processes: string[]; test_url: string; on_fault: FaultPolicy; reset_on_change: boolean; interface: InterfaceGuid | null }
+held: AppConflict[]; source: string; hidden: boolean; customized: boolean; can_launch: boolean; launch_path: string | null; processes: string[]; test_url: string; on_fault: FaultPolicy; reset_on_change: boolean; interface: InterfaceGuid | null }
 export type ApplyOutcome = { Reloaded: { cut: number; 
 /**
  * Affected connections that could not be closed even after a retry.
@@ -975,9 +975,9 @@ node?: NodeRef | null;
  */
 interface?: InterfaceGuid | null; on_fault: FaultPolicy; reset_on_change: boolean; user_enabled: boolean; 
 /**
- * 由「AI 应用」页管理的规则所属的应用 id；进程分流页与简洁版不显示、不可编辑。
+ * 由「应用」页管理的规则所属的应用 id；进程分流页与简洁版不显示、不可编辑。
  */
-ai_app?: string | null }
+app_id?: string | null }
 export type ProcessRuleId = string
 /**
  * A project page linked from Settings → About; the URLs live here so the
@@ -1110,9 +1110,9 @@ tun_rate: Rate; totals: TrafficTotals }
 export type TrafficTotals = { total: Bytes; per_listener: Partial<{ [key in ListenerId]: Bytes }> }
 export type UiPreferences = { mode: InterfaceMode | null; listener_id: ListenerId | null; exit_id: ExitId | null; system_listener_id: ListenerId | null; capture_mode: CaptureMode; auto_connect: boolean; close_to_tray: boolean; managed_rules: ProcessRuleId[]; selected_apps: ProcessRuleId[]; taskbar_status: TaskbarStatusPrefs; 
 /**
- * The AI apps page no longer asks before resetting an app's connections.
+ * The apps page no longer asks before resetting an app's connections.
  */
-skip_ai_reset_prompt: boolean }
+skip_app_reset_prompt?: boolean }
 export type UpdateState = 
 /**
  * Not an NSIS install (dev build or unpacked exe): no updates.
@@ -1141,9 +1141,9 @@ export type ValidationError = { DuplicateName: { kind: string; name: string } } 
  */
 { TooManyProcessRules: { max: number } } | { EmptyProcessRule: { rule: string } } | 
 /**
- * 手动规则里的进程已由 AI 应用管理；`app` 是 AI 规则的名称（应用显示名）。
+ * 手动规则里的进程已由应用页管理；`app` 是应用规则的名称（应用显示名）。
  */
-{ AiAppProcess: { exe_path: string; app: string } }
+{ AppProcess: { exe_path: string; app: string } }
 
 /** tauri-specta globals **/
 

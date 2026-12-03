@@ -5,8 +5,8 @@ import { useNavigate } from "react-router-dom";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   commands,
-  type AiAppConflict,
-  type AiAppView,
+  type AppConflict,
+  type AppView,
   type CaptureMode,
   type DelayResult,
   type NodeRef,
@@ -26,7 +26,7 @@ import {
   useTrafficHistory,
 } from "../api/client";
 import { desktopApi, useDesktopMutation, useDesktopState } from "../api/desktop";
-import { useAiApps, useDisableAiApp, useEnableAiApp } from "../api/aiApps";
+import { useApps, useDisableApp, useEnableApp } from "../api/apps";
 import {
   useProcRouteInstall,
   useProcRouteRetry,
@@ -43,7 +43,7 @@ import {
   resolveOverviewSummary,
   TYPE_LABEL,
 } from "../lib/overviewModel";
-import { AiAppIcon } from "../components/AiAppIcons";
+import { AppIcon } from "../components/AppIcons";
 import { DualSparklineChart } from "../components/OverviewCharts";
 import {
   CaptureModeSegment,
@@ -56,12 +56,12 @@ import { AdminRelaunchModal } from "../components/AdminRelaunchModal";
 import { NodePickerModal } from "../components/NodePickerModal";
 import { getWindowBodyContainer, InfoButton, PageFrame } from "../components/Primitives";
 import { useApplyResult } from "../components/ApplyResultSnackbar";
-import { deriveStatus, UnifiedActionModal } from "./ai/shared";
+import { deriveStatus, UnifiedActionModal } from "./apps/shared";
 
 interface PendingAppModalState {
-  app: AiAppView;
+  app: AppView;
   mode: "transfer" | "enable" | "disconnect-only";
-  conflicts: AiAppConflict[];
+  conflicts: AppConflict[];
   showDisconnect: boolean;
   run: () => Promise<void>;
 }
@@ -74,7 +74,7 @@ export function OverviewPage() {
   const { data: model } = useModel();
   const { data: status } = useStatus();
   const { data: desktop } = useDesktopState();
-  const { data: aiApps = [] } = useAiApps();
+  const { data: apps = [] } = useApps();
   const { data: procroute } = useProcRouteStatus();
   const traffic = useTraffic();
   const history = useTrafficHistory();
@@ -85,8 +85,8 @@ export function OverviewPage() {
   const testDelays = useTestDelays();
   const refreshSub = useRefreshSubscription();
   const resetTraffic = useResetTraffic();
-  const enableAiApp = useEnableAiApp();
-  const disableAiApp = useDisableAiApp();
+  const enableApp = useEnableApp();
+  const disableApp = useDisableApp();
   const procRouteInstall = useProcRouteInstall();
   const procRouteRetry = useProcRouteRetry();
   const desktopMut = useDesktopMutation((fn: () => Promise<unknown>) => fn());
@@ -165,16 +165,16 @@ export function OverviewPage() {
   );
 
   const installedApps = useMemo(
-    () => aiApps.filter((a) => a.installed && !a.hidden).slice(0, 4),
-    [aiApps],
+    () => apps.filter((a) => a.installed && !a.hidden).slice(0, 4),
+    [apps],
   );
-  const aiDelayQueries = useQueries({
+  const appDelayQueries = useQueries({
     queries: installedApps.map((app) => {
       const proxyKey = model && app.node ? proxyNameOf(model, app.node) : null;
       return {
-        queryKey: ["aiDelay", app.id, proxyKey],
+        queryKey: ["appDelay", app.id, proxyKey],
         queryFn: async (): Promise<DelayResult> => {
-          const r = await commands.testAiAppDelay(app.id, proxyKey!);
+          const r = await commands.testAppDelay(app.id, proxyKey!);
           if (r.status === "error") throw new Error(r.error);
           return r.data;
         },
@@ -183,12 +183,12 @@ export function OverviewPage() {
       };
     }),
   });
-  const probeAiAppDelay = (appId: string, node: NodeRef) => {
+  const probeAppDelay = (appId: string, node: NodeRef) => {
     const proxy = model ? proxyNameOf(model, node) : null;
     if (!proxy) return;
-    void commands.testAiAppDelay(appId, proxy).then((r) => {
+    void commands.testAppDelay(appId, proxy).then((r) => {
       if (r.status === "ok") {
-        qc.setQueryData(["aiDelay", appId, proxy], r.data);
+        qc.setQueryData(["appDelay", appId, proxy], r.data);
       }
     });
   };
@@ -225,26 +225,26 @@ export function OverviewPage() {
     return null;
   };
 
-  const handleToggleAiApp = async (app: AiAppView, checked: boolean) => {
-    const skipPrompt = Boolean(desktop?.preferences.skip_ai_reset_prompt);
+  const handleToggleApp = async (app: AppView, checked: boolean) => {
+    const skipPrompt = Boolean(desktop?.preferences.skip_app_reset_prompt);
     const showDisconnect = app.running && app.reset_on_change && !skipPrompt;
 
     if (checked) {
       const targetNode = app.node ?? firstFallbackNode();
       if (!targetNode) {
-        navigate("/ai-apps");
+        navigate("/apps");
         return;
       }
       setAppBusy(app.id, true);
       try {
-        const res = await commands.aiAppConflicts(app.id);
+        const res = await commands.appConflicts(app.id);
         const conflicts = res.status === "ok" ? res.data : [];
         const doEnable = async () => {
           setAppBusy(app.id, true);
           try {
-            await enableAiApp.mutateAsync(app.id, targetNode);
-            await qc.invalidateQueries({ queryKey: ["aiApps"] });
-            probeAiAppDelay(app.id, targetNode);
+            await enableApp.mutateAsync(app.id, targetNode);
+            await qc.invalidateQueries({ queryKey: ["apps"] });
+            probeAppDelay(app.id, targetNode);
             Toast.success({ content: `已启用 ${app.name} 代理`, duration: 1.6, showClose: false });
           } finally {
             setAppBusy(app.id, false);
@@ -270,8 +270,8 @@ export function OverviewPage() {
       const doDisable = async () => {
         setAppBusy(app.id, true);
         try {
-          await disableAiApp.mutateAsync(app.id);
-          await qc.invalidateQueries({ queryKey: ["aiApps"] });
+          await disableApp.mutateAsync(app.id);
+          await qc.invalidateQueries({ queryKey: ["apps"] });
           Toast.info({ content: `已关闭 ${app.name} 代理`, duration: 1.6, showClose: false });
         } finally {
           setAppBusy(app.id, false);
@@ -852,7 +852,7 @@ export function OverviewPage() {
                 {issueAppCount > 0 && (
                   <button
                     type="button"
-                    onClick={() => navigate("/ai-apps")}
+                    onClick={() => navigate("/apps")}
                     style={{
                       border: "1px solid #fde68a",
                       background: "#fffbeb",
@@ -875,7 +875,7 @@ export function OverviewPage() {
                 icon={<IconChevronRight size="extra-small" />}
                 iconPosition="right"
                 style={{ height: 22, padding: 0, fontSize: 12, flexShrink: 0 }}
-                onClick={() => navigate("/ai-apps")}
+                onClick={() => navigate("/apps")}
               >
                 管理
               </Button>
@@ -884,7 +884,7 @@ export function OverviewPage() {
             <div style={{ flex: 1, display: "flex", flexDirection: "column", justifyContent: "space-between", gap: 6 }}>
               {appEntries.length === 0 ? (
                 <div style={{ fontSize: 12.5, color: "#8c96a6", padding: "12px 0" }}>
-                  暂未检测到已安装的 AI 应用
+                  暂未检测到已安装的应用
                 </div>
               ) : (
                 appEntries.map(({ app, status: appStatus }, appIdx) => {
@@ -904,7 +904,7 @@ export function OverviewPage() {
                             : null;
                   const proxyKey = model && app.node ? proxyNameOf(model, app.node) : null;
                   const appDelay =
-                    aiDelayQueries[appIdx]?.data ??
+                    appDelayQueries[appIdx]?.data ??
                     (proxyKey ? status?.delays[proxyKey] : undefined);
                   const hasFreshDelay =
                     appStatus.tone === "ok" && Boolean(appDelay && !appDelay.stale);
@@ -932,7 +932,7 @@ export function OverviewPage() {
                     } else if (appStatus.action === "diagnostics") {
                       navigate("/diagnostics");
                     } else if (appStatus.action === "transfer" && app.node) {
-                      const skipPrompt = Boolean(desktop?.preferences.skip_ai_reset_prompt);
+                      const skipPrompt = Boolean(desktop?.preferences.skip_app_reset_prompt);
                       const showDisconnect = app.running && app.reset_on_change && !skipPrompt;
                       const nodeToKeep = app.node;
                       setPendingAppModal({
@@ -943,16 +943,16 @@ export function OverviewPage() {
                         run: async () => {
                           setAppBusy(app.id, true);
                           try {
-                            await enableAiApp.mutateAsync(app.id, nodeToKeep);
-                            await qc.invalidateQueries({ queryKey: ["aiApps"] });
-                            probeAiAppDelay(app.id, nodeToKeep);
+                            await enableApp.mutateAsync(app.id, nodeToKeep);
+                            await qc.invalidateQueries({ queryKey: ["apps"] });
+                            probeAppDelay(app.id, nodeToKeep);
                           } finally {
                             setAppBusy(app.id, false);
                           }
                         },
                       });
                     } else {
-                      navigate("/ai-apps");
+                      navigate("/apps");
                     }
                   };
 
@@ -966,7 +966,7 @@ export function OverviewPage() {
                         padding: "3px 0",
                       }}
                     >
-                      <AiAppIcon id={app.id} name={app.name} icon={app.icon} size={24} />
+                      <AppIcon id={app.id} name={app.name} icon={app.icon} size={24} />
                       <div style={{ flex: 1, minWidth: 0 }}>
                         <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
                           <span className="routa-ellipsis" style={{ fontSize: 13, fontWeight: 600, color: "#0B1B33" }}>
@@ -1059,7 +1059,7 @@ export function OverviewPage() {
                             aria-label={`${app.name} 代理开关`}
                             checked={app.enabled}
                             disabled={busy || !coreRunning}
-                            onChange={(checked) => void handleToggleAiApp(app, checked)}
+                            onChange={(checked) => void handleToggleApp(app, checked)}
                           />
                         </span>
                       </Tooltip>
@@ -1297,7 +1297,7 @@ export function OverviewPage() {
               void desktopMut.mutateAsync(() =>
                 desktopApi.preferences({
                   ...desktop.preferences,
-                  skip_ai_reset_prompt: true,
+                  skip_app_reset_prompt: true,
                 }),
               );
             }

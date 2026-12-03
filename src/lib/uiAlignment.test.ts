@@ -1,7 +1,7 @@
 import { renderHook } from "@testing-library/react";
-import type { AiAppView, DesktopState, Model, RuntimeStatus } from "../bindings";
+import type { AppView, DesktopState, Model, RuntimeStatus } from "../bindings";
 import { collectOverviewProblems, resolveDefaultListenerId } from "./overviewModel";
-import { deriveStatus } from "../pages/ai/shared";
+import { deriveStatus } from "../pages/apps/shared";
 import { toggleMonitorMembers, useNodeInventory } from "../pages/nodes/shared";
 
 describe("UI interaction alignment regressions", () => {
@@ -40,14 +40,14 @@ describe("UI interaction alignment regressions", () => {
     );
   });
 
-  it("keeps AI app in 生效中 until component is Running and rule action is confirmed Proxy", () => {
+  it("keeps app in 生效中 until component is Running and rule action is confirmed Proxy", () => {
     const app = {
       id: "claude",
       name: "Claude",
       enabled: true,
-      rule_id: "ai-claude",
+      rule_id: "app-claude",
       held: [],
-    } as unknown as AiAppView;
+    } as unknown as AppView;
 
     expect(deriveStatus(app, undefined, "Running", undefined)).toMatchObject({
       tone: "pending",
@@ -60,7 +60,7 @@ describe("UI interaction alignment regressions", () => {
     expect(
       deriveStatus(
         app,
-        { "ai-claude": { action: "Pending", reason: null, up_bps: 0, down_bps: 0 } },
+        { "app-claude": { action: "Pending", reason: null, up_bps: 0, down_bps: 0 } },
         "Running",
         "Running",
       ),
@@ -71,7 +71,7 @@ describe("UI interaction alignment regressions", () => {
     expect(
       deriveStatus(
         app,
-        { "ai-claude": { action: "Proxy", reason: null, up_bps: 0, down_bps: 0 } },
+        { "app-claude": { action: "Proxy", reason: null, up_bps: 0, down_bps: 0 } },
         "Running",
         "Running",
       ),

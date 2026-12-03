@@ -30,7 +30,7 @@ const NAV_GROUPS: NavGroupDef[] = [
     items: [
       { path: "/", label: "概览", icon: <IconHome /> },
       { path: "/listeners", label: "代理", icon: <IconActivity /> },
-      { path: "/ai-apps", label: "应用", icon: <IconBolt /> },
+      { path: "/apps", label: "应用", icon: <IconBolt /> },
       { path: "/process-routing", label: "进程分流", icon: <IconBranch /> },
     ],
   },
@@ -55,7 +55,7 @@ let lastNonDiagRoute = "/settings";
 export const ROUTE_LABEL_BY_PATH: Record<string, string> = {
   "/": "概览",
   "/listeners": "代理",
-  "/ai-apps": "应用",
+  "/apps": "应用",
   "/process-routing": "进程分流",
   "/subscriptions": "订阅",
   "/nodes": "节点",

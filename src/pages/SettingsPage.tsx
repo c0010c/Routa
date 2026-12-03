@@ -1001,13 +1001,13 @@ export function SettingsPage() {
                 </SettingsRow>,
                 <SettingsRow
                   key="ai-reset"
-                  label="AI 应用断开连接前提示"
-                  hint="开启、关闭代理或换节点会断开运行中 AI 应用的现有连接，操作前先询问"
+                  label="应用断开连接前提示"
+                  hint="开启、关闭代理或换节点会断开运行中应用的现有连接，操作前先询问"
                 >
                   <Switch
-                    aria-label="AI 应用断开连接前提示"
-                    checked={!(prefs?.skip_ai_reset_prompt ?? false)}
-                    onChange={(v) => void savePrefsPatch({ skip_ai_reset_prompt: !v })}
+                    aria-label="应用断开连接前提示"
+                    checked={!(prefs?.skip_app_reset_prompt ?? false)}
+                    onChange={(v) => void savePrefsPatch({ skip_app_reset_prompt: !v })}
                   />
                 </SettingsRow>,
               ]}

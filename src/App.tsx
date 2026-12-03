@@ -7,7 +7,7 @@ import { AppShell } from "./components/AppShell";
 import { ExitConfirmDialog } from "./components/ExitConfirmDialog";
 import { OverviewPage } from "./pages/OverviewPage";
 import { ListenersPage } from "./pages/ListenersPage";
-import { AiAppsPage } from "./pages/AiAppsPage";
+import { AppsPage } from "./pages/AppsPage";
 import { ProcessRoutingPage } from "./pages/ProcessRoutingPage";
 import { SubscriptionsPage } from "./pages/SubscriptionsPage";
 import { NodesPage } from "./pages/NodesPage";
@@ -28,7 +28,7 @@ function ApplicationShell() {
       <Routes>
         <Route path="/" element={<OverviewPage />} />
         <Route path="/listeners" element={<ListenersPage />} />
-        <Route path="/ai-apps" element={<AiAppsPage />} />
+        <Route path="/apps" element={<AppsPage />} />
         <Route path="/process-routing" element={<ProcessRoutingPage />} />
         <Route path="/subscriptions" element={<SubscriptionsPage />} />
         <Route path="/nodes" element={<NodesPage />} />

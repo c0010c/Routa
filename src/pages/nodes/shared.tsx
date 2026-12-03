@@ -62,7 +62,7 @@ import {
 } from "../../api/client";
 import { delayText, delayTone } from "../../lib/format";
 import { visibleExits, visibleListeners } from "../../lib/hidden";
-import { isAiRule, ruleLabel } from "../../lib/processRule";
+import { isAppRule, ruleLabel } from "../../lib/processRule";
 import { subscriptionProblem } from "../../lib/subscriptions";
 import { expandMembers, MANUAL_PREFIX, nodeKey } from "../../lib/refs";
 import { exitCandidates, useTailnetPeers } from "../../lib/tailnet";
@@ -187,7 +187,7 @@ export function manualNodeUsages(model: Model, manualNode: ManualNode): string[]
   }
   for (const r of model.process_routing.rules) {
     if (r.node && isManual(r.node)) {
-      used.add(isAiRule(r) ? `应用「${ruleLabel(r)}」` : `规则「${ruleLabel(r)}」`);
+      used.add(isAppRule(r) ? `应用「${ruleLabel(r)}」` : `规则「${ruleLabel(r)}」`);
     }
   }
   model.node_groups

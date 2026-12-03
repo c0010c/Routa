@@ -7,7 +7,7 @@ import {
   IconPlay,
   IconSetting,
 } from "@douyinfe/semi-icons";
-import { AiAppIcon } from "../../components/AiAppIcons";
+import { AppIcon } from "../../components/AppIcons";
 import { DelayChip, ProxySwitch, TONE_COLOR, type CardProps } from "./shared";
 
 /**
@@ -26,7 +26,7 @@ export function CardGlow(p: CardProps) {
     <div className={`v2-glow-card ${app.enabled ? "is-on" : "is-off"} tone-${status.tone}`}>
       <div className="v2-glow-top">
         <div className="v2-glow-icon-wrap">
-          <AiAppIcon id={app.id} name={app.name} icon={app.icon} size={44} />
+          <AppIcon id={app.id} name={app.name} icon={app.icon} size={44} />
           {app.running && !isIssue && <span className="v2-live-badge" title="正在运行" />}
         </div>
 

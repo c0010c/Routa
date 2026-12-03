@@ -19,7 +19,7 @@ function pickAvatarColor(seed: string): string {
   return CUSTOM_AVATAR_PALETTE[hash % CUSTOM_AVATAR_PALETTE.length];
 }
 
-export function AiAppIcon({
+export function AppIcon({
   id,
   name,
   icon,

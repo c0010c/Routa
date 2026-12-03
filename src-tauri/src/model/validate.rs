@@ -19,8 +19,8 @@ pub enum ValidationError {
     /// 已启用规则里走代理的「节点 + 生效网卡」组合数超过上限。
     TooManyProcessRules { max: u32 },
     EmptyProcessRule { rule: String },
-    /// 手动规则里的进程已由 AI 应用管理；`app` 是 AI 规则的名称（应用显示名）。
-    AiAppProcess { exe_path: String, app: String },
+    /// 手动规则里的进程已由应用页管理；`app` 是应用规则的名称（应用显示名）。
+    AppProcess { exe_path: String, app: String },
 }
 
 /// 已启用规则里不同「节点 + 生效网卡」组合的上限（每个组合对应一个代理配置，与服务端一致）。
@@ -51,11 +51,11 @@ pub(crate) fn process_proxy_host(listen: &str) -> Option<String> {
 
 fn validate_process_routing(model: &Model, errors: &mut Vec<ValidationError>) {
     let pr = &model.process_routing;
-    // AI 规则的进程名（小写）→ AI 规则名称。
-    let ai_names: std::collections::HashMap<String, &str> = pr
+    // 应用规则的进程名（小写）→ 应用规则名称。
+    let app_names: std::collections::HashMap<String, &str> = pr
         .rules
         .iter()
-        .filter(|r| r.ai_app.is_some())
+        .filter(|r| r.app_id.is_some())
         .flat_map(|r| r.processes.iter().filter(|e| e.kind == ProcessKind::Name).map(move |e| (r, e)))
         .map(|(r, e)| (normalize_exe_path(&e.value).to_lowercase(), r.name.as_str()))
         .collect();
@@ -90,17 +90,17 @@ fn validate_process_routing(model: &Model, errors: &mut Vec<ValidationError>) {
         }
     }
     for ((kind, low), hits) in &groups {
-        let manual = hits.iter().find(|(r, _)| r.ai_app.is_none());
-        // 与 AI 规则重复，或手动规则的路径指向 AI 规则管理的进程名（服务优先按路径匹配，
-        // AI 开关会因此失效）：提示该进程由哪个 AI 应用管理。
-        let shared_ai = hits.iter().map(|(r, _)| *r).find(|r| r.ai_app.is_some() && hits.len() > 1);
-        let path_ai = || {
+        let manual = hits.iter().find(|(r, _)| r.app_id.is_none());
+        // 与应用规则重复，或手动规则的路径指向应用规则管理的进程名（服务优先按路径匹配，
+        // 应用开关会因此失效）：提示该进程由哪个应用管理。
+        let shared_app = hits.iter().map(|(r, _)| *r).find(|r| r.app_id.is_some() && hits.len() > 1);
+        let path_app = || {
             manual
                 .filter(|_| *kind == ProcessKind::Path)
-                .and_then(|_| ai_names.get(process_file_name(low)).copied())
+                .and_then(|_| app_names.get(process_file_name(low)).copied())
         };
-        match shared_ai.map(|r| r.name.as_str()).or_else(path_ai) {
-            Some(app) => errors.push(ValidationError::AiAppProcess {
+        match shared_app.map(|r| r.name.as_str()).or_else(path_app) {
+            Some(app) => errors.push(ValidationError::AppProcess {
                 exe_path: manual.unwrap_or_else(|| &hits[1]).1.clone(),
                 app: app.to_string(),
             }),
@@ -606,48 +606,48 @@ mod tests {
         assert!(validate_forbidden_exes(&m.process_routing, &forbidden).is_err());
     }
     #[test]
-    fn duplicate_with_ai_rule_reports_ai_app() {
+    fn duplicate_with_app_rule_reports_app_process() {
         let mut m = Model::default();
         m.process_routing.rules.push(ProcessRule {
             name: "ChatGPT".into(),
-            ai_app: Some("chatgpt".into()),
+            app_id: Some("chatgpt".into()),
             processes: vec![ProcessEntry::name("ChatGPT.exe")],
             ..Default::default()
         });
         m.process_routing.rules.push(ProcessRule { processes: vec![ProcessEntry::name("chatgpt.exe")], ..Default::default() });
         let e = errs(&m);
-        assert!(e.contains(&ValidationError::AiAppProcess { exe_path: "chatgpt.exe".into(), app: "ChatGPT".into() }), "{e:?}");
+        assert!(e.contains(&ValidationError::AppProcess { exe_path: "chatgpt.exe".into(), app: "ChatGPT".into() }), "{e:?}");
         assert!(!e.iter().any(|e| matches!(e, ValidationError::DuplicateProcessRule { .. })));
     }
 
-    fn chatgpt_ai_rule() -> ProcessRule {
+    fn chatgpt_app_rule() -> ProcessRule {
         ProcessRule {
             name: "ChatGPT".into(),
-            ai_app: Some("chatgpt".into()),
+            app_id: Some("chatgpt".into()),
             processes: vec![ProcessEntry::name("ChatGPT.exe")],
             ..Default::default()
         }
     }
 
     #[test]
-    fn manual_path_to_ai_process_name_reports_ai_app() {
+    fn manual_path_to_app_process_name_reports_app_process() {
         let path = r"C:\Apps\chatgpt.EXE";
         let manual = ProcessRule { processes: vec![ProcessEntry::path(path)], ..Default::default() };
-        for rules in [vec![chatgpt_ai_rule(), manual.clone()], vec![manual, chatgpt_ai_rule()]] {
+        for rules in [vec![chatgpt_app_rule(), manual.clone()], vec![manual, chatgpt_app_rule()]] {
             let mut m = Model::default();
             m.process_routing.rules = rules;
             let e = errs(&m);
-            assert_eq!(e, vec![ValidationError::AiAppProcess { exe_path: path.into(), app: "ChatGPT".into() }]);
+            assert_eq!(e, vec![ValidationError::AppProcess { exe_path: path.into(), app: "ChatGPT".into() }]);
         }
     }
 
     #[test]
-    fn ai_rule_after_two_manual_duplicates_reports_ai_app() {
+    fn app_rule_after_two_manual_duplicates_reports_app_process() {
         let manual = || ProcessRule { processes: vec![ProcessEntry::name("chatgpt.exe")], ..Default::default() };
         let mut m = Model::default();
-        m.process_routing.rules = vec![manual(), manual(), chatgpt_ai_rule()];
+        m.process_routing.rules = vec![manual(), manual(), chatgpt_app_rule()];
         let e = errs(&m);
-        assert_eq!(e, vec![ValidationError::AiAppProcess { exe_path: "chatgpt.exe".into(), app: "ChatGPT".into() }]);
+        assert_eq!(e, vec![ValidationError::AppProcess { exe_path: "chatgpt.exe".into(), app: "ChatGPT".into() }]);
     }
 
     fn pmodel(rules: impl FnOnce(&Listener) -> Vec<ProcessRule>) -> Model {

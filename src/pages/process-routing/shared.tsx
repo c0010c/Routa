@@ -61,7 +61,7 @@ import {
   entryError,
   fileName,
   groupsOf,
-  isAiRule,
+  isAppRule,
   ruleLabel,
   type ProcessGroup,
 } from "../../lib/processRule";
@@ -143,7 +143,7 @@ export function useProcessRoutingModel() {
     const component = procStatus?.component;
     const coreRunning = core === "Running";
     const compRunning = component === "Running";
-    const manualRules = (model?.process_routing.rules ?? []).filter((r) => !isAiRule(r));
+    const manualRules = (model?.process_routing.rules ?? []).filter((r) => !isAppRule(r));
     const interfaces = status?.interfaces ?? [];
 
     return manualRules.map((rule) => {
@@ -471,7 +471,7 @@ export function RoutingEngineAlerts() {
               ? "修复组件"
               : null;
     const activeBlockCount = (model?.process_routing.rules ?? []).filter(
-      (r) => !isAiRule(r) && r.user_enabled && r.on_fault === "Block" && r.learned.length > 0,
+      (r) => !isAppRule(r) && r.user_enabled && r.on_fault === "Block" && r.learned.length > 0,
     ).length;
     const componentBusy = installComp.isPending || retryComp.isPending;
 
@@ -1263,7 +1263,7 @@ export function ProcessRuleFormModal({
       on_fault: onFault,
       reset_on_change: resetOnChange,
       user_enabled: enabled,
-      ai_app: null,
+      app_id: null,
     };
 
     try {

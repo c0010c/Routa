@@ -699,7 +699,7 @@ html body .semi-input-textarea-wrapper:not(.semi-input-textarea-wrapper-disabled
   background: #0071e6;
 }
 
-/* AI App Refined Tile (精致磁贴) */
+/* App Refined Tile (精致磁贴) */
 .routa-ai-tile {
   position: relative;
   background: #ffffff;
@@ -733,7 +733,7 @@ html body .semi-input-textarea-wrapper:not(.semi-input-textarea-wrapper-disabled
   opacity: 1;
 }
 
-/* Conflict pill button on AI tile (P1-3) */
+/* Conflict pill button on app tile (P1-3) */
 .routa-conflict-pill {
   display: inline-flex;
   align-items: center;

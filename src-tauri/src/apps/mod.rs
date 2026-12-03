@@ -1,4 +1,4 @@
-//! AI 应用列表：内置兜底、远程镜像拉取、本地缓存，以及独立的用户自定义/覆盖层。
+//! 应用列表：内置兜底、远程镜像拉取、本地缓存，以及独立的用户自定义/覆盖层。
 
 pub mod catalog;
 pub mod commands;
@@ -62,14 +62,14 @@ pub struct EffectiveApp {
     pub interface: Option<InterfaceGuid>,
 }
 
-pub struct AiApps {
+pub struct ManagedApps {
     catalog: RwLock<Catalog>,
     cache_path: PathBuf,
     user_config: RwLock<UserAppsConfig>,
     user_config_path: PathBuf,
 }
 
-impl AiApps {
+impl ManagedApps {
     /// 初始值 = choose(None, 缓存文件内容)，同时加载用户自定义应用配置。
     pub fn new(cache_path: PathBuf) -> Self {
         let cached = std::fs::read_to_string(&cache_path).ok();
@@ -205,17 +205,17 @@ mod tests {
     use super::*;
 
     fn missing() -> PathBuf {
-        std::env::temp_dir().join("routa-aiapps-no-such-file.json")
+        std::env::temp_dir().join("routa-apps-no-such-file.json")
     }
 
     #[test]
     fn new_falls_back_to_bundled_without_cache() {
-        assert_eq!(AiApps::new(missing()).catalog(), bundled());
+        assert_eq!(ManagedApps::new(missing()).catalog(), bundled());
     }
 
     #[test]
     fn set_replaces_catalog() {
-        let a = AiApps::new(missing());
+        let a = ManagedApps::new(missing());
         let mut c = bundled();
         c.apps.truncate(1);
         a.set(c.clone());
@@ -225,7 +225,7 @@ mod tests {
     #[test]
     fn effective_catalog_preserves_custom_apps_and_overrides_across_refresh() {
         let td = tempfile::tempdir().unwrap();
-        let apps = AiApps::new(td.path().join("ai-apps.json"));
+        let apps = ManagedApps::new(td.path().join("ai-apps.json"));
         apps.mutate_user_config(|cfg| {
             cfg.custom_apps.push(CustomAppEntry {
                 id: "custom-1".into(),

@@ -5,8 +5,8 @@ export function fileName(path: string): string {
   return path.split(/[\\/]/).pop() || path;
 }
 
-/** 由「AI 应用」页管理的规则：进程分流页与简洁版不显示、不可编辑。 */
-export const isAiRule = (r: ProcessRule) => r.ai_app != null;
+/** 由「应用」页管理的规则：进程分流页与简洁版不显示、不可编辑。 */
+export const isAppRule = (r: ProcessRule) => r.app_id != null;
 
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 

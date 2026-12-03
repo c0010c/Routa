@@ -1,5 +1,5 @@
 use super::catalog::{bundled, parse_catalog, Catalog};
-use super::AiApps;
+use super::ManagedApps;
 use crate::updater::download::MIRRORS;
 use std::sync::Arc;
 use std::time::Duration;
@@ -61,19 +61,19 @@ pub async fn fetch_remote(client: &reqwest::Client) -> Option<String> {
     for url in sources() {
         match fetch_one(client, &url).await {
             Ok(t) => return Some(t),
-            Err(e) => eprintln!("aiapps: {url} {e}"),
+            Err(e) => eprintln!("apps: {url} {e}"),
         }
     }
     None
 }
 
 /// 立即刷新一次，之后每 24 小时一次。客户端不经过代理。
-pub fn spawn_refresh(state: Arc<AiApps>, on_change: impl Fn(&Catalog) + Send + Sync + 'static) {
+pub fn spawn_refresh(state: Arc<ManagedApps>, on_change: impl Fn(&Catalog) + Send + Sync + 'static) {
     tauri::async_runtime::spawn(async move {
         let client = match reqwest::Client::builder().no_proxy().build() {
             Ok(c) => c,
             Err(e) => {
-                eprintln!("aiapps: building http client failed: {e}");
+                eprintln!("apps: building http client failed: {e}");
                 return;
             }
         };
@@ -84,13 +84,13 @@ pub fn spawn_refresh(state: Arc<AiApps>, on_change: impl Fn(&Catalog) + Send + S
     });
 }
 
-async fn refresh_once(client: &reqwest::Client, state: &AiApps, on_change: &impl Fn(&Catalog)) {
+async fn refresh_once(client: &reqwest::Client, state: &ManagedApps, on_change: &impl Fn(&Catalog)) {
     let remote = fetch_remote(client).await;
     let cached = std::fs::read_to_string(state.cache_path()).ok();
     let (chosen, to_cache) = choose(remote.as_deref(), cached.as_deref());
     if let Some(raw) = to_cache {
         if let Err(e) = write_cache(state.cache_path(), &raw) {
-            eprintln!("aiapps: writing cache failed: {e}");
+            eprintln!("apps: writing cache failed: {e}");
         }
     }
     if chosen != state.catalog() {

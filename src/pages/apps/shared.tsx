@@ -2,15 +2,15 @@ import { useState } from "react";
 import { Button, Checkbox, Modal, Spin, Switch, Tooltip, Typography } from "@douyinfe/semi-ui-19";
 import { IconExternalOpen, IconRefresh } from "@douyinfe/semi-icons";
 import type {
-  AiAppConflict,
-  AiAppView,
+  AppConflict,
+  AppView,
   ComponentState,
   CoreState,
   DelayResult,
   Model,
   RuleView,
 } from "../../bindings";
-import { AiAppIcon } from "../../components/AiAppIcons";
+import { AppIcon } from "../../components/AppIcons";
 import { getWindowBodyContainer } from "../../components/Primitives";
 import { delayText, delayTone } from "../../lib/format";
 import { expandMembers } from "../../lib/refs";
@@ -35,14 +35,14 @@ export const TONE_COLOR: Record<Tone, string> = {
   pending: "#5B677A",
 };
 
-export function isAppNodeValid(model: Model | undefined, app: AiAppView): boolean {
+export function isAppNodeValid(model: Model | undefined, app: AppView): boolean {
   if (!app.node) return true;
   if (!model) return true;
   return expandMembers(model, [app.node]).length > 0;
 }
 
 export function deriveStatus(
-  app: AiAppView,
+  app: AppView,
   ruleActions: Partial<Record<string, RuleView>> | undefined,
   core: CoreState | undefined,
   component: ComponentState | undefined,
@@ -107,7 +107,7 @@ export function deriveStatus(
 }
 
 export interface CardProps {
-  app: AiAppView;
+  app: AppView;
   status: AppStatus;
   delay?: DelayResult;
   busy: boolean;
@@ -132,7 +132,7 @@ export function DelayChip({
   coreRunning,
   onClick,
 }: {
-  app: AiAppView;
+  app: AppView;
   delay?: DelayResult;
   pending: boolean;
   coreRunning: boolean;
@@ -202,8 +202,8 @@ export function UninstalledSection({
   apps,
   onDownload,
 }: {
-  apps: AiAppView[];
-  onDownload: (app: AiAppView) => void;
+  apps: AppView[];
+  onDownload: (app: AppView) => void;
 }) {
   if (!apps.length) return null;
   return (
@@ -221,7 +221,7 @@ export function UninstalledSection({
             onClick={() => onDownload(app)}
           >
             <span className="v2-uninstalled-icon">
-              <AiAppIcon id={app.id} name={app.name} icon={app.icon} size={24} />
+              <AppIcon id={app.id} name={app.name} icon={app.icon} size={24} />
             </span>
             <span className="v2-uninstalled-name">{app.name}</span>
             <IconExternalOpen size="small" className="v2-uninstalled-arrow" />
@@ -236,8 +236,8 @@ export function HiddenSection({
   apps,
   onRestore,
 }: {
-  apps: AiAppView[];
-  onRestore: (app: AiAppView) => void;
+  apps: AppView[];
+  onRestore: (app: AppView) => void;
 }) {
   if (!apps.length) return null;
   return (
@@ -255,7 +255,7 @@ export function HiddenSection({
             onClick={() => onRestore(app)}
           >
             <span className="v2-uninstalled-icon">
-              <AiAppIcon id={app.id} name={app.name} icon={app.icon} size={22} />
+              <AppIcon id={app.id} name={app.name} icon={app.icon} size={22} />
             </span>
             <span className="v2-uninstalled-name">{app.name}</span>
             <IconRefresh size="small" className="v2-uninstalled-arrow" />
@@ -277,8 +277,8 @@ export function UnifiedActionModal({
   onConfirm,
 }: {
   visible: boolean;
-  app: AiAppView;
-  conflicts: AiAppConflict[];
+  app: AppView;
+  conflicts: AppConflict[];
   showDisconnect: boolean;
   mode: "transfer" | "enable" | "disconnect-only";
   onCancel: () => void;

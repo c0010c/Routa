@@ -332,17 +332,17 @@ pub mod ops {
         running: &[RunningProcess],
     ) -> Result<Option<ApplyOutcome>, Vec<ValidationError>> {
         let id = rule.id.clone();
-        let is_ai = |p: &ProcessRouting| p.rules.iter().any(|x| x.id == id && x.ai_app.is_some());
-        if is_ai(&rt.model().process_routing) {
+        let is_app = |p: &ProcessRouting| p.rules.iter().any(|x| x.id == id && x.app_id.is_some());
+        if is_app(&rt.model().process_routing) {
             return Err(vec![ValidationError::InvalidName {
                 name: rule.name,
-                reason: "AI 应用的规则请在 AI 应用页修改".into(),
+                reason: "应用的规则请在应用页修改".into(),
             }]);
         }
-        // AI 规则只由 AI 应用页创建，这里保存的一律是手动规则。
-        rule.ai_app = None;
+        // 应用规则只由应用页创建，这里保存的一律是手动规则。
+        rule.app_id = None;
         rt.mutate_process_routing(|p| {
-            if is_ai(p) {
+            if is_app(p) {
                 return;
             }
             let snapshot = Model { process_routing: p.clone(), ..Model::default() };
@@ -371,7 +371,7 @@ pub mod ops {
     }
 
     pub async fn delete_process_rule(rt: &Runtime, id: ProcessRuleId) -> Result<Option<ApplyOutcome>, Vec<ValidationError>> {
-        rt.mutate_process_routing(|p| p.rules.retain(|r| r.id != id || r.ai_app.is_some())).await
+        rt.mutate_process_routing(|p| p.rules.retain(|r| r.id != id || r.app_id.is_some())).await
     }
 
     /// Through the connected service when there is one, else an elevated
@@ -979,34 +979,34 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
-    async fn save_rule_cannot_touch_ai_rule() {
+    async fn save_rule_cannot_touch_app_rule() {
         let td = tempfile::tempdir().unwrap();
         let rt = runtime(&td);
-        let ai = ProcessRule {
+        let app_rule = ProcessRule {
             name: "ChatGPT".into(),
-            ai_app: Some("chatgpt".into()),
+            app_id: Some("chatgpt".into()),
             processes: vec![ProcessEntry::name("chatgpt.exe")],
             ..ProcessRule::default()
         };
-        rt.mutate_process_routing(|p| p.rules.push(ai.clone())).await.unwrap();
+        rt.mutate_process_routing(|p| p.rules.push(app_rule.clone())).await.unwrap();
 
-        let hijack = ProcessRule { ai_app: None, reset_on_change: true, ..ai.clone() };
+        let hijack = ProcessRule { app_id: None, reset_on_change: true, ..app_rule.clone() };
         assert!(ops::save_process_rule(&rt, hijack).await.is_err());
-        assert_eq!(rt.model().process_routing.rules, vec![ai.clone()], "model unchanged");
+        assert_eq!(rt.model().process_routing.rules, vec![app_rule.clone()], "model unchanged");
 
-        // delete_process_rule leaves AI rules alone.
-        ops::delete_process_rule(&rt, ai.id.clone()).await.unwrap();
-        assert_eq!(rt.model().process_routing.rules, vec![ai.clone()]);
+        // delete_process_rule leaves app rules alone.
+        ops::delete_process_rule(&rt, app_rule.id.clone()).await.unwrap();
+        assert_eq!(rt.model().process_routing.rules, vec![app_rule.clone()]);
 
-        // A new rule cannot claim to be an AI rule.
+        // A new rule cannot claim to be an app rule.
         let sneaky = ProcessRule {
-            ai_app: Some("x".into()),
+            app_id: Some("x".into()),
             processes: vec![ProcessEntry::name("other.exe")],
             ..ProcessRule::default()
         };
         ops::save_process_rule(&rt, sneaky.clone()).await.unwrap();
         let stored = rt.model().process_routing.rules.into_iter().find(|r| r.id == sneaky.id).unwrap();
-        assert_eq!(stored.ai_app, None);
+        assert_eq!(stored.app_id, None);
     }
 
     #[tokio::test]
