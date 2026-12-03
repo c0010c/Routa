@@ -50,16 +50,19 @@ describe("ExitConfirmDialog", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     await ask(["游戏", "AI 工具"]);
     expect(screen.getByText("退出 Routa？")).toBeInTheDocument();
+    expect(screen.getByText("游戏、AI 工具").tagName).toBe("STRONG");
     expect(
-      screen.getByText("下面这些规则选了阻断，退出后对应程序会断网，直到 Routa 再次运行：游戏、AI 工具"),
+      screen.getByText(
+        "选择「本次退出解除阻断」后，退出期间相关程序可正常直连，下次启动 Routa 时自动恢复阻断保护。",
+      ),
     ).toBeInTheDocument();
   });
 
-  it("不再提示 + 仍然退出 turns the prompt off, then quits", async () => {
+  it("不再提示 + 保持阻断并退出 turns the prompt off, then quits", async () => {
     renderDialog();
     await ask(["游戏"]);
     fireEvent.click(screen.getByRole("checkbox", { name: "不再提示" }));
-    fireEvent.click(screen.getByRole("button", { name: "仍然退出" }));
+    fireEvent.click(screen.getByRole("button", { name: "保持阻断并退出" }));
     await waitFor(() => expect(commands.quitApp).toHaveBeenCalled());
     expect(commands.setExitPrompt).toHaveBeenCalledWith(false);
     expect(vi.mocked(commands.setExitPrompt).mock.invocationCallOrder[0]).toBeLessThan(
@@ -68,22 +71,22 @@ describe("ExitConfirmDialog", () => {
     expect(commands.disableRoutingAndQuit).not.toHaveBeenCalled();
   });
 
-  it("停用所有规则并退出 disables routing and quits", async () => {
+  it("本次退出解除阻断 temporarily unblocks routing and quits", async () => {
     renderDialog();
     await ask(["游戏"]);
-    fireEvent.click(screen.getByRole("button", { name: "停用所有规则并退出" }));
+    fireEvent.click(screen.getByRole("button", { name: "本次退出解除阻断" }));
     await waitFor(() => expect(commands.disableRoutingAndQuit).toHaveBeenCalledWith(false));
     expect(commands.setExitPrompt).not.toHaveBeenCalled();
     expect(commands.quitApp).not.toHaveBeenCalled();
   });
 
-  it("不再提示 + 停用所有规则并退出 leaves saving the choice to the backend's successful exit", async () => {
+  it("不再提示 + 本次退出解除阻断 leaves saving the choice to the backend's successful exit", async () => {
     const reason = "进程分流还没有停用成功，暂不退出：分流服务没有确认新的规则";
     vi.mocked(commands.disableRoutingAndQuit).mockResolvedValue({ status: "error", error: reason });
     renderDialog();
     await ask(["游戏"]);
     fireEvent.click(screen.getByRole("checkbox", { name: "不再提示" }));
-    fireEvent.click(screen.getByRole("button", { name: "停用所有规则并退出" }));
+    fireEvent.click(screen.getByRole("button", { name: "本次退出解除阻断" }));
     await waitFor(() => expect(commands.disableRoutingAndQuit).toHaveBeenCalledWith(true));
     expect(await screen.findByText(reason)).toBeInTheDocument();
     // Failed: the dialog stays open and the prompt is still on.
@@ -96,10 +99,10 @@ describe("ExitConfirmDialog", () => {
     vi.mocked(commands.disableRoutingAndQuit).mockResolvedValue({ status: "error", error: reason });
     renderDialog();
     await ask(["游戏"]);
-    fireEvent.click(screen.getByRole("button", { name: "停用所有规则并退出" }));
+    fireEvent.click(screen.getByRole("button", { name: "本次退出解除阻断" }));
     expect(await screen.findByText(reason)).toBeInTheDocument();
     expect(screen.getByRole("dialog")).toBeInTheDocument();
-    const anyway = screen.getByRole("button", { name: "仍然退出" });
+    const anyway = screen.getByRole("button", { name: "保持阻断并退出" });
     await waitFor(() => expect(anyway).toBeEnabled());
     fireEvent.click(anyway);
     await waitFor(() => expect(commands.quitApp).toHaveBeenCalled());

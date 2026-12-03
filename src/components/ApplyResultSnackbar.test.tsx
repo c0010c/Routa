@@ -11,7 +11,7 @@ function Show({ text, severity }: { text: string; severity: "success" | "error" 
 describe("ApplyResultProvider", () => {
   afterEach(() => vi.useRealTimers());
 
-  it("keeps an info message longer than a success and breaks its lines", () => {
+  it("keeps an info message longer than a success and breaks its lines via unified Toast", () => {
     vi.useFakeTimers();
     render(
       <ApplyResultProvider>
@@ -19,8 +19,8 @@ describe("ApplyResultProvider", () => {
       </ApplyResultProvider>,
     );
     const textEl = screen.getByText(/第一行/);
-    const banner = textEl.closest(".semi-banner")!;
-    expect(banner).toHaveClass("semi-banner-info");
+    const toast = textEl.closest(".semi-toast")!;
+    expect(toast).toHaveClass("semi-toast-info");
     expect(textEl).toHaveStyle({ whiteSpace: "pre-line" });
     act(() => vi.advanceTimersByTime(5000));
     expect(screen.getByText(/第一行/)).toBeInTheDocument();

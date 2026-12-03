@@ -26,7 +26,7 @@ export function AdminRelaunchModal({
   return (
     <Modal
       visible={visible}
-      title="需要管理员权限"
+      title="TUN 需要管理员权限"
       onCancel={busy ? undefined : onCancel}
       width={460}
       className="routa-fixed-modal routa-modal-h-delete"
@@ -42,17 +42,14 @@ export function AdminRelaunchModal({
             loading={busy}
             onClick={() => void handleConfirm()}
           >
-            以管理员身份重启
+            以管理员身份重启并开启
           </Button>
         </div>
       }
     >
       <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
         <Typography.Text style={{ lineHeight: 1.65 }}>
-          开启 TUN 虚拟网卡需要管理员权限。是否以管理员身份重启 Routa，并在重启后自动开启 TUN 接管？
-        </Typography.Text>
-        <Typography.Text type="tertiary" size="small">
-          系统将弹出 UAC 提权确认，重启期间本地代理会短暂中断。
+          Routa 会以管理员身份重新启动，重启后自动开启 TUN。Windows 会请求授权；拒绝授权则保持当前状态。
         </Typography.Text>
         {error && <InlineAlert type="danger" description={error} />}
       </div>

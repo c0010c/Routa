@@ -61,7 +61,10 @@ export function deriveStatus(
       actionLabel: canStart ? "内核未运行 · 点击启动" : undefined,
     };
   }
-  if (component && component !== "Running") {
+  if (!component) {
+    return { tone: "pending", label: "生效中", detail: "正在等待分流组件确认", short: "等待确认" };
+  }
+  if (component !== "Running") {
     const canFix = component !== "OwnedByOtherUser";
     return {
       tone: typeof component === "object" ? "error" : "warn",
@@ -97,7 +100,7 @@ export function deriveStatus(
       actionLabel: "规则冲突 · 点击移交",
     };
   }
-  if (!view || view.action === "Proxy") {
+  if (view?.action === "Proxy") {
     return { tone: "ok", label: "已加速", detail: "代理规则已生效", short: "" };
   }
   return { tone: "pending", label: "生效中", detail: "正在等待分流组件确认", short: "等待确认" };
@@ -299,7 +302,7 @@ export function UnifiedActionModal({
       title={title}
       onCancel={onCancel}
       width={460}
-      className="routa-fixed-modal routa-modal-h-delete"
+      className="routa-fixed-modal"
       getPopupContainer={getWindowBodyContainer}
       footer={
         <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>

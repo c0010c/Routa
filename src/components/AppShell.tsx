@@ -14,6 +14,7 @@ import {
 } from "@douyinfe/semi-icons";
 import { useLocation, useNavigate } from "react-router-dom";
 import { WindowTitleBar } from "./WindowTitleBar";
+import { configureRoutaToast } from "./ApplyResultSnackbar";
 import { useStatus } from "../api/client";
 import { clearMonitorFocus, useMonitorFocus } from "../api/monitorFocus";
 import pkg from "../../package.json";
@@ -121,6 +122,10 @@ export function AppShell({ children }: { children: ReactNode }) {
     () => typeof window !== "undefined" && window.innerHeight < 700,
   );
   const lastNonDiagPath = useRef<string>("/");
+
+  useEffect(() => {
+    configureRoutaToast();
+  }, []);
 
   useEffect(() => {
     if (pathname !== "/diagnostics") {

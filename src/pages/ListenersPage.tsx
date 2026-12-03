@@ -55,6 +55,7 @@ import {
 import { desktopApi, useDesktopMutation, useDesktopState } from "../api/desktop";
 import { delayText, delayTone, formatBytes, formatRate } from "../lib/format";
 import { visibleExits, visibleListeners } from "../lib/hidden";
+import { proposePort, TYPE_LABEL } from "../lib/overviewModel";
 import { expandMembers, memberKey, nodeKey, nodeLabel, proxyNameOf } from "../lib/refs";
 import { ConfirmDeleteModal } from "../components/ConfirmModal";
 import { NodePickerModal } from "../components/NodePickerModal";
@@ -73,20 +74,6 @@ const STRATEGY_LABEL = {
   LoadBalance: "负载均衡",
   Select: "手动选择",
 } as const;
-
-const TYPE_LABEL = {
-  Mixed: "Mixed",
-  Http: "HTTP",
-  Socks: "SOCKS5",
-} as const;
-
-function proposePort(existing: Listener[]): number {
-  const used = new Set(existing.map((l) => l.port));
-  for (let p = 7881; p <= 65535; p++) {
-    if (!used.has(p)) return p;
-  }
-  return 7881;
-}
 
 export function newListener(existing: Listener[]): Listener {
   return {
@@ -405,6 +392,11 @@ export function ListenerFormModal({
 
     try {
       await saveProxy.mutateAsync(nextListener, nextExit);
+      Toast.success({
+        content: isEdit ? `已更新代理「${nextListener.name}」` : `已新增代理「${nextListener.name}」`,
+        duration: 1.6,
+        showClose: false,
+      });
       onClose();
     } catch (e) {
       if (isValidationError(e)) {
@@ -1077,7 +1069,7 @@ export function ListenersPage() {
   const { data: desktop } = useDesktopState();
   const traffic = useTraffic();
   const saveListener = useSaveListener();
-  const deleteListener = useDeleteListener();
+  const deleteListener = useDeleteListener({ errorFeedback: "local" });
   const saveExit = useSaveExit();
   const selectGroupMember = useSelectGroupMember();
   const testDelays = useTestDelays();
@@ -1087,6 +1079,7 @@ export function ListenersPage() {
   const [search, setSearch] = useState("");
   const [editing, setEditing] = useState<Listener | null>(null);
   const [deleting, setDeleting] = useState<Listener | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const [choosingExit, setChoosingExit] = useState<{ listener: Listener; exit: Exit } | null>(null);
 
   const listeners = useMemo(() => (model ? visibleListeners(model) : []), [model]);
@@ -1225,8 +1218,10 @@ export function ListenersPage() {
     try {
       if (enable) {
         await desktopMut.mutateAsync(() => desktopApi.systemListener(l.id));
+        Toast.success({ content: `已将「${l.name}」设为系统代理`, duration: 1.6, showClose: false });
       } else {
         await desktopMut.mutateAsync(() => desktopApi.connect(null));
+        Toast.info({ content: "已关闭系统代理", duration: 1.6, showClose: false });
       }
     } catch (e) {
       showError(errorMessage(e));
@@ -1243,8 +1238,16 @@ export function ListenersPage() {
       } else {
         await saveExit.mutateAsync({ ...exit, kind: { Node: { node } } });
       }
+      if (model) {
+        Toast.success({
+          content: `已切换节点为「${nodeLabel(model, node)}」`,
+          duration: 1.6,
+          showClose: false,
+        });
+      }
       if (coreRunning) {
-        testDelays.mutate([exit.name]);
+        const nextKey = (model ? proxyNameOf(model, node) : null) ?? exit.name;
+        testDelays.mutate([nextKey]);
       }
     } catch (e) {
       showError(errorMessage(e));
@@ -1347,7 +1350,10 @@ export function ListenersPage() {
                         void handleSetSystemProxy(listener, !vm.isSystemActive)
                       }
                       onEdit={() => setEditing(listener)}
-                      onDelete={() => setDeleting(listener)}
+                      onDelete={() => {
+                        setDeleteError(null);
+                        setDeleting(listener);
+                      }}
                     />
                     <Switch
                       size="small"
@@ -1433,12 +1439,27 @@ export function ListenersPage() {
             ? "该代理当前正在作为系统代理使用，删除后系统代理将关闭。"
             : undefined
         }
+        errorText={deleteError}
         loading={deleteListener.isPending}
-        onCancel={() => setDeleting(null)}
+        onCancel={() => {
+          setDeleting(null);
+          setDeleteError(null);
+        }}
         onConfirm={async () => {
           if (!deleting) return;
-          await deleteListener.mutateAsync(deleting.id);
-          setDeleting(null);
+          setDeleteError(null);
+          try {
+            const removedName = deleting.name;
+            await deleteListener.mutateAsync(deleting.id);
+            setDeleting(null);
+            Toast.success({
+              content: `已删除代理「${removedName}」`,
+              duration: 1.6,
+              showClose: false,
+            });
+          } catch (e) {
+            setDeleteError(isValidationError(e) ? validationText(e.errors) : errorMessage(e));
+          }
         }}
       />
     </PageFrame>

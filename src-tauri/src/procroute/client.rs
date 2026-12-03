@@ -633,6 +633,33 @@ static COMMANDS: OnceLock<mpsc::Sender<Command>> = OnceLock::new();
 static RUNTIME_CHANGED: Notify = Notify::const_new();
 /// 已开始退出（调用过 [`goodbye`]）：之后不再启动同步任务。
 static EXITING: AtomicBool = AtomicBool::new(false);
+/// 本次退出临时解除阻断：不下发任何规则以撤除服务端阻断，且不改写磁盘上的规则启用状态。
+static EXIT_UNBLOCK: AtomicBool = AtomicBool::new(false);
+
+pub(crate) fn desired_for(
+    model: &crate::model::Model,
+    status: &crate::runtime::RuntimeStatus,
+    pid: u32,
+    exit_unblock: bool,
+) -> DesiredState {
+    if exit_unblock {
+        DesiredState {
+            rules: Vec::new(),
+            routa_pid: pid,
+        }
+    } else {
+        decide(model, status, pid)
+    }
+}
+
+/// 切换「本次退出解除阻断」临时覆盖标志并立即触发同步。
+pub fn set_exit_unblock(unblock: bool) {
+    EXIT_UNBLOCK.store(unblock, Ordering::SeqCst);
+    if unblock {
+        reconnect_now();
+    }
+    RUNTIME_CHANGED.notify_one();
+}
 
 /// 安装、卸载和清理共用一把锁；维护标志必须先于暂停命令设置，避免下一轮自动启动。
 #[derive(Default)]
@@ -738,7 +765,7 @@ pub fn status() -> ProcRouteStatus {
 
 /// The service acknowledged exactly the current targets, not a stale Proxy view.
 pub fn current_rules_confirmed(rt: &Runtime) -> bool {
-    let desired = decide(&rt.model(), &rt.status(), std::process::id());
+    let desired = desired_for(&rt.model(), &rt.status(), std::process::id(), EXIT_UNBLOCK.load(Ordering::SeqCst));
     matches!(status().component, ComponentState::Running)
         && CONFIRMED.lock().unwrap_or_else(|e|e.into_inner()).as_ref() == Some(&desired)
 }
@@ -926,8 +953,8 @@ async fn run(rt: Arc<Runtime>, app: AppHandle, mut commands: mpsc::Receiver<Comm
         link.reconnect_if_due(&mut reconnect, paused, connect, start_service).await;
 
         let (model, st) = (rt.model(), rt.status());
-        // 没有启用规则时仍下发空集合，服务据此撤掉已停用的规则。
-        let desired = decide(&model, &st, pid);
+        // 没有启用规则（或选择「本次退出解除阻断」）时下发空集合，服务据此撤掉已停用的规则。
+        let desired = desired_for(&model, &st, pid, EXIT_UNBLOCK.load(Ordering::SeqCst));
         if retry_done.is_some() {
             if link.connected() {
                 link.syncer.manual_retry = true;
@@ -1482,5 +1509,39 @@ mod tests {
             v.actions[&ProcessRuleId("r1".into())],
             RuleView { action: "Block".into(), reason: Some("b 失败".into()), up_bps: 1, down_bps: 2 }
         );
+    }
+
+    #[test]
+    fn exit_unblock_empties_desired_rules_without_mutating_model() {
+        let mut model = crate::model::Model::default();
+        model.process_routing.rules.push(crate::model::ProcessRule {
+            name: "游戏".into(),
+            processes: vec![crate::model::ProcessEntry::name("game.exe")],
+            on_fault: routa_procsvc_proto::FaultPolicy::Block,
+            user_enabled: true,
+            ..Default::default()
+        });
+        let st = crate::runtime::RuntimeStatus {
+            core: crate::core::process::CoreState::Stopped,
+            core_version: None,
+            last_apply: None,
+            health: crate::model::health::Health { exits: HashMap::new(), listeners: HashMap::new() },
+            delays: crate::stats::delay::DelayBook::default(),
+            traffic: None,
+            interfaces: vec![],
+            failed_listeners: vec![],
+            effective_listeners: vec![],
+            startup_error: None,
+            save_error: None,
+            tailscale: HashMap::new(),
+            tailscale_exit_errors: HashMap::new(),
+            tailscale_exit_retrying: HashMap::new(),
+            core_stop_reason: None,
+            core_recovering: false,
+            monitor: Default::default(),
+        };
+        assert_eq!(desired_for(&model, &st, 42, false).rules.len(), 1);
+        assert!(desired_for(&model, &st, 42, true).rules.is_empty());
+        assert!(model.process_routing.rules[0].user_enabled);
     }
 }

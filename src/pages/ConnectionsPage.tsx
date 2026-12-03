@@ -1,4 +1,4 @@
-import { useDeferredValue, useMemo, useRef, useState } from "react";
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import {
   Button,
   Card,
@@ -21,7 +21,7 @@ import {
 } from "@douyinfe/semi-icons";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { desktopApi } from "../api/desktop";
-import { errorMessage } from "../api/client";
+import { errorMessage, useStatus } from "../api/client";
 import { createConnectionSampler, type LiveConnection } from "../lib/connections";
 import { formatBytes, formatRate } from "../lib/format";
 import { getWindowBodyContainer, InlineAlert, PageFrame } from "../components/Primitives";
@@ -168,6 +168,8 @@ type SortKey = "down" | "up" | null;
 export function ConnectionsPage() {
   const qc = useQueryClient();
   const { showError } = useApplyResult();
+  const { data: status } = useStatus();
+  const coreRunning = status?.core === "Running";
   const sampler = useRef(createConnectionSampler());
   const [search, setSearch] = useState("");
   const deferredSearch = useDeferredValue(search);
@@ -176,6 +178,12 @@ export function ConnectionsPage() {
   const [sortKey, setSortKey] = useState<SortKey>(null);
   const [sortDesc, setSortDesc] = useState(true);
   const [confirmCloseAll, setConfirmCloseAll] = useState(false);
+
+  useEffect(() => {
+    if (!coreRunning) {
+      sampler.current.reset();
+    }
+  }, [coreRunning]);
 
   const query = useQuery({
     queryKey: ["connections", "live"],
@@ -187,15 +195,19 @@ export function ConnectionsPage() {
         throw error;
       }
     },
-    retry: false,
+    enabled: coreRunning,
+    retry: 1,
+    retryDelay: 300,
+    placeholderData: (prev) => prev,
     refetchInterval: 2000,
   });
 
-  const rows = query.data ?? [];
+  const rows = coreRunning ? (query.data ?? []) : [];
 
   const handleCloseOne = async (id: string) => {
     try {
       await desktopApi.closeConnection(id);
+      Toast.info({ content: "连接已断开", duration: 1.4, showClose: false });
       void qc.invalidateQueries({ queryKey: ["connections"] });
     } catch (e) {
       showError(errorMessage(e));
@@ -274,20 +286,6 @@ export function ConnectionsPage() {
 
   return (
     <PageFrame title="连接" scrollable={false}>
-      {query.isError && (
-        <div style={{ marginBottom: 10, flexShrink: 0 }}>
-          <InlineAlert
-            type="danger"
-            description={`获取连接失败（当前列表可能已过期）：${errorMessage(query.error)}`}
-            action={
-              <Button size="small" className="routa-btn-neutral" onClick={() => void query.refetch()}>
-                重试
-              </Button>
-            }
-          />
-        </div>
-      )}
-
       <Card
         bodyStyle={{ padding: 0, display: "flex", flexDirection: "column", height: "100%" }}
         style={{
@@ -300,6 +298,19 @@ export function ConnectionsPage() {
           flexDirection: "column",
         }}
       >
+        {coreRunning && query.isError && (
+          <div style={{ padding: "10px 16px 0", flexShrink: 0 }}>
+            <InlineAlert
+              type="danger"
+              description={`获取连接失败（当前列表可能已过期）：${errorMessage(query.error)}`}
+              action={
+                <Button size="small" className="routa-btn-neutral" onClick={() => void query.refetch()}>
+                  重试
+                </Button>
+              }
+            />
+          </div>
+        )}
         <div
           style={{
             padding: "12px 16px",

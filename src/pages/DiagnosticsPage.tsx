@@ -11,6 +11,7 @@ import {
   useProcRouteStatus,
 } from "../api/procroute";
 import { visibleListeners } from "../lib/hidden";
+import { resolveDefaultListenerId } from "../lib/overviewModel";
 import { getLastNonDiagRoute } from "../components/AppShell";
 import { PageFrame } from "../components/Primitives";
 
@@ -55,11 +56,7 @@ export function DiagnosticsPage() {
     [status],
   );
 
-  const defaultListenerId =
-    desktop?.system_listener_id ??
-    desktop?.preferences.system_listener_id ??
-    desktop?.preferences.listener_id ??
-    null;
+  const defaultListenerId = resolveDefaultListenerId(desktop);
   const listener = listeners.find((l) => l.id === defaultListenerId) ?? listeners[0];
   const conflictListener = status?.failed_listeners[0];
 

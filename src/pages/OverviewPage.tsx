@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
-import { Button, Popover, Progress, Spin, Switch, Tooltip } from "@douyinfe/semi-ui-19";
+import { Button, Popover, Progress, Spin, Switch, Toast, Tooltip } from "@douyinfe/semi-ui-19";
 import { IconChevronRight, IconRefresh } from "@douyinfe/semi-icons";
 import { useNavigate } from "react-router-dom";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   commands,
   type AiAppConflict,
@@ -38,6 +38,8 @@ import { nodeLabel, proxyNameOf } from "../lib/refs";
 import {
   collectOverviewProblems,
   getHeroStateMeta,
+  proposePort,
+  resolveDefaultListenerId,
   resolveOverviewSummary,
   TYPE_LABEL,
 } from "../lib/overviewModel";
@@ -67,7 +69,7 @@ interface PendingAppModalState {
 export function OverviewPage() {
   const navigate = useNavigate();
   const qc = useQueryClient();
-  const { showError, showMessage } = useApplyResult();
+  const { showError } = useApplyResult();
 
   const { data: model } = useModel();
   const { data: status } = useStatus();
@@ -128,11 +130,7 @@ export function OverviewPage() {
     [status],
   );
 
-  const defaultListenerId =
-    desktop?.system_listener_id ??
-    desktop?.preferences.system_listener_id ??
-    desktop?.preferences.listener_id ??
-    null;
+  const defaultListenerId = resolveDefaultListenerId(desktop);
 
   const summary = useMemo(
     () =>
@@ -170,6 +168,30 @@ export function OverviewPage() {
     () => aiApps.filter((a) => a.installed && !a.hidden).slice(0, 4),
     [aiApps],
   );
+  const aiDelayQueries = useQueries({
+    queries: installedApps.map((app) => {
+      const proxyKey = model && app.node ? proxyNameOf(model, app.node) : null;
+      return {
+        queryKey: ["aiDelay", app.id, proxyKey],
+        queryFn: async (): Promise<DelayResult> => {
+          const r = await commands.testAiAppDelay(app.id, proxyKey!);
+          if (r.status === "error") throw new Error(r.error);
+          return r.data;
+        },
+        enabled: false,
+        staleTime: Infinity,
+      };
+    }),
+  });
+  const probeAiAppDelay = (appId: string, node: NodeRef) => {
+    const proxy = model ? proxyNameOf(model, node) : null;
+    if (!proxy) return;
+    void commands.testAiAppDelay(appId, proxy).then((r) => {
+      if (r.status === "ok") {
+        qc.setQueryData(["aiDelay", appId, proxy], r.data);
+      }
+    });
+  };
   const appEntries = useMemo(
     () =>
       installedApps.map((app) => ({
@@ -222,6 +244,8 @@ export function OverviewPage() {
           try {
             await enableAiApp.mutateAsync(app.id, targetNode);
             await qc.invalidateQueries({ queryKey: ["aiApps"] });
+            probeAiAppDelay(app.id, targetNode);
+            Toast.success({ content: `已启用 ${app.name} 代理`, duration: 1.6, showClose: false });
           } finally {
             setAppBusy(app.id, false);
           }
@@ -248,6 +272,7 @@ export function OverviewPage() {
         try {
           await disableAiApp.mutateAsync(app.id);
           await qc.invalidateQueries({ queryKey: ["aiApps"] });
+          Toast.info({ content: `已关闭 ${app.name} 代理`, duration: 1.6, showClose: false });
         } finally {
           setAppBusy(app.id, false);
         }
@@ -282,8 +307,14 @@ export function OverviewPage() {
   const totalTraffic = traffic?.totals.total ?? { up: 0, down: 0 };
   const perListenerRate = traffic?.per_listener_rate ?? {};
 
-  const coreBusy =
-    coreCtrl.start.isPending || coreCtrl.stop.isPending || coreCtrl.restart.isPending;
+  const corePendingAction: "start" | "stop" | "restart" | null = coreCtrl.start.isPending
+    ? "start"
+    : coreCtrl.stop.isPending
+      ? "stop"
+      : coreCtrl.restart.isPending
+        ? "restart"
+        : null;
+  const coreBusy = corePendingAction !== null;
 
   const handleSelectCapture = async (target: CaptureMode | null) => {
     if (target === "Tun" && desktop && !desktop.is_admin) {
@@ -294,6 +325,16 @@ export function OverviewPage() {
     try {
       if (target === "System" && summary.listener) {
         await desktopMut.mutateAsync(() => desktopApi.systemListener(summary.listener!.id));
+      } else if (
+        target === "Tun" &&
+        summary.listener &&
+        desktop?.preferences.listener_id !== summary.listener.id
+      ) {
+        await desktopMut.mutateAsync(async () => {
+          if (connectionMode) await desktopApi.connect(null);
+          await desktopApi.bind(summary.listener!.id);
+          await desktopApi.connect("Tun");
+        });
       } else {
         await desktopMut.mutateAsync(() => desktopApi.connect(target));
       }
@@ -305,6 +346,8 @@ export function OverviewPage() {
   };
 
   const handlePickDefaultListener = async (id: string) => {
+    if (summary.listener?.id === id) return;
+    const picked = listeners.find((l) => l.id === id);
     try {
       if (connectionMode === "System") {
         await desktopMut.mutateAsync(() => desktopApi.systemListener(id));
@@ -317,7 +360,13 @@ export function OverviewPage() {
       } else {
         await desktopMut.mutateAsync(() => desktopApi.bind(id));
       }
-      showMessage("已切换默认接管入口", "success");
+      if ((connectionMode === "System" || connectionMode === "Tun") && picked) {
+        Toast.success({
+          content: `已切换默认代理为「${picked.name}」并同步接管`,
+          duration: 1.6,
+          showClose: false,
+        });
+      }
     } catch (e) {
       showError(errorMessage(e));
     }
@@ -335,8 +384,16 @@ export function OverviewPage() {
           kind: { Node: { node } },
         });
       }
+      if (model) {
+        Toast.success({
+          content: `已切换节点为「${nodeLabel(model, node)}」`,
+          duration: 1.6,
+          showClose: false,
+        });
+      }
       if (coreRunning) {
-        testDelays.mutate([summary.exit.name]);
+        const nextKey = (model ? proxyNameOf(model, node) : null) ?? summary.exit.name;
+        testDelays.mutate([nextKey]);
       }
     } catch (e) {
       showError(errorMessage(e));
@@ -348,10 +405,34 @@ export function OverviewPage() {
     try {
       await commands.monitorProbeNow();
       void qc.invalidateQueries({ queryKey: ["status"] });
+      Toast.success({ content: "已完成一轮节点监测探测", duration: 1.6, showClose: false });
     } finally {
       setProbingMonitor(false);
     }
   };
+
+  const handleResolvePortConflict = async (listenerId: string) => {
+    const allListeners = model?.listeners ?? [];
+    const target = allListeners.find((l) => l.id === listenerId);
+    if (!target) return;
+    const nextPort = proposePort(allListeners);
+    try {
+      await saveListener.mutateAsync({ ...target, port: nextPort });
+      Toast.success({
+        content: `已为「${target.name}」自动切换至端口 :${nextPort}`,
+        duration: 1.8,
+        showClose: false,
+      });
+    } catch (e) {
+      showError(errorMessage(e));
+    }
+  };
+
+  const coreVersionLabel = status?.core_version
+    ? /^\d/.test(status.core_version)
+      ? `v${status.core_version}`
+      : status.core_version
+    : "v1.19.33";
 
   const footer = (
     <div
@@ -371,11 +452,11 @@ export function OverviewPage() {
           className="tabular-nums"
           style={{ fontSize: 12.5, color: "#647082", whiteSpace: "nowrap" }}
         >
-          mihomo v1.19.33 · :{model?.settings.controller_port ?? 9090}
+          mihomo {coreVersionLabel} · :{model?.settings.controller_port ?? 9090}
         </span>
         <CoreActionGroup
           core={status?.core}
-          busy={coreBusy}
+          pendingAction={corePendingAction}
           blockingCount={blockingCount}
           onStart={() => coreCtrl.start.mutate()}
           onRestart={() => coreCtrl.restart.mutate()}
@@ -391,8 +472,20 @@ export function OverviewPage() {
             action === "restart" ? coreCtrl.restart.mutate() : coreCtrl.start.mutate()
           }
           onRetrySubscription={async (id) => {
-            await refreshSub.mutateAsync(id);
+            try {
+              const res = await refreshSub.mutateAsync(id);
+              if (!res) {
+                showError("订阅不存在");
+              } else if ("Failed" in res) {
+                showError(res.Failed.reason);
+              } else {
+                Toast.success({ content: "订阅已更新", duration: 1.6, showClose: false });
+              }
+            } catch (e) {
+              showError(errorMessage(e));
+            }
           }}
+          onResolvePortConflict={handleResolvePortConflict}
         />
         <Button
           size="small"
@@ -699,7 +792,16 @@ export function OverviewPage() {
                           type="primary"
                           onClick={() => {
                             setConfirmClearOpen(false);
-                            resetTraffic.mutate();
+                            void resetTraffic
+                              .mutateAsync()
+                              .then(() => {
+                                Toast.success({
+                                  content: "累计流量已清零",
+                                  duration: 1.6,
+                                  showClose: false,
+                                });
+                              })
+                              .catch(() => {});
                           }}
                         >
                           确认清零
@@ -785,7 +887,7 @@ export function OverviewPage() {
                   暂未检测到已安装的 AI 应用
                 </div>
               ) : (
-                appEntries.map(({ app, status: appStatus }) => {
+                appEntries.map(({ app, status: appStatus }, appIdx) => {
                   const busy = busyAppIds.has(app.id);
                   const nName = model && app.node ? nodeLabel(model, app.node) : "未选节点";
                   const hasIssue =
@@ -802,19 +904,21 @@ export function OverviewPage() {
                             : null;
                   const proxyKey = model && app.node ? proxyNameOf(model, app.node) : null;
                   const appDelay =
-                    (proxyKey
-                      ? qc.getQueryData<DelayResult>(["aiDelay", app.id, proxyKey])
-                      : undefined) ?? (proxyKey ? status?.delays[proxyKey] : undefined);
-                  const hasNumericDelay =
-                    appStatus.tone === "ok" && appDelay && !appDelay.stale && appDelay.ms != null;
+                    aiDelayQueries[appIdx]?.data ??
+                    (proxyKey ? status?.delays[proxyKey] : undefined);
+                  const hasFreshDelay =
+                    appStatus.tone === "ok" && Boolean(appDelay && !appDelay.stale);
+                  const hasNumericDelay = hasFreshDelay && appDelay?.ms != null;
                   const delayColor =
-                    hasNumericDelay && appDelay.ms != null
+                    hasNumericDelay && appDelay?.ms != null
                       ? delayTone(appDelay.ms) === "green"
                         ? "#0F7B0F"
                         : delayTone(appDelay.ms) === "amber"
                           ? "#B45309"
                           : "#C42B1C"
-                      : "#647082";
+                      : hasFreshDelay
+                        ? "#C42B1C"
+                        : "#0F7B0F";
 
                   const handleIssueClick = () => {
                     if (appStatus.action === "start-core") {
@@ -841,6 +945,7 @@ export function OverviewPage() {
                           try {
                             await enableAiApp.mutateAsync(app.id, nodeToKeep);
                             await qc.invalidateQueries({ queryKey: ["aiApps"] });
+                            probeAiAppDelay(app.id, nodeToKeep);
                           } finally {
                             setAppBusy(app.id, false);
                           }
@@ -924,7 +1029,7 @@ export function OverviewPage() {
                             ? appStatus.tone === "error"
                               ? "#b91c1c"
                               : "#b45309"
-                            : hasNumericDelay
+                            : appStatus.tone === "ok"
                               ? delayColor
                               : "#9aa5b5",
                           flexShrink: 0,
@@ -933,11 +1038,13 @@ export function OverviewPage() {
                       >
                         {hasIssue
                           ? "未生效"
-                          : hasNumericDelay && appDelay
+                          : hasFreshDelay && appDelay
                             ? delayText(appDelay)
-                            : app.enabled
-                              ? "生效中"
-                              : "直连"}
+                            : appStatus.tone === "ok"
+                              ? "已加速"
+                              : app.enabled
+                                ? "生效中"
+                                : "直连"}
                       </span>
 
                       <Tooltip
@@ -985,7 +1092,12 @@ export function OverviewPage() {
             </div>
 
             <div style={{ flex: 1, display: "flex", flexDirection: "column", justifyContent: "space-between", gap: 6 }}>
-              {listeners.map((l) => {
+              {listeners.length === 0 ? (
+                <div style={{ fontSize: 12.5, color: "#8c96a6", padding: "12px 0" }}>
+                  暂无本地代理端口
+                </div>
+              ) : (
+                listeners.map((l) => {
                 const rate = perListenerRate[l.id] ?? { up: 0, down: 0 };
                 const isFailed = failedIds.has(l.id);
                 const active = coreRunning && effectiveIds.has(l.id) && !isFailed;
@@ -1043,7 +1155,8 @@ export function OverviewPage() {
                     </div>
                   </div>
                 );
-              })}
+                })
+              )}
             </div>
           </div>
 

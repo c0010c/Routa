@@ -19,11 +19,13 @@ export function ProblemsCapsule({
   compact = false,
   onCoreAction,
   onRetrySubscription,
+  onResolvePortConflict,
 }: {
   problems: OverviewProblem[];
   compact?: boolean;
   onCoreAction: (action: "start" | "restart") => void;
   onRetrySubscription: (id: string) => Promise<void>;
+  onResolvePortConflict?: (listenerId: string) => Promise<void>;
 }) {
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
@@ -68,6 +70,15 @@ export function ProblemsCapsule({
       setBusyId(p.id);
       try {
         await onRetrySubscription(p.subscriptionId);
+      } finally {
+        setBusyId(null);
+      }
+      return;
+    }
+    if (p.listenerId && onResolvePortConflict) {
+      setBusyId(p.id);
+      try {
+        await onResolvePortConflict(p.listenerId);
       } finally {
         setBusyId(null);
       }
@@ -200,14 +211,14 @@ export function ProblemsCapsule({
 
 export function CoreActionGroup({
   core,
-  busy,
+  pendingAction,
   blockingCount,
   onStart,
   onRestart,
   onStop,
 }: {
   core: CoreState | undefined;
-  busy: boolean;
+  pendingAction?: "start" | "stop" | "restart" | null;
   blockingCount: number;
   onStart: () => void;
   onRestart: () => void;
@@ -215,12 +226,21 @@ export function CoreActionGroup({
 }) {
   const [confirmStop, setConfirmStop] = useState(false);
 
-  if (core === "Starting" || busy) {
+  const statusLabel =
+    core === "Starting" || pendingAction === "start"
+      ? "启动中…"
+      : pendingAction === "stop"
+        ? "停止中…"
+        : pendingAction === "restart"
+          ? "重启中…"
+          : null;
+
+  if (statusLabel) {
     return (
       <div style={{ display: "inline-flex", alignItems: "center", gap: 6, height: 28 }}>
         <Spin size="small" />
         <Typography.Text type="secondary" size="small">
-          启动中…
+          {statusLabel}
         </Typography.Text>
       </div>
     );

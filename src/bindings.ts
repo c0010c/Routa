@@ -1008,7 +1008,7 @@ export type RunningProcess = { pid: number;
  * exe 文件名。
  */
 name: string; exe_path: string }
-export type RuntimeStatus = { core: CoreState; last_apply: ApplyOutcome | null; health: Health; delays: DelayBook; traffic: TrafficTick | null; interfaces: NetInterface[]; failed_listeners: FailedListener[]; 
+export type RuntimeStatus = { core: CoreState; core_version?: string | null; last_apply: ApplyOutcome | null; health: Health; delays: DelayBook; traffic: TrafficTick | null; interfaces: NetInterface[]; failed_listeners: FailedListener[]; 
 /**
  * Listeners in the config mihomo currently holds (empty when no core
  * runs or after a fail-closed apply). An active listener missing here is

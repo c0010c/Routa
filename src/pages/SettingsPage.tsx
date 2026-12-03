@@ -15,6 +15,7 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   commands,
+  type ExitMember,
   type NodeRef,
   type Settings,
   type TaskbarStatusMode,
@@ -138,7 +139,7 @@ export function SettingsSection({
 function NodeMonitorSection({
   savePatch,
 }: {
-  savePatch: (patch: Partial<Settings>) => Promise<void>;
+  savePatch: (patch: Partial<Settings>) => Promise<unknown>;
 }) {
   const qc = useQueryClient();
   const { data: model } = useModel();
@@ -233,6 +234,7 @@ function NodeMonitorSection({
     try {
       await commands.monitorProbeNow();
       void qc.invalidateQueries({ queryKey: ["status"] });
+      Toast.success({ content: "已完成一轮节点监测探测", duration: 1.6, showClose: false });
     } finally {
       setProbing(false);
     }
@@ -351,9 +353,26 @@ function NodeMonitorSection({
                 value={selectedKeys}
                 onChange={(vals) => {
                   const keys = Array.isArray(vals) ? vals.map(String) : [];
-                  const next = keys
-                    .map((k) => nodeOptions.find((o) => nodeKey(o.ref) === k)?.ref)
-                    .filter((r): r is NodeRef => !!r);
+                  const keySet = new Set(keys);
+                  const coveredKeys = new Set<string>();
+                  const next: ExitMember[] = [];
+                  for (const m of nm.members) {
+                    if ("group" in m) {
+                      const gNodes = expandMembers(model, [m]);
+                      if (gNodes.length > 0 && gNodes.every((r) => keySet.has(nodeKey(r)))) {
+                        next.push(m);
+                        gNodes.forEach((r) => coveredKeys.add(nodeKey(r)));
+                      }
+                    }
+                  }
+                  for (const k of keys) {
+                    if (coveredKeys.has(k)) continue;
+                    const found = nodeOptions.find((o) => nodeKey(o.ref) === k)?.ref;
+                    if (found) {
+                      coveredKeys.add(k);
+                      next.push(found);
+                    }
+                  }
                   void savePatch({ node_monitor: { ...nm, members: next } });
                 }}
                 optionList={nodeOptions.map((o) => ({ value: nodeKey(o.ref), label: o.label }))}
@@ -484,8 +503,19 @@ export function UpdateSection() {
             onClick={async () => {
               setChecking(true);
               try {
-                await checkUpdate();
+                const view = await checkUpdate();
                 void qc.invalidateQueries({ queryKey: ["update"] });
+                if (view.state.kind === "Idle") {
+                  Toast.info({ content: "当前已是最新版本", duration: 1.6, showClose: false });
+                } else if (view.state.kind === "Ready" || view.state.kind === "Downloading") {
+                  Toast.success({
+                    content: `发现新版本 v${view.state.version}`,
+                    duration: 1.8,
+                    showClose: false,
+                  });
+                } else if (view.state.kind === "Failed") {
+                  showError(`检查更新失败：${view.state.message}`);
+                }
               } catch (e) {
                 showError(errorMessage(e));
               } finally {
@@ -558,21 +588,25 @@ export function SettingsPage() {
     }
   }, [settings?.controller_port, settings?.delay_test_url]);
 
-  const saveSettingsPatch = async (patch: Partial<Settings>, showApply = false) => {
+  const saveSettingsPatch = async (patch: Partial<Settings>, showApply = false): Promise<boolean> => {
     try {
       const outcome = await saveSettings.mutateAsync(patch);
       if (showApply) showOutcome(outcome);
+      return true;
     } catch (e) {
       showError(settingsSaveMessage(e));
+      return false;
     }
   };
 
-  const savePrefsPatch = async (patch: Partial<NonNullable<typeof prefs>>) => {
-    if (!prefs) return;
+  const savePrefsPatch = async (patch: Partial<NonNullable<typeof prefs>>): Promise<boolean> => {
+    if (!prefs) return false;
     try {
       await desktopMut.mutateAsync(() => desktopApi.preferences({ ...prefs, ...patch }));
+      return true;
     } catch (e) {
       showError(errorMessage(e));
+      return false;
     }
   };
 
@@ -599,8 +633,10 @@ export function SettingsPage() {
     }
     setUrlErr("");
     if (trimmed !== settings.delay_test_url) {
-      void saveSettingsPatch({ delay_test_url: trimmed }).then(() => {
-        Toast.success({ content: "测速 URL 已更新", duration: 1.5, showClose: false });
+      void saveSettingsPatch({ delay_test_url: trimmed }).then((ok) => {
+        if (ok) {
+          Toast.success({ content: "测速 URL 已更新", duration: 1.5, showClose: false });
+        }
       });
     }
   };
@@ -618,8 +654,10 @@ export function SettingsPage() {
       return;
     }
     setPortErr("");
-    await saveSettingsPatch({ controller_port: p }, true);
-    Toast.success({ content: "控制端口已更新", duration: 1.6, showClose: false });
+    const ok = await saveSettingsPatch({ controller_port: p }, true);
+    if (ok) {
+      Toast.success({ content: "控制端口已更新", duration: 1.6, showClose: false });
+    }
   };
 
   const taskbar = prefs?.taskbar_status;
@@ -683,12 +721,14 @@ export function SettingsPage() {
                     aria-label="开机自启"
                     checked={settings?.autostart ?? false}
                     onChange={(v) => {
-                      void saveSettingsPatch({ autostart: v }).then(() => {
-                        Toast.success({
-                          content: "已保存开机自启设置",
-                          duration: 1.5,
-                          showClose: false,
-                        });
+                      void saveSettingsPatch({ autostart: v }).then((ok) => {
+                        if (ok) {
+                          Toast.success({
+                            content: "已保存开机自启设置",
+                            duration: 1.5,
+                            showClose: false,
+                          });
+                        }
                       });
                     }}
                   />
@@ -702,12 +742,14 @@ export function SettingsPage() {
                     aria-label="启动后自动连接"
                     checked={prefs?.auto_connect ?? false}
                     onChange={(v) => {
-                      void savePrefsPatch({ auto_connect: v }).then(() => {
-                        Toast.success({
-                          content: "已保存启动连接设置",
-                          duration: 1.5,
-                          showClose: false,
-                        });
+                      void savePrefsPatch({ auto_connect: v }).then((ok) => {
+                        if (ok) {
+                          Toast.success({
+                            content: "已保存启动连接设置",
+                            duration: 1.5,
+                            showClose: false,
+                          });
+                        }
                       });
                     }}
                   />
@@ -949,7 +991,7 @@ export function SettingsPage() {
                 <SettingsRow
                   key="exit-prompt"
                   label="退出时阻断提示"
-                  hint="退出 Routa 会让选了故障阻断的程序断网时，先弹出确认提示"
+                  hint="退出 Routa 会让选了故障阻断的程序断网时，先询问是否临时解除阻断"
                 >
                   <Switch
                     aria-label="退出时阻断提示"

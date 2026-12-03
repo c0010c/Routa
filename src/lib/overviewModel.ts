@@ -3,6 +3,7 @@ import type {
   ComponentState,
   CoreState,
   DelayResult,
+  DesktopState,
   Exit,
   ExitMember,
   Listener,
@@ -13,6 +14,18 @@ import type {
 import { applyOutcomeMessages } from "./format";
 import { visibleExits, visibleListeners } from "./hidden";
 import { expandMembers, nodeLabel, proxyNameOf } from "./refs";
+
+export function resolveDefaultListenerId(
+  desktop:
+    | Pick<DesktopState, "connection" | "system_listener_id" | "preferences">
+    | undefined,
+): string | null {
+  if (!desktop) return null;
+  if (desktop.connection === "System" && desktop.system_listener_id) {
+    return desktop.system_listener_id;
+  }
+  return desktop.preferences.listener_id ?? desktop.preferences.system_listener_id ?? null;
+}
 
 export const STRATEGY_LABEL = {
   Select: "手动选择",
@@ -26,6 +39,14 @@ export const TYPE_LABEL = {
   Http: "HTTP",
   Socks: "SOCKS5",
 } as const;
+
+export function proposePort(existing: Listener[]): number {
+  const used = new Set(existing.map((l) => l.port));
+  for (let p = 7881; p <= 65535; p++) {
+    if (!used.has(p)) return p;
+  }
+  return 7881;
+}
 
 export interface OverviewProblem {
   id: string;
@@ -90,21 +111,28 @@ export function collectOverviewProblems(params: {
       category: "port",
       title: `监听器「${fl.name}」端口 ${fl.port} 被占用`,
       detail: "本地端口冲突，导致该代理未生效。",
-      actionLabel: "前往处理",
+      actionLabel: "自动换端口",
       targetPath: "/listeners",
       listenerId: fl.id,
     });
   }
 
-  if (component && component !== "Running" && component !== "NotInstalled") {
+  const hasEnabledRoutingRules = (model?.process_routing.rules ?? []).some((r) => r.user_enabled);
+  if (
+    component &&
+    component !== "Running" &&
+    (component !== "NotInstalled" || hasEnabledRoutingRules)
+  ) {
     const msg =
-      component === "Stopped"
-        ? "进程分流组件已停止"
-        : component === "NeedsUpdate"
-          ? "进程分流组件需要更新"
-          : typeof component === "object" && "Error" in component
-            ? `分流组件异常：${component.Error.message}`
-            : "分流组件被其他用户占用";
+      component === "NotInstalled"
+        ? "进程分流组件未安装"
+        : component === "Stopped"
+          ? "进程分流组件已停止"
+          : component === "NeedsUpdate"
+            ? "进程分流组件需要更新"
+            : typeof component === "object" && "Error" in component
+              ? `分流组件异常：${component.Error.message}`
+              : "分流组件被其他用户占用";
     out.push({
       id: "procroute-component",
       severity: typeof component === "object" ? "error" : "warning",

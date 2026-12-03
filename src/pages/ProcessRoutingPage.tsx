@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Toast } from "@douyinfe/semi-ui-19";
 import { useNavigate } from "react-router-dom";
 import type { NodeRef, ProcessRule } from "../bindings";
 import { errorMessage, useModel, useStatus, useTestDelays } from "../api/client";
@@ -42,6 +43,7 @@ export function ProcessRoutingPage() {
     setPickingForRule(null);
     try {
       await desktopMut.mutateAsync(() => desktopApi.changeNode(rule.id, node));
+      Toast.success({ content: "规则出口节点已更新", duration: 1.6, showClose: false });
       if (status?.core === "Running" && model) {
         const proxy = proxyNameOf(model, node);
         if (proxy) testDelays.mutate([proxy]);
@@ -98,6 +100,7 @@ export function ProcessRoutingPage() {
           onConfirm={async () => {
             await deleteRule.mutateAsync(deleting.id);
             setDeleting(null);
+            Toast.success({ content: "已删除分流规则", duration: 1.6, showClose: false });
           }}
           onCancel={() => setDeleting(null)}
         />

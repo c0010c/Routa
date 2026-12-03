@@ -21,6 +21,7 @@ import {
 import { useModel, useSaveSettings, useStatus, useTestDelays } from "../../api/client";
 import { clearMonitorFocus, useMonitorFocus } from "../../api/monitorFocus";
 import { nodeKey } from "../../lib/refs";
+import { subscriptionProblem } from "../../lib/subscriptions";
 import {
   ActionMenu,
   getWindowBodyContainer,
@@ -175,6 +176,7 @@ export function SchemeGlowGrid({
     model,
     status,
     waiting: testDelays.waiting,
+    testing: testDelays.isPending,
   });
 
   const [search, setSearch] = useState("");
@@ -236,7 +238,7 @@ export function SchemeGlowGrid({
   const handleToggleMonitor = async (n: NodeVM) => {
     if (!model) return;
     const nm = model.settings.node_monitor;
-    const { watched, nextMembers } = toggleMonitorMembers(nm.members, n.ref);
+    const { watched, nextMembers } = toggleMonitorMembers(model, nm.members, n.ref);
     await saveSettings.mutateAsync({
       ...model.settings,
       node_monitor: { ...nm, enabled: true, members: nextMembers },
@@ -378,7 +380,7 @@ export function SchemeGlowGrid({
     ? sectionsWithMatches.find((s) => s.id === effectiveFilter)
     : undefined;
   const activeSingleSubFailed = Boolean(
-    activeSingleSec?.sub?.last_result && "Failed" in activeSingleSec.sub.last_result,
+    activeSingleSec?.sub && subscriptionProblem(activeSingleSec.sub, status),
   );
   const activeSingleFailCount = activeSingleSec ? countFailures(activeSingleSec.matched) : 0;
 

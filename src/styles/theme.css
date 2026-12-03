@@ -329,6 +329,9 @@ html body .semi-input-textarea-wrapper:not(.semi-input-textarea-wrapper-disabled
 }
 
 /* 3-tier fixed-height modal system + calc(100vh - 64px) small-screen protection + scroll shadow (#1) */
+.routa-modal-h-delete .semi-modal {
+  height: min(370px, calc(100vh - 64px), calc(100% - 16px));
+}
 .routa-modal-h-sm .semi-modal {
   height: min(420px, calc(100vh - 64px), calc(100% - 16px));
 }

@@ -189,6 +189,24 @@ export function AiAppsPage() {
     await commit();
   };
 
+  const probeAppDelay = async (appId: string, node: NodeRef, silentErrors = false) => {
+    if (!model) return;
+    const proxy = proxyNameOf(model, node);
+    if (!proxy) return;
+    setDelayBusy(appId, true);
+    try {
+      const res = await commands.testAiAppDelay(appId, proxy);
+      if (res.status === "error") {
+        if (!silentErrors) showError(res.error);
+      } else {
+        setAppDelays((prev) => ({ ...prev, [`${appId}:${proxy}`]: res.data }));
+        qc.setQueryData(["aiDelay", appId, proxy], res.data);
+      }
+    } finally {
+      setDelayBusy(appId, false);
+    }
+  };
+
   const doEnableApp = async (app: AiAppView, node: NodeRef) => {
     setAppBusy(app.id, true);
     try {
@@ -200,6 +218,8 @@ export function AiAppsPage() {
         return next;
       });
       await qc.invalidateQueries({ queryKey: ["aiApps"] });
+      Toast.success({ content: `已启用 ${app.name} 代理`, duration: 1.6, showClose: false });
+      void probeAppDelay(app.id, node, true);
     } catch (e) {
       showError(errorMessage(e));
     } finally {
@@ -212,6 +232,7 @@ export function AiAppsPage() {
     try {
       await disableAiApp.mutateAsync(app.id);
       await qc.invalidateQueries({ queryKey: ["aiApps"] });
+      Toast.info({ content: `已关闭 ${app.name} 代理`, duration: 1.6, showClose: false });
     } catch (e) {
       showError(errorMessage(e));
     } finally {
@@ -253,9 +274,9 @@ export function AiAppsPage() {
         qc.invalidateQueries({ queryKey: ["aiApps"] }),
         qc.invalidateQueries({ queryKey: ["model"] }),
       ]);
-      if (coreRunning && model) {
-        const proxy = proxyNameOf(model, node);
-        if (proxy) void handleTestDelay({ ...app, node });
+      Toast.success({ content: "已切换节点并应用", duration: 1.6, showClose: false });
+      if (coreRunning || app.enabled) {
+        void probeAppDelay(app.id, node, true);
       }
     } catch (e) {
       showError(errorMessage(e));
@@ -280,8 +301,19 @@ export function AiAppsPage() {
   const handleLaunch = async (app: AiAppView) => {
     setAppBusy(app.id, true);
     try {
-      await launchAiApp.mutateAsync(app.id);
+      const outcome = await launchAiApp.mutateAsync(app.id);
       await qc.invalidateQueries({ queryKey: ["aiApps"] });
+      if (outcome === "Focused") {
+        Toast.info({ content: `已将 ${app.name} 窗口置于前台`, duration: 1.6, showClose: false });
+      } else if (app.enabled) {
+        Toast.success({ content: `已通过代理启动 ${app.name}`, duration: 1.8, showClose: false });
+      } else {
+        Toast.info({
+          content: `已直接启动 ${app.name}（代理开关未开启）`,
+          duration: 2,
+          showClose: false,
+        });
+      }
     } catch (e) {
       showError(errorMessage(e));
     } finally {
@@ -345,12 +377,19 @@ export function AiAppsPage() {
       qc.invalidateQueries({ queryKey: ["model"] }),
       qc.invalidateQueries({ queryKey: ["procroute"] }),
     ]);
-    Toast.success({
-      content:
-        app.source === "custom" ? `已删除应用「${app.name}」` : `已隐藏应用「${app.name}」`,
-      duration: 1.6,
-      showClose: false,
-    });
+    if (app.source === "custom") {
+      Toast.success({
+        content: `已删除应用「${app.name}」`,
+        duration: 1.6,
+        showClose: false,
+      });
+    } else {
+      Toast.info({
+        content: `已隐藏内置应用「${app.name}」，可从底部恢复`,
+        duration: 2,
+        showClose: false,
+      });
+    }
   };
 
   const handleRemoveOrHide = (app: AiAppView) => {
@@ -376,26 +415,22 @@ export function AiAppsPage() {
   };
 
   const handleTestDelay = async (app: AiAppView) => {
-    if (!model || !app.node || !coreRunning) return;
-    const proxy = proxyNameOf(model, app.node);
-    if (!proxy) return;
-    setDelayBusy(app.id, true);
-    try {
-      const res = await commands.testAiAppDelay(app.id, proxy);
-      if (res.status === "error") {
-        showError(res.error);
-      } else {
-        setAppDelays((prev) => ({ ...prev, [app.id]: res.data }));
-        qc.setQueryData(["aiDelay", app.id, proxy], res.data);
-      }
-    } finally {
-      setDelayBusy(app.id, false);
-    }
+    if (!app.node || !coreRunning) return;
+    await probeAppDelay(app.id, app.node, false);
   };
 
   const handleTestAllDelays = async () => {
     if (!coreRunning || !model) return;
     const targets = visibleInstalled.filter((a) => a.node && isNodeRefValid(a.node));
+    if (targets.length === 0) {
+      Toast.info({ content: "暂无已配置节点的应用", duration: 1.8, showClose: false });
+      return;
+    }
+    Toast.success({
+      content: `已发起 ${targets.length} 个应用的延迟测试`,
+      duration: 1.6,
+      showClose: false,
+    });
     await Promise.all(targets.map((a) => handleTestDelay(a)));
   };
 
@@ -479,12 +514,11 @@ export function AiAppsPage() {
             {visibleInstalled.map((app) => {
               const nodeText = model && app.node ? nodeLabel(model, app.node) : "";
               const proxyKey = model && app.node ? proxyNameOf(model, app.node) : null;
-              const delay =
-                appDelays[app.id] ??
-                (proxyKey
-                  ? qc.getQueryData<DelayResult>(["aiDelay", app.id, proxyKey])
-                  : undefined) ??
-                (proxyKey ? status?.delays[proxyKey] : undefined);
+              const delay = proxyKey
+                ? (appDelays[`${app.id}:${proxyKey}`] ??
+                  qc.getQueryData<DelayResult>(["aiDelay", app.id, proxyKey]) ??
+                  status?.delays[proxyKey])
+                : undefined;
 
               const props: CardProps = {
                 app,
@@ -533,9 +567,12 @@ export function AiAppsPage() {
           visible
           editingApp={configModal.editingApp}
           fromRule={configModal.fromRule}
-          onSaved={(savedId, _converted, preselectedNode) => {
+          onSaved={(savedId, _converted, preselectedNode, enabledNow) => {
             if (preselectedNode) {
               setPendingNodes((prev) => ({ ...prev, [savedId]: preselectedNode }));
+              if (enabledNow) {
+                void probeAppDelay(savedId, preselectedNode, true);
+              }
             }
           }}
           onCancel={() => setConfigModal({ open: false, editingApp: null, fromRule: null })}
@@ -599,7 +636,7 @@ export function AiAppsPage() {
           visible
           title={`恢复默认 · ${resettingApp.name}`}
           width={420}
-          className="routa-fixed-modal routa-modal-h-delete"
+          className="routa-fixed-modal"
           getPopupContainer={getWindowBodyContainer}
           onCancel={resettingBusy ? undefined : () => setResettingApp(null)}
           footer={

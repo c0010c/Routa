@@ -1,9 +1,5 @@
 ﻿/* ===== 节点页重设计（极简去噪 + 交互审查完善版）样式 ===== */
 
-.routa-modal-h-delete .semi-modal {
-  height: min(370px, 100%);
-}
-
 .nd-page-host {
   position: relative;
   height: 100%;

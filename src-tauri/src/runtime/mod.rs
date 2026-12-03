@@ -67,6 +67,8 @@ const CHECK_SECRET: &str = "config-check";
 #[derive(Serialize, Clone, Debug, PartialEq, specta::Type)]
 pub struct RuntimeStatus {
     pub core: CoreState,
+    #[specta(optional)]
+    pub core_version: Option<String>,
     pub last_apply: Option<ApplyOutcome>,
     pub health: Health,
     pub delays: DelayBook,
@@ -777,9 +779,15 @@ impl Inner {
         let left = deadline
             .saturating_duration_since(Instant::now())
             .max(Duration::from_secs(1));
-        if let Err(e) = wait_ready(api.as_ref(), left).await {
-            let _ = handle.stop().await;
-            return Err(format!("mihomo 未在 5 秒内就绪: {e}"));
+        let version = match wait_ready(api.as_ref(), left).await {
+            Ok(version) => version,
+            Err(e) => {
+                let _ = handle.stop().await;
+                return Err(format!("mihomo 未在 5 秒内就绪: {e}"));
+            }
+        };
+        if !version.is_empty() {
+            self.status.lock().unwrap().core_version = Some(version);
         }
         let traffic_stream = tokio::spawn(tasks::traffic_stream(self.clone(), api.clone()));
         // Subscribed before the first apply, so the Tailscale prewarm's log
@@ -1168,6 +1176,7 @@ impl Runtime {
         let interfaces = nics.list();
         let status = RuntimeStatus {
             core: CoreState::Stopped,
+            core_version: None,
             last_apply: None,
             health: evaluate(&model, &interfaces),
             delays: DelayBook::default(),

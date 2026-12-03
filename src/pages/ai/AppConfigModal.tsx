@@ -35,7 +35,7 @@ import {
 import { useModel, useStatus } from "../../api/client";
 import { useRunningProcesses } from "../../api/procroute";
 import { fileName, ruleLabel } from "../../lib/processRule";
-import { expandMembers, nodeLabel } from "../../lib/refs";
+import { expandMembers, nodeLabel, proxyNameOf } from "../../lib/refs";
 import { AiAppIcon } from "../../components/AiAppIcons";
 import { NodePickerModal } from "../../components/NodePickerModal";
 import {
@@ -80,7 +80,12 @@ export function AppConfigModal({
   editingApp?: AiAppView | null;
   fromRule?: ProcessRule | null;
   onCancel: () => void;
-  onSaved?: (appId: string, convertedFromRule?: boolean, preselectedNode?: NodeRef | null) => void;
+  onSaved?: (
+    appId: string,
+    convertedFromRule?: boolean,
+    preselectedNode?: NodeRef | null,
+    enabledNow?: boolean,
+  ) => void;
 }) {
   const qc = useQueryClient();
   const { data: model } = useModel();
@@ -295,11 +300,56 @@ export function AppConfigModal({
       }
       const savedId = res.data;
 
+      let actuallyEnabled = false;
       if (!isEdit) {
+        const persistDisabledRuleNode = async (node: NodeRef) => {
+          const manualNames = new Set(
+            processRules
+              .filter((r) => !r.ai_app)
+              .flatMap((r) => r.processes.map((p) => fileName(p.value).toLowerCase())),
+          );
+          const freeProcs = finalProcesses.filter((p) => !manualNames.has(p.toLowerCase()));
+          if (freeProcs.length > 0) {
+            await commands.saveProcessRule({
+              id: `ai-${savedId}`,
+              name: name.trim(),
+              processes: freeProcs.map((p) => ({ kind: "Name", value: p })),
+              learned: [],
+              node,
+              interface: iface || null,
+              on_fault: onFault,
+              reset_on_change: resetOnChange,
+              user_enabled: false,
+              ai_app: savedId,
+            });
+          }
+        };
+
         if (pickedNode && enableNow) {
-          const enRes = await commands.enableAiApp(savedId, pickedNode);
-          if (enRes.status === "error") {
-            Toast.warning({ content: enRes.error, duration: 2.5 });
+          const cRes = await commands.aiAppConflicts(savedId);
+          const conflicts = cRes.status === "ok" ? cRes.data : [];
+          if (conflicts.length > 0) {
+            await persistDisabledRuleNode(pickedNode);
+            Toast.warning({
+              content: "已保存应用配置；因存在同名手动进程规则，请点击卡片开关确认移交后再启用",
+              duration: 2.8,
+              showClose: true,
+            });
+          } else {
+            const enRes = await commands.enableAiApp(savedId, pickedNode);
+            if (enRes.status === "error") {
+              Toast.warning({ content: enRes.error, duration: 2.5 });
+            } else {
+              actuallyEnabled = true;
+              const proxy = model ? proxyNameOf(model, pickedNode) : null;
+              if (proxy) {
+                void commands.testAiAppDelay(savedId, proxy).then((r) => {
+                  if (r.status === "ok") {
+                    qc.setQueryData(["aiDelay", savedId, proxy], r.data);
+                  }
+                });
+              }
+            }
           }
         } else if (convertedRuleId) {
           if (!enableNow) {
@@ -315,27 +365,7 @@ export function AppConfigModal({
             }
           }
         } else if (pickedNode && !enableNow) {
-          // Persist pre-selected node on a disabled rule if there are free processes
-          const manualNames = new Set(
-            processRules
-              .filter((r) => !r.ai_app)
-              .flatMap((r) => r.processes.map((p) => fileName(p.value).toLowerCase())),
-          );
-          const freeProcs = finalProcesses.filter((p) => !manualNames.has(p.toLowerCase()));
-          if (freeProcs.length > 0) {
-            await commands.saveProcessRule({
-              id: `ai-${savedId}`,
-              name: name.trim(),
-              processes: freeProcs.map((p) => ({ kind: "Name", value: p })),
-              learned: [],
-              node: pickedNode,
-              interface: iface || null,
-              on_fault: onFault,
-              reset_on_change: resetOnChange,
-              user_enabled: false,
-              ai_app: savedId,
-            });
-          }
+          await persistDisabledRuleNode(pickedNode);
         }
       }
 
@@ -355,7 +385,7 @@ export function AppConfigModal({
         duration: 1.8,
         showClose: false,
       });
-      onSaved?.(savedId, Boolean(convertedRuleId), !isEdit ? pickedNode : null);
+      onSaved?.(savedId, Boolean(convertedRuleId), !isEdit ? pickedNode : null, actuallyEnabled);
       onCancel();
     } finally {
       setSaving(false);
@@ -809,7 +839,7 @@ export function AppConfigModal({
           visible
           title={`恢复默认 · ${editingApp.name}`}
           width={420}
-          className="routa-fixed-modal routa-modal-h-delete routa-nested-modal"
+          className="routa-fixed-modal routa-nested-modal"
           getPopupContainer={getWindowBodyContainer}
           onCancel={saving ? undefined : () => setConfirmReset(false)}
           footer={

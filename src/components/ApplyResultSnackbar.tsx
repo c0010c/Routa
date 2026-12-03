@@ -1,15 +1,16 @@
-import { Banner } from "@douyinfe/semi-ui-19";
+import { Banner, semiGlobal, Toast } from "@douyinfe/semi-ui-19";
+import { createRoot } from "react-dom/client";
 import {
   createContext,
   useCallback,
   useContext,
   useEffect,
   useMemo,
-  useState,
   type ReactNode,
 } from "react";
 import type { ApplyOutcome } from "../bindings";
 import { applyOutcomeMessages } from "../lib/format";
+import { getWindowBodyContainer } from "./Primitives";
 
 export function ApplyResultSnackbar({
   outcome,
@@ -22,38 +23,23 @@ export function ApplyResultSnackbar({
   if (lines.length === 0) return null;
   const failed = outcome ? !("Reloaded" in outcome) : false;
   return (
-    <div
-      style={{
-        position: "fixed",
-        bottom: 20,
-        right: 20,
-        zIndex: 1200,
-        maxWidth: 460,
-        boxShadow: "0 8px 24px rgba(11, 27, 51, 0.14)",
-        borderRadius: 10,
-        overflow: "hidden",
-      }}
-    >
-      <Banner
-        type={failed ? "danger" : "warning"}
-        fullMode={false}
-        bordered
-        onClose={onClose}
-        description={
-          <div>
-            {lines.map((l) => (
-              <div key={l}>{l}</div>
-            ))}
-          </div>
-        }
-      />
-    </div>
+    <Banner
+      type={failed ? "danger" : "warning"}
+      fullMode={false}
+      bordered
+      onClose={onClose}
+      description={
+        <div>
+          {lines.map((l) => (
+            <div key={l}>{l}</div>
+          ))}
+        </div>
+      }
+    />
   );
 }
 
 type Severity = "success" | "error" | "info";
-
-const AUTO_HIDE: Record<Severity, number | null> = { success: 4000, info: 10000, error: null };
 
 interface ApplyResultApi {
   show: (outcome: ApplyOutcome) => void;
@@ -71,61 +57,60 @@ export function useApplyResult(): ApplyResultApi {
   return useContext(ApplyResultContext);
 }
 
-export function ApplyResultProvider({ children }: { children: ReactNode }) {
-  const [notice, setNotice] = useState<
-    | { kind: "apply"; outcome: ApplyOutcome }
-    | { kind: "message"; text: string; severity: Severity }
-    | null
-  >(null);
+const EXTRA_TOAST_OPTS: Record<string, unknown> =
+  import.meta.env.MODE === "test" ? { motion: false } : {};
 
+semiGlobal.config.createRoot = createRoot;
+
+export function configureRoutaToast() {
+  semiGlobal.config.createRoot = createRoot;
+  Toast.config({
+    getPopupContainer: getWindowBodyContainer,
+    duration: 1.8,
+  });
+}
+
+export function ApplyResultProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
-    if (!notice || notice.kind !== "message") return;
-    const ms = AUTO_HIDE[notice.severity];
-    if (!ms) return;
-    const timer = window.setTimeout(() => setNotice(null), ms);
-    return () => window.clearTimeout(timer);
-  }, [notice]);
+    configureRoutaToast();
+    return () => {
+      Toast.destroyAll();
+    };
+  }, []);
 
   const show = useCallback((outcome: ApplyOutcome) => {
-    setNotice(applyOutcomeMessages(outcome).length > 0 ? { kind: "apply", outcome } : null);
+    const lines = applyOutcomeMessages(outcome);
+    if (lines.length === 0) return;
+    const failed = !("Reloaded" in outcome);
+    const content = <span style={{ whiteSpace: "pre-line" }}>{lines.join("\n")}</span>;
+    if (failed) {
+      Toast.error({ content, duration: 0, showClose: true, ...EXTRA_TOAST_OPTS });
+    } else {
+      Toast.warning({ content, duration: 5, showClose: true, ...EXTRA_TOAST_OPTS });
+    }
   }, []);
-  const showMessage = useCallback(
-    (text: string, severity: Severity) => setNotice({ kind: "message", text, severity }),
-    [],
-  );
-  const showError = useCallback(
-    (text: string) => setNotice({ kind: "message", text, severity: "error" }),
-    [],
-  );
+
+  const showMessage = useCallback((text: string, severity: Severity) => {
+    const content = <span style={{ whiteSpace: "pre-line" }}>{text}</span>;
+    if (severity === "error") {
+      Toast.error({ content, duration: 0, showClose: true, ...EXTRA_TOAST_OPTS });
+    } else if (severity === "info") {
+      Toast.info({ content, duration: 10, showClose: true, ...EXTRA_TOAST_OPTS });
+    } else {
+      Toast.success({ content, duration: 1.8, showClose: false, ...EXTRA_TOAST_OPTS });
+    }
+  }, []);
+
+  const showError = useCallback((text: string) => {
+    Toast.error({
+      content: <span style={{ whiteSpace: "pre-line" }}>{text}</span>,
+      duration: 0,
+      showClose: true,
+      ...EXTRA_TOAST_OPTS,
+    });
+  }, []);
+
   const api = useMemo(() => ({ show, showError, showMessage }), [show, showError, showMessage]);
 
-  return (
-    <ApplyResultContext.Provider value={api}>
-      {children}
-      {notice?.kind === "apply" ? (
-        <ApplyResultSnackbar outcome={notice.outcome} onClose={() => setNotice(null)} />
-      ) : notice?.kind === "message" ? (
-        <div
-          style={{
-            position: "fixed",
-            bottom: 20,
-            right: 20,
-            zIndex: 1200,
-            maxWidth: 460,
-            boxShadow: "0 8px 24px rgba(11, 27, 51, 0.14)",
-            borderRadius: 10,
-            overflow: "hidden",
-          }}
-        >
-          <Banner
-            type={notice.severity === "error" ? "danger" : notice.severity}
-            fullMode={false}
-            bordered
-            onClose={() => setNotice(null)}
-            description={<span style={{ whiteSpace: "pre-line" }}>{notice.text}</span>}
-          />
-        </div>
-      ) : null}
-    </ApplyResultContext.Provider>
-  );
+  return <ApplyResultContext.Provider value={api}>{children}</ApplyResultContext.Provider>;
 }

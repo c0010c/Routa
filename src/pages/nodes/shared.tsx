@@ -63,6 +63,7 @@ import {
 import { delayText, delayTone } from "../../lib/format";
 import { visibleExits, visibleListeners } from "../../lib/hidden";
 import { isAiRule, ruleLabel } from "../../lib/processRule";
+import { subscriptionProblem } from "../../lib/subscriptions";
 import { expandMembers, MANUAL_PREFIX, nodeKey } from "../../lib/refs";
 import { exitCandidates, useTailnetPeers } from "../../lib/tailnet";
 import {
@@ -223,15 +224,17 @@ export function useNodeInventory(params: {
   model: Model | undefined;
   status: RuntimeStatus | undefined;
   waiting?: (proxy: string, result?: DelayResult) => boolean;
+  testing?: boolean;
 }) {
-  const { model, status, waiting } = params;
+  const { model, status, waiting, testing } = params;
   const delays = status?.delays ?? {};
   const monitorTargets = status?.monitor.targets ?? [];
 
   const isTesting = useMemo(() => {
+    if (testing) return true;
     if (!waiting) return false;
     return Object.entries(delays).some(([p, r]) => waiting(p, r));
-  }, [waiting, delays]);
+  }, [testing, waiting, delays]);
 
   const frozenDelaysRef = useRef<Partial<Record<string, DelayResult>>>(delays);
   if (!isTesting) {
@@ -290,7 +293,7 @@ export function useNodeInventory(params: {
   const allNodes = useMemo<NodeVM[]>(() => {
     if (!model) return [];
     const subVms: NodeVM[] = model.subscriptions.flatMap((s) => {
-      const subFailed = Boolean(s.last_result && "Failed" in s.last_result);
+      const subFailed = Boolean(subscriptionProblem(s, status));
       return s.nodes.map((n) => {
         const ref: NodeRef = { subscription_id: s.id, name: n.name };
         const key = nodeKey(ref);
@@ -734,6 +737,7 @@ export function NodeSectionHeader({
   onTestGroup: (proxies: string[]) => void;
   extraTool?: ReactNode;
 }) {
+  const { data: status } = useStatus();
   const accent =
     section.kind === "custom"
       ? "#0071E6"
@@ -741,7 +745,7 @@ export function NodeSectionHeader({
         ? "#10A37F"
         : "#64748B";
   const secProxies = testableProxies(section.nodes);
-  const subFailed = Boolean(section.sub?.last_result && "Failed" in section.sub.last_result);
+  const subFailed = Boolean(section.sub && subscriptionProblem(section.sub, status));
 
   return (
     <div className={`nd-a-sec-head ${open ? "open" : ""}`}>
@@ -899,15 +903,40 @@ export function NodeGlowCard({
 }
 
 export function toggleMonitorMembers(
+  model: Model,
   members: ExitMember[],
   ref: NodeRef,
 ): { watched: boolean; nextMembers: ExitMember[] } {
   const k = nodeKey(ref);
-  const watched = members.some((m) => !("group" in m) && nodeKey(m) === k);
-  const nextMembers = watched
-    ? members.filter((m) => "group" in m || nodeKey(m) !== k)
-    : [...members, ref];
-  return { watched, nextMembers };
+  const watched = expandMembers(model, members).some((r) => nodeKey(r) === k);
+  if (!watched) {
+    return { watched: false, nextMembers: [...members, ref] };
+  }
+  const seenSingle = new Set<string>();
+  const nextMembers: ExitMember[] = [];
+  for (const m of members) {
+    if (!("group" in m)) {
+      const mk = nodeKey(m);
+      if (mk !== k && !seenSingle.has(mk)) {
+        seenSingle.add(mk);
+        nextMembers.push(m);
+      }
+    } else {
+      const groupNodes = expandMembers(model, [m]);
+      if (!groupNodes.some((r) => nodeKey(r) === k)) {
+        nextMembers.push(m);
+      } else {
+        for (const gn of groupNodes) {
+          const gk = nodeKey(gn);
+          if (gk !== k && !seenSingle.has(gk)) {
+            seenSingle.add(gk);
+            nextMembers.push(gn);
+          }
+        }
+      }
+    }
+  }
+  return { watched: true, nextMembers };
 }
 
 export function AddNodeMenu({
@@ -1099,14 +1128,22 @@ export function ManualNodeModal({
     }
     setLinkErr("");
     if (isRawMap(res.data.raw)) {
+      const strippedSuffix =
+        res.data.stripped.length > 0
+          ? `（已忽略不支持的字段：${res.data.stripped.join("、")}）`
+          : "";
       const filledForm = applyRawToForm(res.data.raw);
       if (filledForm) {
-        Toast.success({ content: "已从分享链接解析节点参数", duration: 1.5, showClose: false });
+        Toast.success({
+          content: `已从分享链接解析节点参数${strippedSuffix}`,
+          duration: res.data.stripped.length > 0 ? 2.4 : 1.5,
+          showClose: false,
+        });
       } else {
         setMode("yaml");
         Toast.info({
-          content: "已解析该协议分享链接并切换至 YAML 模式",
-          duration: 2,
+          content: `已解析该协议分享链接并切换至 YAML 模式${strippedSuffix}`,
+          duration: res.data.stripped.length > 0 ? 2.6 : 2,
           showClose: false,
         });
       }
@@ -1136,6 +1173,7 @@ export function ManualNodeModal({
 
     let rawToSave: JsonValue;
     let finalName = name.trim();
+    let strippedKeys: string[] = [];
 
     if (mode === "form") {
       if (!finalName) {
@@ -1224,6 +1262,7 @@ export function ManualNodeModal({
         return;
       }
       rawToSave = parsed.data.raw;
+      strippedKeys = parsed.data.stripped;
     }
 
     const nextId = node?.id ?? `man-${Date.now()}`;
@@ -1237,11 +1276,19 @@ export function ManualNodeModal({
       if (isEdit) {
         await syncCustomGroupRemovals(nextId, groups);
       }
-      Toast.success({
-        content: isEdit ? "节点已更新" : "手动节点已添加",
-        duration: 1.6,
-        showClose: false,
-      });
+      if (strippedKeys.length > 0) {
+        Toast.warning({
+          content: `${isEdit ? "节点已更新" : "手动节点已添加"}（已忽略不支持的字段：${strippedKeys.join("、")}）`,
+          duration: 2.6,
+          showClose: false,
+        });
+      } else {
+        Toast.success({
+          content: isEdit ? "节点已更新" : "手动节点已添加",
+          duration: 1.6,
+          showClose: false,
+        });
+      }
       onClose();
     } catch (e) {
       setError(isValidationError(e) ? validationText(e.errors) : errorMessage(e));
@@ -2483,6 +2530,11 @@ export function BatchYamlModal({ onClose }: { onClose: () => void }) {
                 <div key={i} style={{ fontSize: 13, color: "#3b4656", padding: "2px 0" }}>
                   {pName} · {pType} ({pServer}
                   {pPort})
+                  {p.stripped.length > 0 && (
+                    <span style={{ fontSize: 12, color: "#b45309", marginLeft: 6 }}>
+                      · 已忽略字段：{p.stripped.join("、")}
+                    </span>
+                  )}
                 </div>
               );
             })}

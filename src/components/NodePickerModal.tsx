@@ -11,6 +11,7 @@ import {
 import type { ExitMember, NodeRef } from "../bindings";
 import { useModel, useStatus, useTestDelays } from "../api/client";
 import { expandMembers, nodeKey } from "../lib/refs";
+import { subscriptionProblem } from "../lib/subscriptions";
 import { getWindowBodyContainer } from "./Primitives";
 import {
   buildRawNodeSections,
@@ -53,6 +54,7 @@ export function NodePickerModal({
     model,
     status,
     waiting: testDelays.waiting,
+    testing: testDelays.isPending,
   });
   const coreRunning = status?.core === "Running";
 
@@ -229,7 +231,7 @@ export function NodePickerModal({
     ? sectionsWithMatches.find((s) => s.id === effectiveFilter)
     : undefined;
   const activeSingleSubFailed = Boolean(
-    activeSingleSec?.sub?.last_result && "Failed" in activeSingleSec.sub.last_result,
+    activeSingleSec?.sub && subscriptionProblem(activeSingleSec.sub, status),
   );
   const activeSingleFailCount = activeSingleSec ? countFailures(activeSingleSec.matched) : 0;
 

@@ -1,5 +1,5 @@
 import type { ApplyOutcome, ExitMember, Model, NodeRef, RuntimeStatus, Subscription } from "../bindings";
-import { ruleLabel } from "./processRule";
+import { isAiRule, ruleLabel } from "./processRule";
 
 export function subscriptionHost(url: string): string {
   try { return new URL(url).hostname; } catch { return "地址无效"; }
@@ -34,10 +34,12 @@ export function subscriptionUsages(model: Model, id: string): string[] {
     if (exit.hidden) continue;
     const k = exit.kind;
     if (typeof k === "object" && ("Node" in k ? node(k.Node.node) : k.Group.members.some(member) || !!k.Group.selected && node(k.Group.selected))) {
-      for (const l of model.listeners.filter(l => l.exit === exit.id)) used.add(l.name);
+      for (const l of model.listeners.filter(l => l.exit === exit.id)) used.add(`代理「${l.name}」`);
     }
   }
-  model.process_routing.rules.filter(r => r.node && node(r.node)).forEach(r => used.add(ruleLabel(r)));
+  model.process_routing.rules
+    .filter(r => r.node && node(r.node))
+    .forEach(r => used.add(isAiRule(r) ? `应用「${ruleLabel(r)}」` : `分流规则「${ruleLabel(r)}」`));
   model.node_groups.filter(g => g.members?.some(member)).forEach(g => used.add(`节点组「${g.name}」`));
   if (model.settings.node_monitor.members.some(member)) used.add("节点监测");
   return [...used];

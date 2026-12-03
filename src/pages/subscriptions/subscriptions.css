@@ -1,9 +1,5 @@
 /* ===== 订阅页 · 方案 B（精炼微光卡）样式 ===== */
 
-.routa-modal-h-delete .semi-modal {
-  height: min(370px, 100%);
-}
-
 /* 共享进度条与状态点 */
 .sub-dot {
   width: 7px;

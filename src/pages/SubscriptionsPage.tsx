@@ -2,15 +2,15 @@ import { useMemo, useState } from "react";
 import { Button, Empty, Input, Toast } from "@douyinfe/semi-ui-19";
 import { IconPlus, IconRefresh, IconSearch } from "@douyinfe/semi-icons";
 import { useNavigate } from "react-router-dom";
-import type { Subscription } from "../bindings";
+import { commands, type Subscription } from "../bindings";
 import {
-  errorMessage,
   useModel,
   useRefreshSubscription,
   useStatus,
 } from "../api/client";
+import { subscriptionError, useSubscriptionCommands } from "../api/subscriptions";
 import { visibleListeners } from "../lib/hidden";
-import { subscriptionHost, subscriptionProblem } from "../lib/subscriptions";
+import { applicationProblem, subscriptionHost, subscriptionProblem } from "../lib/subscriptions";
 import { PageFrame } from "../components/Primitives";
 import { useApplyResult } from "../components/ApplyResultSnackbar";
 import {
@@ -26,7 +26,8 @@ export function SubscriptionsPage() {
   const { data: model } = useModel();
   const { data: status } = useStatus();
   const refreshSub = useRefreshSubscription();
-  const { showError } = useApplyResult();
+  const subCmds = useSubscriptionCommands();
+  const { show: showApplyResult, showError } = useApplyResult();
 
   const [search, setSearch] = useState("");
   const [busyIds, setBusyIds] = useState<Set<string>>(() => new Set());
@@ -56,22 +57,49 @@ export function SubscriptionsPage() {
   const failedCount = subscriptions.filter((s) =>
     Boolean(subscriptionProblem(s, status)),
   ).length;
+  const fetchFailedCount = subscriptions.filter((s) =>
+    Boolean(s.last_result && "Failed" in s.last_result),
+  ).length;
 
-  const handleUpdate = async (s: Subscription) => {
+  const handleUpdate = async (s: Subscription, forceFetch = false) => {
     setBusyIds((prev) => new Set([...prev, s.id]));
     try {
+      const isFetchFailed = Boolean(s.last_result && "Failed" in s.last_result);
+      const isApplyOnlyFailure = !forceFetch && !isFetchFailed && Boolean(subscriptionProblem(s, status));
+      if (isApplyOnlyFailure) {
+        const outcome = await subCmds.retry(s.id);
+        showApplyResult(outcome);
+        if (!applicationProblem(outcome)) {
+          Toast.success({
+            content: `${s.name} 配置已重新应用`,
+            duration: 1.8,
+            showClose: false,
+          });
+        }
+        return;
+      }
       const res = await refreshSub.mutateAsync(s.id);
       if ("Ok" in res) {
-        Toast.success({
-          content: `${s.name} 更新成功 · ${res.Ok.node_count} 个节点`,
-          duration: 1.8,
-          showClose: false,
-        });
+        const [freshModel, freshStatus] = await Promise.all([
+          commands.getModel(),
+          commands.getStatus(),
+        ]);
+        const freshSub = freshModel.subscriptions.find((x) => x.id === s.id);
+        const applyErr = freshSub ? subscriptionProblem(freshSub, freshStatus) : null;
+        if (applyErr) {
+          showError(`${s.name} 已拉取 ${res.Ok.node_count} 个节点，但${applyErr}`);
+        } else {
+          Toast.success({
+            content: `${s.name} 更新成功 · ${res.Ok.node_count} 个节点`,
+            duration: 1.8,
+            showClose: false,
+          });
+        }
       } else {
         showError(`${s.name} 更新失败：${res.Failed.reason}`);
       }
     } catch (e) {
-      showError(errorMessage(e));
+      showError(subscriptionError(e));
     } finally {
       setBusyIds((prev) => {
         const next = new Set(prev);
@@ -85,7 +113,7 @@ export function SubscriptionsPage() {
     setBatchUpdating(true);
     try {
       for (const s of subscriptions) {
-        await handleUpdate(s);
+        await handleUpdate(s, true);
       }
     } finally {
       setBatchUpdating(false);
@@ -94,7 +122,7 @@ export function SubscriptionsPage() {
 
   const subtitle =
     failedCount > 0
-      ? `${subscriptions.length} 个订阅 · ${totalNodes} 个节点 · ${failedCount} 个拉取失败`
+      ? `${subscriptions.length} 个订阅 · ${totalNodes} 个节点 · ${failedCount} 个${fetchFailedCount === failedCount ? "拉取失败" : "异常"}`
       : `${subscriptions.length} 个订阅 · ${totalNodes} 个节点`;
 
   return (

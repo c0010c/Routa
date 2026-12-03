@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Button, Empty, Input, Switch, Typography } from "@douyinfe/semi-ui-19";
+import { Button, Empty, Input, Switch, Toast, Typography } from "@douyinfe/semi-ui-19";
 import {
   IconArrowDown,
   IconArrowUp,
@@ -197,7 +197,14 @@ export function SchemePipeline({
               <LearnedPathsPopover
                 ruleId={rule.id}
                 paths={rule.learned}
-                onRemove={(id, lp) => removeLearnedPath.mutate(id, lp)}
+                onRemove={(id, lp) => {
+                  void removeLearnedPath
+                    .mutateAsync(id, lp)
+                    .then(() => {
+                      Toast.info({ content: "已移除记录路径", duration: 1.6, showClose: false });
+                    })
+                    .catch(() => {});
+                }}
               />
             )}
           </div>

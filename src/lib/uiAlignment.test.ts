@@ -1,0 +1,195 @@
+import { renderHook } from "@testing-library/react";
+import type { AiAppView, DesktopState, Model, RuntimeStatus } from "../bindings";
+import { collectOverviewProblems, resolveDefaultListenerId } from "./overviewModel";
+import { deriveStatus } from "../pages/ai/shared";
+import { toggleMonitorMembers, useNodeInventory } from "../pages/nodes/shared";
+
+describe("UI interaction alignment regressions", () => {
+  it("offers 自动换端口 for port conflicts and warns on NotInstalled only when routing rules are enabled", () => {
+    const baseModel = {
+      subscriptions: [],
+      process_routing: { exit_prompt: true, rules: [] },
+    } as unknown as Model;
+    const status = {
+      core: "Running",
+      failed_listeners: [{ id: "l1", name: "主代理", port: 7890 }],
+      monitor: { targets: [] },
+    } as unknown as RuntimeStatus;
+
+    const noRuleProblems = collectOverviewProblems({
+      model: baseModel,
+      status,
+      component: "NotInstalled",
+    });
+    expect(noRuleProblems.find((p) => p.id === "port-l1")?.actionLabel).toBe("自动换端口");
+    expect(noRuleProblems.find((p) => p.id === "procroute-component")).toBeUndefined();
+
+    const activeRuleProblems = collectOverviewProblems({
+      model: {
+        ...baseModel,
+        process_routing: {
+          exit_prompt: true,
+          rules: [{ id: "r1", user_enabled: true } as Model["process_routing"]["rules"][number]],
+        },
+      },
+      status,
+      component: "NotInstalled",
+    });
+    expect(activeRuleProblems.find((p) => p.id === "procroute-component")?.title).toBe(
+      "进程分流组件未安装",
+    );
+  });
+
+  it("keeps AI app in 生效中 until component is Running and rule action is confirmed Proxy", () => {
+    const app = {
+      id: "claude",
+      name: "Claude",
+      enabled: true,
+      rule_id: "ai-claude",
+      held: [],
+    } as unknown as AiAppView;
+
+    expect(deriveStatus(app, undefined, "Running", undefined)).toMatchObject({
+      tone: "pending",
+      label: "生效中",
+    });
+    expect(deriveStatus(app, {}, "Running", "Running")).toMatchObject({
+      tone: "pending",
+      label: "生效中",
+    });
+    expect(
+      deriveStatus(
+        app,
+        { "ai-claude": { action: "Pending", reason: null, up_bps: 0, down_bps: 0 } },
+        "Running",
+        "Running",
+      ),
+    ).toMatchObject({
+      tone: "pending",
+      label: "生效中",
+    });
+    expect(
+      deriveStatus(
+        app,
+        { "ai-claude": { action: "Proxy", reason: null, up_bps: 0, down_bps: 0 } },
+        "Running",
+        "Running",
+      ),
+    ).toMatchObject({
+      tone: "ok",
+      label: "已加速",
+    });
+  });
+
+  it("unrolls only the affected group when removing a group-monitored node", () => {
+    const model = {
+      subscriptions: [
+        {
+          id: "s1",
+          name: "Sub 1",
+          nodes: [
+            { name: "HK 01", proxy_type: "ss", server: "1.1.1.1" },
+            { name: "HK 02", proxy_type: "ss", server: "1.1.1.2" },
+          ],
+        },
+        {
+          id: "s2",
+          name: "Sub 2",
+          nodes: [{ name: "SG 01", proxy_type: "ss", server: "2.2.2.2" }],
+        },
+      ],
+      manual_nodes: [],
+      node_groups: [],
+    } as unknown as Model;
+
+    const initial = [{ group: { Subscription: "s1" } }, { group: { Subscription: "s2" } }];
+    const { watched, nextMembers } = toggleMonitorMembers(model, initial, {
+      subscription_id: "s1",
+      name: "HK 01",
+    });
+
+    expect(watched).toBe(true);
+    expect(nextMembers).toEqual([
+      { subscription_id: "s1", name: "HK 02" },
+      { group: { Subscription: "s2" } },
+    ]);
+  });
+
+  it("resolves defaultListenerId from active System override only while System proxy is active", () => {
+    const basePrefs = {
+      listener_id: "lis-tun",
+      system_listener_id: "lis-stale-sys",
+    } as DesktopState["preferences"];
+
+    expect(
+      resolveDefaultListenerId({
+        connection: null,
+        system_listener_id: null,
+        preferences: basePrefs,
+      }),
+    ).toBe("lis-tun");
+
+    expect(
+      resolveDefaultListenerId({
+        connection: "Tun",
+        system_listener_id: null,
+        preferences: basePrefs,
+      }),
+    ).toBe("lis-tun");
+
+    expect(
+      resolveDefaultListenerId({
+        connection: "System",
+        system_listener_id: "lis-live-sys",
+        preferences: basePrefs,
+      }),
+    ).toBe("lis-live-sys");
+
+    expect(
+      resolveDefaultListenerId({
+        connection: null,
+        system_listener_id: null,
+        preferences: { ...basePrefs, listener_id: null },
+      }),
+    ).toBe("lis-stale-sys");
+  });
+
+  it("freezes sortDelays throughout an active batch probe even when untested nodes stream in", () => {
+    const model = {
+      subscriptions: [],
+      manual_nodes: [],
+      node_groups: [],
+      exits: [],
+      listeners: [],
+      process_routing: { exit_prompt: true, rules: [] },
+      settings: { node_monitor: { members: [] } },
+    } as unknown as Model;
+
+    const initialDelays = { "Sub/HK 01": { ms: 180, tested_at: 100 } };
+    const streamedDelays = {
+      "Sub/HK 01": { ms: 180, tested_at: 100 },
+      "Sub/SG 01": { ms: 42, tested_at: 200 },
+    };
+
+    const { result, rerender } = renderHook(
+      ({ delays, testing }) =>
+        useNodeInventory({
+          model,
+          status: { delays, monitor: { targets: [] } } as unknown as RuntimeStatus,
+          waiting: () => false,
+          testing,
+        }),
+      { initialProps: { delays: initialDelays as Record<string, { ms: number; tested_at: number }>, testing: false } },
+    );
+
+    expect(result.current.sortDelays).toBe(initialDelays);
+
+    // Batch probe starts and previously untested node lands with waiting() === false
+    rerender({ delays: streamedDelays, testing: true });
+    expect(result.current.sortDelays).toBe(initialDelays);
+
+    // Once batch probe finishes, sortDelays updates to the full measured set
+    rerender({ delays: streamedDelays, testing: false });
+    expect(result.current.sortDelays).toBe(streamedDelays);
+  });
+});

@@ -356,6 +356,7 @@ impl Desktop {
         }
         p.listener_id = Some(listener.id.clone());
         p.exit_id = Some(ExitId::new());
+        p.system_listener_id = (listener.listener_type == ListenerType::Mixed).then(|| listener.id.clone());
         // Reserve identifiers durably before creating model objects.
         let saved = self.persist(p)?;
         if !m.listeners.iter().any(|l| l.id == listener.id) {
@@ -666,7 +667,8 @@ impl Desktop {
             p.capture_mode = mode;
             *self.active_system_listener.lock().unwrap() = listener_override.clone();
             if let Some(id) = listener_override {
-                p.system_listener_id = Some(id);
+                p.system_listener_id = Some(id.clone());
+                p.listener_id = Some(id);
             }
             if let Err(e) = self.persist(p) {
                 let _ = self.disable_capture(rt).await;
@@ -1425,5 +1427,29 @@ mod tests {
         assert_eq!(dt.prefs().capture_mode, CaptureMode::System);
         assert!(dt.prefs().managed_rules.is_empty());
         assert!(dt.prefs().selected_apps.is_empty());
+    }
+    #[tokio::test]
+    async fn bind_keeps_system_listener_preference_in_sync_with_default_listener() {
+        let td = tempfile::tempdir().unwrap();
+        let rt = crate::commands::tests::runtime(&td);
+        let dt = Desktop::open(td.path().into()).unwrap();
+        rt.mutate(|m| {
+            let mut mixed = Listener::new_default("混合代理".into(), 7890);
+            mixed.id = ListenerId("lis-mixed".into());
+            let mut socks = Listener::new_default("SOCKS代理".into(), 7891);
+            socks.id = ListenerId("lis-socks".into());
+            socks.listener_type = ListenerType::Socks;
+            m.listeners = vec![mixed, socks];
+        })
+        .await
+        .unwrap();
+
+        let p1 = dt.bind(&rt, Some(ListenerId("lis-mixed".into()))).await.unwrap();
+        assert_eq!(p1.listener_id, Some(ListenerId("lis-mixed".into())));
+        assert_eq!(p1.system_listener_id, Some(ListenerId("lis-mixed".into())));
+
+        let p2 = dt.bind(&rt, Some(ListenerId("lis-socks".into()))).await.unwrap();
+        assert_eq!(p2.listener_id, Some(ListenerId("lis-socks".into())));
+        assert_eq!(p2.system_listener_id, None);
     }
 }

@@ -177,6 +177,7 @@ mod tests {
     fn running() -> RuntimeStatus {
         RuntimeStatus {
             core: CoreState::Running,
+            core_version: None,
             last_apply: None,
             health: Health {
                 exits: HashMap::new(),

@@ -195,24 +195,24 @@ fn not_disabled(reason: &str) -> String {
     format!("进程分流还没有停用成功，暂不退出：{reason}")
 }
 
-/// Turns process routing off and exits once no program can stay blocked: right
-/// away without a service (NotInstalled), otherwise after the service confirmed
-/// the new rules (at most `DISABLE_CONFIRM_WAIT`). Any other
-/// outcome returns the reason and does not exit. `dont_ask_again` (the confirm
-/// dialog's 不再提示) turns the exit prompt off, but only once Routa really exits.
+/// Temporarily withdraws process routing rules on the service (without disabling
+/// `user_enabled` in saved config) and exits once no program can stay blocked:
+/// right away without a service (NotInstalled), otherwise after the service
+/// confirmed the empty desired rules (at most `DISABLE_CONFIRM_WAIT`). Any other
+/// outcome restores normal rule sync, returns the reason, and does not exit.
 pub async fn disable_routing_and_quit(app: &AppHandle, rt: &Runtime, dont_ask_again: bool) -> Result<(), String> {
-    use crate::procroute::client::{current_rules_confirmed, runtime_changed, status};
-    rt.mutate_process_routing(|p| { for rule in &mut p.rules { rule.user_enabled = false; } })
-        .await
-        .map_err(|e| not_disabled(&crate::desktop::validation(e)))?;
-    runtime_changed();
+    use crate::procroute::client::{current_rules_confirmed, set_exit_unblock, status};
+    set_exit_unblock(true);
     let deadline = tokio::time::Instant::now() + DISABLE_CONFIRM_WAIT;
     loop {
         let timed_out = tokio::time::Instant::now() >= deadline;
         match disable_exit_decision(&status().component, current_rules_confirmed(rt), timed_out) {
             DisableExit::ExitNow => break,
             DisableExit::Wait => tokio::time::sleep(Duration::from_millis(100)).await,
-            DisableExit::Fail(reason) => return Err(not_disabled(&reason)),
+            DisableExit::Fail(reason) => {
+                set_exit_unblock(false);
+                return Err(not_disabled(&reason));
+            }
         }
     }
     if dont_ask_again {
@@ -266,7 +266,7 @@ fn build_menu(app: &AppHandle, routing: RoutingMenu) -> tauri::Result<Menu<tauri
     let restart = MenuItem::with_id(app, "restart", "重启 mihomo", true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&open, &restart])?;
     if routing.disable_and_quit {
-        menu.append(&MenuItem::with_id(app, "routing-disable-quit", "停用所有规则并退出", true, None::<&str>)?)?;
+        menu.append(&MenuItem::with_id(app, "routing-disable-quit", "本次退出解除阻断", true, None::<&str>)?)?;
     }
     menu.append(&MenuItem::with_id(app, "quit", "退出", true, None::<&str>)?)?;
     Ok(menu)
@@ -371,6 +371,7 @@ mod tests {
     fn running() -> RuntimeStatus {
         RuntimeStatus {
             core: CoreState::Running,
+            core_version: None,
             last_apply: Some(ApplyOutcome::Reloaded { cut: 0, uncut: 0, failed_listeners: vec![] }),
             health: Health { exits: HashMap::new(), listeners: HashMap::new() },
             delays: DelayBook::default(),

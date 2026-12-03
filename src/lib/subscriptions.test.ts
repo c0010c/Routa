@@ -1,5 +1,5 @@
-import type { Subscription } from "../bindings";
-import { applicationProblem, subscriptionHost, subscriptionProblem } from "./subscriptions";
+import type { Model, Subscription } from "../bindings";
+import { applicationProblem, subscriptionHost, subscriptionProblem, subscriptionUsages } from "./subscriptions";
 it("never exposes credentials or token paths in the source label", () => {
   expect(subscriptionHost("https://user:pass@example.test/token/secret?key=secret")).toBe("example.test");
 });
@@ -19,4 +19,29 @@ it("only clears historical apply failures after a complete reload on a running c
   expect(subscriptionProblem(sub, { core: "Running", last_apply: { Reloaded: { ...success.Reloaded, uncut: 1 } } })).toContain("相关代理已关闭");
   expect(subscriptionProblem(sub, { core: "Running", last_apply: success })).toBeNull();
   expect(subscriptionProblem({ ...sub, last_result: { Failed: { reason: "下载超时" } } }, { core: "Running", last_apply: success })).toBe("下载超时");
+});
+
+it("formats subscription usages with explicit resource type prefixes", () => {
+  const n = { subscription_id: "s1", name: "HK 01" };
+  const model = {
+    listeners: [{ id: "l1", name: "主代理", exit: "e1" }],
+    exits: [{ id: "e1", name: "默认出口", hidden: false, kind: { Node: { node: n } } }],
+    process_routing: {
+      exit_prompt: true,
+      rules: [
+        { id: "r1", name: "Claude", processes: [], learned: [], node: n, ai_app: "claude" },
+        { id: "r2", name: "开发环境", processes: [], learned: [], node: n, ai_app: null },
+      ],
+    },
+    node_groups: [{ id: "g1", name: "低延迟", members: [n] }],
+    settings: { node_monitor: { members: [{ group: { Subscription: "s1" } }] } },
+  } as unknown as Model;
+
+  expect(subscriptionUsages(model, "s1")).toEqual([
+    "代理「主代理」",
+    "应用「Claude」",
+    "分流规则「开发环境」",
+    "节点组「低延迟」",
+    "节点监测",
+  ]);
 });
