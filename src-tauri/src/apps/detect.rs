@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use super::catalog::{CatalogApp, InstallSource, EXE_ROOTS};
-use crate::procroute::processes::RunningProcess;
+use crate::procroute::processes::ProcessIdentity;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum LaunchTarget {
@@ -65,8 +65,27 @@ pub fn detect(app: &CatalogApp) -> Option<LaunchTarget> {
     resolve(&app.install, has_store_package, |p| p.is_file(), |k| std::env::var(k).ok())
 }
 
-pub fn running(app: &CatalogApp, procs: &[RunningProcess]) -> bool {
-    procs.iter().any(|p| app.processes.iter().any(|n| n.eq_ignore_ascii_case(&p.name)))
+fn path_key(path: &Path) -> String {
+    dunce::simplified(path).to_string_lossy().replace('/', "\\").to_lowercase()
+}
+
+impl LaunchTarget {
+    pub(crate) fn matching_pids<'a>(
+        &'a self,
+        processes: &'a [ProcessIdentity],
+    ) -> impl Iterator<Item = u32> + 'a {
+        let target_key = match self {
+            Self::Exe(path) => path_key(&dunce::canonicalize(path).unwrap_or_else(|_| path.clone())),
+            Self::Aumid(id) => id.clone(),
+        };
+        processes.iter().filter_map(move |process| {
+            let matches = match self {
+                Self::Exe(_) => process.exe_path.as_ref().is_some_and(|p| path_key(Path::new(p)) == target_key),
+                Self::Aumid(_) => process.aumid.as_ref().is_some_and(|id| id.eq_ignore_ascii_case(&target_key)),
+            };
+            matches.then_some(process.pid)
+        })
+    }
 }
 
 #[cfg(test)]
@@ -115,12 +134,23 @@ mod tests {
     }
 
     #[test]
-    fn running_matches_any_process_case_insensitively() {
-        let mut a = app("cursor");
-        a.processes = vec!["Cursor.exe".into()];
-        let p = |name: &str| RunningProcess { pid: 1, name: name.into(), exe_path: format!("C:\\{name}") };
-        assert!(running(&a, &[p("notepad.exe"), p("CURSOR.EXE")]));
-        assert!(!running(&a, &[p("notepad.exe")]));
+    fn matches_only_the_bound_program_and_keeps_all_its_pids() {
+        let process = |pid, path: &str, aumid: Option<&str>| ProcessIdentity {
+            pid, exe_path: Some(path.into()), aumid: aumid.map(str::to_owned),
+        };
+        let processes = [
+            process(1, r"C:\Tools\amdow.exe", None),
+            process(2, r"D:\Other\notepad++.exe", None),
+            process(3, r"C:\Tools\NOTEPAD++.EXE", None),
+            process(4, r"C:\Tools\notepad++.exe", None),
+            process(5, r"C:\Store\App.exe", Some("Family!Main")),
+            process(6, r"C:\Store\App.exe", Some("Family!Other")),
+        ];
+        let target = LaunchTarget::Exe(PathBuf::from("C:/Tools/notepad++.exe"));
+        assert_eq!(target.matching_pids(&processes[..2]).next(), None);
+        assert_eq!(target.matching_pids(&processes).collect::<Vec<_>>(), [3, 4]);
+        let store = LaunchTarget::Aumid("Family!Main".into());
+        assert_eq!(store.matching_pids(&processes).collect::<Vec<_>>(), [5]);
     }
 
     #[cfg(windows)]

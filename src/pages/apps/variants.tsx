@@ -18,7 +18,7 @@ import { DelayChip, ProxySwitch, TONE_COLOR, type CardProps } from "./shared";
 export function CardGlow(p: CardProps) {
   const { app, status, busy, nodeText, nodeValid } = p;
   const hasNode = !!app.node;
-  const hasLaunch = app.can_launch || Boolean(app.launch_path?.trim());
+  const hasLaunch = app.can_launch;
   const isBuiltin = app.source !== "custom";
   const isIssue = status.tone === "warn" || status.tone === "error";
 
@@ -108,10 +108,12 @@ export function CardGlow(p: CardProps) {
             <span className="v2-status-line">
               <span className="v2-dot" style={{ background: TONE_COLOR[status.tone] }} />
               <span>{status.label}</span>
-              <span className="v2-mid-dot">·</span>
-              <span className="v2-run-text">
-                {app.running ? "运行中" : `未运行（关联 ${app.processes.length} 项）`}
-              </span>
+              {hasLaunch && (
+                <>
+                  <span className="v2-mid-dot">·</span>
+                  <span className="v2-run-text">{app.running ? "运行中" : "未运行"}</span>
+                </>
+              )}
             </span>
           )}
         </div>

@@ -2,7 +2,6 @@
 
 use serde::Serialize;
 
-use super::catalog::CatalogApp;
 use super::detect::LaunchTarget;
 
 #[derive(Serialize, Clone, Copy, Debug, PartialEq, specta::Type)]
@@ -107,9 +106,9 @@ fn focus_window(pids: &std::collections::HashSet<u32>) -> bool {
 }
 
 #[cfg(windows)]
-pub fn focus_or_launch(app: &CatalogApp, t: &LaunchTarget) -> Result<LaunchOutcome, String> {
-    // 不用 running_processes()：它按 exe 路径去重，会丢掉真正持有窗口的那个进程（如 Electron 主进程）。
-    let pids = crate::procroute::processes::pids_named(&app.processes);
+pub fn focus_or_launch(t: &LaunchTarget) -> Result<LaunchOutcome, String> {
+    let processes = crate::procroute::processes::process_identities();
+    let pids: std::collections::HashSet<_> = t.matching_pids(&processes).collect();
     let outcome = decide_focus(!pids.is_empty() && focus_window(&pids));
     if outcome == LaunchOutcome::Launched {
         launch(t)?;
@@ -118,7 +117,7 @@ pub fn focus_or_launch(app: &CatalogApp, t: &LaunchTarget) -> Result<LaunchOutco
 }
 
 #[cfg(not(windows))]
-pub fn focus_or_launch(_app: &CatalogApp, _t: &LaunchTarget) -> Result<LaunchOutcome, String> {
+pub fn focus_or_launch(_t: &LaunchTarget) -> Result<LaunchOutcome, String> {
     Err("仅支持 Windows".into())
 }
 

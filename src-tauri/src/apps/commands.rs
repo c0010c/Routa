@@ -70,9 +70,7 @@ pub struct PickedExe {
 fn effective_launch_target(eff: &EffectiveApp) -> Option<detect::LaunchTarget> {
     if let Some(ref lp) = eff.launch_path {
         let p = PathBuf::from(lp.trim());
-        if p.is_file() {
-            return Some(detect::LaunchTarget::Exe(p));
-        }
+        return p.is_file().then_some(detect::LaunchTarget::Exe(p));
     }
     if eff.is_custom {
         return None;
@@ -84,7 +82,7 @@ pub(crate) fn build_effective_views(
     apps: &[EffectiveApp],
     model: &Model,
     target_for: impl Fn(&EffectiveApp) -> Option<detect::LaunchTarget>,
-    running: impl Fn(&CatalogApp) -> bool,
+    running: impl Fn(&detect::LaunchTarget) -> bool,
     local_icon: impl Fn(&detect::LaunchTarget) -> Option<String>,
 ) -> Vec<AppView> {
     apps.iter()
@@ -94,7 +92,8 @@ pub(crate) fn build_effective_views(
             let enabled = rule.is_some_and(|r| r.user_enabled);
             let target = target_for(eff);
             let can_launch = target.is_some();
-            let installed = eff.is_custom || can_launch;
+            // 保留手动绑定的卡片，以便路径失效时重新绑定。
+            let installed = eff.is_custom || eff.launch_path.is_some() || can_launch;
             let icon = target
                 .as_ref()
                 .and_then(&local_icon)
@@ -105,7 +104,7 @@ pub(crate) fn build_effective_views(
                 icon,
                 download_url: a.download_url.clone(),
                 installed,
-                running: running(a),
+                running: target.as_ref().is_some_and(&running),
                 rule_id: rule.map(|r| r.id.clone()),
                 enabled,
                 node: rule.and_then(|r| r.node.clone()),
@@ -165,12 +164,12 @@ pub async fn apps_list(app: AppHandle) -> Vec<AppView> {
     let effective = app.state::<Arc<ManagedApps>>().effective_apps();
     let model = app.state::<Arc<Runtime>>().model();
     tauri::async_runtime::spawn_blocking(move || {
-        let procs = crate::procroute::processes::running_processes();
+        let procs = crate::procroute::processes::process_identities();
         build_effective_views(
             &effective,
             &model,
             effective_launch_target,
-            |a| detect::running(a, &procs),
+            |target| target.matching_pids(&procs).next().is_some(),
             super::icon::local_icon,
         )
     })
@@ -210,10 +209,6 @@ pub async fn test_app_delay(
     Ok(rt.test_delay_at(proxy_name, url).await)
 }
 
-pub(crate) fn needs_prepare(running: bool, app_enabled: bool) -> bool {
-    !running || app_enabled
-}
-
 #[tauri::command]
 #[specta::specta]
 pub async fn launch_app(
@@ -223,21 +218,16 @@ pub async fn launch_app(
     app_id: String,
 ) -> Result<LaunchOutcome, String> {
     let eff = find_effective_app(&apps, &app_id)?;
-    let probe = eff.clone();
-    let (target, running) = tauri::async_runtime::spawn_blocking(move || {
-        let procs = crate::procroute::processes::running_processes();
-        (effective_launch_target(&probe), detect::running(&probe.catalog, &procs))
-    })
-    .await
-    .map_err(|e| format!("检测安装失败：{e}"))?;
-    let target = target.ok_or("未绑定启动程序或应用未安装")?;
+    let target = tauri::async_runtime::spawn_blocking(move || effective_launch_target(&eff))
+        .await
+        .map_err(|e| format!("检测安装失败：{e}"))?
+        .ok_or("未绑定启动程序或应用未安装")?;
     let app_enabled =
         rules::app_rule(&rt.model().process_routing, &app_id).is_some_and(|r| r.user_enabled);
-    if needs_prepare(running, app_enabled) {
+    if app_enabled {
         dt.prepare_app(&rt, &app_id).await?;
     }
-    let catalog_app = eff.catalog;
-    tauri::async_runtime::spawn_blocking(move || super::launch::focus_or_launch(&catalog_app, &target))
+    tauri::async_runtime::spawn_blocking(move || super::launch::focus_or_launch(&target))
         .await
         .map_err(|e| format!("启动失败：{e}"))?
 }
@@ -464,6 +454,38 @@ if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn card_tracks_the_bound_executable_independently_of_routing() {
+        let dir = tempfile::tempdir().unwrap();
+        let apps = ManagedApps::new(dir.path().join("catalog.json"));
+        let mut app = find_effective_app(&apps, "cursor").unwrap();
+        app.is_custom = true;
+        let exe = std::env::current_exe().unwrap();
+        let process_name = exe.file_name().unwrap().to_string_lossy().into_owned();
+        let procs = crate::procroute::processes::process_identities();
+        let view = |app: &EffectiveApp| {
+            build_effective_views(
+                std::slice::from_ref(app), &Model::default(), effective_launch_target,
+                |target| target.matching_pids(&procs).next().is_some(), |_| None,
+            ).pop().unwrap()
+        };
+
+        app.catalog.processes = vec![process_name.clone()];
+        let unbound = view(&app);
+        assert!(!unbound.running && !unbound.can_launch);
+        assert_eq!(unbound.processes, [process_name]);
+
+        let stopped = dir.path().join("notepad++.exe");
+        std::fs::File::create(&stopped).unwrap();
+        app.launch_path = Some(stopped.to_string_lossy().into_owned());
+        let idle = view(&app);
+        assert!(!idle.running && idle.can_launch);
+
+        app.launch_path = Some(exe.to_string_lossy().into_owned());
+        app.catalog.processes = vec!["other.exe".into()];
+        assert!(view(&app).running);
+    }
 
     #[test]
     fn find_app_rejects_unknown_ids() {

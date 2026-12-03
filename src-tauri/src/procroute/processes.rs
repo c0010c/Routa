@@ -4,7 +4,10 @@ use std::collections::HashSet;
 use std::path::Path;
 
 use serde::Serialize;
-use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
+use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, INVALID_HANDLE_VALUE};
+use windows_sys::Win32::Storage::Packaging::Appx::{
+    GetApplicationUserModelId, APPLICATION_USER_MODEL_ID_MAX_LENGTH,
+};
 use windows_sys::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
 };
@@ -23,9 +26,8 @@ pub struct RunningProcess {
 /// 每个 exe 路径一项（不区分大小写，取先遇到的进程），按名称排序。打不开的进程（权限不够、已退出）跳过。
 pub fn running_processes() -> Vec<RunningProcess> {
     let mut seen = HashSet::new();
-    let mut out: Vec<RunningProcess> = process_ids()
+    let mut out: Vec<RunningProcess> = query_processes(|pid, handle| Some((pid, image_path(handle)?)))
         .into_iter()
-        .filter_map(|pid| Some((pid, image_path(pid)?)))
         .filter(|(_, path)| seen.insert(path.to_lowercase()))
         .map(|(pid, exe_path)| RunningProcess {
             pid,
@@ -37,16 +39,42 @@ pub fn running_processes() -> Vec<RunningProcess> {
     out
 }
 
-/// 名字（不区分大小写）在 `names` 中的所有进程 pid，不按 exe 去重（同一 exe 的多个进程都算）。
-pub fn pids_named(names: &[String]) -> HashSet<u32> {
-    process_ids()
-        .into_iter()
-        .filter(|pid| {
-            image_path(*pid)
-                .and_then(|p| Path::new(&p).file_name().map(|n| n.to_string_lossy().into_owned()))
-                .is_some_and(|n| names.iter().any(|x| x.eq_ignore_ascii_case(&n)))
-        })
-        .collect()
+/// 保留每个 PID，以便从同一程序的多个进程中找到实际持有窗口的那个。
+pub(crate) struct ProcessIdentity {
+    pub pid: u32,
+    pub exe_path: Option<String>,
+    pub aumid: Option<String>,
+}
+
+pub(crate) fn process_identities() -> Vec<ProcessIdentity> {
+    query_processes(|pid, handle| Some(ProcessIdentity {
+        pid,
+        exe_path: image_path(handle),
+        aumid: application_id(handle),
+    }))
+}
+
+fn query_processes<T>(mut query: impl FnMut(u32, HANDLE) -> Option<T>) -> Vec<T> {
+    process_ids().into_iter().filter_map(|pid| {
+        // SAFETY: 句柄在查询期间有效，查询完成后关闭。
+        unsafe {
+            let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+            if handle.is_null() {
+                return None;
+            }
+            let result = query(pid, handle);
+            CloseHandle(handle);
+            result
+        }
+    }).collect()
+}
+
+fn application_id(handle: HANDLE) -> Option<String> {
+    let mut buf = [0u16; APPLICATION_USER_MODEL_ID_MAX_LENGTH as usize + 1];
+    let mut len = buf.len() as u32;
+    // SAFETY: len 是缓冲区容量。成功时返回的长度含末尾的 NUL。
+    let status = unsafe { GetApplicationUserModelId(handle, &mut len, buf.as_mut_ptr()) };
+    (status == 0 && len > 1).then(|| String::from_utf16_lossy(&buf[..len as usize - 1]))
 }
 
 fn process_ids() -> Vec<u32> {
@@ -70,19 +98,12 @@ fn process_ids() -> Vec<u32> {
 }
 
 /// 进程 exe 的完整路径；打不开或查不到时为 None。
-fn image_path(pid: u32) -> Option<String> {
-    // SAFETY: 进程句柄在本函数内关闭；buf 的长度如实传入。
-    unsafe {
-        let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
-        if h.is_null() {
-            return None;
-        }
-        let mut buf = [0u16; 32768];
-        let mut len = buf.len() as u32;
-        let ok = QueryFullProcessImageNameW(h, PROCESS_NAME_WIN32, buf.as_mut_ptr(), &mut len);
-        CloseHandle(h);
-        (ok != 0).then(|| String::from_utf16_lossy(&buf[..len as usize]))
-    }
+fn image_path(handle: HANDLE) -> Option<String> {
+    let mut buf = [0u16; 32768];
+    let mut len = buf.len() as u32;
+    // SAFETY: handle 来自 query_processes，len 是缓冲区容量。
+    let ok = unsafe { QueryFullProcessImageNameW(handle, PROCESS_NAME_WIN32, buf.as_mut_ptr(), &mut len) };
+    (ok != 0).then(|| String::from_utf16_lossy(&buf[..len as usize]))
 }
 
 #[cfg(test)]

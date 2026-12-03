@@ -560,7 +560,7 @@ export function AppConfigModal({
               </label>
               <HelpTip
                 label="启动程序说明"
-                content="填写 .exe 路径后可在卡片上一键启动或切到前台；留空则仅作为代理开关卡使用。"
+                content="卡片按此程序判断运行状态，点击可启动程序或将其窗口切到前台。"
               />
             </div>
             <div style={{ display: "flex", gap: 8 }}>
