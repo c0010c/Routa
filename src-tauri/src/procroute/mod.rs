@@ -1,19 +1,25 @@
-//! 按进程分流：根据 Routa 的模型和运行状态，算出下发给助手服务的规则动作，并与服务保持同步。
+//! 按进程分流：根据 Routa 的模型和运行状态，算出下发给平台后端的规则动作，并与后端保持同步。
 
-pub mod client;
+use std::sync::Arc;
+
+pub mod backend;
 pub mod decide;
+#[cfg(windows)]
 pub mod elevate;
 pub mod learn;
+pub mod manager;
+pub mod platform;
 pub mod processes;
 pub mod store;
 
+pub use backend::{
+    ComponentState, GoodbyeOutcome, InterruptionView, MaintenanceCmd, PlatformBackend,
+    PlatformCapabilities, ProcRouteStatus, RuleView, SettleOutcome,
+};
 pub use decide::decide;
+pub use manager::{ProcRouteManager, ServiceOperation};
 
-/// 独立任务持有维护锁直到提权助手退出，即使调用方不再等待，也不能提前恢复自动拉起。
-pub async fn service_command(cmd: elevate::ElevatedCmd) -> Result<(), String> {
-    tauri::async_runtime::spawn(async move {
-        let mut operation = client::service_operation()?;
-        operation.pause().await?;
-        elevate::run_elevated(cmd).await
-    }).await.map_err(|e| format!("分流服务操作没有完成：{e}"))?
+/// 使用当前平台的默认后端创建进程分流协调管家。
+pub fn create_manager() -> Arc<ProcRouteManager> {
+    Arc::new(ProcRouteManager::new(platform::default_backend()))
 }

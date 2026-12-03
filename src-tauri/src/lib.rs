@@ -67,7 +67,11 @@ fn create_main_window(app: &tauri::App) -> tauri::Result<()> {
     Ok(())
 }
 
-fn build_runtime(app: &tauri::AppHandle, data_dir: PathBuf) -> Result<Arc<Runtime>, Box<dyn std::error::Error>> {
+fn build_runtime(
+    app: &tauri::AppHandle,
+    data_dir: PathBuf,
+    procroute: Arc<procroute::ProcRouteManager>,
+) -> Result<Arc<Runtime>, Box<dyn std::error::Error>> {
     let store = Store::open(data_dir)?;
     let workdir = store.core_workdir();
     let launcher_for: LauncherFor = Arc::new(move |_s: &Settings| {
@@ -91,7 +95,7 @@ fn build_runtime(app: &tauri::AppHandle, data_dir: PathBuf) -> Result<Arc<Runtim
         while let Some(ev) = rx.recv().await {
             let res = match ev {
                 RuntimeEvent::Status(s) => {
-                    procroute::client::runtime_changed();
+                    procroute.runtime_changed();
                     tray::refresh(&handle);
                     handle.emit("runtime-status", s)
                 }
@@ -274,11 +278,13 @@ pub fn run() {
             let desktop = Arc::new(desktop::Desktop::open(data_dir.clone()).map_err(std::io::Error::other)?);
             let updater = Arc::new(updater::Updater::new(app.handle().clone(), data_dir.clone()));
             let managed_apps = Arc::new(apps::ManagedApps::new(data_dir.join("ai-apps.json")));
-            let rt = build_runtime(app.handle(), data_dir)?;
+            let procroute = procroute::create_manager();
+            let rt = build_runtime(app.handle(), data_dir, procroute.clone())?;
             app.manage(desktop.clone());
             app.manage(rt.clone());
             app.manage(updater.clone());
             app.manage(managed_apps.clone());
+            app.manage(procroute.clone());
             tray::setup(app.handle())?;
             #[cfg(windows)]
             if let Some(status) = taskbar_status::spawn(app.handle(), rt.clone(), desktop.clone()) {
@@ -292,7 +298,7 @@ pub fn run() {
                 // ready update may be installed now, in which case Routa exits
                 // without starting the core or the procroute client (whose
                 // Attach would otherwise be displaced by settle_graceful).
-                if updater::install::startup_gate(&handle, &updater, autostarted).await {
+                if updater::install::startup_gate(&handle, &updater, &procroute, autostarted).await {
                     return;
                 }
                 if let Err(e) = desktop.initialize(&rt).await {
@@ -314,7 +320,7 @@ pub fn run() {
                 // Only now: before the first start the core reads as Stopped
                 // (no reason), which would push Block to every rule. Until
                 // then the service keeps its own "Routa absent" fallback.
-                procroute::client::spawn(rt.clone(), handle);
+                procroute.spawn(rt.clone(), handle);
                 if updater::is_nsis_install() {
                     updater.spawn_background();
                 }
@@ -392,7 +398,13 @@ pub fn run() {
             tauri::async_runtime::spawn(async move {
                 // Before the core stops: tells the service this is a normal
                 // exit (rules fall back per on_fault). Bounded at 1s inside.
-                let bye = procroute::client::goodbye().await;
+                let pr = app
+                    .try_state::<Arc<procroute::ProcRouteManager>>()
+                    .map(|p| Arc::clone(&*p));
+                let bye = match &pr {
+                    Some(pr) => pr.goodbye().await,
+                    None => procroute::GoodbyeOutcome::NotSpawned,
+                };
                 if let Some(rt) = app.try_state::<Arc<Runtime>>() {
                     let rt = Arc::clone(&*rt);
                     if let Some(dt) = app.try_state::<Arc<desktop::Desktop>>() {
@@ -409,7 +421,9 @@ pub fn run() {
                 state.store(2, Ordering::SeqCst);
                 // Launches only once the service confirmed Goodbye (settling
                 // it directly if `bye` was not confirmed).
-                updater::install::run_pending_install(&app, bye).await;
+                if let Some(pr) = &pr {
+                    updater::install::run_pending_install(&app, pr, bye).await;
+                }
                 app.exit(0);
             });
         }
@@ -419,7 +433,13 @@ pub fn run() {
                 status.shutdown();
             }
             if state.swap(2, Ordering::SeqCst) == 0 {
-                let bye = tauri::async_runtime::block_on(procroute::client::goodbye());
+                let pr = app
+                    .try_state::<Arc<procroute::ProcRouteManager>>()
+                    .map(|p| Arc::clone(&*p));
+                let bye = match &pr {
+                    Some(pr) => tauri::async_runtime::block_on(pr.goodbye()),
+                    None => procroute::GoodbyeOutcome::NotSpawned,
+                };
                 if let Some(rt) = app.try_state::<Arc<Runtime>>() {
                     if let Some(dt) = app.try_state::<Arc<desktop::Desktop>>() {
                         tauri::async_runtime::block_on(dt.shutdown(&rt));
@@ -427,7 +447,9 @@ pub fn run() {
                     tauri::async_runtime::block_on(rt.shutdown());
                 }
                 // Only on this path, which said Goodbye just above.
-                tauri::async_runtime::block_on(updater::install::run_pending_install(app, bye));
+                if let Some(pr) = &pr {
+                    tauri::async_runtime::block_on(updater::install::run_pending_install(app, pr, bye));
+                }
             }
         }
         _ => {}

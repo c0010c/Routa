@@ -2,12 +2,16 @@
 //! 把已知位置映射到新版本的目录。
 
 use std::collections::HashSet;
+#[cfg(windows)]
 use std::sync::{Arc, Mutex};
 
+#[cfg(windows)]
 use windows::core::HSTRING;
+#[cfg(windows)]
 use windows::ApplicationModel::{
     PackageCatalog, PackageInstallingEventArgs, PackageUpdatingEventArgs,
 };
+#[cfg(windows)]
 use windows::Foundation::TypedEventHandler;
 
 use super::learn::exe_key;
@@ -64,12 +68,14 @@ pub fn siblings(learned: &[String], new_full_name: &str, new_root: &str) -> Vec<
 }
 
 /// 持有订阅；析构时注销两个事件。
+#[cfg(windows)]
 pub struct WatchGuard {
     catalog: PackageCatalog,
     installing: i64,
     updating: i64,
 }
 
+#[cfg(windows)]
 impl Drop for WatchGuard {
     fn drop(&mut self) {
         let _ = self.catalog.RemovePackageInstalling(self.installing);
@@ -79,6 +85,7 @@ impl Drop for WatchGuard {
 
 /// 订阅当前用户的包安装 / 更新事件；完成时以（包全名，安装目录）回调。
 /// WinRT 未初始化时 `windows` crate 会自行加入 MTA，这里不另外初始化。
+#[cfg(windows)]
 pub fn watch<F: Fn(String, String) + Send + 'static>(on_package: F) -> windows::core::Result<WatchGuard> {
     let catalog = PackageCatalog::OpenForCurrentUser()?;
     // 事件可能在任意线程回调：包一层锁让处理器满足 `Send`，回调不必是 `Sync`。
@@ -159,6 +166,7 @@ mod tests {
         assert!(siblings(&[r"C:\Apps\ChatGPT.exe".to_string()], NEW_NAME, NEW_ROOT).is_empty());
     }
 
+    #[cfg(windows)]
     #[test]
     #[ignore = "needs the real WinRT package catalog"]
     fn catalog_opens_in_unpackaged_process() {

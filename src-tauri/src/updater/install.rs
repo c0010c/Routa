@@ -14,7 +14,7 @@ use tauri::AppHandle;
 use super::cache::Cache;
 use super::service::{UpdateState, Updater};
 use super::updater_pubkey;
-use crate::procroute::client::{settle_graceful, GoodbyeOutcome, SettleOutcome};
+use crate::procroute::{GoodbyeOutcome, ProcRouteManager, SettleOutcome};
 
 /// What the exit hook should start.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -67,7 +67,7 @@ pub fn may_launch(goodbye: GoodbyeOutcome, settle: Option<&SettleOutcome>) -> bo
 /// When Goodbye was not confirmed (the sync task never started, or did not
 /// get through) the service is settled directly; if that fails too, nothing
 /// is launched and the cache is kept for the next start.
-pub async fn run_pending_install(app: &AppHandle, goodbye: GoodbyeOutcome) {
+pub async fn run_pending_install(app: &AppHandle, pr: &ProcRouteManager, goodbye: GoodbyeOutcome) {
     let Some(request) = take_install_on_exit() else { return };
     let result = match request {
         InstallRequest::Prepared(exe) => spawn_installer(&exe),
@@ -75,7 +75,7 @@ pub async fn run_pending_install(app: &AppHandle, goodbye: GoodbyeOutcome) {
             let settle = if goodbye == GoodbyeOutcome::Delivered {
                 None
             } else {
-                Some(settle_graceful(std::process::id()).await)
+                Some(pr.settle_graceful(std::process::id()).await)
             };
             if !may_launch(goodbye, settle.as_ref()) {
                 eprintln!("updater: service did not confirm Goodbye ({goodbye:?}, {settle:?}); installer not started, cache kept");
@@ -168,7 +168,12 @@ pub fn should_prompt_at_startup(state: &UpdateState, autostarted: bool) -> bool 
 /// without starting anything. Everything that can fail (verify, copy, settle)
 /// happens before exiting; on failure startup continues normally and the
 /// updater shows `Failed`. Only the final spawn runs after exit.
-pub async fn startup_gate(app: &AppHandle, updater: &Updater, autostarted: bool) -> bool {
+pub async fn startup_gate(
+    app: &AppHandle,
+    updater: &Updater,
+    pr: &ProcRouteManager,
+    autostarted: bool,
+) -> bool {
     // Off the UI thread; the installer about to be launched is staged later,
     // so nothing current is kept here.
     tokio::task::spawn_blocking(|| {
@@ -208,7 +213,7 @@ pub async fn startup_gate(app: &AppHandle, updater: &Updater, autostarted: bool)
     };
     // The core has not started: tell the service this is a normal exit so it
     // falls back with Graceful even if the last run crashed.
-    let settle = settle_graceful(std::process::id()).await;
+    let settle = pr.settle_graceful(std::process::id()).await;
     if !may_launch(GoodbyeOutcome::NotSpawned, Some(&settle)) {
         let _ = fs::remove_file(&exe);
         updater.report_failure("无法通知分流服务，已取消本次安装".into());

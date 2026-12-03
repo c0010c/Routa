@@ -12,13 +12,13 @@ use tauri_plugin_autostart::ManagerExt;
 use crate::core::apply::ApplyOutcome;
 use crate::model::*;
 use crate::procroute;
-use crate::procroute::client::ProcRouteStatus;
-use crate::procroute::elevate::ElevatedCmd;
 use crate::procroute::processes::RunningProcess;
+use crate::procroute::{ProcRouteManager, ProcRouteStatus};
 use crate::runtime::{Runtime, RuntimeStatus, SettingsSaveError};
 use crate::stats::delay::DelayResult;
 
 type Rt<'a> = State<'a, Arc<Runtime>>;
+type Pr<'a> = State<'a, Arc<ProcRouteManager>>;
 pub type CmdResult = Result<ApplyOutcome, Vec<ValidationError>>;
 
 fn upsert<T>(items: &mut Vec<T>, item: T, same: impl Fn(&T) -> bool) {
@@ -376,17 +376,8 @@ pub mod ops {
 
     /// Through the connected service when there is one, else an elevated
     /// one-shot `--cleanup` (works without the service running).
-    pub async fn procroute_cleanup() -> Result<(), String> {
-        tauri::async_runtime::spawn(async {
-            let mut operation = procroute::client::service_operation()?;
-            match procroute::client::cleanup().await {
-                Some(res) => res,
-                None => {
-                    operation.pause().await?;
-                    procroute::elevate::run_elevated(ElevatedCmd::Cleanup).await
-                }
-            }
-        }).await.map_err(|e| format!("分流清理没有完成：{e}"))?
+    pub async fn procroute_cleanup(pr: &Arc<ProcRouteManager>) -> Result<(), String> {
+        pr.cleanup().await
     }
 
     pub fn parse_proxy_yaml_batch(text: String) -> Result<Vec<ParsedProxy>, String> {
@@ -789,39 +780,44 @@ pub fn quit_app(app: AppHandle) {
 /// only when Routa really exits.
 #[tauri::command]
 #[specta::specta]
-pub async fn disable_routing_and_quit(app: AppHandle, rt: Rt<'_>, dont_ask_again: bool) -> Result<(), String> {
-    crate::tray::disable_routing_and_quit(&app, &rt, dont_ask_again).await
+pub async fn disable_routing_and_quit(
+    app: AppHandle,
+    rt: Rt<'_>,
+    pr: Pr<'_>,
+    dont_ask_again: bool,
+) -> Result<(), String> {
+    crate::tray::disable_routing_and_quit(&app, &rt, &pr, dont_ask_again).await
 }
 
 #[tauri::command]
 #[specta::specta]
-pub fn procroute_status() -> ProcRouteStatus {
-    procroute::client::status()
+pub fn procroute_status(pr: Pr<'_>) -> ProcRouteStatus {
+    pr.status()
 }
 
 #[tauri::command]
 #[specta::specta]
-pub async fn procroute_retry() -> Result<(), String> {
-    crate::procroute::client::retry().await
+pub async fn procroute_retry(pr: Pr<'_>) -> Result<(), String> {
+    pr.retry().await
 }
 
 /// Registers the service (one UAC prompt), then connects right away.
 #[tauri::command]
 #[specta::specta]
-pub async fn procroute_install() -> Result<(), String> {
-    procroute::service_command(ElevatedCmd::Install).await
+pub async fn procroute_install(pr: Pr<'_>) -> Result<(), String> {
+    pr.install().await
 }
 
 #[tauri::command]
 #[specta::specta]
-pub async fn procroute_uninstall() -> Result<(), String> {
-    procroute::service_command(ElevatedCmd::Uninstall).await
+pub async fn procroute_uninstall(pr: Pr<'_>) -> Result<(), String> {
+    pr.uninstall().await
 }
 
 #[tauri::command]
 #[specta::specta]
-pub async fn procroute_cleanup() -> Result<(), String> {
-    ops::procroute_cleanup().await
+pub async fn procroute_cleanup(pr: Pr<'_>) -> Result<(), String> {
+    ops::procroute_cleanup(&pr).await
 }
 
 /// One entry per exe path, sorted by name.

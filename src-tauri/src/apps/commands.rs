@@ -215,6 +215,7 @@ pub async fn launch_app(
     apps: Apps<'_>,
     dt: Dt<'_>,
     rt: Rt<'_>,
+    pr: State<'_, Arc<crate::procroute::ProcRouteManager>>,
     app_id: String,
 ) -> Result<LaunchOutcome, String> {
     let eff = find_effective_app(&apps, &app_id)?;
@@ -225,7 +226,7 @@ pub async fn launch_app(
     let app_enabled =
         rules::app_rule(&rt.model().process_routing, &app_id).is_some_and(|r| r.user_enabled);
     if app_enabled {
-        dt.prepare_app(&rt, &app_id).await?;
+        dt.prepare_app(&rt, &pr, &app_id).await?;
     }
     tauri::async_runtime::spawn_blocking(move || super::launch::focus_or_launch(&target))
         .await

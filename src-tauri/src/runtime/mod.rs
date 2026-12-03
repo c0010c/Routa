@@ -513,7 +513,7 @@ impl Inner {
                 .filter(|p| !p.trim().is_empty())
                 .map(PathBuf::from),
         );
-        out.extend(crate::procroute::elevate::component_exes());
+        out.extend(crate::procroute::platform::component_exes());
         out
     }
 

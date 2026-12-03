@@ -15,7 +15,7 @@ use crate::desktop::{CaptureMode, Desktop, DesktopState};
 use crate::model::health::{ExitStatus, ListenerStatus};
 use crate::model::resolve::{self, Resolved};
 use crate::model::{ExitId, ExitKind, FaultPolicy, GroupStrategy, Listener, ListenerId, Model, NodeRef, ProcessRule};
-use crate::procroute::client::{ComponentState, ProcRouteStatus};
+use crate::procroute::{ComponentState, ProcRouteManager, ProcRouteStatus};
 use crate::runtime::{Runtime, RuntimeStatus};
 use crate::stats::delay::DelayResult;
 
@@ -105,7 +105,11 @@ pub fn refresh(app: &AppHandle) {
 fn refresh_icon(app: &AppHandle) {
     let Some(tray) = app.tray_by_id(TRAY_ID) else { return };
     let Some(rt) = app.try_state::<Arc<Runtime>>() else { return };
-    let state = tray_state(&rt.status(), &crate::procroute::client::status());
+    let pr = app
+        .try_state::<Arc<ProcRouteManager>>()
+        .map(|p| p.status())
+        .unwrap_or_else(ProcRouteStatus::initial);
+    let state = tray_state(&rt.status(), &pr);
     let mut shown = SHOWN.lock().unwrap_or_else(|e| e.into_inner());
     if *shown == Some(state) {
         return;
@@ -425,17 +429,21 @@ fn not_disabled(reason: &str) -> String {
 /// right away without a service (NotInstalled), otherwise after the service
 /// confirmed the empty desired rules (at most `DISABLE_CONFIRM_WAIT`). Any other
 /// outcome restores normal rule sync, returns the reason, and does not exit.
-pub async fn disable_routing_and_quit(app: &AppHandle, rt: &Runtime, dont_ask_again: bool) -> Result<(), String> {
-    use crate::procroute::client::{current_rules_confirmed, set_exit_unblock, status};
-    set_exit_unblock(true);
+pub async fn disable_routing_and_quit(
+    app: &AppHandle,
+    rt: &Runtime,
+    pr: &ProcRouteManager,
+    dont_ask_again: bool,
+) -> Result<(), String> {
+    pr.set_exit_unblock(true);
     let deadline = tokio::time::Instant::now() + DISABLE_CONFIRM_WAIT;
     loop {
         let timed_out = tokio::time::Instant::now() >= deadline;
-        match disable_exit_decision(&status().component, current_rules_confirmed(rt), timed_out) {
+        match disable_exit_decision(&pr.status().component, pr.current_rules_confirmed(rt), timed_out) {
             DisableExit::ExitNow => break,
             DisableExit::Wait => tokio::time::sleep(Duration::from_millis(100)).await,
             DisableExit::Fail(reason) => {
-                set_exit_unblock(false);
+                pr.set_exit_unblock(false);
                 return Err(not_disabled(&reason));
             }
         }
@@ -491,7 +499,10 @@ fn current_menu_view(app: &AppHandle) -> Option<TrayMenuView> {
     let rt = app.try_state::<Arc<Runtime>>()?;
     let model = rt.model();
     let status = rt.status();
-    let pr = crate::procroute::client::status();
+    let pr = app
+        .try_state::<Arc<ProcRouteManager>>()
+        .map(|p| p.status())
+        .unwrap_or_else(ProcRouteStatus::initial);
     let desktop = app.try_state::<Arc<Desktop>>().map(|dt| dt.state(&rt));
     Some(build_menu_view(&model, &status, &pr, desktop.as_ref()))
 }
@@ -740,7 +751,7 @@ mod tests {
     use crate::model::ProcessEntry;
     use crate::model::health::Health;
     use crate::model::ListenerId;
-    use crate::procroute::client::{ComponentState, RuleView};
+    use crate::procroute::{ComponentState, RuleView};
     use crate::stats::delay::DelayBook;
 
     fn running() -> RuntimeStatus {

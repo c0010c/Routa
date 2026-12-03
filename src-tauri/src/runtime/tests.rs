@@ -1796,11 +1796,16 @@ async fn user_listener_takes_hidden_port() {
     assert_eq!(hidden(&m)[0].port, 37801);
 }
 
+fn noop_procroute() -> crate::procroute::ProcRouteManager {
+    crate::procroute::ProcRouteManager::new(Arc::new(crate::procroute::platform::noop::NoopBackend))
+}
+
 #[tokio::test(start_paused = true)]
 async fn set_rule_enabled_toggles_hidden_listener() {
     let h = harness(&model_with_node());
     h.rt.restart_core().await;
     let ui = crate::desktop::Desktop::open(h.data.clone()).unwrap();
+    let pr = noop_procroute();
     let rule = node_rule(r"C:\Apps\game.exe");
     crate::commands::ops::save_process_rule(&h.rt, rule.clone()).await.unwrap();
     assert!(hidden(&h.rt.model())[0].user_enabled);
@@ -1808,18 +1813,18 @@ async fn set_rule_enabled_toggles_hidden_listener() {
 
     // mihomo releases the hidden port when the listener goes away.
     h.ports.0.lock().unwrap().remove(&37800);
-    ui.set_process_rule_enabled(&h.rt, rule.id.clone(), false).await.unwrap();
+    ui.set_process_rule_enabled(&h.rt, &pr, rule.id.clone(), false).await.unwrap();
     let m = h.rt.model();
     assert!(!m.process_routing.rules[0].user_enabled);
     assert!(!hidden(&m)[0].user_enabled);
     assert_eq!(h.api.reloads.lock().unwrap().len(), reloads + 1);
 
     h.ports.0.lock().unwrap().insert(37800, PID);
-    ui.set_process_rule_enabled(&h.rt, rule.id.clone(), true).await.unwrap();
+    ui.set_process_rule_enabled(&h.rt, &pr, rule.id.clone(), true).await.unwrap();
     let m = h.rt.model();
     assert!(m.process_routing.rules[0].user_enabled);
     assert!(hidden(&m)[0].user_enabled);
-    assert!(ui.set_process_rule_enabled(&h.rt, ProcessRuleId::new(), true).await.is_err());
+    assert!(ui.set_process_rule_enabled(&h.rt, &pr, ProcessRuleId::new(), true).await.is_err());
 }
 
 #[tokio::test(start_paused = true)]
@@ -1834,6 +1839,7 @@ async fn change_process_node_switches_hidden_listener() {
     let h = harness(&m);
     h.rt.restart_core().await;
     let ui = crate::desktop::Desktop::open(h.data.clone()).unwrap();
+    let pr = noop_procroute();
     let rule = node_rule(r"C:\Apps\game.exe");
     crate::commands::ops::save_process_rule(&h.rt, rule.clone()).await.unwrap();
     let m2 = NodeRef::Manual { manual_id: ManualNodeId("m2".into()) };
@@ -1841,7 +1847,7 @@ async fn change_process_node_switches_hidden_listener() {
     // The new listener gets a different port (the old one is not reused); mihomo
     // releases the old hidden port when that listener goes away.
     h.ports.0.lock().unwrap().remove(&37800);
-    ui.change_process_node(&h.rt, rule.id.clone(), m2.clone()).await.unwrap();
+    ui.change_process_node(&h.rt, &pr, rule.id.clone(), m2.clone()).await.unwrap();
     let m = h.rt.model();
     assert_eq!(m.process_routing.rules[0].node, Some(m2));
     assert_eq!(hidden(&m)[0].port, 37801);
@@ -1851,7 +1857,7 @@ async fn change_process_node_switches_hidden_listener() {
     assert!(matches!(&exit.kind, ExitKind::Node { node } if *node == NodeRef::Manual { manual_id: ManualNodeId("m2".into()) }));
 
     let gone = NodeRef::Manual { manual_id: ManualNodeId("nope".into()) };
-    assert_eq!(ui.change_process_node(&h.rt, rule.id.clone(), gone).await.unwrap_err(), "节点已失效，请重新选择");
+    assert_eq!(ui.change_process_node(&h.rt, &pr, rule.id.clone(), gone).await.unwrap_err(), "节点已失效，请重新选择");
 }
 
 fn model_with_two_nodes() -> Model {
@@ -2002,12 +2008,13 @@ async fn change_process_node_reverts_when_the_reload_fails() {
     let h = harness(&model_with_two_nodes());
     h.rt.restart_core().await;
     let ui = crate::desktop::Desktop::open(h.data.clone()).unwrap();
+    let pr = noop_procroute();
     let rule = node_rule(r"C:\Apps\game.exe");
     crate::commands::ops::save_process_rule(&h.rt, rule.clone()).await.unwrap();
     let m2 = NodeRef::Manual { manual_id: ManualNodeId("m2".into()) };
 
     reject_next_reload(&h.api);
-    let err = ui.change_process_node(&h.rt, rule.id.clone(), m2).await.unwrap_err();
+    let err = ui.change_process_node(&h.rt, &pr, rule.id.clone(), m2).await.unwrap_err();
     assert!(err.starts_with("内核重载失败："), "{err}");
     let m = h.rt.model();
     assert_eq!(m.process_routing.rules[0].node, Some(m1_ref()));
@@ -2021,11 +2028,12 @@ async fn set_rule_enabled_reverts_when_the_reload_fails() {
     let h = harness(&model_with_node());
     h.rt.restart_core().await;
     let ui = crate::desktop::Desktop::open(h.data.clone()).unwrap();
+    let pr = noop_procroute();
     let rule = node_rule(r"C:\Apps\game.exe");
     crate::commands::ops::save_process_rule(&h.rt, rule.clone()).await.unwrap();
 
     reject_next_reload(&h.api);
-    let err = ui.set_process_rule_enabled(&h.rt, rule.id.clone(), false).await.unwrap_err();
+    let err = ui.set_process_rule_enabled(&h.rt, &pr, rule.id.clone(), false).await.unwrap_err();
     assert!(err.starts_with("内核重载失败："), "{err}");
     let m = h.rt.model();
     assert!(m.process_routing.rules[0].user_enabled);
@@ -2037,19 +2045,20 @@ async fn confirmed_rule_save_without_component_saves_and_returns_outcome() {
     let h = harness(&model_with_node());
     h.rt.restart_core().await;
     let ui = crate::desktop::Desktop::open(h.data.clone()).unwrap();
+    let pr = noop_procroute();
     let mut rule = node_rule(r"C:\Apps\game.exe");
 
-    let out = ui.save_process_rule_confirmed(&h.rt, rule.clone()).await.unwrap();
+    let out = ui.save_process_rule_confirmed(&h.rt, &pr, rule.clone()).await.unwrap();
     assert!(matches!(out, Some(ApplyOutcome::Reloaded { .. })), "{out:?}");
     assert_eq!(h.rt.model().process_routing.rules, vec![rule.clone()]);
     assert_eq!(hidden(&h.rt.model()).len(), 1);
 
     rule.name = "游戏".into();
-    assert_eq!(ui.save_process_rule_confirmed(&h.rt, rule.clone()).await.unwrap(), None);
+    assert_eq!(ui.save_process_rule_confirmed(&h.rt, &pr, rule.clone()).await.unwrap(), None);
     assert_eq!(h.rt.model().process_routing.rules[0].name, "游戏");
 
     let bad = ProcessRule { processes: vec![ProcessEntry::name(r"C:\app\a.exe")], ..ProcessRule::default() };
-    let err = ui.save_process_rule_confirmed(&h.rt, bad).await.unwrap_err();
+    let err = ui.save_process_rule_confirmed(&h.rt, &pr, bad).await.unwrap_err();
     assert!(matches!(err, crate::desktop::RuleSaveError::Validation(ref e) if !e.is_empty()), "{err:?}");
     assert_eq!(h.rt.model().process_routing.rules.len(), 1);
 }
@@ -2059,11 +2068,12 @@ async fn confirmed_rule_save_reverts_when_the_reload_fails() {
     let h = harness(&model_with_two_nodes());
     h.rt.restart_core().await;
     let ui = crate::desktop::Desktop::open(h.data.clone()).unwrap();
+    let pr = noop_procroute();
     let rule = node_rule(r"C:\Apps\game.exe");
 
     // A new rule is removed again.
     reject_next_reload(&h.api);
-    let err = ui.save_process_rule_confirmed(&h.rt, rule.clone()).await.unwrap_err();
+    let err = ui.save_process_rule_confirmed(&h.rt, &pr, rule.clone()).await.unwrap_err();
     assert!(
         matches!(err, crate::desktop::RuleSaveError::Operation(ref e) if e.starts_with("内核重载失败：")),
         "{err:?}"
@@ -2072,11 +2082,11 @@ async fn confirmed_rule_save_reverts_when_the_reload_fails() {
     assert!(hidden(&h.rt.model()).is_empty());
 
     // An edited rule gets its previous version back.
-    ui.save_process_rule_confirmed(&h.rt, rule.clone()).await.unwrap();
+    ui.save_process_rule_confirmed(&h.rt, &pr, rule.clone()).await.unwrap();
     let mut edited = rule.clone();
     edited.node = Some(NodeRef::Manual { manual_id: ManualNodeId("m2".into()) });
     reject_next_reload(&h.api);
-    assert!(ui.save_process_rule_confirmed(&h.rt, edited).await.is_err());
+    assert!(ui.save_process_rule_confirmed(&h.rt, &pr, edited).await.is_err());
     assert_eq!(h.rt.model().process_routing.rules, vec![rule]);
 }
 

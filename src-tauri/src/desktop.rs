@@ -3,6 +3,7 @@ use crate::{
     apps::{rules as app_rules, CatalogApp, ManagedApps},
     core::{apply::ApplyOutcome, process::CoreState},
     model::*,
+    procroute::{ComponentState, ProcRouteManager},
     runtime::Runtime,
     store::{read_json, write_json_atomic},
     system_proxy::SystemProxy,
@@ -575,6 +576,7 @@ impl Desktop {
 
 type Dt<'a> = tauri::State<'a, Arc<Desktop>>;
 type Rt<'a> = tauri::State<'a, Arc<Runtime>>;
+type Pr<'a> = tauri::State<'a, Arc<ProcRouteManager>>;
 #[tauri::command]
 #[specta::specta]
 pub async fn desktop_state(dt: Dt<'_>, rt: Rt<'_>) -> Result<DesktopState, String> {
@@ -642,20 +644,17 @@ fn read_log_tail(path: &std::path::Path, max_bytes: u64) -> Result<String, Strin
     } else { 0 };
     Ok(String::from_utf8_lossy(&bytes[first..]).into_owned())
 }
-fn procroute_running() -> bool {
-    matches!(
-        crate::procroute::client::status().component,
-        crate::procroute::client::ComponentState::Running
-    )
-}
-
 /// Asks the process routing component to pick up the current rules and waits
 /// up to 5 s for it to confirm them. Returns whether it confirmed; if not,
 /// applies `revert` to the process routing and returns `Ok(false)`.
-async fn confirm_or_revert(rt: &Runtime, revert: impl FnOnce(&mut ProcessRouting)) -> Result<bool, String> {
-    crate::procroute::client::runtime_changed();
+async fn confirm_or_revert(
+    rt: &Runtime,
+    pr: &ProcRouteManager,
+    revert: impl FnOnce(&mut ProcessRouting),
+) -> Result<bool, String> {
+    pr.runtime_changed();
     for _ in 0..50 {
-        if crate::procroute::client::current_rules_confirmed(rt) {
+        if pr.current_rules_confirmed(rt) {
             return Ok(true);
         }
         tokio::time::sleep(Duration::from_millis(100)).await;
@@ -685,7 +684,13 @@ impl Desktop {
     /// Points rule `id` at `node`. While the rule is
     /// enabled, waits for the component to confirm; otherwise restores the
     /// previous node.
-    pub async fn change_process_node(&self, rt: &Runtime, id: ProcessRuleId, node: NodeRef) -> Result<(), String> {
+    pub async fn change_process_node(
+        &self,
+        rt: &Runtime,
+        pr: &ProcRouteManager,
+        id: ProcessRuleId,
+        node: NodeRef,
+    ) -> Result<(), String> {
         let _guard = self.operation.lock().await;
         let model = rt.model();
         let old = model
@@ -715,10 +720,10 @@ impl Desktop {
             let _ = rt.mutate_process_routing(revert).await;
             return Err(e);
         }
-        if !(old.user_enabled && procroute_running()) {
+        if !(old.user_enabled && pr.is_running()) {
             return Ok(());
         }
-        let confirmed = confirm_or_revert(rt, revert).await?;
+        let confirmed = confirm_or_revert(rt, pr, revert).await?;
         if confirmed {
             Ok(())
         } else {
@@ -733,6 +738,7 @@ impl Desktop {
     pub async fn save_process_rule_confirmed(
         &self,
         rt: &Runtime,
+        pr: &ProcRouteManager,
         rule: ProcessRule,
     ) -> Result<Option<ApplyOutcome>, RuleSaveError> {
         let _guard = self.operation.lock().await;
@@ -757,10 +763,10 @@ impl Desktop {
             let _ = rt.mutate_process_routing(revert).await;
             return Err(RuleSaveError::Operation(e));
         }
-        if !(enabled && procroute_running()) {
+        if !(enabled && pr.is_running()) {
             return Ok(outcome);
         }
-        if confirm_or_revert(rt, revert).await.map_err(RuleSaveError::Operation)? {
+        if confirm_or_revert(rt, pr, revert).await.map_err(RuleSaveError::Operation)? {
             Ok(outcome)
         } else {
             Err(RuleSaveError::Operation(
@@ -771,7 +777,13 @@ impl Desktop {
 
     /// Enables or disables rule `id`. While the component runs, waits for
     /// the component to confirm; otherwise restores the previous state.
-    pub async fn set_process_rule_enabled(&self, rt: &Runtime, id: ProcessRuleId, enabled: bool) -> Result<(), String> {
+    pub async fn set_process_rule_enabled(
+        &self,
+        rt: &Runtime,
+        pr: &ProcRouteManager,
+        id: ProcessRuleId,
+        enabled: bool,
+    ) -> Result<(), String> {
         let _guard = self.operation.lock().await;
         let model = rt.model();
         let old = model
@@ -798,10 +810,10 @@ impl Desktop {
             let _ = rt.mutate_process_routing(revert).await;
             return Err(e);
         }
-        if !procroute_running() {
+        if !pr.is_running() {
             return Ok(());
         }
-        let confirmed = confirm_or_revert(rt, revert).await?;
+        let confirmed = confirm_or_revert(rt, pr, revert).await?;
         if confirmed {
             Ok(())
         } else {
@@ -856,20 +868,17 @@ async fn ensure_core(rt: &Runtime) -> Result<(), String> {
     }
 }
 
-async fn ensure_component() -> Result<(), String> {
-    use crate::procroute::client::{self, ComponentState};
-    match client::status().component {
+async fn ensure_component(pr: &Arc<ProcRouteManager>) -> Result<(), String> {
+    match pr.status().component {
         ComponentState::Running => return Ok(()),
-        ComponentState::NotInstalled | ComponentState::NeedsUpdate => {
-            crate::procroute::service_command(crate::procroute::elevate::ElevatedCmd::Install).await?
-        }
-        ComponentState::Stopped => client::retry().await?,
+        ComponentState::NotInstalled | ComponentState::NeedsUpdate => pr.install().await?,
+        ComponentState::Stopped => pr.retry().await?,
         ComponentState::OwnedByOtherUser => {
             return Err("应用分流组件被其他 Windows 用户占用，请在该用户下卸载后重试".into())
         }
         ComponentState::Error { message } => return Err(format!("应用分流组件出错：{message}")),
     }
-    if wait_until(COMPONENT_WAIT, procroute_running).await {
+    if wait_until(COMPONENT_WAIT, || pr.is_running()).await {
         Ok(())
     } else {
         Err("应用分流组件未能启动，请在进程分流页查看组件状态".into())
@@ -878,7 +887,12 @@ async fn ensure_component() -> Result<(), String> {
 
 /// Commits `f` to the process routing; a failed reload or (while the
 /// component runs) a missing confirmation restores the whole routing.
-async fn apply_confirmed(rt: &Runtime, f: impl FnOnce(&mut ProcessRouting), failed: &str) -> Result<(), String> {
+async fn apply_confirmed(
+    rt: &Runtime,
+    pr: &ProcRouteManager,
+    f: impl FnOnce(&mut ProcessRouting),
+    failed: &str,
+) -> Result<(), String> {
     let before = rt.model().process_routing.clone();
     let outcome = rt.mutate_process_routing(f).await.map_err(validation)?;
     let revert = revert_to(before, rt.model().process_routing.clone());
@@ -886,7 +900,7 @@ async fn apply_confirmed(rt: &Runtime, f: impl FnOnce(&mut ProcessRouting), fail
         let _ = rt.mutate_process_routing(revert).await;
         return Err(e);
     }
-    if procroute_running() && !confirm_or_revert(rt, revert).await? {
+    if pr.is_running() && !confirm_or_revert(rt, pr, revert).await? {
         return Err(format!("{failed}未能确认生效，已恢复原状态，请检查组件状态后重试"));
     }
     Ok(())
@@ -896,7 +910,13 @@ impl Desktop {
     /// Makes sure the core runs and the component is Running, then applies
     /// `rules::enable` and waits for the service to confirm; on failure the
     /// whole process routing is restored.
-    pub async fn enable_app(&self, rt: &Runtime, app: &CatalogApp, node: NodeRef) -> Result<(), String> {
+    pub async fn enable_app(
+        &self,
+        rt: &Runtime,
+        pr: &Arc<ProcRouteManager>,
+        app: &CatalogApp,
+        node: NodeRef,
+    ) -> Result<(), String> {
         let node_ok = || resolve(&rt.model(), &node).is_some();
         // Checked first so a stale node fails before any UAC prompt or wait.
         if !node_ok() {
@@ -905,41 +925,46 @@ impl Desktop {
         // Outside the lock: a UAC prompt and the waits must not block the
         // proxy monitor or exit. Both are idempotent and touch no Desktop state.
         ensure_core(rt).await?;
-        ensure_component().await?;
+        ensure_component(pr).await?;
         let _guard = self.operation.lock().await;
         if !node_ok() {
             return Err("节点已失效，请重新选择".into());
         }
-        apply_confirmed(rt, |pr| { app_rules::enable(pr, app, node); }, "应用代理").await
+        apply_confirmed(rt, pr, |p| { app_rules::enable(p, app, node); }, "应用代理").await
     }
 
     /// `rules::disable`, then waits for the service to confirm; on failure restores.
-    pub async fn disable_app(&self, rt: &Runtime, app_id: &str) -> Result<(), String> {
+    pub async fn disable_app(&self, rt: &Runtime, pr: &ProcRouteManager, app_id: &str) -> Result<(), String> {
         let _guard = self.operation.lock().await;
         if app_rules::app_rule(&rt.model().process_routing, app_id).is_none() {
             return Ok(());
         }
-        apply_confirmed(rt, |pr| app_rules::disable(pr, app_id), "应用停用").await
+        apply_confirmed(rt, pr, |p| app_rules::disable(p, app_id), "应用停用").await
     }
 
     /// Before "启动": ensure the core and component are running.
     /// The app's rule must already be enabled.
-    pub async fn prepare_app(&self, rt: &Runtime, app_id: &str) -> Result<(), String> {
+    pub async fn prepare_app(
+        &self,
+        rt: &Runtime,
+        pr: &Arc<ProcRouteManager>,
+        app_id: &str,
+    ) -> Result<(), String> {
         let app_enabled = || app_rules::app_rule(&rt.model().process_routing, app_id).is_some_and(|r| r.user_enabled);
         if !app_enabled() {
             return Err("请先选择节点".into());
         }
         // Outside the lock, as in `enable_app`.
         ensure_core(rt).await?;
-        ensure_component().await?;
+        ensure_component(pr).await?;
         let _guard = self.operation.lock().await;
         if !app_enabled() {
             return Err("请先选择节点".into());
         }
         // A core or component that just came up: the service may still hold
         // fallback targets. Returns at once when already confirmed.
-        crate::procroute::client::runtime_changed();
-        if !wait_until(CONFIRM_WAIT, || crate::procroute::client::current_rules_confirmed(rt)).await {
+        pr.runtime_changed();
+        if !wait_until(CONFIRM_WAIT, || pr.current_rules_confirmed(rt)).await {
             return Err("规则未确认生效，请检查组件状态后重试".into());
         }
         Ok(())
@@ -948,8 +973,14 @@ impl Desktop {
 
 #[tauri::command]
 #[specta::specta]
-pub async fn change_process_node(dt: Dt<'_>, rt: Rt<'_>, id: ProcessRuleId, node: NodeRef) -> Result<(), String> {
-    dt.change_process_node(&rt, id, node).await
+pub async fn change_process_node(
+    dt: Dt<'_>,
+    rt: Rt<'_>,
+    pr: Pr<'_>,
+    id: ProcessRuleId,
+    node: NodeRef,
+) -> Result<(), String> {
+    dt.change_process_node(&rt, &pr, id, node).await
 }
 
 #[tauri::command]
@@ -957,15 +988,22 @@ pub async fn change_process_node(dt: Dt<'_>, rt: Rt<'_>, id: ProcessRuleId, node
 pub async fn save_process_rule_confirmed(
     dt: Dt<'_>,
     rt: Rt<'_>,
+    pr: Pr<'_>,
     rule: ProcessRule,
 ) -> Result<Option<ApplyOutcome>, RuleSaveError> {
-    dt.save_process_rule_confirmed(&rt, rule).await
+    dt.save_process_rule_confirmed(&rt, &pr, rule).await
 }
 
 #[tauri::command]
 #[specta::specta]
-pub async fn set_process_rule_enabled(dt: Dt<'_>, rt: Rt<'_>, id: ProcessRuleId, enabled: bool) -> Result<(), String> {
-    dt.set_process_rule_enabled(&rt, id, enabled).await
+pub async fn set_process_rule_enabled(
+    dt: Dt<'_>,
+    rt: Rt<'_>,
+    pr: Pr<'_>,
+    id: ProcessRuleId,
+    enabled: bool,
+) -> Result<(), String> {
+    dt.set_process_rule_enabled(&rt, &pr, id, enabled).await
 }
 
 #[tauri::command]
@@ -974,17 +1012,18 @@ pub async fn enable_app(
     apps: tauri::State<'_, Arc<ManagedApps>>,
     dt: Dt<'_>,
     rt: Rt<'_>,
+    pr: Pr<'_>,
     app_id: String,
     node: NodeRef,
 ) -> Result<(), String> {
     let app = crate::apps::commands::find_app(&apps, &app_id)?;
-    dt.enable_app(&rt, &app, node).await
+    dt.enable_app(&rt, &pr, &app, node).await
 }
 
 #[tauri::command]
 #[specta::specta]
-pub async fn disable_app(dt: Dt<'_>, rt: Rt<'_>, app_id: String) -> Result<(), String> {
-    dt.disable_app(&rt, &app_id).await
+pub async fn disable_app(dt: Dt<'_>, rt: Rt<'_>, pr: Pr<'_>, app_id: String) -> Result<(), String> {
+    dt.disable_app(&rt, &pr, &app_id).await
 }
 
 #[cfg(test)]
@@ -1070,14 +1109,18 @@ mod tests {
         revert_to(before, after)(&mut elsewhere);
         assert_eq!(elsewhere, expected);
     }
+    fn noop_procroute() -> Arc<ProcRouteManager> {
+        Arc::new(ProcRouteManager::new(Arc::new(crate::procroute::platform::noop::NoopBackend)))
+    }
     #[tokio::test]
     async fn enable_rejects_a_missing_node_and_leaves_routing_unchanged() {
         let td = tempfile::tempdir().unwrap();
         let rt = crate::commands::tests::runtime(&td);
         let dt = Desktop::open(td.path().into()).unwrap();
+        let pr = noop_procroute();
         let before = rt.model().process_routing;
         let err = dt
-            .enable_app(&rt, &catalog_app("chatgpt", &["ChatGPT.exe"]), manual_node())
+            .enable_app(&rt, &pr, &catalog_app("chatgpt", &["ChatGPT.exe"]), manual_node())
             .await
             .unwrap_err();
         assert_eq!(err, "节点已失效，请重新选择");
@@ -1088,6 +1131,7 @@ mod tests {
         let td = tempfile::tempdir().unwrap();
         let rt = crate::commands::tests::runtime(&td);
         let dt = Desktop::open(td.path().into()).unwrap();
+        let pr = noop_procroute();
         rt.mutate(|m| {
             m.manual_nodes.push(ManualNode {
                 id: ManualNodeId("n".into()),
@@ -1100,7 +1144,7 @@ mod tests {
         .unwrap();
         let before = rt.model().process_routing;
         let err = dt
-            .enable_app(&rt, &catalog_app("chatgpt", &["ChatGPT.exe"]), manual_node())
+            .enable_app(&rt, &pr, &catalog_app("chatgpt", &["ChatGPT.exe"]), manual_node())
             .await
             .unwrap_err();
         assert_eq!(err, "内核未能启动，请查看日志");
@@ -1111,7 +1155,8 @@ mod tests {
         let td = tempfile::tempdir().unwrap();
         let rt = crate::commands::tests::runtime(&td);
         let dt = Desktop::open(td.path().into()).unwrap();
-        assert_eq!(dt.prepare_app(&rt, "chatgpt").await.unwrap_err(), "请先选择节点");
+        let pr = noop_procroute();
+        assert_eq!(dt.prepare_app(&rt, &pr, "chatgpt").await.unwrap_err(), "请先选择节点");
         // A disabled app rule (no node needed while it is off).
         rt.mutate_process_routing(|pr| {
             pr.rules.push(ProcessRule {
@@ -1124,7 +1169,7 @@ mod tests {
         .await
         .unwrap();
         assert!(crate::apps::rules::app_rule(&rt.model().process_routing, "chatgpt").is_some());
-        assert_eq!(dt.prepare_app(&rt, "chatgpt").await.unwrap_err(), "请先选择节点");
+        assert_eq!(dt.prepare_app(&rt, &pr, "chatgpt").await.unwrap_err(), "请先选择节点");
     }
     #[test]
     fn startup_core_needed_only_for_enabled_app_rules() {
