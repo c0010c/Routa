@@ -36,14 +36,15 @@ pub fn decide_with_mode(
             let base = rule_action(model, status, r).0;
             let action = match mode {
                 ForwardMode::Native => Some(base),
-                ForwardMode::Tun => match base {
-                    Action::Proxy(_) => match r.on_fault {
-                        FaultPolicy::Block => Some(Action::Tun),
-                        FaultPolicy::Direct => None,
+                // TUN 模式下，on_fault=Direct 规则完全由 TUN 处理（节点失效时由 TUN 侧 REJECT），
+                // 不下发给平台后端、不额外启用防泄露保护；on_fault=Block 按需由 WFP 守护。
+                ForwardMode::Tun => match r.on_fault {
+                    FaultPolicy::Direct => None,
+                    FaultPolicy::Block => match base {
+                        Action::Proxy(_) | Action::Tun => Some(Action::Tun),
+                        Action::Direct => None,
+                        Action::Block => Some(Action::Block),
                     },
-                    Action::Direct => None,
-                    Action::Block => Some(Action::Block),
-                    Action::Tun => Some(Action::Tun),
                 },
             };
             action.into_iter().flat_map(move |act| {
@@ -479,9 +480,14 @@ mod tests {
         );
         assert_eq!(only_action(&d_crash), Action::Block);
 
-        let mut no_node = model(FaultPolicy::Direct);
-        no_node.process_routing.rules[0].node = None;
-        let d_no_node = decide_with_mode(&no_node, &running(), PID, ForwardMode::Tun);
-        assert_eq!(only_action(&d_no_node), Action::Block);
+        let mut no_node_direct = model(FaultPolicy::Direct);
+        no_node_direct.process_routing.rules[0].node = None;
+        let d_no_node_direct = decide_with_mode(&no_node_direct, &running(), PID, ForwardMode::Tun);
+        assert!(d_no_node_direct.rules.is_empty());
+
+        let mut no_node_block = model(FaultPolicy::Block);
+        no_node_block.process_routing.rules[0].node = None;
+        let d_no_node_block = decide_with_mode(&no_node_block, &running(), PID, ForwardMode::Tun);
+        assert_eq!(only_action(&d_no_node_block), Action::Block);
     }
 }
