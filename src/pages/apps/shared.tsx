@@ -324,7 +324,7 @@ export function UnifiedActionModal({
       getPopupContainer={getWindowBodyContainer}
       footer={
         <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
-          <Button className="routa-btn-neutral" onClick={onCancel}>
+          <Button onClick={onCancel}>
             取消
           </Button>
           <Button theme="solid" type="primary" onClick={() => onConfirm(dontAsk)}>

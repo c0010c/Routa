@@ -33,7 +33,7 @@ import {
   useProcRouteStatus,
 } from "../api/procroute";
 import { delayText, delayTone, formatBytes, formatRate } from "../lib/format";
-import { nodeLabel, proxyNameOf } from "../lib/refs";
+import { NODE_MISSING_BADGE, NODE_MISSING_HINT, nodeLabel, nodeMissing, proxyNameOf } from "../lib/refs";
 import {
   collectOverviewProblems,
   getHeroStateMeta,
@@ -84,8 +84,9 @@ export function OverviewPage() {
   const testDelays = useTestDelays();
   const refreshSub = useRefreshSubscription();
   const resetTraffic = useResetTraffic();
-  const enableApp = useEnableApp();
-  const disableApp = useDisableApp();
+  // This page shows failures itself (catch → showError); "local" stops the global toast from doubling it.
+  const enableApp = useEnableApp({ errorFeedback: "local" });
+  const disableApp = useDisableApp({ errorFeedback: "local" });
   const procRouteInstall = useProcRouteInstall();
   const procRouteRetry = useProcRouteRetry();
   const desktopMut = useDesktopMutation((fn: () => Promise<unknown>) => fn());
@@ -499,7 +500,7 @@ export function OverviewPage() {
   );
 
   return (
-    <PageFrame title="概览" maxWidth={1060} footer={footer}>
+    <PageFrame title="首页" maxWidth={1060} footer={footer}>
       {status && status.tun_mode !== "Off" && status.tun_route_warning && (
         <InlineAlert type="warning" description={status.tun_route_warning} />
       )}
@@ -580,27 +581,49 @@ export function OverviewPage() {
                   cursor: summary.switchable ? "pointer" : "default",
                 }}
               >
-                <div
-                  title={summary.nodeLabel}
-                  className="routa-ellipsis"
-                  style={{
-                    fontSize: compactHeight ? 19.5 : 22,
-                    fontWeight: 600,
-                    color: coreRunning ? "#0B1B33" : "#647082",
-                    letterSpacing: "-0.02em",
-                    lineHeight: 1.3,
-                  }}
-                >
-                  {summary.nodeLabel}
+                <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
+                  <div
+                    title={summary.nodeLabel}
+                    className="routa-ellipsis"
+                    style={{
+                      fontSize: compactHeight ? 19.5 : 22,
+                      fontWeight: 600,
+                      color: summary.nodeMissing ? "#8c96a6" : coreRunning ? "#0B1B33" : "#647082",
+                      textDecoration: summary.nodeMissing ? "line-through" : undefined,
+                      letterSpacing: "-0.02em",
+                      lineHeight: 1.3,
+                    }}
+                  >
+                    {summary.nodeLabel}
+                  </div>
+                  {summary.nodeMissing && (
+                    <Tooltip content={NODE_MISSING_HINT}>
+                      <span
+                        style={{
+                          flexShrink: 0,
+                          fontSize: 12,
+                          fontWeight: 500,
+                          lineHeight: "20px",
+                          padding: "0 8px",
+                          borderRadius: 10,
+                          color: "#B45309",
+                          background: "#FEF3C7",
+                          whiteSpace: "nowrap",
+                        }}
+                      >
+                        ⚠ {NODE_MISSING_BADGE}
+                      </span>
+                    </Tooltip>
+                  )}
                 </div>
                 <div
                   title={`${summary.sourceLabel || "当前出口"}${summary.strategyLabel ? ` · ${summary.strategyLabel}` : ""}`}
                   className="routa-ellipsis"
-                  style={{ fontSize: 12.5, color: "#647082", marginTop: 3 }}
+                  style={{ fontSize: 12.5, color: summary.nodeMissing ? "#B45309" : "#647082", marginTop: 3 }}
                 >
-                  {summary.sourceLabel || "当前出口"}
-                  {summary.strategyLabel ? ` · ${summary.strategyLabel}` : ""}
-                  {coreRunning && !connectionMode && status?.tun_mode === "Off" ? " · 仅本地端口生效" : ""}
+                  {summary.nodeMissing ? "订阅中已找不到此节点 · 请重新选择" : (summary.sourceLabel || "当前出口")}
+                  {!summary.nodeMissing && summary.strategyLabel ? ` · ${summary.strategyLabel}` : ""}
+                  {!summary.nodeMissing && coreRunning && !connectionMode && status?.tun_mode === "Off" ? " · 仅本地端口生效" : ""}
                 </div>
               </div>
 
@@ -671,7 +694,7 @@ export function OverviewPage() {
                   <span style={{ display: "inline-flex", flexShrink: 0 }}>
                     <Button
                       size="small"
-                      theme="light"
+                      theme={summary.nodeMissing ? "solid" : "light"}
                       type="primary"
                       disabled={!summary.switchable}
                       onClick={() => setPickingNode(true)}
@@ -785,7 +808,6 @@ export function OverviewPage() {
                       <div style={{ display: "flex", justifyContent: "flex-end", gap: 6 }}>
                         <Button
                           size="small"
-                          className="routa-btn-neutral"
                           onClick={() => setConfirmClearOpen(false)}
                         >
                           取消
@@ -894,6 +916,7 @@ export function OverviewPage() {
                 appEntries.map(({ app, status: appStatus }, appIdx) => {
                   const busy = busyAppIds.has(app.id);
                   const nName = app.target === "Direct" ? "直连" : model && app.node ? nodeLabel(model, app.node) : "未选节点";
+                  const nMissing = app.target !== "Direct" && Boolean(model && app.node && nodeMissing(model, app.node));
                   const hasIssue =
                     app.enabled && (appStatus.tone === "warn" || appStatus.tone === "error");
                   const dotColor =
@@ -1015,9 +1038,16 @@ export function OverviewPage() {
                             </Tooltip>
                           )}
                         </div>
-                        <Tooltip content={nName} position="bottomLeft">
-                          <span className="routa-ellipsis" style={{ fontSize: 11.5, color: "#8c96a6" }}>
-                            {nName}
+                        <Tooltip content={nMissing ? `${nName} · ${NODE_MISSING_HINT}` : nName} position="bottomLeft">
+                          <span
+                            className="routa-ellipsis"
+                            style={{
+                              fontSize: 11.5,
+                              color: nMissing ? "#B45309" : "#8c96a6",
+                            }}
+                          >
+                            {nMissing && "⚠ "}
+                            <span style={{ textDecoration: nMissing ? "line-through" : undefined }}>{nName}</span>
                           </span>
                         </Tooltip>
                       </div>
@@ -1047,22 +1077,16 @@ export function OverviewPage() {
                             : appStatus.label}
                       </span>
 
-                      <Tooltip
-                        content={
-                          hasIssue ? appStatus.detail : undefined
-                        }
-                      >
-                        <span style={{ display: "inline-flex", flexShrink: 0 }}>
-                          <Switch
-                            size="small"
-                            className={hasIssue ? "routa-switch-pending" : undefined}
-                            aria-label={`${app.name} 分流开关`}
-                            checked={app.enabled}
-                            disabled={busy || !coreRunning}
-                            onChange={(checked) => void handleToggleApp(app, checked)}
-                          />
-                        </span>
-                      </Tooltip>
+                      <span style={{ display: "inline-flex", flexShrink: 0 }}>
+                        <Switch
+                          size="small"
+                          className={hasIssue ? "routa-switch-pending" : undefined}
+                          aria-label={`${app.name} 分流开关`}
+                          checked={app.enabled}
+                          disabled={busy || !coreRunning}
+                          onChange={(checked) => void handleToggleApp(app, checked)}
+                        />
+                      </span>
                     </div>
                   );
                 })

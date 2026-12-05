@@ -99,12 +99,305 @@ fn json_to_yaml(v: &serde_json::Value) -> Value {
     }
 }
 
+/// Folds deprecated Clash `ws-path` / `ws-headers` keys into `ws-opts`
+/// (without overwriting fields already present in `ws-opts`) and strips them.
+fn normalize_legacy_ws(m: &mut Mapping) {
+    let legacy_path = m.remove("ws-path");
+    let legacy_headers = m.remove("ws-headers");
+    if legacy_path.is_none() && legacy_headers.is_none() {
+        return;
+    }
+    let has_path = legacy_path.as_ref().is_some_and(|v| !v.is_null());
+    let has_headers = matches!(&legacy_headers, Some(Value::Mapping(h)) if !h.is_empty());
+    if !has_path && !has_headers {
+        return;
+    }
+    let entry = m
+        .entry(s("ws-opts"))
+        .or_insert_with(|| Value::Mapping(Mapping::new()));
+    let Value::Mapping(ws_opts) = entry else {
+        return;
+    };
+    if let Some(path) = legacy_path {
+        if !path.is_null() && !ws_opts.contains_key("path") {
+            ws_opts.insert(s("path"), path);
+        }
+    }
+    if let Some(Value::Mapping(headers)) = legacy_headers {
+        if !headers.is_empty() && !ws_opts.contains_key("headers") {
+            ws_opts.insert(s("headers"), Value::Mapping(headers));
+        }
+    }
+}
+
+const ALLOWED_PROXY_KEYS: &[&str] = &[
+    "name",
+    "type",
+    "server",
+    "port",
+    "username",
+    "password",
+    "uuid",
+    "alterId",
+    "cipher",
+    "network",
+    "udp",
+    "tls",
+    "servername",
+    "sni",
+    "skip-cert-verify",
+    "client-fingerprint",
+    "fingerprint",
+    "flow",
+    "encryption",
+    "packet-encoding",
+    "xudp",
+    "packet-addr",
+    "ip-version",
+    "tfo",
+    "mptcp",
+    "alpn",
+    "ws-opts",
+    "grpc-opts",
+    "http-opts",
+    "h2-opts",
+    "reality-opts",
+    "xhttp-opts",
+    "ss-opts",
+    "ech-opts",
+    "brutal-opts",
+    "smux",
+    "plugin",
+    "plugin-opts",
+    "obfs",
+    "obfs-password",
+    "obfs-param",
+    "protocol",
+    "protocol-param",
+    "auth-str",
+    "auth",
+    "up",
+    "down",
+    "ports",
+    "hop-interval",
+    "congestion-controller",
+    "udp-relay-mode",
+    "reduce-rtt",
+    "disable-sni",
+    "version",
+    "psk",
+    "hostname",
+    "state-dir",
+    "ephemeral",
+    "exit-node",
+    "auth-key",
+    "idle-session-check-interval",
+    "idle-session-timeout",
+    "min-idle-session",
+    "fast-open",
+    "cwnd",
+    "heartbeat-interval",
+    "request-timeout",
+    "max-udp-relay-packet-size",
+    "max-open-streams",
+    "bbr-profile",
+    "token",
+    "ip",
+    "ca-str",
+    "recv-window-conn",
+    "recv-window",
+    "disable-mtu-discovery",
+    "global-padding",
+    "authenticated-length",
+    "udp-over-tcp",
+    "udp-over-tcp-version",
+    "aead",
+];
+
+fn sanitize_yaml_value(v: &mut Value) {
+    match v {
+        Value::String(text) => {
+            if text.contains(char::is_control) {
+                *text = text.chars().filter(|c| !c.is_control()).collect();
+            }
+        }
+        Value::Sequence(seq) => {
+            for item in seq.iter_mut() {
+                sanitize_yaml_value(item);
+            }
+            seq.retain(|item| !item.is_null());
+        }
+        Value::Mapping(map) => {
+            map.retain(|_, val| !val.is_null());
+            for (_, val) in map.iter_mut() {
+                sanitize_yaml_value(val);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn retain_mapping_keys(m: &mut Mapping, allowed: &[&str]) {
+    m.retain(|k, _| k.as_str().is_some_and(|key| allowed.contains(&key)));
+}
+
+fn normalize_proxy_fields(m: &mut Mapping) {
+    // Strip nulls and control characters recursively first.
+    m.retain(|_, v| !v.is_null());
+    for (_, v) in m.iter_mut() {
+        sanitize_yaml_value(v);
+    }
+
+    // Lowercase proxy type.
+    if let Some(Value::String(ty)) = m.get_mut("type") {
+        let lower = ty.trim().to_ascii_lowercase();
+        if !lower.is_empty() {
+            *ty = lower;
+        }
+    }
+
+    // Fold panel alias `allow-insecure` -> `skip-cert-verify`.
+    if let Some(v) = m.remove("allow-insecure") {
+        if !m.contains_key("skip-cert-verify") {
+            m.insert(s("skip-cert-verify"), v);
+        }
+    }
+
+    // Coerce string-encoded integers (e.g. port: "443", alterId: "0").
+    for key in ["port", "alterId"] {
+        if let Some(Value::String(raw)) = m.get(key) {
+            if let Ok(n) = raw.trim().parse::<u64>() {
+                m.insert(s(key), Value::from(n));
+            }
+        }
+    }
+
+    // Coerce string-encoded booleans on common flags.
+    for key in ["udp", "tls", "skip-cert-verify", "tfo", "mptcp", "xudp", "reduce-rtt", "disable-sni"] {
+        if let Some(Value::String(raw)) = m.get(key) {
+            match raw.trim().to_ascii_lowercase().as_str() {
+                "true" | "1" => {
+                    m.insert(s(key), Value::Bool(true));
+                }
+                "false" | "0" => {
+                    m.insert(s(key), Value::Bool(false));
+                }
+                _ => {}
+            }
+        }
+    }
+
+    // Normalize `alpn: "h2,http/1.1"` -> `["h2", "http/1.1"]`.
+    if let Some(Value::String(raw)) = m.get("alpn") {
+        let parts: Vec<Value> = raw
+            .split(',')
+            .map(str::trim)
+            .filter(|x| !x.is_empty())
+            .map(s)
+            .collect();
+        if parts.is_empty() {
+            m.remove("alpn");
+        } else {
+            m.insert(s("alpn"), Value::Sequence(parts));
+        }
+    }
+
+    // Normalize `h2-opts.host` string -> sequence.
+    if let Some(Value::Mapping(h2)) = m.get_mut("h2-opts") {
+        if let Some(Value::String(host)) = h2.get("host") {
+            let trimmed = host.trim();
+            if trimmed.is_empty() {
+                h2.remove("host");
+            } else {
+                h2.insert(s("host"), Value::Sequence(vec![s(trimmed)]));
+            }
+        }
+        retain_mapping_keys(h2, &["host", "path"]);
+    }
+
+    // Prune unknown subkeys in nested transport/option maps so panel-specific
+    // extras never cause mihomo or procsvc to reject the whole config.
+    for (opt_key, allowed_subkeys) in [
+        (
+            "ws-opts",
+            &[
+                "path",
+                "headers",
+                "max-early-data",
+                "early-data-header-name",
+                "v2ray-http-upgrade",
+                "v2ray-http-upgrade-fast-open",
+            ][..],
+        ),
+        ("grpc-opts", &["grpc-service-name"][..]),
+        ("http-opts", &["method", "path", "headers"][..]),
+        ("reality-opts", &["public-key", "short-id", "support-x25519mlkem768"][..]),
+        (
+            "xhttp-opts",
+            &[
+                "path",
+                "host",
+                "mode",
+                "headers",
+                "no-grpc-header",
+                "x-padding-bytes",
+                "sc-max-each-post-bytes",
+            ][..],
+        ),
+        ("ss-opts", &["enabled", "method", "password"][..]),
+        ("ech-opts", &["enable", "config", "query-server-name"][..]),
+        ("brutal-opts", &["enabled", "up", "down"][..]),
+        (
+            "plugin-opts",
+            &["mode", "host", "path", "headers", "tls", "skip-cert-verify", "mux", "version", "password"][..],
+        ),
+    ] {
+        if let Some(Value::Mapping(sub)) = m.get_mut(opt_key) {
+            retain_mapping_keys(sub, allowed_subkeys);
+            if sub.is_empty() {
+                m.remove(opt_key);
+            }
+        }
+    }
+    if let Some(Value::Mapping(smux)) = m.get_mut("smux") {
+        retain_mapping_keys(
+            smux,
+            &[
+                "enabled",
+                "protocol",
+                "max-connections",
+                "min-streams",
+                "max-streams",
+                "padding",
+                "statistic",
+                "only-tcp",
+                "brutal-opts",
+            ],
+        );
+        if let Some(Value::Mapping(brutal)) = smux.get_mut("brutal-opts") {
+            retain_mapping_keys(brutal, &["enabled", "up", "down"]);
+            if brutal.is_empty() {
+                smux.remove("brutal-opts");
+            }
+        }
+        if smux.is_empty() {
+            m.remove("smux");
+        }
+    }
+
+    // Keep only safe mihomo client proxy fields (strips server-only/panel-only
+    // extras like `padding-scheme`, `ca`, `remarks`, `group`, etc.).
+    retain_mapping_keys(m, ALLOWED_PROXY_KEYS);
+}
+
 /// Copy of the node's raw proxy mapping with `name` (and optionally
 /// `interface-name`) replaced.
 ///
 /// Subscription-supplied `interface-name`, `routing-mark` and `dialer-proxy`
 /// are stripped: they would bind traffic to a NIC the user did not choose, or
-/// reference a proxy that has been renamed. `None` if `raw` is not an object.
+/// reference a proxy that has been renamed. Legacy `ws-path`/`ws-headers` are
+/// normalized into `ws-opts`, and unknown/null/panel-specific fields are
+/// sanitized for compatibility with mihomo and `procsvc`. `None` if `raw` is not an object.
 fn proxy_copy(raw: &serde_json::Value, name: &str, interface: Option<&str>) -> Option<Value> {
     let Value::Mapping(mut m) = json_to_yaml(raw) else {
         return None;
@@ -112,6 +405,8 @@ fn proxy_copy(raw: &serde_json::Value, name: &str, interface: Option<&str>) -> O
     for k in ["interface-name", "routing-mark", "dialer-proxy"] {
         m.remove(k);
     }
+    normalize_legacy_ws(&mut m);
+    normalize_proxy_fields(&mut m);
     m.insert(s("name"), s(name));
     if let Some(i) = interface {
         m.insert(s("interface-name"), s(i));
@@ -547,6 +842,16 @@ impl TunMode {
     }
 }
 
+/// Resolvers for TUN fake-ip mode. mihomo queries all of them concurrently and takes the
+/// first answer, so a network that blocks one group (e.g. 1.1.1.1/8.8.8.8 in mainland
+/// China) still resolves DIRECT traffic through the others. IP hosts avoid bootstrap DNS.
+pub const FAKE_IP_NAMESERVERS: [&str; 4] = [
+    "https://223.5.5.5/dns-query",
+    "https://1.12.12.12/dns-query",
+    "https://1.1.1.1/dns-query",
+    "https://8.8.8.8/dns-query",
+];
+
 pub fn generate_for_capture(input: &GenInput, mode: TunMode) -> Generated {
     let mut generated = generate(input);
     let tun_exit = match &mode {
@@ -710,10 +1015,7 @@ pub fn generate_for_capture(input: &GenInput, mode: TunMode) -> Generated {
             ),
             (
                 "nameserver",
-                Value::Sequence(vec![
-                    s("https://1.1.1.1/dns-query"),
-                    s("https://8.8.8.8/dns-query"),
-                ]),
+                Value::Sequence(FAKE_IP_NAMESERVERS.iter().map(|ns| s(ns)).collect()),
             ),
         ]),
     };
@@ -1586,5 +1888,71 @@ mod tests {
             *selected = Some(mref("m1"));
         }
         assert_eq!(gen(&m).selects, vec![("出口B".to_string(), "出口B/手动/a".to_string())]);
+    }
+
+    #[test]
+    fn proxy_copy_normalizes_legacy_ws_fields() {
+        // Legacy-only: ws-path + ws-headers are folded into a new ws-opts mapping.
+        let legacy = serde_json::json!({
+            "name": "old",
+            "type": "vmess",
+            "server": "a.example.com",
+            "port": 443,
+            "network": "ws",
+            "ws-path": "/legacy",
+            "ws-headers": { "Host": "legacy.example.com" }
+        });
+        let out = proxy_copy(&legacy, "机场/old", None).unwrap();
+        assert!(out.get("ws-path").is_none());
+        assert!(out.get("ws-headers").is_none());
+        assert_eq!(out["ws-opts"]["path"], s("/legacy"));
+        assert_eq!(out["ws-opts"]["headers"]["Host"], s("legacy.example.com"));
+
+        // Both present (V2Board/Xboard style): ws-opts wins and legacy keys are stripped.
+        let dual = serde_json::json!({
+            "name": "dual",
+            "type": "vmess",
+            "server": "b.example.com",
+            "port": 443,
+            "network": "ws",
+            "ws-opts": { "path": "/modern", "headers": { "Host": "modern.example.com" } },
+            "ws-path": "/stale",
+            "ws-headers": { "Host": "stale.example.com" }
+        });
+        let out = proxy_copy(&dual, "机场/dual", None).unwrap();
+        assert!(out.get("ws-path").is_none());
+        assert!(out.get("ws-headers").is_none());
+        assert_eq!(out["ws-opts"]["path"], s("/modern"));
+        assert_eq!(out["ws-opts"]["headers"]["Host"], s("modern.example.com"));
+    }
+
+    #[test]
+    fn proxy_copy_sanitizes_panel_extras_and_coerces_types() {
+        let anytls = serde_json::json!({
+            "name": "HK 香港01-test",
+            "type": "ANYTLS",
+            "server": "tls-hk01.node001.top",
+            "port": "443",
+            "password": "pw",
+            "udp": "true",
+            "allow-insecure": true,
+            "alpn": "h2, http/1.1",
+            "sni": null,
+            "padding-scheme": ["stop=8", "0=30-30"],
+            "remarks": "panel-extra",
+            "ws-opts": { "path": "/v1", "extra-panel-key": 123 }
+        });
+        let out = proxy_copy(&anytls, "机场/HK 香港01-test", None).unwrap();
+        assert_eq!(out["type"], s("anytls"));
+        assert_eq!(out["port"], Value::from(443u64));
+        assert_eq!(out["udp"], Value::Bool(true));
+        assert_eq!(out["skip-cert-verify"], Value::Bool(true));
+        assert_eq!(out["alpn"], Value::Sequence(vec![s("h2"), s("http/1.1")]));
+        assert!(out.get("allow-insecure").is_none());
+        assert!(out.get("sni").is_none());
+        assert!(out.get("padding-scheme").is_none());
+        assert!(out.get("remarks").is_none());
+        assert_eq!(out["ws-opts"]["path"], s("/v1"));
+        assert!(out["ws-opts"].get("extra-panel-key").is_none());
     }
 }

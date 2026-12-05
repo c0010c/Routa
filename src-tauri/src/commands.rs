@@ -159,8 +159,9 @@ pub mod ops {
         .await
     }
 
-    /// Rejected with `DanglingRef` while an exit references the node. A
-    /// deleted Tailscale instance also loses its state dir
+    /// Removes the manual node directly; referencing exits keep their ref and
+    /// report `NodeMissing` / `AllMembersMissing` health status. A deleted
+    /// Tailscale instance also loses its state dir
     /// (`<core_workdir>/tailscale/<id>`); failing to remove it is only logged.
     pub async fn delete_manual_node(rt: &Runtime, id: ManualNodeId) -> CmdResult {
         let (outcome, was_tailscale) = rt
@@ -296,8 +297,8 @@ pub mod ops {
         .await
     }
 
-    /// Also drops the group from every manual node's `groups`. Rejected with
-    /// `DanglingRef` while an exit uses the group as a member.
+    /// Removes the group directly and drops it from every manual node's
+    /// `groups`; referencing exits keep their ref and report health status.
     pub async fn delete_node_group(rt: &Runtime, id: NodeGroupId) -> CmdResult {
         rt.mutate(|m| {
             m.node_groups.retain(|g| g.id != id);
@@ -1255,18 +1256,18 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
-    async fn delete_referenced_manual_node_rejected() {
+    async fn delete_referenced_manual_node_marks_exit_missing() {
         let td = tempfile::tempdir().unwrap();
         let rt = runtime(&td);
         let n = proxy_node("m1", vec![]);
         ops::save_manual_node(&rt, n.clone()).await.unwrap();
         let exit = Exit { id: ExitId::new(), name: "e".into(), kind: ExitKind::Node { node: mref(&n) }, interface: None };
+        let exit_id = exit.id.clone();
         ops::save_exit(&rt, exit).await.unwrap();
-        let before = rt.model();
 
-        let errs = ops::delete_manual_node(&rt, n.id.clone()).await.unwrap_err();
-        assert!(errs.iter().any(|e| matches!(e, ValidationError::DanglingRef { .. })), "{errs:?}");
-        assert_eq!(rt.model(), before, "nothing changed");
+        ops::delete_manual_node(&rt, n.id.clone()).await.unwrap();
+        assert!(rt.model().manual_nodes.is_empty());
+        assert_eq!(rt.status().health.exits[&exit_id].status, crate::model::health::ExitStatus::NodeMissing);
     }
 
     #[tokio::test]
@@ -1288,7 +1289,7 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
-    async fn delete_referenced_group_rejected() {
+    async fn delete_referenced_group_marks_exit_missing() {
         let td = tempfile::tempdir().unwrap();
         let rt = runtime(&td);
         let g = NodeGroup {members: vec![],  id: NodeGroupId::new(), name: "家".into() };
@@ -1304,10 +1305,11 @@ pub(crate) mod tests {
             interface: None,
 
         };
+        let exit_id = exit.id.clone();
         ops::save_exit(&rt, exit).await.unwrap();
-        let errs = ops::delete_node_group(&rt, g.id).await.unwrap_err();
-        assert!(errs.iter().any(|e| matches!(e, ValidationError::DanglingRef { .. })), "{errs:?}");
-        assert_eq!(rt.model().node_groups.len(), 1);
+        ops::delete_node_group(&rt, g.id).await.unwrap();
+        assert!(rt.model().node_groups.is_empty());
+        assert_eq!(rt.status().health.exits[&exit_id].status, crate::model::health::ExitStatus::AllMembersMissing);
     }
 
     #[tokio::test]

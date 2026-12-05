@@ -189,6 +189,10 @@ fn both_tun_dns_modes_generate_distinct_resolvers() {
             assert!(filter.contains(&s("DOMAIN-SUFFIX,msftncsi.com,real-ip")));
             assert!(filter.contains(&s("DOMAIN,time.windows.com,real-ip")));
             assert_eq!(filter.last(), Some(&s("MATCH,fake-ip")));
+            // Must not rely only on resolvers that are unreachable in some regions.
+            let ns = dns["nameserver"].as_sequence().unwrap();
+            assert!(ns.contains(&s("https://223.5.5.5/dns-query")), "{ns:?}");
+            assert!(ns.contains(&s("https://1.1.1.1/dns-query")), "{ns:?}");
         }
         #[cfg(windows)]
         {

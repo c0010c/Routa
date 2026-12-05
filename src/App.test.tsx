@@ -52,7 +52,7 @@ describe("App", () => {
       .getAllByRole("button")
       .map((b) => b.textContent);
     expect(labels).toEqual([
-      "概览",
+      "首页",
       "代理",
       "应用",
       "进程分流",
@@ -80,7 +80,7 @@ describe("App", () => {
     const selected = buttons
       .filter((b) => b.getAttribute("aria-current") === "page")
       .map((b) => b.textContent);
-    expect(selected).toEqual(["概览"]);
+    expect(selected).toEqual(["首页"]);
   });
 
 });

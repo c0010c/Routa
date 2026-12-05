@@ -512,7 +512,6 @@ export function SchemePipeline({
         <>
           <AppRoutingPauseButton />
           <Button
-            className="routa-btn-neutral"
             icon={<IconRefresh />}
             loading={anyPending}
             disabled={!coreRunning || stats.testableProxies.length === 0}
@@ -572,7 +571,6 @@ export function SchemePipeline({
           ) : (
             <Button
               size="small"
-              className="routa-btn-neutral"
               onClick={() => {
                 setSearch("");
                 setFilterTab("all");

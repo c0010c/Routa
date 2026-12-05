@@ -1,13 +1,16 @@
 import { useEffect, useMemo, useState } from "react";
+import { Toast } from "@douyinfe/semi-ui-19";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import type { Listener, ManualNode, NodeGroup, NodeRef } from "../bindings";
-import { useModel } from "../api/client";
+import { useDeleteManualNode, useDeleteNodeGroup, useModel } from "../api/client";
+import { ConfirmDeleteModal } from "../components/ConfirmModal";
 import { ListenerFormModal, newListener } from "./ListenersPage";
 import {
   BatchYamlModal,
-  DeleteNodeResourceModal,
   ManualNodeModal,
+  manualNodeUsages,
   NodeGroupModal,
+  nodeGroupUsages,
   TailscaleModal,
   type DeleteTarget,
   type NodeModalCallbacks,
@@ -19,6 +22,8 @@ export function NodesPage() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const { data: model } = useModel();
+  const deleteManualNode = useDeleteManualNode();
+  const deleteNodeGroup = useDeleteNodeGroup();
   const listeners = useMemo(() => (model?.listeners ?? []), [model]);
 
   const subParam = searchParams.get("sub");
@@ -48,6 +53,40 @@ export function NodesPage() {
     listener: Listener;
     initialNode: NodeRef;
   } | null>(null);
+
+  const deletingUsages = useMemo(() => {
+    if (!deletingTarget || !model) return [];
+    return deletingTarget.kind === "node"
+      ? manualNodeUsages(model, deletingTarget.node)
+      : nodeGroupUsages(model, deletingTarget.group.id);
+  }, [deletingTarget, model]);
+
+  const handleConfirmDelete = async () => {
+    if (!deletingTarget) return;
+    try {
+      if (deletingTarget.kind === "node") {
+        const name = deletingTarget.node.name;
+        await deleteManualNode.mutateAsync(deletingTarget.node.id);
+        setDeletingTarget(null);
+        Toast.success({
+          content: `已删除节点「${name}」`,
+          duration: 1.6,
+          showClose: false,
+        });
+      } else {
+        const name = deletingTarget.group.name;
+        await deleteNodeGroup.mutateAsync(deletingTarget.group.id);
+        setDeletingTarget(null);
+        Toast.success({
+          content: `已删除分组「${name}」`,
+          duration: 1.6,
+          showClose: false,
+        });
+      }
+    } catch {
+      // mutation hooks handle error feedback
+    }
+  };
 
   const callbacks: NodeModalCallbacks = {
     showBackToSubs,
@@ -97,12 +136,23 @@ export function NodesPage() {
         />
       )}
       {batchOpen && <BatchYamlModal onClose={() => setBatchOpen(false)} />}
-      {deletingTarget && (
-        <DeleteNodeResourceModal
-          target={deletingTarget}
-          onClose={() => setDeletingTarget(null)}
-        />
-      )}
+      <ConfirmDeleteModal
+        visible={deletingTarget !== null}
+        title={deletingTarget?.kind === "group" ? "删除分组" : "删除节点"}
+        text={
+          deletingTarget?.kind === "group"
+            ? `确定删除分组「${deletingTarget.group.name}」吗？组内节点本身不会被删除。`
+            : `确定删除节点「${deletingTarget?.node.name ?? ""}」吗？`
+        }
+        warningNote={
+          deletingUsages.length > 0
+            ? `当前正被 ${deletingUsages.join("、")} 使用，删除后相关配置将变为节点缺失状态。`
+            : undefined
+        }
+        loading={deleteManualNode.isPending || deleteNodeGroup.isPending}
+        onCancel={() => setDeletingTarget(null)}
+        onConfirm={handleConfirmDelete}
+      />
       {creatingProxy && (
         <ListenerFormModal
           listener={creatingProxy.listener}

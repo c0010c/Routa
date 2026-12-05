@@ -109,7 +109,7 @@ function LaunchBlockedModal({
       getPopupContainer={getWindowBodyContainer}
       footer={
         <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
-          <Button className="routa-btn-neutral" onClick={onCancel}>
+          <Button onClick={onCancel}>
             取消
           </Button>
           <Button
@@ -734,7 +734,6 @@ export function AppsPage() {
         <>
           <AppRoutingPauseButton />
           <Button
-            className="routa-btn-neutral"
             icon={<IconRefresh />}
             loading={pendingDelayIds.size > 0}
             disabled={!coreRunning}
@@ -770,7 +769,7 @@ export function AppsPage() {
         ) : (
           <div
             className="v2-grid"
-            style={{ gridTemplateColumns: "repeat(auto-fill, minmax(268px, 1fr))" }}
+            style={{ gridTemplateColumns: "repeat(auto-fill, minmax(244px, 1fr))" }}
           >
             {visibleInstalled.map((app) => {
               const nodeText = app.target === "Direct" ? "直连" : model && app.node ? nodeLabel(model, app.node) : "";
@@ -923,7 +922,6 @@ export function AppsPage() {
           footer={
             <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
               <Button
-                className="routa-btn-neutral"
                 disabled={resettingBusy}
                 onClick={() => setResettingApp(null)}
               >

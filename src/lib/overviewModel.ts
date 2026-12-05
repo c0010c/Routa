@@ -12,7 +12,7 @@ import type {
   RuntimeStatus,
 } from "../bindings";
 import { applyOutcomeMessages } from "./format";
-import { expandMembers, nodeLabel, proxyNameOf } from "./refs";
+import { expandMembers, nodeLabel, nodeMissing, proxyNameOf } from "./refs";
 
 export function resolveDefaultListenerId(
   desktop:
@@ -178,6 +178,7 @@ export interface ActiveRouteSummary {
   listener: Listener | undefined;
   exit: Exit | undefined;
   nodeLabel: string;
+  nodeMissing: boolean;
   sourceLabel: string;
   strategyLabel: string;
   selectedRef: NodeRef | null;
@@ -210,6 +211,7 @@ export function resolveOverviewSummary(params: {
   let sourceLabel = "";
   let strategyLabel = "";
   let selectedRef: NodeRef | null = null;
+  let missing = false;
   let groupMembers: ExitMember[] | undefined;
   let switchable = false;
   let valid = false;
@@ -224,6 +226,7 @@ export function resolveOverviewSummary(params: {
       const ref = exit.kind.Node.node;
       selectedRef = ref;
       label = nodeLabel(model, ref);
+      missing = nodeMissing(model, ref);
       sourceLabel =
         "subscription_id" in ref
           ? (model.subscriptions.find((s) => s.id === ref.subscription_id)?.name ?? "订阅节点")
@@ -241,6 +244,7 @@ export function resolveOverviewSummary(params: {
         const sel = g.selected;
         selectedRef = sel;
         label = sel ? nodeLabel(model, sel) : "尚未选择节点";
+        missing = sel ? nodeMissing(model, sel) : false;
         sourceLabel =
           sel && "subscription_id" in sel
             ? (model.subscriptions.find((s) => s.id === sel.subscription_id)?.name ?? "订阅节点")
@@ -285,6 +289,7 @@ export function resolveOverviewSummary(params: {
     listener,
     exit,
     nodeLabel: label,
+    nodeMissing: missing,
     sourceLabel,
     strategyLabel,
     selectedRef,

@@ -509,7 +509,6 @@ export function RoutingEngineAlerts() {
             {compActionText && (
               <Button
                 size="small"
-                className="routa-btn-neutral"
                 loading={componentBusy}
                 onClick={() =>
                   component === "Stopped" || compError
@@ -988,7 +987,7 @@ function ProcessGroupChipPopover({
               }}
               onEnterPress={commitPath}
             />
-            <Button size="small" className="routa-btn-neutral" onClick={commitPath}>
+            <Button size="small" onClick={commitPath}>
               添加路径
             </Button>
           </div>
@@ -1155,7 +1154,7 @@ export function ProcessEntriesEditor({
           onEnterPress={handleAddText}
           style={{ flex: 1 }}
         />
-        <Button className="routa-btn-neutral" style={{ flexShrink: 0 }} onClick={handleAddText}>
+        <Button style={{ flexShrink: 0 }} onClick={handleAddText}>
           添加
         </Button>
       </div>
@@ -1313,7 +1312,6 @@ export function ProcessRuleFormModal({
             </div>
             <div style={{ display: "flex", gap: 8, flexShrink: 0 }}>
               <Button
-                className="routa-btn-neutral"
                 disabled={saveRule.isPending}
                 onClick={onClose}
               >

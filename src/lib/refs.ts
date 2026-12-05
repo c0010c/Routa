@@ -33,13 +33,19 @@ export function memberKey(m: ExitMember): string {
   return nodeKey(m);
 }
 
+/** Plain node name; pair with `nodeMissing` to show an "invalid" state. */
 export function nodeLabel(model: Model, r: NodeRef): string {
-  if (isSubRef(r)) {
-    const s = model.subscriptions.find((x) => x.id === r.subscription_id);
-    return s?.nodes.some((n) => n.name === r.name) ? r.name : `${r.name}（已删除）`;
-  }
-  return model.manual_nodes.find((x) => x.id === r.manual_id)?.name ?? "（已删除）";
+  if (isSubRef(r)) return r.name;
+  return model.manual_nodes.find((x) => x.id === r.manual_id)?.name ?? "未知节点";
 }
+
+/** The referenced node no longer exists (e.g. dropped by a subscription update). */
+export function nodeMissing(model: Model, r: NodeRef): boolean {
+  return !resolves(model, r);
+}
+
+export const NODE_MISSING_BADGE = "已失效";
+export const NODE_MISSING_HINT = "订阅更新后，该节点已不在订阅中，请重新选择";
 
 /** Key into the delay table: `<订阅>/<节点>` or `手动/<名>`. */
 export function proxyNameOf(model: Model, r: NodeRef): string | null {

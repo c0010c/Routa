@@ -13,7 +13,7 @@ fn object(v: &Value) -> Result<&Object> {
 fn keys(o: &Object, allowed: &str) -> Result<()> {
     for k in o.keys() {
         if !allowed.split_ascii_whitespace().any(|a| a == k) {
-            return Err("托管配置含不支持的字段".into());
+            return Err(format!("托管配置含不支持的字段：{k}"));
         }
     }
     Ok(())
@@ -33,7 +33,7 @@ fn scalars(o: &Object, nested: &[&str]) -> Result<()> {
                 || v.is_number()
                 || v.as_str().is_some_and(|s| !s.contains(char::is_control)))
         {
-            return Err("配置字段值应为标量".into());
+            return Err(format!("配置字段 {k} 的值应为标量"));
         }
     }
     Ok(())
@@ -85,16 +85,22 @@ fn transport(v: &Value, allowed: &str) -> Result<()> {
 }
 fn proxy(v: &Value) -> Result<()> {
     let o = object(v)?;
-    keys(o,"name type server port username password uuid alterId cipher network udp tls servername sni skip-cert-verify client-fingerprint fingerprint flow encryption packet-encoding xudp packet-addr ip-version interface-name dialer-proxy tfo mptcp alpn ws-opts grpc-opts http-opts h2-opts reality-opts plugin plugin-opts obfs obfs-password obfs-param protocol protocol-param auth-str auth up down ports hop-interval congestion-controller udp-relay-mode reduce-rtt disable-sni version psk hostname state-dir ephemeral exit-node auth-key")?;
+    keys(o,"name type server port username password uuid alterId cipher network udp tls servername sni skip-cert-verify client-fingerprint fingerprint flow encryption packet-encoding xudp packet-addr ip-version interface-name dialer-proxy tfo mptcp alpn padding-scheme ws-opts grpc-opts http-opts h2-opts reality-opts xhttp-opts ss-opts ech-opts brutal-opts smux plugin plugin-opts obfs obfs-password obfs-param protocol protocol-param auth-str auth up down ports hop-interval congestion-controller udp-relay-mode reduce-rtt disable-sni version psk hostname state-dir ephemeral exit-node auth-key idle-session-check-interval idle-session-timeout min-idle-session fast-open cwnd heartbeat-interval request-timeout max-udp-relay-packet-size max-open-streams bbr-profile token ip ca-str recv-window-conn recv-window disable-mtu-discovery global-padding authenticated-length udp-over-tcp udp-over-tcp-version aead")?;
     scalars(
         o,
         &[
             "alpn",
+            "padding-scheme",
             "ws-opts",
             "grpc-opts",
             "http-opts",
             "h2-opts",
             "reality-opts",
+            "xhttp-opts",
+            "ss-opts",
+            "ech-opts",
+            "brutal-opts",
+            "smux",
             "plugin-opts",
         ],
     )?;
@@ -131,7 +137,7 @@ fn proxy(v: &Value) -> Result<()> {
             | "anytls"
             | "tailscale"
     ) {
-        return Err("该节点类型尚不支持 SYSTEM 托管".into());
+        return Err(format!("节点类型 {ty} 尚不支持 SYSTEM 托管"));
     }
     if let Some(plugin) = o.get("plugin") {
         if ty != "ss" || !matches!(string(plugin)?, "obfs" | "v2ray-plugin" | "shadow-tls") {
@@ -157,15 +163,33 @@ fn proxy(v: &Value) -> Result<()> {
     if let Some(v) = o.get("alpn") {
         strings(v)?;
     }
+    if let Some(v) = o.get("padding-scheme") {
+        strings(v)?;
+    }
     for (k,fields) in [
         ("ws-opts","path headers max-early-data early-data-header-name v2ray-http-upgrade v2ray-http-upgrade-fast-open"),
         ("grpc-opts","grpc-service-name"),
         ("http-opts","method path headers"),
         ("reality-opts","public-key short-id support-x25519mlkem768"),
+        ("xhttp-opts","path host mode headers no-grpc-header x-padding-bytes sc-max-each-post-bytes"),
+        ("ss-opts","enabled method password"),
+        ("ech-opts","enable config query-server-name"),
+        ("brutal-opts","enabled up down"),
         ("plugin-opts","mode host path headers tls skip-cert-verify mux version password"),
     ] {
         if let Some(value) = o.get(k) {
             transport(value, fields)?;
+        }
+    }
+    if let Some(smux) = o.get("smux") {
+        let s = object(smux)?;
+        keys(
+            s,
+            "enabled protocol max-connections min-streams max-streams padding statistic only-tcp brutal-opts",
+        )?;
+        scalars(s, &["brutal-opts"])?;
+        if let Some(brutal) = s.get("brutal-opts") {
+            transport(brutal, "enabled up down")?;
         }
     }
     if let Some(h2) = o.get("h2-opts") {
@@ -386,5 +410,59 @@ mod tests {
             root[key] = value;
             assert!(render(root, 9090, "service-secret").is_err(), "{key}");
         }
+    }
+
+    #[test]
+    fn accepts_common_modern_proxy_options_and_reports_unknown_field_name() {
+        let ok_cfg = json!({
+            "mode": "rule",
+            "proxies": [
+                {
+                    "name": "anytls-1",
+                    "type": "anytls",
+                    "server": "1.1.1.1",
+                    "port": 443,
+                    "password": "pw",
+                    "idle-session-check-interval": 30,
+                    "idle-session-timeout": 30,
+                    "min-idle-session": 0,
+                    "padding-scheme": ["stop=8", "0=30-30"]
+                },
+                {
+                    "name": "hy2-1",
+                    "type": "hysteria2",
+                    "server": "2.2.2.2",
+                    "port": 443,
+                    "password": "pw",
+                    "fast-open": true,
+                    "cwnd": 32
+                },
+                {
+                    "name": "vmess-smux",
+                    "type": "vmess",
+                    "server": "3.3.3.3",
+                    "port": 443,
+                    "uuid": "00000000-0000-0000-0000-000000000000",
+                    "alterId": 0,
+                    "cipher": "auto",
+                    "global-padding": true,
+                    "smux": {
+                        "enabled": true,
+                        "protocol": "h2mux",
+                        "brutal-opts": { "enabled": true, "up": 50, "down": 100 }
+                    }
+                }
+            ],
+            "rules": ["MATCH,DIRECT"]
+        });
+        assert!(render(ok_cfg, 9090, "service-secret").is_ok());
+
+        let bad_cfg = json!({
+            "mode": "rule",
+            "proxies": [{ "name": "bad", "type": "vmess", "server": "1.1.1.1", "port": 443, "ws-path": "/old" }],
+            "rules": ["MATCH,DIRECT"]
+        });
+        let err = render(bad_cfg, 9090, "service-secret").unwrap_err();
+        assert!(err.contains("ws-path"), "unexpected error: {err}");
     }
 }

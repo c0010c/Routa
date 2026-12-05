@@ -35,7 +35,7 @@ export function ConfirmDeleteModal({
       getPopupContainer={getWindowBodyContainer}
       footer={
         <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
-          <Button className="routa-btn-neutral" disabled={loading} onClick={onCancel}>
+          <Button disabled={loading} onClick={onCancel}>
             取消
           </Button>
           <Button

@@ -160,7 +160,6 @@ function TitleBarUpdatePill() {
           <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, paddingTop: 4 }}>
             <Button
               size="small"
-              className="routa-btn-neutral"
               onClick={() => {
                 setViewedVersion(state.version);
                 setOpen(false);

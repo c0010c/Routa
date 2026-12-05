@@ -307,7 +307,6 @@ export function CoreActionGroup({
               <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
                 <Button
                   size="small"
-                  className="routa-btn-neutral"
                   onClick={() => setConfirmStop(false)}
                 >
                   取消

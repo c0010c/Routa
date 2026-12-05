@@ -189,7 +189,6 @@ export function DiagnosticsPage() {
         <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
           <Button
             size="small"
-            className="routa-btn-neutral"
             icon={<IconArrowLeft size="small" />}
             onClick={() => navigate(backPath)}
           >
@@ -268,7 +267,7 @@ export function DiagnosticsPage() {
           >
             重新检查
           </Button>
-          <Button className="routa-btn-neutral" onClick={() => openLogDir.mutate()}>
+          <Button onClick={() => openLogDir.mutate()}>
             打开内核日志目录
           </Button>
         </div>

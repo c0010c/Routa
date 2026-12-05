@@ -29,7 +29,7 @@ export function AppRoutingPauseButton() {
       setBusy(false);
     }
   };
-  return <Button className="routa-btn-neutral" loading={busy}
+  return <Button loading={busy}
     disabled={!paused && !routing?.rules.some((rule) => rule.user_enabled)}
     title={paused ? (routing?.pause === "KeepBlocked" ? "已暂停，防泄漏规则保持阻断" : "已暂停，本次已解除阻断") : undefined}
     onClick={() => void toggle()}>

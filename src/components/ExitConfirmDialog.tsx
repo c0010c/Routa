@@ -79,10 +79,10 @@ export function ExitConfirmDialog() {
       getPopupContainer={getWindowBodyContainer}
       footer={
         <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
-          <Button className="routa-btn-neutral" onClick={close}>
+          <Button onClick={close}>
             取消
           </Button>
-          <Button className="routa-btn-neutral" disabled={busy} onClick={() => void quit()}>
+          <Button disabled={busy} onClick={() => void quit()}>
             保持阻断并退出
           </Button>
           <Button

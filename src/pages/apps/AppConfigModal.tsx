@@ -423,7 +423,7 @@ export function AppConfigModal({
               ) : null}
             </div>
             <div style={{ display: "flex", gap: 8, flexShrink: 0 }}>
-              <Button className="routa-btn-neutral" disabled={saving} onClick={onCancel}>
+              <Button disabled={saving} onClick={onCancel}>
                 取消
               </Button>
               <Button
@@ -532,7 +532,6 @@ export function AppConfigModal({
               />
               <Button
                 size="small"
-                className="routa-btn-neutral"
                 loading={pickingExe}
                 icon={<IconFolderOpen size="small" />}
                 onClick={() => void handleBrowseExe()}
@@ -572,7 +571,6 @@ export function AppConfigModal({
               />
               <Button
                 size="small"
-                className="routa-btn-neutral"
                 icon={<IconPlus size="small" />}
                 disabled={!procInput.trim()}
                 onClick={() => addProcess(procInput)}
@@ -778,7 +776,6 @@ export function AppConfigModal({
           footer={
             <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
               <Button
-                className="routa-btn-neutral"
                 disabled={saving}
                 onClick={() => setConfirmReset(false)}
               >

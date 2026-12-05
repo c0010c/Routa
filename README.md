@@ -31,8 +31,8 @@ The [WebView2 runtime](https://developer.microsoft.com/microsoft-edge/webview2/)
 
 1. Add subscriptions or nodes from **订阅** (Subscriptions) or **节点** (Nodes).
 2. Create a proxy on **代理** (Proxies): set its port, outbound node/group/direct connection, and optionally routing rules, network interface, authentication, or LAN access.
-3. Point a client at the port, or enable the system proxy in **概览 → 运行概况** (Overview → Runtime summary) with a Mixed listener bound to local IPv4. For TUN, select an available default outbound. A listener is optional.
-4. In **进程分流** (Process routing), choose a node or direct routing for the application. Optionally bind an outbound interface. Inspect **概览 → 连接 / 日志** (Overview → Connections / Logs) to check the route.
+3. Point a client at the port, or enable the system proxy in **首页 → 运行概况** (Overview → Runtime summary) with a Mixed listener bound to local IPv4. For TUN, select an available default outbound. A listener is optional.
+4. In **进程分流** (Process routing), choose a node or direct routing for the application. Optionally bind an outbound interface. Inspect **首页 → 连接 / 日志** (Overview → Connections / Logs) to check the route.
 
 With system proxy and manual TUN off, proxy ports remain available. The first enabled app rule starts automatic TUN. Unmatched traffic goes directly, as does local network traffic. Disabling the last rule stops automatic TUN. With manual TUN on, unmatched traffic uses your default outbound.
 

@@ -22,10 +22,10 @@ import { subscriptionError, useSubscriptionCommands } from "../../api/subscripti
 import { formatBytes } from "../../lib/format";
 import { nodeKey } from "../../lib/refs";
 import {
+  applicationProblem,
   subscriptionHost,
   subscriptionProblem,
   subscriptionTime,
-  subscriptionUsages,
 } from "../../lib/subscriptions";
 import {
   getWindowBodyContainer,
@@ -306,10 +306,12 @@ export function SubscriptionInfoPopover({
 export function SubscriptionFormModal({
   subscription,
   showAdvanced = false,
+  onSavedRefresh,
   onClose,
 }: {
   subscription: Subscription;
   showAdvanced?: boolean;
+  onSavedRefresh?: (sub: Subscription) => void;
   onClose: () => void;
 }) {
   const { data: model } = useModel();
@@ -371,6 +373,23 @@ export function SubscriptionFormModal({
     return [...fromSelf, ...fromOthers, ...fromManual];
   }, [preview, subscriptions, model?.manual_nodes]);
 
+  const applyPreview = async (
+    p: SubscriptionPreview,
+    rep: NodeRef | null,
+    successLabel: string,
+  ) => {
+    const outcome = await subCmds.commit(p, rep);
+    showOutcome(outcome);
+    if (!applicationProblem(outcome)) {
+      Toast.success({
+        content: `${successLabel} · ${p.subscription.nodes.length} 个节点`,
+        duration: 1.8,
+        showClose: false,
+      });
+    }
+    onClose();
+  };
+
   const handleSubmit = async () => {
     if (!validUrl) {
       setUrlErr(url.trim() ? "请输入有效的 HTTP 或 HTTPS 订阅地址" : "请粘贴订阅 URL 地址");
@@ -381,7 +400,7 @@ export function SubscriptionFormModal({
     setSubmitErr("");
 
     const cleanUrl = url.trim();
-    const urlChanged = !isEdit || cleanUrl !== subscription.url;
+    const urlChanged = isEdit && cleanUrl !== subscription.url;
     const hostname = subscriptionHost(cleanUrl);
     const finalName = name.trim() || (hostname !== "地址无效" ? hostname : "新订阅");
 
@@ -396,14 +415,21 @@ export function SubscriptionFormModal({
 
     setBusy(true);
     try {
-      if (urlChanged) {
+      if (!isEdit) {
         const p = await subCmds.preview(nextSub);
-        setReplacementKey("");
-        setPreview(p);
+        await applyPreview(p, null, "订阅已添加");
+      } else if (urlChanged) {
+        const p = await subCmds.preview(nextSub);
+        if (p.affected.length > 0) {
+          setReplacementKey("");
+          setPreview(p);
+        } else {
+          await applyPreview(p, null, "订阅已保存并更新");
+        }
       } else {
         await saveSub.mutateAsync(nextSub);
-        Toast.success({ content: "订阅设置已保存", duration: 1.6, showClose: false });
         onClose();
+        onSavedRefresh?.(nextSub);
       }
     } catch (e) {
       setSubmitErr(subscriptionError(e));
@@ -419,14 +445,7 @@ export function SubscriptionFormModal({
     setBusy(true);
     setSubmitErr("");
     try {
-      const outcome = await subCmds.commit(preview, rep);
-      showOutcome(outcome);
-      Toast.success({
-        content: `订阅已应用 · ${preview.subscription.nodes.length} 个节点`,
-        duration: 1.8,
-        showClose: false,
-      });
-      onClose();
+      await applyPreview(preview, rep, "订阅已保存并更新");
     } catch (e) {
       setSubmitErr(subscriptionError(e));
     } finally {
@@ -462,7 +481,6 @@ export function SubscriptionFormModal({
             }}
           >
             <Button
-              className="routa-btn-neutral"
               disabled={busy}
               onClick={() => {
                 setSubmitErr("");
@@ -472,7 +490,7 @@ export function SubscriptionFormModal({
               返回修改
             </Button>
             <div style={{ display: "flex", gap: 8 }}>
-              <Button className="routa-btn-neutral" disabled={busy} onClick={onClose}>
+              <Button disabled={busy} onClick={onClose}>
                 保留原配置
               </Button>
               <Button
@@ -503,7 +521,7 @@ export function SubscriptionFormModal({
               )}
             </div>
             <div style={{ display: "flex", gap: 8, flexShrink: 0 }}>
-              <Button className="routa-btn-neutral" disabled={busy} onClick={onClose}>
+              <Button disabled={busy} onClick={onClose}>
                 取消
               </Button>
               <Button
@@ -512,7 +530,7 @@ export function SubscriptionFormModal({
                 loading={busy}
                 onClick={() => void handleSubmit()}
               >
-                {!isEdit || url.trim() !== subscription.url ? "预览节点" : "保存"}
+                {isEdit ? "保存" : "添加"}
               </Button>
             </div>
           </div>
@@ -711,138 +729,6 @@ export function SubscriptionFormModal({
           </div>
         </div>
       )}
-    </Modal>
-  );
-}
-
-export function DeleteSubscriptionModal({
-  sub,
-  onClose,
-}: {
-  sub: Subscription;
-  onClose: () => void;
-}) {
-  const { data: model } = useModel();
-  const subCmds = useSubscriptionCommands();
-  const { show: showOutcome, showError } = useApplyResult();
-
-  const [replacementKey, setReplacementKey] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState("");
-
-  const usages = useMemo(
-    () => (model ? subscriptionUsages(model, sub.id) : []),
-    [model, sub.id],
-  );
-
-  const options = useMemo(
-    () => [
-      ...(model?.subscriptions ?? [])
-        .filter((s) => s.id !== sub.id)
-        .flatMap((s) =>
-          s.nodes.map((n) => ({
-            ref: { subscription_id: s.id, name: n.name } as NodeRef,
-            label: `${s.name} / ${n.name}`,
-          })),
-        ),
-      ...(model?.manual_nodes ?? []).map((n) => ({
-        ref: { manual_id: n.id } as NodeRef,
-        label: `手动 / ${n.name}`,
-      })),
-    ],
-    [model?.subscriptions, model?.manual_nodes, sub.id],
-  );
-
-  const handleConfirm = async () => {
-    const rep = options.find((o) => nodeKey(o.ref) === replacementKey)?.ref ?? null;
-    setBusy(true);
-    setErr("");
-    try {
-      const res = await subCmds.remove(sub.id, rep);
-      showOutcome(res.outcome);
-      onClose();
-      const toastId = Toast.success({
-        content: (
-          <span>
-            已删除「{sub.name}」{" "}
-            <Button
-              size="small"
-              theme="borderless"
-              style={{ padding: "0 4px" }}
-              onClick={() => {
-                Toast.close(toastId);
-                void subCmds
-                  .restore(res.token)
-                  .then((outcome) => {
-                    showOutcome(outcome);
-                    Toast.success({
-                      content: `已恢复订阅「${sub.name}」`,
-                      duration: 1.8,
-                      showClose: false,
-                    });
-                  })
-                  .catch((e) => showError(subscriptionError(e)));
-              }}
-            >
-              撤销
-            </Button>
-          </span>
-        ),
-        duration: 6,
-      });
-    } catch (e) {
-      setErr(subscriptionError(e));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return (
-    <Modal
-      visible
-      title={`删除「${sub.name}」？`}
-      onCancel={busy ? undefined : onClose}
-      width={480}
-      className="routa-fixed-modal routa-modal-h-delete"
-      getPopupContainer={getWindowBodyContainer}
-      footer={
-        <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
-          <Button className="routa-btn-neutral" disabled={busy} onClick={onClose}>
-            取消
-          </Button>
-          <Button
-            theme="solid"
-            type="danger"
-            loading={busy}
-            disabled={usages.length > 0 && !replacementKey}
-            onClick={() => void handleConfirm()}
-          >
-            {usages.length > 0 ? "替换引用并删除" : "删除订阅"}
-          </Button>
-        </div>
-      }
-    >
-      <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-        <Typography.Text>
-          将移除订阅及其 {sub.nodes.length} 个节点，不会取消服务商处的套餐。
-        </Typography.Text>
-        {usages.length > 0 && (
-          <>
-            <InlineAlert
-              type="warning"
-              description={`以下位置仍在使用此订阅：${usages.join("、")}。请指定替代节点。`}
-            />
-            <Select
-              placeholder="选择替代节点"
-              value={replacementKey || undefined}
-              onChange={(v) => setReplacementKey(String(v))}
-              style={{ width: "100%" }}
-              optionList={options.map((o) => ({ value: nodeKey(o.ref), label: o.label }))}
-            />
-          </>
-        )}
-        {err && <InlineAlert type="danger" description={err} />}
-      </div>
     </Modal>
   );
 }

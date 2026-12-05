@@ -236,7 +236,6 @@ fn validate_manual(model: &Model, errors: &mut Vec<ValidationError>) {
     }
 
     let group_ids: std::collections::HashSet<&NodeGroupId> = model.node_groups.iter().map(|g| &g.id).collect();
-    let manual_ids: std::collections::HashSet<&ManualNodeId> = model.manual_nodes.iter().map(|n| &n.id).collect();
 
     let mut seen_node_ids = std::collections::HashSet::new();
     for n in &model.manual_nodes {
@@ -281,38 +280,9 @@ fn validate_manual(model: &Model, errors: &mut Vec<ValidationError>) {
         }
     }
 
+    // Missing manual nodes and custom groups in exits are health states
+    // (`NodeMissing` / `AllMembersMissing`), matching subscription nodes.
     for e in &model.exits {
-        let mut dangling: Vec<String> = Vec::new();
-        let mut check_node = |r: &NodeRef, field: &str| {
-            if let NodeRef::Manual { manual_id } = r {
-                if !manual_ids.contains(manual_id) {
-                    dangling.push(format!("exit[{}].{field} -> {}", e.name, manual_id.0));
-                }
-            }
-        };
-        match &e.kind {
-            ExitKind::Node { node } => check_node(node, "node"),
-            ExitKind::Group { members, selected, .. } => {
-                for m in members {
-                    match m {
-                        ExitMember::Node(r) => check_node(r, "members"),
-                        ExitMember::Group { group: GroupRef::Custom(gid) } => {
-                            if !group_ids.contains(gid) {
-                                errors.push(ValidationError::DanglingRef {
-                                    what: format!("exit[{}].members -> {}", e.name, gid.0),
-                                });
-                            }
-                        }
-                        ExitMember::Group { group: GroupRef::Subscription(_) } => {}
-                    }
-                }
-                if let Some(r) = selected {
-                    check_node(r, "selected");
-                }
-            }
-            ExitKind::Direct => {}
-        }
-        errors.extend(dangling.into_iter().map(|what| ValidationError::DanglingRef { what }));
         for t in super::resolve::exit_tailscales(model, e) {
             if let ManualNodeKind::Tailscale(o) = &t.kind {
                 if o.interface != e.interface {
@@ -988,19 +958,22 @@ mod tests {
     #[test]
     fn dangling_manual_and_custom_group_refs() {
         let dangling = |m: &Model| errs(m).iter().filter(|x| matches!(x, ValidationError::DanglingRef { .. })).count();
+        // Missing manual nodes and custom groups in exits stay health-state only,
+        // matching subscription-side gaps.
         let mut m = Model::default();
         m.exits.push(gexit("e", vec![ExitMember::Node(mref("zz"))], None));
-        assert_eq!(dangling(&m), 1);
+        assert_eq!(validate(&m), Ok(()));
         let mut m = Model::default();
         m.exits.push(gexit(
             "e",
             vec![ExitMember::Group { group: GroupRef::Custom(NodeGroupId("gz".into())) }],
             Some(mref("zz")),
         ));
-        assert_eq!(dangling(&m), 2);
+        assert_eq!(validate(&m), Ok(()));
         let mut m = Model::default();
         m.exits.push(Exit { id: ExitId::new(), name: "n".into(), kind: ExitKind::Node { node: mref("zz") }, interface: None });
-        assert_eq!(dangling(&m), 1);
+        assert_eq!(validate(&m), Ok(()));
+        // A manual node's own `groups` list still cannot reference a non-existent group.
         let mut m = Model::default();
         let mut n = mnode("a", "n", ss());
         n.groups.push(NodeGroupId("gz".into()));

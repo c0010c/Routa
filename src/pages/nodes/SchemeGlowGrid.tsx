@@ -419,7 +419,6 @@ export function SchemeGlowGrid({
           {callbacks.showBackToSubs && (
             <Button
               size="small"
-              className="routa-btn-neutral"
               icon={<IconArrowLeft size="small" />}
               onClick={callbacks.onBackToSubs}
             >
@@ -444,7 +443,6 @@ export function SchemeGlowGrid({
               style={{ flex: 1, minWidth: 200 }}
             />
             <Button
-              className="routa-btn-neutral"
               icon={<IconRefresh />}
               loading={anyPending}
               disabled={!coreRunning || targetProxies.length === 0}
@@ -459,7 +457,6 @@ export function SchemeGlowGrid({
                   aria-label={sortByDelay ? "恢复默认排序" : "按延迟排序"}
                   type={sortByDelay ? "primary" : "tertiary"}
                   theme={sortByDelay ? "light" : "borderless"}
-                  className={sortByDelay ? undefined : "routa-btn-neutral"}
                   onClick={() => setSortByDelay((s) => !s)}
                 />
               </span>
@@ -480,7 +477,6 @@ export function SchemeGlowGrid({
                   aria-label={anyCollapsed ? "全部展开" : "全部折叠"}
                   type="tertiary"
                   disabled={isSingleSection || sections.length === 0}
-                  className="routa-btn-neutral"
                   onClick={() => {
                     const next: Record<string, boolean> = {};
                     sections.forEach((s) => {
@@ -539,7 +535,6 @@ export function SchemeGlowGrid({
                       <>
                         <Button
                           size="small"
-                          className="routa-btn-neutral"
                           icon={<IconEdit2Stroked size="extra-small" />}
                           onClick={() => callbacks.onEditGroup(activeSingleSec.group!)}
                         >
@@ -588,7 +583,6 @@ export function SchemeGlowGrid({
           {isSingleSection && !hasSearch && activeSingleSec?.group ? (
             <Button
               size="small"
-              className="routa-btn-neutral"
               onClick={() => callbacks.onEditGroup(activeSingleSec.group!)}
             >
               添加分组成员
@@ -596,7 +590,6 @@ export function SchemeGlowGrid({
           ) : hasSearch || effectiveFilter !== "all" ? (
             <Button
               size="small"
-              className="routa-btn-neutral"
               onClick={() => {
                 setSearch("");
                 selectFilter("all");

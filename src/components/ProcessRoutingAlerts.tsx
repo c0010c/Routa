@@ -90,7 +90,6 @@ export function ProcessRoutingAlerts() {
             <>
               <Button
                 size="small"
-                className="routa-btn-neutral"
                 loading={componentBusy}
                 onClick={() => retryComp.mutate()}
               >

@@ -76,9 +76,79 @@ export function CardGlow(p: CardProps) {
   return (
     <div className={`v2-glow-card ${app.enabled ? "is-on" : "is-off"} tone-${status.tone}`}>
       <div className="v2-glow-top">
-        <div className="v2-glow-icon-wrap">
-          <AppIcon id={app.id} name={app.name} icon={app.icon} size={44} />
-          {app.running && !isIssue && <span className="v2-live-badge" title="正在运行" />}
+        <div className="v2-glow-head-left">
+          <div className="v2-glow-icon-wrap">
+            <AppIcon id={app.id} name={app.name} icon={app.icon} size={36} />
+            {app.running && !isIssue && <span className="v2-live-badge" title="正在运行" />}
+          </div>
+
+          <div className="v2-glow-meta">
+            <div className="v2-glow-name-row">
+              <span className="v2-glow-name">{app.name}</span>
+              {isBlockProtected && (
+                <Tooltip
+                  content="已开启代理不可用时阻断联网，主按钮启动将确保先经由代理节点"
+                  position="top"
+                >
+                  <span className="v2-block-shield" aria-label="已开启故障阻断保护">
+                    <BlockShieldIcon />
+                  </span>
+                </Tooltip>
+              )}
+              {app.source === "custom" ? (
+                <span className="v2-custom-tag">自定义</span>
+              ) : app.customized ? (
+                <span className="v2-custom-tag modified">已修改</span>
+              ) : null}
+            </div>
+            <div className="v2-glow-sub">
+              {isIssue ? (
+                status.action && status.actionLabel ? (
+                  <div
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: 6,
+                      maxWidth: "100%",
+                    }}
+                  >
+                    <Tooltip content={status.detail}>
+                      <button
+                        type="button"
+                        className={`v2-inline-alert ${status.tone}`}
+                        onClick={() => p.onIssueAction(status.action!)}
+                      >
+                        <IconAlertTriangle size="extra-small" />
+                        <span>{status.actionLabel}</span>
+                        <IconChevronRight
+                          size="extra-small"
+                          style={{ flexShrink: 0, opacity: 0.8 }}
+                        />
+                      </button>
+                    </Tooltip>
+                  </div>
+                ) : (
+                  <Tooltip content={status.detail}>
+                    <span className={`v2-inline-alert static ${status.tone}`}>
+                      <IconAlertTriangle size="extra-small" />
+                      <span>{status.short}</span>
+                    </span>
+                  </Tooltip>
+                )
+              ) : (
+                <span className="v2-status-line">
+                  <span className="v2-dot" style={{ background: TONE_COLOR[status.tone] }} />
+                  <span>{status.label}</span>
+                  {hasLaunch && (
+                    <>
+                      <span className="v2-mid-dot">·</span>
+                      <span className="v2-run-text">{app.running ? "运行中" : "未运行"}</span>
+                    </>
+                  )}
+                </span>
+              )}
+            </div>
+          </div>
         </div>
 
         <div className="v2-glow-top-actions">
@@ -115,71 +185,6 @@ export function CardGlow(p: CardProps) {
             </button>
           </Dropdown>
           <ProxySwitch app={app} busy={busy} onToggle={p.onToggle} />
-        </div>
-      </div>
-
-      <div className="v2-glow-meta">
-        <div className="v2-glow-name-row">
-          <span className="v2-glow-name">{app.name}</span>
-          {isBlockProtected && (
-            <Tooltip
-              content="已开启代理不可用时阻断联网，主按钮启动将确保先经由代理节点"
-              position="top"
-            >
-              <span className="v2-block-shield" aria-label="已开启故障阻断保护">
-                <BlockShieldIcon />
-              </span>
-            </Tooltip>
-          )}
-          {app.source === "custom" ? (
-            <span className="v2-custom-tag">自定义</span>
-          ) : app.customized ? (
-            <span className="v2-custom-tag modified">已修改</span>
-          ) : null}
-        </div>
-        <div className="v2-glow-sub">
-          {isIssue ? (
-            status.action && status.actionLabel ? (
-              <div
-                style={{
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: 6,
-                  maxWidth: "100%",
-                }}
-              >
-                <Tooltip content={status.detail}>
-                  <button
-                    type="button"
-                    className={`v2-inline-alert ${status.tone}`}
-                    onClick={() => p.onIssueAction(status.action!)}
-                  >
-                    <IconAlertTriangle size="extra-small" />
-                    <span>{status.actionLabel}</span>
-                    <IconChevronRight size="extra-small" style={{ flexShrink: 0, opacity: 0.8 }} />
-                  </button>
-                </Tooltip>
-              </div>
-            ) : (
-              <Tooltip content={status.detail}>
-                <span className={`v2-inline-alert static ${status.tone}`}>
-                  <IconAlertTriangle size="extra-small" />
-                  <span>{status.short}</span>
-                </span>
-              </Tooltip>
-            )
-          ) : (
-            <span className="v2-status-line">
-              <span className="v2-dot" style={{ background: TONE_COLOR[status.tone] }} />
-              <span>{status.label}</span>
-              {hasLaunch && (
-                <>
-                  <span className="v2-mid-dot">·</span>
-                  <span className="v2-run-text">{app.running ? "运行中" : "未运行"}</span>
-                </>
-              )}
-            </span>
-          )}
         </div>
       </div>
 

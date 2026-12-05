@@ -304,7 +304,7 @@ export function ConnectionsPage() {
               type="danger"
               description={`获取连接失败（当前列表可能已过期）：${errorMessage(query.error)}`}
               action={
-                <Button size="small" className="routa-btn-neutral" onClick={() => void query.refetch()}>
+                <Button size="small" onClick={() => void query.refetch()}>
                   重试
                 </Button>
               }
@@ -360,7 +360,7 @@ export function ConnectionsPage() {
                     正在传输的请求将被立即中断，相关应用可能会短暂重连。
                   </div>
                   <div style={{ display: "flex", justifyContent: "flex-end", gap: 6 }}>
-                    <Button size="small" className="routa-btn-neutral" onClick={() => setConfirmCloseAll(false)}>
+                    <Button size="small" onClick={() => setConfirmCloseAll(false)}>
                       取消
                     </Button>
                     <Button
@@ -392,7 +392,7 @@ export function ConnectionsPage() {
             <div style={{ height: "100%", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 10 }}>
               <Empty description={search ? "没有匹配的连接" : "当前没有活动连接"} />
               {search.trim() && (
-                <Button size="small" className="routa-btn-neutral" onClick={() => setSearch("")}>
+                <Button size="small" onClick={() => setSearch("")}>
                   清空筛选条件
                 </Button>
               )}

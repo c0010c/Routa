@@ -166,23 +166,20 @@ impl Runtime {
         let before = eng.model.clone();
         let mut next = before.clone();
         let m = &mut next;
-        let used = review::affected(m, &id, None);
-        if !used.is_empty() {
-            let node = replacement.ok_or_else(|| {
-                vec![ValidationError::DanglingRef {
-                    what: used.join("、"),
-                }]
-            })?;
-            if matches!(&node, NodeRef::Subscription { subscription_id, .. } if subscription_id == &id)
-                || crate::model::expand(m, &[ExitMember::Node(node.clone())])
-                    .nodes
-                    .is_empty()
-            {
-                return Err(vec![ValidationError::DanglingRef {
-                    what: "请从其他订阅或手动节点选择替代节点".into(),
-                }]);
+        if let Some(node) = replacement {
+            let used = review::affected(m, &id, None);
+            if !used.is_empty() {
+                if matches!(&node, NodeRef::Subscription { subscription_id, .. } if subscription_id == &id)
+                    || crate::model::expand(m, &[ExitMember::Node(node.clone())])
+                        .nodes
+                        .is_empty()
+                {
+                    return Err(vec![ValidationError::DanglingRef {
+                        what: "请从其他订阅或手动节点选择替代节点".into(),
+                    }]);
+                }
+                review::replace_references(m, &id, None, &node);
             }
-            review::replace_references(m, &id, None, &node);
         }
         m.subscriptions.retain(|s| s.id != id);
         normalize(m);

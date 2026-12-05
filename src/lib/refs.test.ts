@@ -43,8 +43,8 @@ describe("refs", () => {
     expect(nodeKey({ manual_id: "m1" })).not.toBe(nodeKey({ subscription_id: "m1", name: "" }));
     expect(memberKey({ group: { Subscription: "s1" } })).not.toBe(memberKey({ group: { Custom: "s1" } }));
     expect(nodeLabel(model, { manual_id: "m1" })).toBe("a");
-    expect(nodeLabel(model, { manual_id: "x" })).toBe("（已删除）");
-    expect(nodeLabel(model, { subscription_id: "s1", name: "gone" })).toBe("gone（已删除）");
+    expect(nodeLabel(model, { manual_id: "x" })).toBe("未知节点");
+    expect(nodeLabel(model, { subscription_id: "s1", name: "gone" })).toBe("gone");
     expect(nodeLabel(model, { subscription_id: "s1", name: "n1" })).toBe("n1");
   });
 

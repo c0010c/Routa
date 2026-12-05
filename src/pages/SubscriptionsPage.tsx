@@ -4,16 +4,22 @@ import { IconPlus, IconRefresh, IconSearch } from "@douyinfe/semi-icons";
 import { useNavigate } from "react-router-dom";
 import { commands, type Subscription } from "../bindings";
 import {
+  useDeleteSubscription,
   useModel,
   useRefreshSubscription,
   useStatus,
 } from "../api/client";
 import { subscriptionError, useSubscriptionCommands } from "../api/subscriptions";
-import { applicationProblem, subscriptionHost, subscriptionProblem } from "../lib/subscriptions";
+import {
+  applicationProblem,
+  subscriptionHost,
+  subscriptionProblem,
+  subscriptionUsages,
+} from "../lib/subscriptions";
+import { ConfirmDeleteModal } from "../components/ConfirmModal";
 import { PageFrame } from "../components/Primitives";
 import { useApplyResult } from "../components/ApplyResultSnackbar";
 import {
-  DeleteSubscriptionModal,
   deriveSubscriptionVM,
   SubscriptionFormModal,
 } from "./subscriptions/shared";
@@ -25,6 +31,7 @@ export function SubscriptionsPage() {
   const { data: model } = useModel();
   const { data: status } = useStatus();
   const refreshSub = useRefreshSubscription();
+  const deleteSub = useDeleteSubscription();
   const subCmds = useSubscriptionCommands();
   const { show: showApplyResult, showError } = useApplyResult();
 
@@ -119,6 +126,27 @@ export function SubscriptionsPage() {
     }
   };
 
+  const deletingUsages = useMemo(
+    () => (deleting && model ? subscriptionUsages(model, deleting.id) : []),
+    [deleting, model],
+  );
+
+  const handleConfirmDelete = async () => {
+    if (!deleting) return;
+    const removedName = deleting.name;
+    try {
+      await deleteSub.mutateAsync(deleting.id);
+      setDeleting(null);
+      Toast.success({
+        content: `已删除订阅「${removedName}」`,
+        duration: 1.6,
+        showClose: false,
+      });
+    } catch {
+      // useDeleteSubscription handles error feedback
+    }
+  };
+
   const subtitle =
     failedCount > 0
       ? `${subscriptions.length} 个订阅 · ${totalNodes} 个节点 · ${failedCount} 个${fetchFailedCount === failedCount ? "拉取失败" : "异常"}`
@@ -131,7 +159,6 @@ export function SubscriptionsPage() {
       extra={
         <>
           <Button
-            className="routa-btn-neutral"
             icon={<IconRefresh />}
             loading={batchUpdating}
             disabled={!subscriptions.length}
@@ -192,7 +219,7 @@ export function SubscriptionsPage() {
             description={subscriptions.length ? "没有匹配的订阅" : "粘贴订阅地址即可开始添加"}
           />
           {subscriptions.length > 0 && search.trim() && (
-            <Button size="small" className="routa-btn-neutral" onClick={() => setSearch("")}>
+            <Button size="small" onClick={() => setSearch("")}>
               清空筛选条件
             </Button>
           )}
@@ -212,11 +239,24 @@ export function SubscriptionsPage() {
         <SubscriptionFormModal
           subscription={editing.sub}
           showAdvanced={editing.advanced}
+          onSavedRefresh={(sub) => void handleUpdate(sub, true)}
           onClose={() => setEditing(null)}
         />
       )}
 
-      {deleting && <DeleteSubscriptionModal sub={deleting} onClose={() => setDeleting(null)} />}
+      <ConfirmDeleteModal
+        visible={deleting !== null}
+        title="删除订阅"
+        text={`确定删除订阅「${deleting?.name ?? ""}」吗？将移除其 ${deleting?.nodes.length ?? 0} 个节点，不会取消服务商处的套餐。`}
+        warningNote={
+          deletingUsages.length > 0
+            ? `当前正被 ${deletingUsages.join("、")} 使用，删除后相关配置将变为节点缺失状态。`
+            : undefined
+        }
+        loading={deleteSub.isPending}
+        onCancel={() => setDeleting(null)}
+        onConfirm={handleConfirmDelete}
+      />
     </PageFrame>
   );
 }

@@ -426,7 +426,6 @@ export function ListenerFormModal({
         footer={
           <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
             <Button
-              className="routa-btn-neutral"
               disabled={saveProxy.isPending}
               onClick={onClose}
             >
@@ -626,7 +625,6 @@ export function ListenerFormModal({
                 </Typography.Text>
                 <Button
                   size="small"
-                  className="routa-btn-neutral"
                   icon={<IconPlus />}
                   onClick={() =>
                     updateRules([
@@ -750,7 +748,7 @@ export function ListenerFormModal({
                         onEnterPress={verifyRule}
                         style={{ flex: 1 }}
                       />
-                      <Button className="routa-btn-neutral" onClick={verifyRule}>
+                      <Button onClick={verifyRule}>
                         验证
                       </Button>
                     </div>
@@ -1282,7 +1280,7 @@ export function ListenersPage() {
         >
           <Empty description={search.trim() ? "未找到匹配代理" : "暂无代理，点击右上角新增"} />
           {search.trim() && (
-            <Button size="small" className="routa-btn-neutral" onClick={() => setSearch("")}>
+            <Button size="small" onClick={() => setSearch("")}>
               清空筛选条件
             </Button>
           )}
@@ -1343,38 +1341,36 @@ export function ListenersPage() {
                   </div>
                 </div>
 
-                {enabled && (
-                  <div className="lr-pipe-body">
-                    <div className="lr-pipe-exit">
-                      <ExitPill
-                        vm={vm}
-                        coreRunning={coreRunning}
-                        onPick={() =>
-                          vm.target && setChoosingExit({ listener, exit: vm.target })
-                        }
-                        onTest={() => vm.proxyKey && testDelays.mutate([vm.proxyKey])}
-                      />
-                      {extras.length > 0 && (
-                        <span className="lr-meta-sub">{extras.join(" · ")}</span>
-                      )}
-                    </div>
-
-                    <div className="lr-telemetry tabular-nums">
-                      <span className="lr-rate-item" title="上传速率">
-                        <IconArrowUp size="extra-small" className="lr-arrow-up" />
-                        {vm.isActive ? formatRate(vm.upRate) : "—"}
-                      </span>
-                      <span className="lr-rate-item" title="下载速率">
-                        <IconArrowDown size="extra-small" className="lr-arrow-down" />
-                        {vm.isActive ? formatRate(vm.downRate) : "—"}
-                      </span>
-                      <span className="lr-sep" />
-                      <span className="lr-total-item" title="累计流量">
-                        {formatBytes(vm.totalBytes)}
-                      </span>
-                    </div>
+                <div className="lr-pipe-body">
+                  <div className="lr-pipe-exit">
+                    <ExitPill
+                      vm={vm}
+                      coreRunning={coreRunning}
+                      onPick={() =>
+                        vm.target && setChoosingExit({ listener, exit: vm.target })
+                      }
+                      onTest={() => vm.proxyKey && testDelays.mutate([vm.proxyKey])}
+                    />
+                    {extras.length > 0 && (
+                      <span className="lr-meta-sub">{extras.join(" · ")}</span>
+                    )}
                   </div>
-                )}
+
+                  <div className="lr-telemetry tabular-nums">
+                    <span className="lr-rate-item" title="上传速率">
+                      <IconArrowUp size="extra-small" className="lr-arrow-up" />
+                      {vm.isActive ? formatRate(vm.upRate) : "—"}
+                    </span>
+                    <span className="lr-rate-item" title="下载速率">
+                      <IconArrowDown size="extra-small" className="lr-arrow-down" />
+                      {vm.isActive ? formatRate(vm.downRate) : "—"}
+                    </span>
+                    <span className="lr-sep" />
+                    <span className="lr-total-item" title="累计流量">
+                      {formatBytes(vm.totalBytes)}
+                    </span>
+                  </div>
+                </div>
               </div>
             );
           })}

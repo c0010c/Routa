@@ -25,12 +25,14 @@ fn is_tailscale(entry: &Value) -> bool {
     entry.get("type").and_then(Value::as_str).is_some_and(|t| t.trim().eq_ignore_ascii_case("tailscale"))
 }
 
-/// Parse a subscription body: Clash YAML first, then (base64-wrapped or plain) share links.
+/// Parse a subscription body: Clash YAML first, then base64-wrapped YAML or
+/// (base64-wrapped or plain) share links.
 /// Never returns `Ok` with an empty list.
 pub fn parse_subscription(body: &str) -> Result<Parsed, ParseError> {
+    let body = body.trim_start_matches('\u{feff}');
     let entries = match parse_yaml_proxies(body) {
         Some(p) => p,
-        None => parse_link_lines(body)?,
+        None => parse_fallback_body(body)?,
     };
     // Tailscale nodes are managed locally; a subscription may not define them.
     let before = entries.len();
@@ -44,15 +46,56 @@ pub fn parse_subscription(body: &str) -> Result<Parsed, ParseError> {
     }
 }
 
-/// `Some(entries)` if the body is a YAML mapping with a `proxies` key (possibly empty).
+/// `Some(entries)` if the body is a YAML mapping with a `proxies` (or legacy `Proxy`) key.
+/// Falls back to extracting just the `proxies:` section if unrelated sections
+/// (such as `rules:` or `dns:`) contain duplicate keys or malformed YAML.
 fn parse_yaml_proxies(body: &str) -> Option<Vec<Value>> {
+    if let Some(entries) = parse_yaml_proxies_full(body) {
+        return Some(entries);
+    }
+    extract_proxies_section(body).and_then(|section| parse_yaml_proxies_full(&section))
+}
+
+fn parse_yaml_proxies_full(body: &str) -> Option<Vec<Value>> {
     let mut doc: serde_yaml_ng::Value = serde_yaml_ng::from_str(body).ok()?;
     // Resolve `<<: *anchor` merge keys, or merged fields would be lost and a
     // literal `<<` key would reach mihomo.
     doc.apply_merge().ok()?;
-    let proxies = doc.as_mapping()?.get("proxies")?;
+    let map = doc.as_mapping()?;
+    let proxies = map.get("proxies").or_else(|| map.get("Proxy"))?;
     let seq = proxies.as_sequence().map(Vec::as_slice).unwrap_or_default();
     Some(seq.iter().filter_map(|e| serde_json::to_value(e).ok()).collect())
+}
+
+/// Extracts the top-level `proxies:` (or `Proxy:`) block from a Clash YAML text
+/// so malformed `rules:` / `dns:` / `proxy-groups:` blocks don't break import.
+fn extract_proxies_section(body: &str) -> Option<String> {
+    let mut out = Vec::new();
+    let mut in_proxies = false;
+    for raw_line in body.lines() {
+        let line = raw_line.trim_end_matches('\r');
+        let trimmed = line.trim();
+        if !in_proxies {
+            if line.starts_with("proxies:") || line.starts_with("Proxy:") {
+                in_proxies = true;
+                out.push(line);
+            }
+            continue;
+        }
+        // A new top-level key (non-empty, non-comment, not indented, not a list item) ends the section.
+        if !trimmed.is_empty()
+            && !trimmed.starts_with('#')
+            && !line.starts_with([' ', '\t', '-'])
+        {
+            break;
+        }
+        out.push(line);
+    }
+    if in_proxies {
+        Some(out.join("\n"))
+    } else {
+        None
+    }
 }
 
 fn looks_like_link(line: &str) -> bool {
@@ -64,8 +107,8 @@ fn looks_like_link(line: &str) -> bool {
     }
 }
 
-/// Share links from a plain-text body, or from a base64-wrapped one.
-fn parse_link_lines(body: &str) -> Result<Vec<Value>, ParseError> {
+/// Share links from a plain-text body, or a base64-wrapped Clash YAML / share-link list.
+fn parse_fallback_body(body: &str) -> Result<Vec<Value>, ParseError> {
     let decoded;
     let text = if body.lines().any(|l| looks_like_link(l.trim())) {
         body
@@ -73,7 +116,11 @@ fn parse_link_lines(body: &str) -> Result<Vec<Value>, ParseError> {
         decoded = b64_decode_lenient(body)
             .and_then(|b| String::from_utf8(b).ok())
             .ok_or(ParseError::Unrecognized)?;
-        &decoded
+        let decoded_trimmed = decoded.trim_start_matches('\u{feff}');
+        if let Some(entries) = parse_yaml_proxies(decoded_trimmed) {
+            return Ok(entries);
+        }
+        decoded_trimmed
     };
     let candidates: Vec<&str> = text.lines().map(str::trim).filter(|l| looks_like_link(l)).collect();
     if candidates.is_empty() {
@@ -82,16 +129,62 @@ fn parse_link_lines(body: &str) -> Result<Vec<Value>, ParseError> {
     Ok(candidates.into_iter().filter_map(parse_share_link).collect())
 }
 
+fn strip_control_chars(s: &str) -> String {
+    s.chars().filter(|c| !c.is_control()).collect()
+}
+
+fn clean_json_value(v: &mut Value) {
+    match v {
+        Value::String(s) => {
+            if s.contains(char::is_control) {
+                *s = strip_control_chars(s);
+            }
+        }
+        Value::Array(arr) => {
+            for item in arr.iter_mut() {
+                clean_json_value(item);
+            }
+            arr.retain(|item| !item.is_null());
+        }
+        Value::Object(map) => {
+            map.retain(|_, val| !val.is_null());
+            for val in map.values_mut() {
+                clean_json_value(val);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn coerce_string_field(raw: &Value, key: &str) -> Option<String> {
+    let v = raw.get(key)?;
+    let s = match v {
+        Value::String(s) => strip_control_chars(s),
+        Value::Number(n) => n.to_string(),
+        _ => return None,
+    };
+    let trimmed = s.trim();
+    (!trimmed.is_empty()).then(|| trimmed.to_owned())
+}
+
 /// Keep entries with `name`/`type`/`server`, dedupe names (` #2`, ` #3`, ...) and write the
 /// final name back into `raw["name"]`.
 fn build_nodes(entries: Vec<Value>) -> Vec<Node> {
     let mut used: HashSet<String> = HashSet::new();
     let mut nodes = Vec::new();
     for mut raw in entries {
-        let field = |k: &str| raw.get(k).and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_owned);
-        let (Some(name), Some(proxy_type), Some(server)) = (field("name"), field("type"), field("server")) else {
+        if !raw.is_object() {
+            continue;
+        }
+        clean_json_value(&mut raw);
+        let (Some(name), Some(proxy_type_raw), Some(server)) = (
+            coerce_string_field(&raw, "name"),
+            coerce_string_field(&raw, "type"),
+            coerce_string_field(&raw, "server"),
+        ) else {
             continue;
         };
+        let proxy_type = proxy_type_raw.to_ascii_lowercase();
         let mut unique = name.clone();
         let mut n = 2;
         while used.contains(&unique) {
@@ -100,6 +193,8 @@ fn build_nodes(entries: Vec<Value>) -> Vec<Node> {
         }
         used.insert(unique.clone());
         raw["name"] = Value::String(unique.clone());
+        raw["type"] = Value::String(proxy_type.clone());
+        raw["server"] = Value::String(server.clone());
         nodes.push(Node { name: unique, proxy_type, server, raw });
     }
     nodes
@@ -299,5 +394,27 @@ proxies:
     #[test]
     fn only_unparseable_links_is_no_nodes() {
         assert_eq!(parse_subscription("foo://x\nbar://y"), Err(ParseError::NoNodes));
+    }
+
+    #[test]
+    fn handles_bom_base64_yaml_legacy_key_and_malformed_other_sections() {
+        // UTF-8 BOM + legacy `Proxy:` + numeric name + uppercase type + null field + control char
+        let bom_yaml = "\u{feff}Proxy:\n  - name: 101\n    type: VLESS\n    server: a.example.com\n    port: 443\n    sni: null\n    flow: \"\"\n";
+        let nodes = parse_subscription(bom_yaml).unwrap().nodes;
+        assert_eq!(nodes.len(), 1);
+        assert_eq!(nodes[0].name, "101");
+        assert_eq!(nodes[0].proxy_type, "vless");
+        assert!(nodes[0].raw.get("sni").is_none());
+
+        // Base64-encoded Clash YAML
+        use base64::Engine;
+        let b64_yaml = base64::engine::general_purpose::STANDARD.encode(bom_yaml);
+        assert_eq!(parse_subscription(&b64_yaml).unwrap().nodes.len(), 1);
+
+        // Malformed unrelated `dns:` section (duplicate key) does not break `proxies:`
+        let broken_dns = "dns:\n  enable: true\n  enable: false\nproxies:\n  - name: ok1\n    type: ss\n    server: 1.1.1.1\n    port: 8388\nrules:\n  - MATCH,DIRECT\n";
+        let nodes = parse_subscription(broken_dns).unwrap().nodes;
+        assert_eq!(nodes.len(), 1);
+        assert_eq!(nodes[0].name, "ok1");
     }
 }

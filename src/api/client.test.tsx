@@ -12,9 +12,10 @@ vi.mock("../bindings", () => ({
 }));
 
 import { commands } from "../bindings";
-import { ApplyResultProvider } from "../components/ApplyResultSnackbar";
+import { Toast } from "@douyinfe/semi-ui-19";
+import { ApplyResultProvider, useApplyResult } from "../components/ApplyResultSnackbar";
 import type { DelayResult } from "../bindings";
-import { useResetTraffic, useSaveListener, useTestDelays } from "./client";
+import { errorMessage, useResetTraffic, useSaveListener, useTestDelays } from "./client";
 
 function Probe() {
   const reset = useResetTraffic();
@@ -66,6 +67,49 @@ describe("mutation error reporting", () => {
     expect(await screen.findByText(/仍被引用/)).toBeInTheDocument();
     expect(spy).not.toHaveBeenCalled();
     expect(screen.queryByText("操作失败")).not.toBeInTheDocument();
+  });
+});
+
+function OwnedErrorProbe({ feedback }: { feedback?: "local" }) {
+  const reset = useResetTraffic(feedback ? { errorFeedback: feedback } : {});
+  const { showError } = useApplyResult();
+  return (
+    <button
+      onClick={() => void reset.mutateAsync().catch((e) => showError(errorMessage(e)))}
+    >
+      owned
+    </button>
+  );
+}
+
+function renderOwned(feedback?: "local") {
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <ApplyResultProvider>
+        <OwnedErrorProbe feedback={feedback} />
+      </ApplyResultProvider>
+    </QueryClientProvider>,
+  );
+}
+
+describe("caller-owned error feedback", () => {
+  beforeEach(() => {
+    Toast.destroyAll();
+    vi.mocked(commands.resetTraffic).mockRejectedValue("节点已失效，请重新选择");
+  });
+
+  it("shows a single toast when the caller catches and errorFeedback is local", async () => {
+    renderOwned("local");
+    fireEvent.click(screen.getByText("owned"));
+    await screen.findByText("节点已失效，请重新选择");
+    await new Promise((r) => setTimeout(r, 50));
+    expect(screen.getAllByText("节点已失效，请重新选择")).toHaveLength(1);
+  });
+
+  it("documents the pitfall: without local, global + caller toasts both fire", async () => {
+    renderOwned();
+    fireEvent.click(screen.getByText("owned"));
+    await waitFor(() => expect(screen.getAllByText("节点已失效，请重新选择")).toHaveLength(2));
   });
 });
 

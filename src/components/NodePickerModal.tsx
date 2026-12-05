@@ -338,7 +338,7 @@ export function NodePickerModal({
               {hintText}
             </Typography.Text>
           </div>
-          <Button className="routa-btn-neutral" onClick={onCancel}>
+          <Button onClick={onCancel}>
             关闭
           </Button>
         </div>
@@ -358,7 +358,6 @@ export function NodePickerModal({
             />
             <Button
               icon={<IconRefresh />}
-              className="routa-btn-neutral"
               loading={anyPending}
               disabled={!coreRunning || targetProxies.length === 0}
               onClick={() => testDelays.mutate(targetProxies)}
@@ -372,7 +371,6 @@ export function NodePickerModal({
                   aria-label={sortByDelay ? "恢复默认排序" : "按延迟排序"}
                   type={sortByDelay ? "primary" : "tertiary"}
                   theme={sortByDelay ? "light" : "borderless"}
-                  className={sortByDelay ? undefined : "routa-btn-neutral"}
                   onClick={() => setSortByDelay((s) => !s)}
                 />
               </span>
@@ -392,7 +390,6 @@ export function NodePickerModal({
                   aria-label={anyCollapsed ? "全部展开" : "全部折叠"}
                   type="tertiary"
                   disabled={isSingleSection || sections.length === 0}
-                  className="routa-btn-neutral"
                   onClick={() => {
                     const next: Record<string, boolean> = {};
                     sections.forEach((s) => {
@@ -456,7 +453,6 @@ export function NodePickerModal({
               {(hasSearch || isSingleSection) && (
                 <Button
                   size="small"
-                  className="routa-btn-neutral"
                   onClick={() => {
                     setSearch("");
                     setGroupFilter("all");

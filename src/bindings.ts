@@ -653,7 +653,7 @@ async updateInstall() : Promise<Result<null, string>> {
 
 /** user-defined types **/
 
-export type AppConfigDraft = { id: string | null; name: string; launch_path: string | null; processes: string[]; test_url: string | null; on_fault: FaultPolicy; reset_on_change: boolean; interface: InterfaceGuid | null; target: RuleTarget | null;
+export type AppConfigDraft = { id: string | null; name: string; launch_path: string | null; processes: string[]; test_url: string | null; on_fault: FaultPolicy; reset_on_change: boolean; interface: InterfaceGuid | null; target: RuleTarget | null; 
 /**
  * 若提供，则在单事务中将对应手动进程分流规则原子转换为该应用并移除原手动规则。
  */
@@ -916,7 +916,7 @@ export type ParsedProxy = { raw: JsonValue;
 stripped: string[] }
 export type PickedExe = { path: string; name: string; icon: string | null }
 export type PortRule = { matcher: RuleMatch; value: string; action: RuleAction }
-export type ProcRouteStatus = { component: ComponentState; tun_ready: boolean; guard_state: GuardState;
+export type ProcRouteStatus = { component: ComponentState; tun_ready: boolean; guard_state: GuardState; 
 /**
  * 当前启用规则的服务确认结果；未确认时为 Pending / Failed / Unknown。
  */
@@ -933,7 +933,7 @@ export type ProcessEntry = { kind: ProcessKind; value: string }
  * 规则里 `exe_path` 的含义。
  */
 export type ProcessKind = "Name" | "Path"
-export type ProcessRouting = { pause: AppRoutingPause; rules: ProcessRule[];
+export type ProcessRouting = { pause: AppRoutingPause; rules: ProcessRule[]; 
 /**
  * 退出 Routa 时是否提示（默认提示）。
  */
@@ -953,11 +953,11 @@ processes: ProcessEntry[];
 /**
  * 按进程名匹配的条目已知的完整路径（从 mihomo 连接记录中学习），用于 WFP 守护。
  */
-learned: string[]; target: RuleTarget | null; interface: InterfaceGuid | null;
+learned: string[]; target: RuleTarget | null; interface: InterfaceGuid | null; 
 /**
  * Last known mihomo interface name, retained while the adapter is offline.
  */
-interface_name: string | null; on_fault: FaultPolicy; reset_on_change: boolean; user_enabled: boolean;
+interface_name: string | null; on_fault: FaultPolicy; reset_on_change: boolean; user_enabled: boolean; 
 /**
  * 由「应用」页管理的规则所属的应用 id；进程分流页不显示、不可编辑。
  */
@@ -993,11 +993,11 @@ export type RunningProcess = { pid: number;
  * exe 文件名。
  */
 name: string; exe_path: string }
-export type RuntimeStatus = { core: CoreState; core_version?: string | null;
+export type RuntimeStatus = { core: CoreState; core_version?: string | null; 
 /**
  * TUN is enabled in the configuration last accepted by the current core.
  */
-tun_mode: TunMode; tun_app_count: number; tun_route_warning: string | null; last_apply: ApplyOutcome | null; health: Health; delays: DelayBook; traffic: TrafficTick | null; interfaces: NetInterface[]; failed_listeners: FailedListener[];
+tun_mode: TunMode; tun_app_count: number; tun_route_warning: string | null; last_apply: ApplyOutcome | null; health: Health; delays: DelayBook; traffic: TrafficTick | null; interfaces: NetInterface[]; failed_listeners: FailedListener[]; 
 /**
  * Listeners in the config mihomo currently holds (empty when no core
  * runs or after a fail-closed apply). An active listener missing here is
@@ -1120,15 +1120,15 @@ export type ValidationError = { DuplicateName: { kind: string; name: string } } 
 /**
  * A Tailscale instance used by the exit is bound to a different interface than the exit.
  */
-{ InterfaceMismatch: { exit: string; node: string } } | { RuleInterfaceMismatch: { rule: string; node: string } } | { InvalidProxy: { name: string; reason: string } } |
+{ InterfaceMismatch: { exit: string; node: string } } | { RuleInterfaceMismatch: { rule: string; node: string } } | { InvalidProxy: { name: string; reason: string } } | 
 /**
  * The generated config was rejected by `mihomo -t`.
  */
-{ CoreRejected: { message: string } } | { TunUnavailable: { message: string } } |
+{ CoreRejected: { message: string } } | { TunUnavailable: { message: string } } | 
 /**
  * 同一个进程名或同一条路径出现在多处：同类条目只能属于一条规则。
  */
-{ DuplicateProcessRule: { exe_path: string } } | { InvalidExePath: { exe_path: string; reason: string } } | { EmptyProcessRule: { rule: string } } |
+{ DuplicateProcessRule: { exe_path: string } } | { InvalidExePath: { exe_path: string; reason: string } } | { EmptyProcessRule: { rule: string } } | 
 /**
  * 手动规则里的进程已由应用页管理；`app` 是应用规则的名称（应用显示名）。
  */

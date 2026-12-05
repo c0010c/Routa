@@ -52,7 +52,6 @@ import {
 import {
   errorMessage,
   isValidationError,
-  useDeleteNodeGroup,
   useModel,
   useSaveManualNode,
   useSaveNodeGroup,
@@ -1311,7 +1310,6 @@ export function ManualNodeModal({
       footer={
         <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
           <Button
-            className="routa-btn-neutral"
             disabled={saveManual.isPending}
             onClick={onClose}
           >
@@ -1716,7 +1714,6 @@ export function NodeGroupModal({
       footer={
         <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
           <Button
-            className="routa-btn-neutral"
             disabled={saveGroup.isPending}
             onClick={onClose}
           >
@@ -2010,7 +2007,6 @@ export function TailscaleModal({
           <div>
             {isWizard && step > 0 && (
               <Button
-                className="routa-btn-neutral"
                 disabled={saveManual.isPending || authBusy}
                 onClick={() => setStep(step - 1)}
               >
@@ -2020,7 +2016,6 @@ export function TailscaleModal({
           </div>
           <div style={{ display: "flex", gap: 8 }}>
             <Button
-              className="routa-btn-neutral"
               disabled={saveManual.isPending || authBusy}
               onClick={() => void handleCancelModal()}
             >
@@ -2039,7 +2034,6 @@ export function TailscaleModal({
             {isWizard && step === 1 && (
               <>
                 <Button
-                  className="routa-btn-neutral"
                   disabled={authBusy}
                   onClick={() => {
                     Toast.info({
@@ -2115,7 +2109,6 @@ export function TailscaleModal({
             {!loggedIn && (
               <Button
                 size="small"
-                className="routa-btn-neutral"
                 loading={authBusy}
                 onClick={() => void handleTriggerAuth()}
               >
@@ -2320,7 +2313,6 @@ export function TailscaleModal({
               <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 4 }}>
                 <Button
                   size="small"
-                  className="routa-btn-neutral"
                   loading={probeBusy}
                   disabled={status?.core !== "Running"}
                   onClick={() => void handleApplyAndProbe()}
@@ -2451,7 +2443,7 @@ export function BatchYamlModal({ onClose }: { onClose: () => void }) {
       getPopupContainer={getWindowBodyContainer}
       footer={
         <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
-          <Button className="routa-btn-neutral" disabled={busy} onClick={onClose}>
+          <Button disabled={busy} onClick={onClose}>
             取消
           </Button>
           <Button
@@ -2481,7 +2473,6 @@ export function BatchYamlModal({ onClose }: { onClose: () => void }) {
         />
         <div>
           <Button
-            className="routa-btn-neutral"
             loading={busy && !parsed}
             disabled={!text.trim()}
             onClick={() => void handleParse()}
@@ -2516,156 +2507,6 @@ export function BatchYamlModal({ onClose }: { onClose: () => void }) {
             })}
           </div>
         )}
-      </div>
-    </Modal>
-  );
-}
-
-export function DeleteNodeResourceModal({
-  target,
-  onClose,
-}: {
-  target: DeleteTarget;
-  onClose: () => void;
-}) {
-  const qc = useQueryClient();
-  const { data: model } = useModel();
-  const deleteGroup = useDeleteNodeGroup({ errorFeedback: "local" });
-  const { show: showOutcome } = useApplyResult();
-
-  const [replacementKey, setReplacementKey] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState("");
-
-  const isNode = target.kind === "node";
-  const targetName = isNode ? target.node.name : target.group.name;
-
-  const usages = useMemo(() => {
-    if (!model) return [];
-    if (target.kind === "node") {
-      return manualNodeUsages(model, target.node);
-    }
-    return nodeGroupUsages(model, target.group.id);
-  }, [model, target]);
-
-  const replacementOptions = useMemo(() => {
-    if (!model || target.kind !== "node") return [];
-    return [
-      ...model.subscriptions.flatMap((s) =>
-        s.nodes.map((n) => ({
-          ref: { subscription_id: s.id, name: n.name } as NodeRef,
-          label: `${s.name} / ${n.name}`,
-        })),
-      ),
-      ...model.manual_nodes
-        .filter((n) => n.id !== target.node.id)
-        .map((n) => ({
-          ref: { manual_id: n.id } as NodeRef,
-          label: `手动 / ${n.name}`,
-        })),
-    ];
-  }, [model, target]);
-
-  const hasUsages = usages.length > 0;
-  const canConfirm = !hasUsages || (isNode && Boolean(replacementKey));
-
-  const handleConfirm = async () => {
-    if (!canConfirm) return;
-    setBusy(true);
-    setErr("");
-    try {
-      if (target.kind === "node") {
-        const rep = hasUsages
-          ? (replacementOptions.find((o) => nodeKey(o.ref) === replacementKey)?.ref ?? null)
-          : null;
-        const res = await commands.deleteManualNodeReplacing(target.node.id, rep);
-        if (res.status === "error") {
-          setErr(validationText(res.error));
-          return;
-        }
-        showOutcome(res.data);
-        await Promise.all([
-          qc.invalidateQueries({ queryKey: ["model"] }),
-          qc.invalidateQueries({ queryKey: ["status"] }),
-        ]);
-      } else {
-        await deleteGroup.mutateAsync(target.group.id);
-      }
-      Toast.success({
-        content: isNode ? `已删除节点「${targetName}」` : `已删除分组「${targetName}」`,
-        duration: 1.6,
-        showClose: false,
-      });
-      onClose();
-    } catch (e) {
-      setErr(isValidationError(e) ? validationText(e.errors) : errorMessage(e));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return (
-    <Modal
-      visible
-      title={isNode ? `删除「${targetName}」？` : `删除分组「${targetName}」？`}
-      onCancel={busy ? undefined : onClose}
-      width={460}
-      className="routa-fixed-modal routa-modal-h-delete"
-      getPopupContainer={getWindowBodyContainer}
-      footer={
-        <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
-          <Button className="routa-btn-neutral" disabled={busy} onClick={onClose}>
-            取消
-          </Button>
-          <Button
-            theme="solid"
-            type="danger"
-            loading={busy}
-            disabled={!canConfirm}
-            onClick={() => void handleConfirm()}
-          >
-            {hasUsages && isNode ? "替换引用并删除" : "删除"}
-          </Button>
-        </div>
-      }
-    >
-      <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-        {!hasUsages ? (
-          <Typography.Text style={{ lineHeight: 1.65 }}>
-            {isNode
-              ? `确定删除「${targetName}」吗？`
-              : `确定删除分组「${targetName}」吗？组内节点本身不会被删除。`}
-          </Typography.Text>
-        ) : isNode ? (
-          <>
-            <InlineAlert
-              type="warning"
-              description={`以下位置正在使用「${targetName}」：${usages.join("、")}。请选择替代节点后删除。`}
-            />
-            {replacementOptions.length > 0 ? (
-              <Select
-                placeholder="选择替代节点"
-                value={replacementKey || undefined}
-                onChange={(v) => setReplacementKey(String(v))}
-                style={{ width: "100%" }}
-                optionList={replacementOptions.map((o) => ({
-                  value: nodeKey(o.ref),
-                  label: o.label,
-                }))}
-              />
-            ) : (
-              <Typography.Text type="secondary" size="small">
-                当前暂无其他可用替代节点，请先解除上述引用后再删除。
-              </Typography.Text>
-            )}
-          </>
-        ) : (
-          <InlineAlert
-            type="warning"
-            description={`以下位置正在使用分组「${targetName}」：${usages.join("、")}。请先在对应配置中移除该分组引用后再删除。`}
-          />
-        )}
-        {err && <InlineAlert type="danger" description={err} />}
       </div>
     </Modal>
   );

@@ -270,7 +270,6 @@ function NodeMonitorSection({
               </Typography.Text>
               <Button
                 size="small"
-                className="routa-btn-neutral"
                 loading={probing}
                 disabled={!monitorTargets.length || status?.core !== "Running"}
                 onClick={() => void handleProbeNow()}
@@ -497,7 +496,6 @@ export function UpdateSection() {
       {[
         <SettingsRow key="ver" label={`当前版本 v${appVersion}`} description={desc}>
           <Button
-            className="routa-btn-neutral"
             loading={busy && st?.kind !== "Ready"}
             disabled={unsupported}
             onClick={async () => {
@@ -956,7 +954,6 @@ export function SettingsPage() {
                       <>
                         <Button
                           size="small"
-                          className="routa-btn-neutral"
                           disabled={coreStarting}
                           onClick={() => {
                             if (settings) setPortDraft(String(settings.controller_port));
@@ -980,7 +977,6 @@ export function SettingsPage() {
                 </SettingsRow>,
                 <SettingsRow key="log" label="日志">
                   <Button
-                    className="routa-btn-neutral"
                     onClick={() => openLogDir.mutate()}
                   >
                     打开日志目录
@@ -1069,7 +1065,6 @@ export function SettingsPage() {
                   hint="查看内核、监听端口、系统代理和服务组件状态"
                 >
                   <Button
-                    className="routa-btn-neutral"
                     icon={<IconChevronRight />}
                     iconPosition="right"
                     onClick={() => navigate("/diagnostics")}
@@ -1079,7 +1074,6 @@ export function SettingsPage() {
                 </SettingsRow>,
                 <SettingsRow key="web" label="官网" description="www.routa.cn">
                   <Button
-                    className="routa-btn-neutral"
                     icon={<IconExternalOpen />}
                     iconPosition="right"
                     onClick={() =>
@@ -1097,7 +1091,6 @@ export function SettingsPage() {
                   description="github.com/c0010c/Routa"
                 >
                   <Button
-                    className="routa-btn-neutral"
                     icon={<IconExternalOpen />}
                     iconPosition="right"
                     onClick={() =>

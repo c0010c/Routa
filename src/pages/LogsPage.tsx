@@ -202,7 +202,6 @@ export function LogsPage() {
               size="small"
               type={paused && pendingNewCount > 0 ? "primary" : "tertiary"}
               theme={paused && pendingNewCount > 0 ? "light" : undefined}
-              className={paused && pendingNewCount > 0 ? undefined : "routa-btn-neutral"}
               icon={paused ? <IconPlay /> : <IconPause />}
               onClick={() => (paused ? resumeNow() : pauseNow())}
             >
@@ -214,7 +213,6 @@ export function LogsPage() {
             </Button>
             <Button
               size="small"
-              className="routa-btn-neutral"
               loading={logsQuery.isFetching && !paused}
               icon={<IconRefresh />}
               onClick={() => {
@@ -282,7 +280,6 @@ export function LogsPage() {
               {(query.trim() || levelFilter !== "all") && (
                 <Button
                   size="small"
-                  className="routa-btn-neutral"
                   onClick={() => {
                     setQuery("");
                     setLevelFilter("all");
