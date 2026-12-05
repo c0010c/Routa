@@ -1,0 +1,232 @@
+//! Desktop side of a single service-hosted mihomo instance.
+use super::{
+    api::{ApiError, ConnectionsSnapshot, MihomoApi, RawSnapshot},
+    process::CoreHandleLike,
+};
+use async_trait::async_trait;
+use futures_util::{
+    stream::{self, BoxStream},
+    StreamExt,
+};
+use routa_procsvc_proto::{CoreRequest as Op, CoreState, Response};
+use serde::Deserialize;
+use serde_json::Value;
+use std::{
+    io,
+    path::Path,
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        Arc,
+    },
+    time::Duration,
+};
+
+#[async_trait]
+pub trait CoreChannel: Send + Sync {
+    async fn core(&self, instance: u64, op: Op) -> Result<Response, String>;
+}
+
+#[derive(Clone)]
+pub struct ManagedCore {
+    service: Arc<dyn CoreChannel>,
+    instance: u64,
+    pid: u32,
+    log_cursor: Arc<AtomicU64>,
+}
+fn unavailable(message: impl ToString) -> ApiError {
+    ApiError::Unreachable(message.to_string())
+}
+
+fn operation_error(message: String) -> ApiError {
+    match routa_procsvc_proto::controller_http_status(&message) {
+        Some(status) => ApiError::Rejected { status, message },
+        None => unavailable(message),
+    }
+}
+
+impl ManagedCore {
+    pub async fn start(service: Arc<dyn CoreChannel>, port: u16) -> Result<Self, String> {
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        let instance = NEXT.fetch_add(1, Ordering::Relaxed);
+        match service
+            .core(
+                instance,
+                Op::Start {
+                    controller_port: port,
+                },
+            )
+            .await?
+        {
+            Response::CoreState(CoreState { pid: Some(pid), .. }) => Ok(Self {
+                service,
+                instance,
+                pid,
+                log_cursor: Default::default(),
+            }),
+            Response::Error(message) => Err(message),
+            _ => Err("托管内核启动回复无效".into()),
+        }
+    }
+
+    async fn request(&self, op: Op) -> Result<Response, ApiError> {
+        self.service
+            .core(self.instance, op)
+            .await
+            .map_err(unavailable)
+    }
+    async fn state(&self, op: Op) -> Result<CoreState, ApiError> {
+        match self.request(op).await? {
+            Response::CoreState(s) => Ok(s),
+            Response::Error(e) => Err(operation_error(e)),
+            _ => Err(unavailable("服务返回的内核状态无效")),
+        }
+    }
+    async fn data<T: serde::de::DeserializeOwned>(&self, op: Op) -> Result<T, ApiError> {
+        match self.request(op).await? {
+            Response::CoreData(v) => serde_json::from_value(v).map_err(unavailable),
+            Response::Error(e) => Err(operation_error(e)),
+            _ => Err(unavailable("服务返回的内核操作结果无效")),
+        }
+    }
+    pub async fn logs(&self, after: u64) -> Result<(u64, Vec<String>), ApiError> {
+        #[derive(Deserialize)]
+        struct Batch {
+            cursor: u64,
+            lines: Vec<String>,
+        }
+        let batch: Batch = self.data(Op::Logs { after }).await?;
+        Ok((batch.cursor, batch.lines))
+    }
+}
+#[async_trait]
+impl CoreHandleLike for ManagedCore {
+    async fn stop(&mut self) -> io::Result<()> {
+        self.state(Op::Stop)
+            .await
+            .map(drop)
+            .map_err(io::Error::other)
+    }
+    async fn try_wait(&mut self) -> Option<Option<i32>> {
+        match self.state(Op::State).await {
+            Ok(s) if s.pid == Some(self.pid) => None,
+            Ok(s) => Some(s.last_exit.map(|v| v as i32)),
+            Err(_) => Some(None),
+        }
+    }
+    fn pid(&self) -> u32 {
+        self.pid
+    }
+}
+#[async_trait]
+impl MihomoApi for ManagedCore {
+    async fn version(&self) -> Result<String, ApiError> {
+        self.data(Op::Version).await
+    }
+    async fn reload(&self, path: &Path) -> Result<(), ApiError> {
+        let yaml = std::fs::read_to_string(path).map_err(unavailable)?;
+        self.reload_yaml(path, &yaml).await
+    }
+    async fn reload_yaml(&self, _: &Path, yaml: &str) -> Result<(), ApiError> {
+        let config: Value = serde_yaml_ng::from_str(yaml).map_err(|e| ApiError::Rejected {
+            status: 400,
+            message: e.to_string(),
+        })?;
+        match self.request(Op::ApplyConfig { config }).await? {
+            Response::CoreState(s) if s.pid == Some(self.pid) => Ok(()),
+            Response::Error(message) => {
+                // The service stops the instance on an ambiguous reload. A live,
+                // unchanged PID confirms rejection before committing the config.
+                if self.state(Op::State).await?.pid == Some(self.pid) {
+                    Err(ApiError::Rejected {
+                        status: 400,
+                        message,
+                    })
+                } else {
+                    Err(unavailable(message))
+                }
+            }
+            _ => Err(unavailable("内核未确认配置")),
+        }
+    }
+    fn restore_yaml(&self, _: &Path, _: &str) -> io::Result<()> {
+        Ok(())
+    }
+    async fn connections(&self) -> Result<ConnectionsSnapshot, ApiError> {
+        self.data::<RawSnapshot>(Op::Connections)
+            .await
+            .map(Into::into)
+    }
+    async fn close_connection(&self, id: &str) -> Result<(), ApiError> {
+        self.data(Op::CloseConnection { id: id.into() }).await
+    }
+    async fn close_all_connections(&self) -> Result<(), ApiError> {
+        self.data(Op::CloseAllConnections).await
+    }
+    async fn delay(&self, proxy: &str, url: &str, timeout_ms: u32) -> Result<u32, ApiError> {
+        let begin = Op::BeginDelay {
+            proxy: proxy.into(),
+            url: url.into(),
+            timeout_ms,
+        };
+        let ticket = match self.request(begin).await? {
+            Response::CoreData(value) => serde_json::from_value(value).map_err(unavailable)?,
+            // Earlier v8 helpers only implement synchronous Delay.
+            Response::Error(message) if message.starts_with("无法解析请求") => {
+                return self
+                    .data(Op::Delay {
+                        proxy: proxy.into(),
+                        url: url.into(),
+                        timeout_ms,
+                    })
+                    .await
+            }
+            Response::Error(message) => return Err(operation_error(message)),
+            _ => return Err(unavailable("无效的测速回复")),
+        };
+        loop {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            if let Some(delay) = self.data::<Option<u32>>(Op::PollDelay { ticket }).await? {
+                return Ok(delay);
+            }
+        }
+    }
+    async fn select(&self, group: &str, member: &str) -> Result<(), ApiError> {
+        self.data(Op::Select {
+            group: group.into(),
+            member: member.into(),
+        })
+        .await
+    }
+    async fn proxy_now(&self, name: &str) -> Result<Option<String>, ApiError> {
+        self.data(Op::Selected { group: name.into() }).await
+    }
+    fn traffic_stream(&self) -> BoxStream<'static, Result<(u64, u64), ApiError>> {
+        #[derive(Deserialize)]
+        struct Rate {
+            up: u64,
+            down: u64,
+        }
+        stream::unfold(self.clone(), |core| async move {
+            let sample = core.data::<Rate>(Op::Traffic).await.map(|v| (v.up, v.down));
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            Some((sample, core))
+        })
+        .boxed()
+    }
+    fn log_stream(&self) -> BoxStream<'static, Result<String, ApiError>> {
+        stream::unfold(self.clone(), |core| async move {
+            let after = core.log_cursor.load(Ordering::Relaxed);
+            let items = match core.logs(after).await {
+                Ok((cursor, lines)) => {
+                    core.log_cursor.store(cursor, Ordering::Relaxed);
+                    lines.into_iter().map(Ok).collect()
+                }
+                Err(e) => vec![Err(e)],
+            };
+            tokio::time::sleep(Duration::from_millis(500)).await;
+            Some((stream::iter(items), core))
+        })
+        .flatten()
+        .boxed()
+    }
+}

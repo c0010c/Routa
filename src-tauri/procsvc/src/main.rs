@@ -5,16 +5,13 @@
 //! 一次性命令可另带 `--error-file <路径>`：失败时把原因（中文）也写进这个新文件
 //! （经 UAC 提权运行时调用方看不到 stderr）。
 
+mod core_host;
 mod engine;
 mod fallback;
 mod install;
-mod lazy;
-mod learn;
 mod localfile;
 mod paths;
-mod pb_ffi;
 mod persist;
-mod proxypool;
 mod reconcile;
 mod server;
 mod service;

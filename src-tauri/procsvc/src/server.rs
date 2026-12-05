@@ -7,13 +7,12 @@ use std::collections::HashSet;
 use std::ffi::c_void;
 use std::future::Future;
 use std::io;
-use std::net::IpAddr;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use routa_procsvc_proto::{
-    decode, decode_len, encode, Action, DesiredState, FaultPolicy, Interruption, LearnedPath,
+    decode, decode_len, encode, Action, DesiredState, Interruption,
     ProcessKind, Request, Response, RuleSpec, SvcStatus, PROTO_VERSION,
 };
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -25,51 +24,40 @@ use windows_sys::Win32::Security::Authorization::{
 };
 use windows_sys::Win32::Security::{PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES};
 use windows_sys::Win32::System::RemoteDesktop::ProcessIdToSessionId;
-use windows_sys::Win32::System::Services::{
-    CloseServiceHandle, OpenSCManagerW, OpenServiceW, QueryServiceStatus, SC_MANAGER_CONNECT,
-    SERVICE_QUERY_STATUS, SERVICE_STATUS, SERVICE_STOPPED,
-};
 use windows_sys::Win32::System::Threading::{
     OpenProcess, WaitForSingleObject, PROCESS_SYNCHRONIZE,
 };
 
-use crate::engine::{ConnKiller, Guard, Interceptor};
+use crate::engine::{ConnKiller, Guard};
 use crate::fallback::{fallback, RoutaGone};
-use crate::learn;
 use crate::persist;
 use crate::paths::{matches_process, same_path};
 use crate::reconcile::{exe_key, guard_exes, Reconciler};
 
-/// ProxyBridge 最多 32 个代理配置（ruling R13）；相同的代理地址共用一份，所以按不同的 `ProxyTarget` 计数。
-const MAX_PROXY_RULES: usize = 32;
-/// `ProxyBridge_GetFlows` 一次最多返回的条数；达到即视为截断。
-const FLOW_LIMIT: usize = 400;
 /// 检查 Routa 进程是否已退出的间隔。
 const WATCH_INTERVAL: Duration = Duration::from_millis(250);
 /// 连上后必须在这段时间内握手成功，否则断开（防止空占唯一的管道实例）。
 const HELLO_TIMEOUT: Duration = Duration::from_secs(5);
 const ROUTA_CRASHED: &str = "Routa 意外退出";
 const SERVICE_RESTARTED: &str = "分流服务意外退出后已重启";
-const CONFLICT_SERVICE: &str = "ProxyBridgeSvc";
-const CONFLICT_MESSAGE: &str = "检测到官方 ProxyBridge 服务正在运行";
-
-pub struct Server<I: Interceptor, G: Guard, K: ConnKiller> {
-    reconciler: Reconciler<I, G, K>,
+pub struct Server<G: Guard, K: ConnKiller> {
+    reconciler: Reconciler<G, K>,
     state_path: PathBuf,
+    core: crate::core_host::CoreHost,
     owner_sid: String,
     /// 最近一次完整状态（Routa 下发的，或启动时读回的），回落以它为准。
     last: Option<DesiredState>,
     /// 当前在场的 Routa：其状态正在生效；离开时按它回落一次。
     routa: Option<Routa>,
     last_interruption: Option<Interruption>,
-    truncated_flows: bool,
     next_session: u64,
-    /// 服务自己学到、还不在 Routa 下发的 `guard_paths` 里的位置（见 [`crate::learn`]）。
-    learned: Vec<LearnedPath>,
-    /// 取进程完整路径；测试里可替换。
-    exe_of_pid: fn(u32) -> Option<String>,
-    /// 文件是否存在；测试里可替换。
-    file_exists: fn(&str) -> bool,
+    // Only the current session may re-enable its confirmed TUN rules.
+    has_desired: bool,
+    #[cfg(test)]
+    fixture_tun: bool,
+    fallback_retry: Option<Instant>,
+    fallback_cleanup: bool,
+
 }
 
 /// 一条管道连接的会话状态。由 [`Server::new_session`] 创建。
@@ -90,7 +78,7 @@ struct Routa {
     said_goodbye: bool,
 }
 
-impl<I: Interceptor, G: Guard, K: ConnKiller> Server<I, G, K> {
+impl<G: Guard, K: ConnKiller> Server<G, K> {
     /// 服务启动：读回上次的状态并按"Routa 不在"回落。
     ///
     /// - 读到状态：按每条规则的 `on_fault` 回落；上次非正常停止（崩溃、被杀）时另记一次中断；
@@ -99,23 +87,25 @@ impl<I: Interceptor, G: Guard, K: ConnKiller> Server<I, G, K> {
     ///
     /// 启动时的引擎错误无处上报，忽略；Routa 连上后的全量 Apply 会重试。
     pub fn boot(
-        reconciler: Reconciler<I, G, K>,
+        reconciler: Reconciler<G, K>,
         state_path: PathBuf,
         owner_sid: String,
         previous_stop_clean: bool,
     ) -> Self {
         let mut srv = Server {
+            core: crate::core_host::CoreHost::new(state_path.parent().expect("service state directory").to_owned()),
             reconciler,
             state_path,
             owner_sid,
             last: None,
             routa: None,
             last_interruption: None,
-            truncated_flows: false,
             next_session: 0,
-            learned: Vec::new(),
-            exe_of_pid: crate::paths::exe_of_pid,
-            file_exists,
+            has_desired: false,
+            #[cfg(test)]
+            fixture_tun: false,
+            fallback_retry: None,
+            fallback_cleanup: false,
         };
         match persist::load(&srv.state_path) {
             Some(state) => {
@@ -124,13 +114,12 @@ impl<I: Interceptor, G: Guard, K: ConnKiller> Server<I, G, K> {
                 } else {
                     RoutaGone::Crashed
                 };
-                let eff = learn::effective(&state, &[], &srv.file_exists);
-                srv.reconciler.apply(fallback(&eff, why));
+                srv.fallback_cleanup = true;
+                srv.last = Some(state);
+                srv.enforce_fallback(why);
                 if !previous_stop_clean {
                     srv.interrupted(SERVICE_RESTARTED);
                 }
-                let _ = srv.remove_stale_blocks(&guarded_keys(&state.rules));
-                srv.last = Some(state);
             }
             None => {
                 srv.reconciler.apply(Vec::new());
@@ -169,6 +158,7 @@ impl<I: Interceptor, G: Guard, K: ConnKiller> Server<I, G, K> {
             ),
             Request::Attach { routa_pid } => match Process::open(routa_pid) {
                 Ok(process) => {
+                    if self.routa.as_ref().is_some_and(|r| r.session != session.id) { self.routa_left(); }
                     self.routa = Some(Routa {
                         session: session.id,
                         process,
@@ -182,29 +172,32 @@ impl<I: Interceptor, G: Guard, K: ConnKiller> Server<I, G, K> {
             },
             Request::Apply(state) => self.apply(state, session),
             Request::RetryApply(state) => self.apply_inner(state, session, true),
+            Request::Core(_) => Response::Error("内核请求需要当前管理管道会话".into()),
             Request::Goodbye => {
                 session.said_goodbye = true;
                 if let Some(r) = self.routa.as_mut().filter(|r| r.session == session.id) {
                     r.said_goodbye = true;
+                    self.core.stop();
+                    self.has_desired = false;
+                    self.enforce_fallback(RoutaGone::Graceful);
                 }
                 Response::Ok
             }
-            Request::GetFlows => {
-                let flows = self.reconciler.interceptor().flows();
-                self.truncated_flows = flows.len() >= FLOW_LIMIT;
-                Response::Flows(flows)
-            }
             Request::GetStatus => Response::Status(SvcStatus {
+                needs_guard_sync: !self.has_desired && self.core_has_tun()
+                    && self.routa.as_ref().is_some_and(|r| r.session == session.id && !r.said_goodbye),
+                core: self.core.state(),
+                tun_luid: self.reconciler.guard().tun_luid(),
                 version: PROTO_VERSION,
                 owner_sid: self.owner_sid.clone(),
                 last_interruption: self.last_interruption.clone(),
-                truncated_flows: self.truncated_flows,
-                conflicts: conflicts(),
+                truncated_flows: false,
+                conflicts: vec![],
                 rules: self.reconciler.status(),
-                learned: self.learned.clone(),
+                learned: vec![],
             }),
             Request::CleanupFilters => {
-                let keep = guarded_keys(self.reconciler.current());
+                let keep = self.reconciler.protected_keys();
                 match self.remove_stale_blocks(&keep) {
                     Ok(errors) => applied(errors),
                     Err(e) => Response::Error(e),
@@ -217,8 +210,7 @@ impl<I: Interceptor, G: Guard, K: ConnKiller> Server<I, G, K> {
     /// 回 `Error`（保存不了就不落地：否则服务重启后会按旧状态回落）。
     /// 落地时引擎的非致命错误以 `Applied` 返回（失败的规则已按 Block 处理）。
     ///
-    /// 保存与落地的都是并入学到的位置后的状态（[`learn::effective`]）；先 [`learn::forget`]
-    /// 掉 Routa 已下发或已不适用的位置。
+    /// 桌面下发的完整路径随规则一起保存，服务重启后仍可守护。
     fn apply(&mut self, state: DesiredState, session: &mut Session) -> Response {
         self.apply_inner(state, session, false)
     }
@@ -231,15 +223,24 @@ impl<I: Interceptor, G: Guard, K: ConnKiller> Server<I, G, K> {
             Ok(p) => p,
             Err(e) => return Response::Error(e),
         };
-        let mut learned = self.learned.clone();
-        learn::forget(&mut learned, &state, &self.file_exists);
-        let eff = learn::effective(&state, &learned, &self.file_exists);
-        if let Err(e) = persist::save(&self.state_path, &eff) {
+        if let Err(e) = persist::save(&self.state_path, &state) {
             return Response::Error(format!("保存状态失败：{e}"));
         }
-        let errors = if retry { self.reconciler.retry(eff.rules) } else { self.reconciler.apply(eff.rules) };
+        let tun_active = self.core_has_tun();
+        let rules = if tun_active {
+            state.rules.clone()
+        } else {
+            fallback(&state, RoutaGone::NeverConnected)
+        };
+        let errors = if retry {
+            self.reconciler.retry(rules)
+        } else {
+            self.reconciler.apply(rules)
+        };
+        self.has_desired = tun_active;
+        self.fallback_retry =
+            (!tun_active && !errors.is_empty()).then(|| Instant::now() + Duration::from_secs(2));
         let state_pid = state.routa_pid;
-        self.learned = learned;
         self.last = Some(state);
         self.routa = Some(Routa {
             session: session.id,
@@ -277,62 +278,55 @@ impl<I: Interceptor, G: Guard, K: ConnKiller> Server<I, G, K> {
     /// Routa 离开：按 `why` 回落一次（崩溃时记录中断）。没有在场的 Routa 时什么都不做，
     /// 所以管道断开、进程退出、关机几路同时触发也只回落一次。
     pub fn routa_gone(&mut self, why: RoutaGone) {
+        self.core.stop();
         if self.routa.take().is_none() {
             return;
         }
-        if let Some(eff) = self.effective() {
-            let rules = fallback(&eff, why);
-            // 无处上报；失败的规则已按 Block 处理
-            self.reconciler.apply(rules);
-        }
+        self.has_desired = false;
+        self.enforce_fallback(why);
         if why == RoutaGone::Crashed {
             self.interrupted(ROUTA_CRASHED);
         }
     }
 
-    /// 最近一次完整状态并入学到的位置（[`learn::effective`]）。
-    fn effective(&self) -> Option<DesiredState> {
-        let state = self.last.as_ref()?;
-        Some(learn::effective(state, &self.learned, &self.file_exists))
+    #[cfg(test)]
+    pub(crate) fn simulate_test_tun(&mut self) { self.fixture_tun = true; }
+
+    fn core_has_tun(&self) -> bool {
+        #[cfg(test)]
+        if self.fixture_tun {
+            return true;
+        }
+        self.core.tun_active()
     }
 
-    /// 从新出现连接的进程里学习 Name + Block 规则的程序位置（与 [`Server::check_routa`] 同一个 tick）。
-    /// 有新学到的位置时保存并重新落地：Routa 在场按其状态，不在时按回落。错误无处上报，忽略。
-    pub fn learn_tick(&mut self) {
-        let pids = self.reconciler.interceptor().take_new_processes();
-        // 没有可学习的规则时不必逐个查进程路径
-        let wanted = |s: &DesiredState| {
-            s.rules
-                .iter()
-                .any(|r| r.kind == ProcessKind::Name && r.on_fault == FaultPolicy::Block)
-        };
-        let Some(mut eff) = self.effective().filter(|s| !pids.is_empty() && wanted(s)) else {
-            return;
-        };
-        let mut added = false;
-        for pid in pids {
-            let Some(exe) = (self.exe_of_pid)(pid) else { continue };
-            if let Some(l) = learn::observe(&eff.rules, &exe) {
-                // 文件检查不过时 effective 不会并入它：不重复记
-                if self.learned.contains(&l) {
-                    continue;
-                }
-                // 并入当前状态，同一批里同一位置不再重复学习
-                eff = learn::effective(&eff, std::slice::from_ref(&l), &self.file_exists);
-                self.learned.push(l);
-                added = true;
+    fn refresh_guard(&mut self) {
+        let active = self.core_has_tun();
+        if self.has_desired && !active {
+            self.has_desired = false;
+            self.enforce_fallback(RoutaGone::Crashed);
+        } else if self.has_desired && self.reconciler.tun_interface_changed() {
+            if let Some(state) = &self.last {
+                self.reconciler.apply(state.rules.clone());
             }
+        } else if self.fallback_retry.is_some_and(|at| Instant::now() >= at) {
+            self.enforce_fallback(RoutaGone::NeverConnected);
         }
-        if !added {
-            return;
+    }
+
+    fn enforce_fallback(&mut self, why: RoutaGone) {
+        let Some(state) = &self.last else { return };
+        let desired = fallback(state, why);
+        let keep = guarded_keys(&desired);
+        let mut errors = self.reconciler.retry(desired);
+        if errors.is_empty() && self.fallback_cleanup {
+            match self.remove_stale_blocks(&keep) {
+                Ok(cleanup) => errors.extend(cleanup),
+                Err(e) => errors.push(e),
+            }
+            self.fallback_cleanup = !errors.is_empty();
         }
-        let _ = persist::save(&self.state_path, &eff);
-        let rules = if self.routa.is_some() {
-            eff.rules
-        } else {
-            fallback(&eff, RoutaGone::Graceful)
-        };
-        self.reconciler.apply(rules);
+        self.fallback_retry = (!errors.is_empty()).then(|| Instant::now() + Duration::from_secs(2));
     }
 
     /// 关机：等同 Routa 正常退出。
@@ -383,10 +377,6 @@ impl<I: Interceptor, G: Guard, K: ConnKiller> Server<I, G, K> {
     }
 }
 
-fn file_exists(path: &str) -> bool {
-    std::path::Path::new(path).is_file()
-}
-
 /// 已执行的请求的回复：没有错误为 `Ok`，部分失败为 `Applied`。
 fn applied(errors: Vec<String>) -> Response {
     if errors.is_empty() {
@@ -419,7 +409,6 @@ fn validate(state: &DesiredState) -> Result<(), String> {
     // 守护路径（exe_key）→ 所属规则 id
     let mut guards: std::collections::HashMap<String, &str> = std::collections::HashMap::new();
     let mut exes = HashSet::new();
-    let mut targets: Vec<&routa_procsvc_proto::ProxyTarget> = Vec::new();
     for r in &state.rules {
         if !ids.insert(r.id.as_str()) {
             return Err(format!("规则 id 重复：{}", r.id));
@@ -467,23 +456,9 @@ fn validate(state: &DesiredState) -> Result<(), String> {
         if !exes.insert(exe_key(exe)) {
             return Err(format!("程序路径重复：{exe}"));
         }
-        if let Action::Proxy(t) = &r.action {
-            if !targets.contains(&t) {
-                targets.push(t);
-            }
-            if t.host.parse::<IpAddr>().is_err() {
-                return Err(format!("规则 {} 的代理地址必须是 IP：{}", r.id, t.host));
-            }
-            if t.port == 0 {
-                return Err(format!("规则 {} 的代理端口不能为 0", r.id));
-            }
+        if matches!(r.action, Action::Proxy(_) | Action::Direct) {
+            return Err("服务仅接受 TUN 守护或阻断规则".into());
         }
-    }
-    if targets.len() > MAX_PROXY_RULES {
-        return Err(format!(
-            "走代理的「节点 + 网卡」组合最多 {MAX_PROXY_RULES} 个，收到 {} 个",
-            targets.len()
-        ));
     }
     Ok(())
 }
@@ -533,37 +508,7 @@ impl Drop for Process {
     }
 }
 
-/// 可能与本服务冲突的情况（中文，可直接展示）。
-pub fn conflicts() -> Vec<String> {
-    if service_running(CONFLICT_SERVICE) {
-        vec![CONFLICT_MESSAGE.into()]
-    } else {
-        Vec::new()
-    }
-}
 
-/// 服务存在且不处于已停止状态（含启动中、停止中）。不存在或无法查询时为 false。
-fn service_running(name: &str) -> bool {
-    let wide: Vec<u16> = name.encode_utf16().chain(Some(0)).collect();
-    // SAFETY: 句柄只在本函数内使用并关闭；wide 以 NUL 结尾；status 是可写的局部变量。
-    unsafe {
-        let scm = OpenSCManagerW(std::ptr::null(), std::ptr::null(), SC_MANAGER_CONNECT);
-        if scm.is_null() {
-            return false;
-        }
-        let svc = OpenServiceW(scm, wide.as_ptr(), SERVICE_QUERY_STATUS);
-        let mut running = false;
-        if !svc.is_null() {
-            let mut status: SERVICE_STATUS = std::mem::zeroed();
-            if QueryServiceStatus(svc, &mut status) != 0 {
-                running = status.dwCurrentState != SERVICE_STOPPED;
-            }
-            CloseServiceHandle(svc);
-        }
-        CloseServiceHandle(scm);
-        running
-    }
-}
 
 /// 管道 DACL：SYSTEM、Administrators 完全控制，组件所有者读写（spec 6.5）。
 ///
@@ -646,13 +591,12 @@ pub fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 /// 等 `fut` 完成，期间定时检查 Routa 进程是否已退出。
-async fn watching<T, I, G, K>(
+async fn watching<T, G, K>(
     fut: impl Future<Output = T>,
-    server: &Mutex<Server<I, G, K>>,
+    server: &Mutex<Server<G, K>>,
     tick: &mut Interval,
 ) -> T
 where
-    I: Interceptor,
     G: Guard,
     K: ConnKiller,
 {
@@ -662,8 +606,9 @@ where
             out = &mut fut => return out,
             _ = tick.tick() => {
                 let mut srv = lock(server);
+                srv.core.refresh();
                 srv.check_routa();
-                srv.learn_tick();
+                srv.refresh_guard();
             }
         }
     }
@@ -693,18 +638,64 @@ async fn write_frame(pipe: &mut NamedPipeServer, resp: &Response) -> io::Result<
     pipe.flush().await
 }
 
+async fn dispatch<G: Guard, K: ConnKiller>(
+    server: &Arc<Mutex<Server<G, K>>>,
+    session: &mut Session,
+    req: Request,
+    peer: u32,
+    tick: &mut tokio::time::Interval,
+) -> Response {
+    let claimed = match &req {
+        Request::Attach { routa_pid } => Some(*routa_pid),
+        Request::Apply(s) | Request::RetryApply(s) => Some(s.routa_pid),
+        _ => None,
+    };
+    if claimed.is_some_and(|pid| pid != peer) {
+        return Response::Error("管理进程与管道客户端不一致".into());
+    }
+    let Request::Core(op) = req else {
+        return lock(server).handle(req, session);
+    };
+    let prepared = {
+        let mut srv = lock(server);
+        srv.check_routa();
+        if !session.hello_ok
+            || session.said_goodbye
+            || !srv
+                .routa
+                .as_ref()
+                .is_some_and(|r| r.session == session.id && !r.said_goodbye)
+        {
+            return Response::Error("请先握手并登记当前管理进程".into());
+        }
+        let prepared = srv.core.prepare(op);
+        srv.refresh_guard();
+        prepared
+    };
+    match prepared {
+        Ok(crate::core_host::Prepared::Immediate(resp)) => resp,
+        Ok(crate::core_host::Prepared::Network(work)) => {
+            let result = watching(work.execute(), server, tick).await;
+            let mut srv = lock(server);
+            let response = srv.core.finish(work, result).unwrap_or_else(Response::Error);
+            srv.refresh_guard();
+            response
+        }
+        Err(e) => Response::Error(e),
+    }
+}
+
 /// 在管道 `pipe_name` 上一个接一个地服务客户端，直到出现无法恢复的错误。
 /// DACL 按服务的 `owner_sid` 生成。连上后 [`HELLO_TIMEOUT`] 内没有握手成功的客户端被断开。
 /// 会话结束（断开、协议错误、握手超时）时调用 [`Server::end_session`]；
-/// 全程每 250 ms 调用一次 [`Server::check_routa`] 与 [`Server::learn_tick`]。
+/// 全程每 250 ms 调用一次 [`Server::check_routa`] 。
 ///
 /// 不在内部 spawn 任务，引擎类型不需要 `Send`。
-pub async fn run_pipe<I, G, K>(
-    server: Arc<Mutex<Server<I, G, K>>>,
+pub async fn run_pipe<G, K>(
+    server: Arc<Mutex<Server<G, K>>>,
     pipe_name: &str,
 ) -> io::Result<()>
 where
-    I: Interceptor,
     G: Guard,
     K: ConnKiller,
 {
@@ -716,6 +707,13 @@ where
     loop {
         // 例如客户端连上又立刻断开：换一个新实例再等
         if watching(pipe.connect(), &server, &mut tick).await.is_ok() {
+            use std::os::windows::io::AsRawHandle;
+            use windows_sys::Win32::System::Pipes::GetNamedPipeClientProcessId;
+            let mut peer = 0;
+            if unsafe { GetNamedPipeClientProcessId(pipe.as_raw_handle(), &mut peer) } == 0 {
+                // No PID is valid for an attachment until Windows identifies the peer.
+                peer = 0;
+            }
             let mut session = lock(&server).new_session();
             let hello_deadline = Instant::now() + HELLO_TIMEOUT;
             loop {
@@ -730,7 +728,7 @@ where
                 };
                 let Ok(Some(req)) = req else { break };
                 let resp = match req {
-                    Ok(req) => lock(&server).handle(req, &mut session),
+                    Ok(req) => dispatch(&server, &mut session, req, peer, &mut tick).await,
                     Err(e) => Response::Error(format!("无法解析请求：{e}")),
                 };
                 let written = watching(write_frame(&mut pipe, &resp), &server, &mut tick).await;
@@ -750,36 +748,33 @@ where
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use crate::engine::PbAction;
     use crate::persist;
     use crate::reconcile::exe_key;
     use routa_procsvc_proto::{
-        Action, FaultPolicy, Flow, LearnedPath, ProcessKind, ProxyKind, ProxyTarget, RuleSpec,
+        Action, FaultPolicy, ProcessKind, ProxyKind, ProxyTarget, RuleSpec,
         PROTO_VERSION,
     };
     use std::collections::{HashMap, HashSet};
     use std::path::Path;
     use std::sync::{Arc, Mutex};
 
-    const A: &str = r"C:\app\a.exe";
-    const B: &str = r"C:\app\b.exe";
+    pub(crate) const A: &str = r"C:\app\a.exe";
+    pub(crate) const B: &str = r"C:\app\b.exe";
 
     /// 三个假引擎共享的"系统"。
     #[derive(Debug, Default)]
     pub(crate) struct World {
         pub(crate) log: Vec<String>,
-        pub(crate) rules: HashMap<String, (String, PbAction)>,
         pub(crate) blocks: HashMap<String, String>,
         pub(crate) permits: HashSet<String>,
-        pub(crate) flows: usize,
         /// 这些规则 id 的非 Block `set_rule` 失败。
         pub(crate) fail_rules: HashSet<String>,
-        /// 下一次 `take_new_processes` 返回的 PID。
-        pub(crate) new_pids: Vec<u32>,
+        fail_revoke: bool,
+        fail_block: bool,
+        luid: Option<u64>,
     }
 
     pub(crate) type Shared = Arc<Mutex<World>>;
-    pub(crate) struct FakeI(pub(crate) Shared);
     pub(crate) struct FakeG(pub(crate) Shared);
     pub(crate) struct FakeK(pub(crate) Shared);
 
@@ -787,51 +782,10 @@ pub(crate) mod tests {
         s.lock().unwrap()
     }
 
-    impl Interceptor for FakeI {
-        fn set_proxy(&mut self, rule: &str, t: &ProxyTarget) -> Result<(), String> {
-            w(&self.0).log.push(format!("set_proxy {rule} {}", t.port));
-            Ok(())
-        }
-        fn set_rule(&mut self, rule: &str, exe: &str, action: PbAction) -> Result<(), String> {
-            let mut w = w(&self.0);
-            w.log.push(format!("set_rule {rule} {exe} {action:?}"));
-            if action != PbAction::Block && w.fail_rules.contains(rule) {
-                return Err(format!("{rule} 坏了"));
-            }
-            w.rules.insert(rule.into(), (exe.into(), action));
-            Ok(())
-        }
-        fn remove_rule(&mut self, rule: &str) -> Result<(), String> {
-            let mut w = w(&self.0);
-            w.log.push(format!("remove_rule {rule}"));
-            w.rules.remove(rule);
-            Ok(())
-        }
-        fn flows(&mut self) -> Vec<Flow> {
-            let n = w(&self.0).flows;
-            vec![
-                Flow {
-                    pid: 1,
-                    rule_id: None,
-                    exe_path: None,
-                    host: "1.1.1.1".into(),
-                    port: 443,
-                    udp: false,
-                    age_ms: None,
-                    sent: 0,
-                    received: 0,
-                };
-                n
-            ]
-        }
-        fn take_new_processes(&mut self) -> Vec<u32> {
-            std::mem::take(&mut w(&self.0).new_pids)
-        }
-    }
-
     impl Guard for FakeG {
         fn ensure_block(&mut self, exe: &str) -> Result<(), String> {
             let mut w = w(&self.0);
+            if w.fail_block {return Err("cannot block".into());}
             w.log.push(format!("ensure_block {exe}"));
             w.blocks.insert(exe_key(exe), exe.into());
             Ok(())
@@ -842,14 +796,17 @@ pub(crate) mod tests {
             w.blocks.remove(&exe_key(exe));
             Ok(())
         }
-        fn permit(&mut self, exe: &str) -> Result<(), String> {
+        fn tun_luid(&self) -> Option<u64> { w(&self.0).luid }
+        fn permit_tun(&mut self, exe: &str, _luid: u64) -> Result<(), String> {
             let mut w = w(&self.0);
-            w.log.push(format!("permit {exe}"));
+            if exe == A && w.fail_rules.contains("a") {return Err("a 坏了".into());}
+            w.log.push(format!("permit_tun {exe}"));
             w.permits.insert(exe_key(exe));
             Ok(())
         }
         fn revoke(&mut self, exe: &str) -> Result<(), String> {
             let mut w = w(&self.0);
+            if w.fail_revoke {return Err("cannot revoke".into());}
             w.log.push(format!("revoke {exe}"));
             w.permits.remove(&exe_key(exe));
             Ok(())
@@ -873,15 +830,15 @@ pub(crate) mod tests {
         }
     }
 
-    pub(crate) type Srv = Server<FakeI, FakeG, FakeK>;
+    pub(crate) type Srv = Server<FakeG, FakeK>;
 
-    pub(crate) fn rig(blocks: &[&str]) -> (Reconciler<FakeI, FakeG, FakeK>, Shared) {
+    pub(crate) fn rig(blocks: &[&str]) -> (Reconciler<FakeG, FakeK>, Shared) {
         let world = Shared::default();
+        w(&world).luid=Some(1);
         for b in blocks {
             w(&world).blocks.insert(exe_key(b), b.to_string());
         }
         let rec = Reconciler::new(
-            FakeI(world.clone()),
             FakeG(world.clone()),
             FakeK(world.clone()),
         );
@@ -897,9 +854,7 @@ pub(crate) mod tests {
             "S-1-5-21-1".into(),
             clean,
         );
-        // 测试里的守护路径都是虚构的
-        srv.file_exists = |_| true;
-        srv.exe_of_pid = |_| None;
+        srv.fixture_tun = true;
         (srv, world)
     }
 
@@ -924,7 +879,7 @@ pub(crate) mod tests {
                 ProcessKind::Name
             },
             guard_paths: vec![],
-            action: proxy(),
+            action: Action::Tun,
             on_fault,
             reset_on_change: false,
         }
@@ -941,8 +896,15 @@ pub(crate) mod tests {
         }
     }
 
-    pub(crate) fn action(world: &Shared, id: &str) -> Option<PbAction> {
-        w(world).rules.get(id).map(|(_, a)| *a)
+    pub(crate) fn protection(world: &Shared, path: &str) -> Option<Action> {
+        let w = w(world);
+        if w.permits.contains(&exe_key(path)) {
+            Some(Action::Tun)
+        } else if w.blocks.contains_key(&exe_key(path)) {
+            Some(Action::Block)
+        } else {
+            None
+        }
     }
 
     pub(crate) fn permitted(world: &Shared, exe: &str) -> bool {
@@ -1080,8 +1042,8 @@ pub(crate) mod tests {
 
         persist::save(&path, &state()).unwrap();
         let (mut srv, world) = boot(dir.path(), &[], true);
-        assert_eq!(action(&world, "a"), Some(PbAction::Block));
-        assert_eq!(action(&world, "b"), Some(PbAction::Direct));
+        assert_eq!(protection(&world, A), Some(Action::Block));
+        assert_eq!(protection(&world, B), None);
         assert!(!permitted(&world, A));
         assert!(w(&world).blocks.contains_key(&exe_key(A)));
         let mut s = hello(&mut srv);
@@ -1098,8 +1060,8 @@ pub(crate) mod tests {
         )
         .unwrap();
         let (mut srv, world) = boot(dir.path(), &[], false);
-        assert_eq!(action(&world, "a"), Some(PbAction::Block));
-        assert_eq!(action(&world, "b"), Some(PbAction::Direct));
+        assert_eq!(protection(&world, A), Some(Action::Block));
+        assert_eq!(protection(&world, B), None);
         let l = log(&world);
         assert!(!l.iter().any(|x| x.starts_with("permit")), "{l:?}");
         let mut s = hello(&mut srv);
@@ -1136,7 +1098,7 @@ pub(crate) mod tests {
         let (mut srv, world) = boot(dir.path(), &[], true);
         let mut s = hello(&mut srv);
         applied(&mut srv, &mut s, state());
-        assert_eq!(action(&world, "a"), Some(PbAction::Proxy));
+        assert_eq!(protection(&world, A), Some(Action::Tun));
         assert!(permitted(&world, A));
         assert_eq!(
             persist::load(&dir.path().join(persist::STATE_FILE)),
@@ -1144,8 +1106,8 @@ pub(crate) mod tests {
         );
 
         srv.end_session(&s);
-        assert_eq!(action(&world, "a"), Some(PbAction::Block));
-        assert_eq!(action(&world, "b"), Some(PbAction::Direct));
+        assert_eq!(protection(&world, A), Some(Action::Block));
+        assert_eq!(protection(&world, B), None);
         assert!(!permitted(&world, A));
         let mut s2 = hello(&mut srv);
         assert!(status(&mut srv, &mut s2).last_interruption.is_some());
@@ -1160,7 +1122,7 @@ pub(crate) mod tests {
         assert!(matches!(srv.handle(Request::Apply(state()), &mut s), Response::Applied { .. }));
         w(&world).fail_rules.clear();
         srv.end_session(&s);
-        assert_eq!(action(&world, "b"), Some(PbAction::Direct));
+        assert_eq!(protection(&world, B), None);
         let saved = persist::load(&dir.path().join(persist::STATE_FILE));
         for restart in [false, true] {
             if restart {
@@ -1191,7 +1153,7 @@ pub(crate) mod tests {
         assert!(srv.routa.is_none());
         assert_eq!(srv.handle(Request::Attach { routa_pid: std::process::id() }, &mut s), Response::Ok);
         srv.end_session(&s);
-        assert_eq!(action(&world, "b"), Some(PbAction::Direct));
+        assert_eq!(protection(&world, B), None);
     }
 
     #[test]
@@ -1203,8 +1165,8 @@ pub(crate) mod tests {
         assert_eq!(srv.handle(Request::Goodbye, &mut s), Response::Ok);
         assert!(s.said_goodbye);
         srv.end_session(&s);
-        assert_eq!(action(&world, "a"), Some(PbAction::Block));
-        assert_eq!(action(&world, "b"), Some(PbAction::Direct));
+        assert_eq!(protection(&world, A), Some(Action::Block));
+        assert_eq!(protection(&world, B), None);
         assert!(!permitted(&world, A));
         let mut s2 = hello(&mut srv);
         assert_eq!(status(&mut srv, &mut s2).last_interruption, None);
@@ -1217,8 +1179,8 @@ pub(crate) mod tests {
         let mut s = hello(&mut srv);
         applied(&mut srv, &mut s, state());
         srv.system_ending();
-        assert_eq!(action(&world, "a"), Some(PbAction::Block));
-        assert_eq!(action(&world, "b"), Some(PbAction::Direct));
+        assert_eq!(protection(&world, A), Some(Action::Block));
+        assert_eq!(protection(&world, B), None);
         // 关机时 Routa 随后被杀、管道断开：不再按崩溃处理
         let before = log(&world);
         srv.end_session(&s);
@@ -1239,11 +1201,11 @@ pub(crate) mod tests {
         let before = log(&world);
         srv.session_logoff(mine + 1);
         assert_eq!(log(&world), before);
-        assert_eq!(action(&world, "b"), Some(PbAction::Proxy));
+        assert_eq!(protection(&world, B), None);
         // Routa 所在会话注销：按正常退出（按每条规则的 on_fault）
         srv.session_logoff(mine);
-        assert_eq!(action(&world, "a"), Some(PbAction::Block));
-        assert_eq!(action(&world, "b"), Some(PbAction::Direct));
+        assert_eq!(protection(&world, A), Some(Action::Block));
+        assert_eq!(protection(&world, B), None);
         assert_eq!(status(&mut srv, &mut s).last_interruption, None);
     }
 
@@ -1254,7 +1216,7 @@ pub(crate) mod tests {
         let mut s = hello(&mut srv);
         applied(&mut srv, &mut s, state());
         srv.end_session(&s);
-        assert_eq!(action(&world, "a"), Some(PbAction::Block));
+        assert_eq!(protection(&world, A), Some(Action::Block));
         let before = log(&world);
         srv.end_session(&s);
         srv.check_routa();
@@ -1264,9 +1226,42 @@ pub(crate) mod tests {
         // 新会话的 Hello + Apply 接管；旧会话的迟到事件不影响它
         let mut s2 = hello(&mut srv);
         applied(&mut srv, &mut s2, state());
-        assert_eq!(action(&world, "a"), Some(PbAction::Proxy));
+        assert_eq!(protection(&world, A), Some(Action::Tun));
         srv.end_session(&s);
-        assert_eq!(action(&world, "a"), Some(PbAction::Proxy));
+        assert_eq!(protection(&world, A), Some(Action::Tun));
+    }
+
+    #[test]
+    fn adapter_alone_cannot_release_a_guard_after_core_exit_or_reconnect() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut srv, world) = boot(dir.path(), &[], true);
+        let mut session = hello(&mut srv);
+        applied(&mut srv, &mut session, state());
+        srv.fixture_tun = false;
+        srv.refresh_guard();
+        assert_eq!(protection(&world, A), Some(Action::Block));
+        applied(&mut srv, &mut session, state());
+        assert_eq!(protection(&world, A), Some(Action::Block));
+        srv.fixture_tun = true;
+        srv.refresh_guard();
+        assert_eq!(protection(&world, A), Some(Action::Block));
+        assert!(status(&mut srv, &mut session).needs_guard_sync);
+        applied(&mut srv, &mut session, state());
+        assert!(!status(&mut srv, &mut session).needs_guard_sync);
+        assert!(permitted(&world, A));
+        srv.end_session(&session);
+        let mut session = hello(&mut srv);
+        assert_eq!(
+            srv.handle(
+                Request::Attach {
+                    routa_pid: std::process::id()
+                },
+                &mut session
+            ),
+            Response::Ok
+        );
+        srv.refresh_guard();
+        assert_eq!(protection(&world, A), Some(Action::Block));
     }
 
     #[test]
@@ -1279,7 +1274,7 @@ pub(crate) mod tests {
         .unwrap();
         // 上次非正常停止：按 Crashed 回落，规则 a 为 Block
         let (mut srv, world) = boot(dir.path(), &[], false);
-        assert_eq!(action(&world, "a"), Some(PbAction::Block));
+        assert_eq!(protection(&world, A), Some(Action::Block));
 
         let mut s = hello(&mut srv);
         assert_eq!(
@@ -1288,8 +1283,8 @@ pub(crate) mod tests {
         );
         assert_eq!(srv.handle(Request::Goodbye, &mut s), Response::Ok);
         srv.end_session(&s);
-        assert_eq!(action(&world, "a"), Some(PbAction::Block));
-        assert_eq!(action(&world, "b"), Some(PbAction::Direct));
+        assert_eq!(protection(&world, A), Some(Action::Block));
+        assert_eq!(protection(&world, B), None);
 
         let mut s2 = hello(&mut srv);
         let reason = status(&mut srv, &mut s2).last_interruption.map(|i| i.reason);
@@ -1314,13 +1309,13 @@ pub(crate) mod tests {
         st.routa_pid = child.id();
         applied(&mut srv, &mut s, st);
         srv.check_routa();
-        assert_eq!(action(&world, "a"), Some(PbAction::Proxy));
+        assert_eq!(protection(&world, A), Some(Action::Tun));
 
         child.kill().unwrap();
         child.wait().unwrap();
         srv.check_routa();
-        assert_eq!(action(&world, "a"), Some(PbAction::Block));
-        assert_eq!(action(&world, "b"), Some(PbAction::Direct));
+        assert_eq!(protection(&world, A), Some(Action::Block));
+        assert_eq!(protection(&world, B), None);
         // 随后管道断开：已处理过
         let before = log(&world);
         srv.end_session(&s);
@@ -1328,24 +1323,12 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn apply_accepts_many_rules_sharing_few_targets() {
+    fn apply_accepts_more_than_32_guarded_apps() {
         let dir = tempfile::tempdir().unwrap();
         let (mut srv, _world) = boot(dir.path(), &[], true);
         let mut s = hello(&mut srv);
         let mut st = state();
-        st.rules = (0..33)
-            .map(|i| {
-                let mut r = rule(
-                    &format!("r{i}"),
-                    &format!(r"C:\app\{i}.exe"),
-                    FaultPolicy::Direct,
-                );
-                if let Action::Proxy(t) = &mut r.action {
-                    t.port = 7000 + (i % 2) as u16;
-                }
-                r
-            })
-            .collect();
+        st.rules = (0..33).map(|i| rule(&format!("r{i}"), &format!(r"C:\app\{i}.exe"), FaultPolicy::Block)).collect();
         applied(&mut srv, &mut s, st);
     }
 
@@ -1357,7 +1340,7 @@ pub(crate) mod tests {
         let mut st = state();
         st.rules[1] = rule("b", "Chat.exe", FaultPolicy::Direct);
         applied(&mut srv, &mut s, st);
-        assert_eq!(action(&world, "b"), Some(PbAction::Proxy));
+        assert_eq!(protection(&world, B), None);
     }
 
     #[test]
@@ -1372,7 +1355,7 @@ pub(crate) mod tests {
             ..rule("a", "a.exe", FaultPolicy::Block)
         };
         applied(&mut srv, &mut s, st.clone());
-        assert_eq!(w(&world).rules.get("a"), Some(&("a.exe".to_string(), PbAction::Proxy)));
+        assert!(permitted(&world, guard));
         let keys: HashSet<String> = w(&world).blocks.keys().cloned().collect();
         assert_eq!(keys, HashSet::from([exe_key(guard)]));
         assert!(permitted(&world, guard));
@@ -1382,7 +1365,7 @@ pub(crate) mod tests {
         // Routa 正常退出：按 on_fault 阻断，撤掉守护路径的放行
         assert_eq!(srv.handle(Request::Goodbye, &mut s), Response::Ok);
         srv.end_session(&s);
-        assert_eq!(action(&world, "a"), Some(PbAction::Block));
+        assert_eq!(protection(&world, guard), Some(Action::Block));
         assert!(!permitted(&world, guard));
         assert!(w(&world).blocks.contains_key(&exe_key(guard)));
     }
@@ -1409,72 +1392,25 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn learned_path_is_guarded_and_reported() {
-        const P: &str = r"C:\N\ChatGPT.exe";
-        const Q: &str = r"D:\Q\chatgpt.exe";
+    fn desktop_learned_path_survives_disconnect_and_restart() {
         let dir = tempfile::tempdir().unwrap();
         let (mut srv, world) = boot(dir.path(), &[], true);
-        srv.exe_of_pid = |pid| match pid {
-            7 => Some(P.into()),
-            8 => Some(Q.into()),
-            _ => Some(r"C:\Other\x.exe".into()),
-        };
-        let mut s = hello(&mut srv);
         let mut st = state();
-        st.rules[1] = rule("c", "chatgpt.exe", FaultPolicy::Block);
-        applied(&mut srv, &mut s, st.clone());
-        assert!(!w(&world).blocks.contains_key(&exe_key(P)));
-
-        w(&world).new_pids = vec![3, 7, 7];
-        srv.learn_tick();
-        assert!(w(&world).blocks.contains_key(&exe_key(P)));
-        assert!(permitted(&world, P), "Routa 在场：守护路径放行");
-        assert_eq!(
-            status(&mut srv, &mut s).learned,
-            vec![LearnedPath { rule_id: "c".into(), path: P.into() }]
-        );
-        let saved = persist::load(&dir.path().join(persist::STATE_FILE)).unwrap();
-        assert_eq!(saved.rules[1].guard_paths, vec![P.to_string()]);
-        // 同一位置不再重复学习
-        let before = log(&world);
-        w(&world).new_pids = vec![7];
-        srv.learn_tick();
-        assert_eq!(log(&world), before);
-        // 受 CleanupFilters 保护
-        assert_eq!(srv.handle(Request::CleanupFilters, &mut s), Response::Ok);
-        assert!(w(&world).blocks.contains_key(&exe_key(P)));
-
-        // Routa 下发了该位置：从 learned 里删掉，阻断照旧
-        st.rules[1].guard_paths = vec![P.into()];
-        applied(&mut srv, &mut s, st.clone());
-        assert!(status(&mut srv, &mut s).learned.is_empty());
-        assert!(w(&world).blocks.contains_key(&exe_key(P)));
-
-        // Routa 不在（回落）时同样学习，并按回落落地
-        srv.end_session(&s);
-        assert!(!permitted(&world, P));
-        w(&world).new_pids = vec![8];
-        srv.learn_tick();
-        assert!(w(&world).blocks.contains_key(&exe_key(Q)));
-        assert!(!permitted(&world, Q));
-        assert_eq!(action(&world, "c"), Some(PbAction::Block));
-        let mut s2 = hello(&mut srv);
-        assert_eq!(
-            status(&mut srv, &mut s2).learned,
-            vec![LearnedPath { rule_id: "c".into(), path: Q.into() }]
-        );
-        let saved = persist::load(&dir.path().join(persist::STATE_FILE)).unwrap();
-        assert_eq!(saved.rules[1].guard_paths, vec![P.to_string(), Q.to_string()]);
+        let path = r"C:\Apps\client.exe";
+        st.rules[0] = rule("a", "client.exe", FaultPolicy::Block);
+        st.rules[0].guard_paths.push(path.into());
+        let mut session = hello(&mut srv);
+        applied(&mut srv, &mut session, st);
+        assert!(permitted(&world, path));
+        srv.end_session(&session);
+        assert_eq!(protection(&world, path), Some(Action::Block));
+        let (_, world) = boot(dir.path(), &[], false);
+        assert_eq!(protection(&world, path), Some(Action::Block));
     }
 
     #[test]
     fn apply_rejects_invalid_state() {
         type Edit = fn(&mut DesiredState);
-        fn set_target(s: &mut DesiredState, f: fn(&mut ProxyTarget)) {
-            if let Action::Proxy(t) = &mut s.rules[0].action {
-                f(t);
-            }
-        }
         let cases: Vec<(&str, Edit, &str)> = vec![
             ("dup id", |s| s.rules[1].id = "a".into(), "规则 id 重复"),
             (
@@ -1517,31 +1453,7 @@ pub(crate) mod tests {
                 |s| s.rules[0].exe_path = r"C:\a;b\a.exe".into(),
                 "不能包含",
             ),
-            (
-                "host name",
-                |s| set_target(s, |t| t.host = "localhost".into()),
-                "IP",
-            ),
-            ("port 0", |s| set_target(s, |t| t.port = 0), "端口"),
-            (
-                "33 distinct proxy targets",
-                |s| {
-                    s.rules = (0..33)
-                        .map(|i| {
-                            let mut r = rule(
-                                &format!("r{i}"),
-                                &format!(r"C:\app\{i}.exe"),
-                                FaultPolicy::Direct,
-                            );
-                            if let Action::Proxy(t) = &mut r.action {
-                                t.port = 7000 + i as u16;
-                            }
-                            r
-                        })
-                        .collect();
-                },
-                "32",
-            ),
+            ("legacy proxy", |s| s.rules[0].action = proxy(), "仅接受 TUN"),
             ("dead routa", |s| s.routa_pid = 0, "Routa 进程"),
             (
                 "path kind with name",
@@ -1646,26 +1558,6 @@ pub(crate) mod tests {
             assert!(!dir.path().join(persist::STATE_FILE).exists(), "{name}");
         }
 
-        // 32 条代理规则 + 不计数的直连规则、IPv6 字面量：允许
-        let dir = tempfile::tempdir().unwrap();
-        let (mut srv, _world) = boot(dir.path(), &[], true);
-        let mut s = hello(&mut srv);
-        let mut st = state();
-        st.rules = (0..34)
-            .map(|i| {
-                let mut r = rule(
-                    &format!("r{i}"),
-                    &format!(r"C:\app\{i}.exe"),
-                    FaultPolicy::Direct,
-                );
-                if i >= 32 {
-                    r.action = Action::Direct;
-                }
-                r
-            })
-            .collect();
-        set_target(&mut st, |t| t.host = "::1".into());
-        applied(&mut srv, &mut s, st);
     }
 
     #[test]
@@ -1700,36 +1592,54 @@ pub(crate) mod tests {
             other => panic!("{other:?}"),
         }
         // 已落地：失败的 a 按 Block，b 照常
-        assert_eq!(action(&world, "a"), Some(PbAction::Block));
-        assert_eq!(action(&world, "b"), Some(PbAction::Proxy));
+        assert_eq!(protection(&world, A), Some(Action::Block));
+        assert_eq!(protection(&world, B), None);
         assert!(dir.path().join(persist::STATE_FILE).exists());
         let report = status(&mut srv, &mut s);
         assert_eq!(report.rules.iter().find(|r| r.id == "a").unwrap().action.as_deref(), Some("Block"));
-        assert_eq!(report.rules.iter().find(|r| r.id == "b").unwrap().action.as_deref(), Some("Proxy"));
+        assert_eq!(report.rules.iter().find(|r| r.id == "b").unwrap().action.as_deref(), Some("Tun"));
         w(&world).fail_rules.clear();
         assert_eq!(srv.handle(Request::RetryApply(state()), &mut s), Response::Ok);
-        assert!(status(&mut srv, &mut s).rules.iter().all(|r| r.action.as_deref() == Some("Proxy")));
+        assert!(status(&mut srv, &mut s).rules.iter().all(|r| r.action.as_deref() == Some("Tun")));
     }
 
     #[test]
-    fn flows_and_status() {
-        let dir = tempfile::tempdir().unwrap();
-        let (mut srv, world) = boot(dir.path(), &[], true);
-        let mut s = hello(&mut srv);
-        w(&world).flows = 3;
-        assert!(
-            matches!(srv.handle(Request::GetFlows, &mut s), Response::Flows(f) if f.len() == 3)
-        );
-        let st = status(&mut srv, &mut s);
-        assert!(!st.truncated_flows);
-        assert_eq!(st.version, PROTO_VERSION);
-        assert_eq!(st.owner_sid, "S-1-5-21-1");
+    fn failed_path_move_preserves_old_block_until_retry() {
+        let (mut rec, world) = rig(&[]);
+        let old = vec![rule("a", A, FaultPolicy::Block)];
+        let new = vec![rule("a", B, FaultPolicy::Block)];
+        assert!(rec.apply(old).is_empty());
+        w(&world).fail_block = true;
+        assert!(!rec.apply(new.clone()).is_empty());
+        assert_eq!(protection(&world, A), Some(Action::Block));
+        assert_eq!(rec.status()[0].action, None);
+        assert!(rec.protected_keys().contains(&exe_key(A)));
+        w(&world).fail_block = false;
+        assert!(rec.retry(new.clone()).is_empty());
+        assert_eq!(protection(&world, A), None);
+        assert_eq!(protection(&world, B), Some(Action::Tun));
 
-        w(&world).flows = 400;
-        assert!(
-            matches!(srv.handle(Request::GetFlows, &mut s), Response::Flows(f) if f.len() == 400)
-        );
-        assert!(status(&mut srv, &mut s).truncated_flows);
+        w(&world).fail_revoke = true;
+        w(&world).luid = Some(2);
+        assert!(rec.tun_interface_changed());
+        assert!(!rec.apply(new.clone()).is_empty());
+        assert_eq!(rec.status()[0].action, None);
+        assert!(!rec.apply(Vec::new()).is_empty());
+        assert!(w(&world).blocks.contains_key(&exe_key(B)));
+        w(&world).fail_revoke = false;
+        assert!(rec.retry(new.clone()).is_empty());
+        w(&world).luid = None;
+        assert!(rec.tun_interface_changed());
+        assert!(rec.apply(new).is_empty());
+        assert_eq!(protection(&world, B), Some(Action::Block));
+    }
+
+    #[test]
+    fn status_does_not_report_truncated_connections() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut srv, _) = boot(dir.path(), &[], true);
+        let mut s = hello(&mut srv);
+        assert!(!status(&mut srv,&mut s).truncated_flows);
     }
 
     #[test]
@@ -1801,12 +1711,13 @@ pub(crate) mod tests {
         async fn sessions_over_real_pipe() {
             let dir = tempfile::tempdir().unwrap();
             let (rec, world) = rig(&[]);
-            let srv = Server::boot(
+            let mut srv = Server::boot(
                 rec,
                 dir.path().join(persist::STATE_FILE),
                 current_user_sid(),
                 true,
             );
+            srv.fixture_tun = true;
             let server = Arc::new(Mutex::new(srv));
             let name = unique_pipe_name();
 
@@ -1818,37 +1729,34 @@ pub(crate) mod tests {
                     call(&mut c, Request::Apply(state())).await,
                     Response::Ok
                 );
-                assert_eq!(action(&world, "a"), Some(PbAction::Proxy));
+                assert_eq!(protection(&world, A), Some(Action::Tun));
                 // 同时只服务一个客户端
                 assert!(ClientOptions::new().open(&name).is_err());
                 assert_eq!(call(&mut c, Request::Goodbye).await, Response::Ok);
                 drop(c);
                 eventually("graceful fallback", || {
-                    action(&world, "a") == Some(PbAction::Block)
-                        && action(&world, "b") == Some(PbAction::Direct)
+                    protection(&world, A) == Some(Action::Block)
+                        && protection(&world, B) == None
                 })
                 .await;
 
-                // 会话 2（同一个管道实例复用）：Routa 进程退出、管道未断 → on_fault
-                let mut routa = spawn_routa();
+                // 其他 PID 不能冒充当前客户端；真实客户端断线后仍按崩溃回落。
                 let mut c = open(&name).await;
                 hello(&mut c).await;
-                let mut st = state();
-                st.routa_pid = routa.id();
-                assert_eq!(call(&mut c, Request::Apply(st)).await, Response::Ok);
-                assert_eq!(action(&world, "b"), Some(PbAction::Proxy));
-                routa.kill().unwrap();
-                routa.wait().unwrap();
+                let mut wrong = state();
+                wrong.routa_pid = 0;
+                assert!(matches!(call(&mut c, Request::Apply(wrong)).await, Response::Error(_)));
+                assert_eq!(call(&mut c, Request::Apply(state())).await, Response::Ok);
+                assert_eq!(protection(&world, B), None);
+                drop(c);
                 eventually("crash fallback", || {
-                    action(&world, "a") == Some(PbAction::Block)
-                        && action(&world, "b") == Some(PbAction::Direct)
-                })
-                .await;
+                    protection(&world, A) == Some(Action::Block)
+                        && protection(&world, B) == None
+                }).await;
+                let mut c = open(&name).await;
+                hello(&mut c).await;
                 match call(&mut c, Request::GetStatus).await {
-                    Response::Status(s) => assert_eq!(
-                        s.last_interruption.map(|i| i.reason),
-                        Some(ROUTA_CRASHED.to_string())
-                    ),
+                    Response::Status(s) => assert_eq!(s.last_interruption.map(|i| i.reason), Some(ROUTA_CRASHED.to_owned())),
                     other => panic!("{other:?}"),
                 }
                 // 非法帧正文：回 Error，连接保持
@@ -1863,8 +1771,8 @@ pub(crate) mod tests {
                 c.read_exact(&mut body).await.unwrap();
                 assert!(matches!(decode(&body).unwrap(), Response::Error(_)));
                 assert!(matches!(
-                    call(&mut c, Request::GetFlows).await,
-                    Response::Flows(_)
+                    call(&mut c, Request::GetStatus).await,
+                    Response::Status(_)
                 ));
             };
 
@@ -1873,6 +1781,8 @@ pub(crate) mod tests {
                 () = client => {}
             }
         }
+
+        mod managed_core_test;
 
         #[tokio::test]
         async fn disconnects_client_without_hello() {

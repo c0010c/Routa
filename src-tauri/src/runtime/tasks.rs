@@ -54,6 +54,9 @@ pub(super) fn spawn_all(inner: &Arc<Inner>) -> Vec<JoinHandle<()>> {
         every(inner, NIC_POLL_EVERY, NIC_POLL_EVERY, |i| async move {
             i.refresh_interfaces().await;
         }),
+        every(inner, Duration::ZERO, Duration::from_secs(5), |i| async move {
+            let _ = i.refresh_tun_routes();
+        }),
         every(inner, PORT_RETRY_EVERY, PORT_RETRY_EVERY, retry_failed_apply),
         every(inner, Duration::ZERO, SUBSCRIPTION_CHECK_EVERY, |i| async move {
             i.update_due_subscriptions().await
@@ -81,8 +84,19 @@ async fn supervise(inner: Arc<Inner>) {
         }
         let now = Instant::now();
         if let Some(run) = eng.core.as_mut() {
+            let switch_host = match (&run.service, &*inner.service.lock().unwrap()) {
+                (Some(old), Some(new)) => !Arc::ptr_eq(old,new),
+                (None,None)=>false,
+                _ => true,
+            };
+            if switch_host {
+                restart_at = None;
+                attempt = 0;
+                let _ = inner.start_core(&mut eng).await;
+                continue;
+            }
             restart_at = None;
-            match run.handle.try_wait() {
+            match run.handle.try_wait().await {
                 None => {
                     if now.duration_since(run.started) >= STABLE_AFTER {
                         attempt = 0;

@@ -3,16 +3,20 @@
 //! 本服务注册自己的 provider 与 sublayer（都持久），对每个受防护的 exe 在
 //! `ALE_AUTH_CONNECT_V4/V6`、`ALE_AUTH_RECV_ACCEPT_V4/V6` 四层各加：
 //! - 阻断（权重 1，持久）；
-//! - 回环放行（权重 15，持久，条件含 `FWP_CONDITION_FLAG_IS_LOOPBACK`）；
-//! - 存活放行（权重 10，加在 `FWPM_SESSION_FLAG_DYNAMIC` 会话里，服务退出即被系统删除）。
+//! - 局域网目的地址及回环放行（权重 15，持久，回环条件含 `FWP_CONDITION_FLAG_IS_LOOPBACK`）；
+//! - 开机阶段也注册相同的持久防护策略副本；
+//! - 动态放行（权重 10，服务退出时删除）；TUN 模式还须匹配 RoutaTun 的接口 LUID。
 //!
 //! 过滤器 id 不落盘：每次操作都按 provider 枚举，按名字识别种类、按描述（安装时的 exe 写法）
 //! 经 [`exe_key`] 识别 exe，从而幂等、且不区分大小写。
 
+use ipnet::IpNet;
+use routa_procsvc_proto::APP_ROUTING_LAN_CIDRS;
 use std::ffi::c_void;
 use std::mem::zeroed;
 use std::path::Path;
 use std::ptr::{null, null_mut};
+use std::sync::LazyLock;
 
 use windows_sys::core::GUID;
 use windows_sys::Win32::Foundation::{
@@ -26,8 +30,15 @@ use crate::engine::Guard;
 use crate::localfile;
 use crate::reconcile::exe_key;
 
+#[cfg(not(test))]
 const PROVIDER_KEY: GUID = GUID::from_u128(0x5f3b2c1e_7a44_4d2b_9c51_0b6f2a7e1d01);
+#[cfg(not(test))]
 const SUBLAYER_KEY: GUID = GUID::from_u128(0x5f3b2c1e_7a44_4d2b_9c51_0b6f2a7e1d02);
+// 管理员集成测试会删除整个 provider，必须与机器上运行的服务隔离。
+#[cfg(test)]
+const PROVIDER_KEY: GUID = GUID::from_u128(0xb5369787_c391_42d7_b081_73cc10187ca1);
+#[cfg(test)]
+const SUBLAYER_KEY: GUID = GUID::from_u128(0x3bcde26f_d02b_4390_8ee4_7904c9f8bed6);
 const PROVIDER_NAME: &str = "Routa";
 const SUBLAYER_NAME: &str = "Routa 进程分流";
 const SUBLAYER_WEIGHT: u16 = 0x8000;
@@ -39,54 +50,114 @@ const LAYERS: [GUID; 4] = [
     FWPM_LAYER_ALE_AUTH_RECV_ACCEPT_V6,
 ];
 
-/// 本服务的三种过滤器。
+/// WFP 过滤器种类；TUN 放行绑定到创建规则时的接口。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Kind {
     Block,
     Loopback,
     Permit,
+    TunPermit(u64),
+    Lan(IpNet),
 }
 
 impl Kind {
-    const ALL: [Kind; 3] = [Kind::Block, Kind::Loopback, Kind::Permit];
+    const FIXED: [Kind; 3] = [Kind::Block, Kind::Loopback, Kind::Permit];
 
     fn label(self) -> &'static str {
         match self {
             Kind::Block => "阻断",
             Kind::Loopback => "回环",
             Kind::Permit => "放行",
+            Kind::TunPermit(_) => "TUN",
+            Kind::Lan(_) => "LAN",
         }
     }
 
     fn weight(self) -> u8 {
         match self {
             Kind::Block => 1,
-            Kind::Loopback => 15,
-            Kind::Permit => 10,
+            Kind::Loopback | Kind::Lan(_) => 15,
+            Kind::Permit | Kind::TunPermit(_) => 10,
         }
     }
 
     /// 持久过滤器加在持久会话里；否则加在动态会话里。
     fn persistent(self) -> bool {
-        self != Kind::Permit
+        !matches!(self, Kind::Permit | Kind::TunPermit(_))
     }
 }
 
 fn filter_name(kind: Kind, exe: &str) -> String {
-    format!("Routa – {} {exe}", kind.label())
+    match kind {
+        Kind::Lan(net) => format!("Routa – LAN {net} {exe}"),
+        Kind::TunPermit(luid) => format!("Routa – TUN {luid} {exe}"),
+        _ => format!("Routa – {} {exe}", kind.label()),
+    }
 }
 
 fn kind_of(name: &str) -> Option<Kind> {
     let rest = name.strip_prefix("Routa – ")?;
-    Kind::ALL.into_iter().find(|k| {
+    if let Some(tun) = rest.strip_prefix("TUN ") {
+        return tun.split_once(' ')?.0.parse().ok().map(Kind::TunPermit);
+    }
+    if let Some(lan) = rest.strip_prefix("LAN ") {
+        return lan.split_once(' ')?.0.parse().ok().map(Kind::Lan);
+    }
+    Kind::FIXED.into_iter().find(|k| {
         rest.strip_prefix(k.label())
             .is_some_and(|r| r.starts_with(' '))
     })
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Placement {
+    layer: usize,
+    kind: Kind,
+    boot: bool,
+}
+
+fn placements(kinds: &[Kind], boot_copy: bool) -> Vec<Placement> {
+    let mut out = Vec::new();
+    for (layer, key) in LAYERS.iter().enumerate() {
+        let ipv4 = same_guid(key, &FWPM_LAYER_ALE_AUTH_CONNECT_V4)
+            || same_guid(key, &FWPM_LAYER_ALE_AUTH_RECV_ACCEPT_V4);
+        for &kind in kinds {
+            if let Kind::Lan(net) = kind {
+                if matches!(net, IpNet::V4(_)) != ipv4 {
+                    continue;
+                }
+            }
+            out.push(Placement {
+                layer,
+                kind,
+                boot: false,
+            });
+            if boot_copy {
+                out.push(Placement {
+                    layer,
+                    kind,
+                    boot: true,
+                });
+            }
+        }
+    }
+    out
+}
+
+static PROTECTION: LazyLock<Vec<Placement>> = LazyLock::new(|| {
+    let mut kinds = vec![Kind::Block, Kind::Loopback];
+    kinds.extend(
+        APP_ROUTING_LAN_CIDRS
+            .iter()
+            .map(|s| Kind::Lan(s.parse().expect("LAN CIDR"))),
+    );
+    placements(&kinds, true)
+});
+
 /// 已安装的一条本 provider 过滤器。
 struct Installed {
     id: u64,
+    boot: bool,
     layer: usize,
     /// 名字不认识（别的版本留下的）时为 None，只会被 `cleanup_all` 删除。
     kind: Option<Kind>,
@@ -261,23 +332,22 @@ impl Wfp {
 
     /// 放行过滤器属于动态会话，其余属于持久会话。
     fn engine(&self, kind: Option<Kind>) -> &Engine {
-        if kind == Some(Kind::Permit) {
+        if kind.is_some_and(|k| !k.persistent()) {
             &self.dynamic
         } else {
             &self.persistent
         }
     }
 
-    /// 枚举过滤器，对每条调用 `each`。`tpl` 为空时枚举系统里的全部过滤器。
+    /// 按模板分页枚举过滤器，回调仅在 WFP 内存有效时执行。
     /// provider 不存在时视为没有过滤器。
     fn enum_filters(
-        &self,
-        tpl: Option<&FWPM_FILTER_ENUM_TEMPLATE0>,
+        engine: &Engine,
+        tpl: &FWPM_FILTER_ENUM_TEMPLATE0,
         mut each: impl FnMut(&FWPM_FILTER0),
     ) -> Result<(), String> {
         const PAGE: u32 = 128;
-        let h = self.persistent.0;
-        let tpl = tpl.map_or(null(), |t| t as *const _);
+        let h = engine.0;
         // SAFETY: 模板只在调用期间使用；枚举句柄在本函数内销毁；
         // 返回的数组在交给 `each` 之后用 FwpmFreeMemory0 释放。
         unsafe {
@@ -309,99 +379,141 @@ impl Wfp {
         }
     }
 
-    /// 本 provider 在四个层上的全部过滤器（含动态会话里的）。
+    /// 按层枚举本 provider 的运行时与开机过滤器。
+    fn owned_filters(
+        engine: &Engine,
+        layer: GUID,
+        mut each: impl FnMut(&FWPM_FILTER0),
+    ) -> Result<(), String> {
+        let mut provider = PROVIDER_KEY;
+        let mut tpl: FWPM_FILTER_ENUM_TEMPLATE0 = unsafe { zeroed() };
+        tpl.providerKey = &mut provider;
+        tpl.layerKey = layer;
+        tpl.enumType = FWP_FILTER_ENUM_OVERLAPPING;
+        tpl.flags = FWP_FILTER_ENUM_FLAG_INCLUDE_BOOTTIME | FWP_FILTER_ENUM_FLAG_INCLUDE_DISABLED;
+        tpl.actionMask = u32::MAX;
+        Self::enum_filters(engine, &tpl, |f| {
+            // SAFETY: providerKey 在 WFP 枚举回调期间有效。
+            if unsafe { !f.providerKey.is_null() && same_guid(&*f.providerKey, &PROVIDER_KEY) } {
+                each(f);
+            }
+        })
+    }
+
     fn list(&self) -> Result<Vec<Installed>, String> {
+        Self::list_in(&self.persistent)
+    }
+
+    fn list_in(engine: &Engine) -> Result<Vec<Installed>, String> {
         let mut out = Vec::new();
         for (layer, key) in LAYERS.iter().enumerate() {
-            let mut pkey = PROVIDER_KEY;
-            // SAFETY: 全零是 FWPM_FILTER_ENUM_TEMPLATE0 的合法初值。
-            let mut tpl: FWPM_FILTER_ENUM_TEMPLATE0 = unsafe { zeroed() };
-            tpl.providerKey = &mut pkey;
-            tpl.layerKey = *key;
-            tpl.enumType = FWP_FILTER_ENUM_OVERLAPPING;
-            tpl.actionMask = 0xFFFF_FFFF;
-            self.enum_filters(Some(&tpl), |f| {
-                // SAFETY: WFP 返回的名字/描述为空或以 0 结尾。
-                let (name, desc) = unsafe {
-                    (
-                        from_wide(f.displayData.name),
-                        from_wide(f.displayData.description),
-                    )
-                };
+            Self::owned_filters(engine, *key, |f| {
                 out.push(Installed {
                     id: f.filterId,
+                    boot: f.flags & FWPM_FILTER_FLAG_BOOTTIME != 0,
                     layer,
-                    kind: kind_of(&name),
-                    exe: desc,
+                    // SAFETY: WFP 的显示字符串在回调期间有效。
+                    kind: kind_of(&unsafe { from_wide(f.displayData.name) }),
+                    exe: unsafe { from_wide(f.displayData.description) },
                 });
             })?;
         }
         Ok(out)
     }
 
-    /// 本 provider 在任意层上的全部过滤器（id 与种类），供 `cleanup_all` 清掉旧版本可能留在
-    /// 其它层的过滤器，否则删 sublayer / provider 会因仍被引用而失败。
     fn list_any_layer(&self) -> Result<Vec<(u64, Option<Kind>)>, String> {
         let mut out = Vec::new();
-        self.enum_filters(None, |f| {
-            // SAFETY: providerKey 为空或指向有效 GUID；名字为空或以 0 结尾。
-            unsafe {
-                if !f.providerKey.is_null() && same_guid(&*f.providerKey, &PROVIDER_KEY) {
-                    out.push((f.filterId, kind_of(&from_wide(f.displayData.name))));
+        // 使用显式层模板才能包含 boot 规则。卸载时也枚举曾被旧版本使用的层。
+        let h = self.persistent.0;
+        unsafe {
+            let mut cursor = null_mut();
+            check(
+                "FwpmLayerCreateEnumHandle0",
+                FwpmLayerCreateEnumHandle0(h, null(), &mut cursor),
+            )?;
+            let result = (|| {
+                loop {
+                    let mut layers: *mut *mut FWPM_LAYER0 = null_mut();
+                    let mut count = 0;
+                    check(
+                        "FwpmLayerEnum0",
+                        FwpmLayerEnum0(h, cursor, 64, &mut layers, &mut count),
+                    )?;
+                    let keys: Vec<_> = (0..count as usize)
+                        .map(|i| (**layers.add(i)).layerKey)
+                        .collect();
+                    if !layers.is_null() {
+                        FwpmFreeMemory0(&mut layers as *mut _ as *mut *mut c_void);
+                    }
+                    for key in keys {
+                        Self::owned_filters(&self.persistent, key, |f| {
+                            out.push((f.filterId, kind_of(&from_wide(f.displayData.name))));
+                        })?;
+                    }
+                    if count < 64 {
+                        break;
+                    }
                 }
-            }
-        })?;
+                Ok::<(), String>(())
+            })();
+            FwpmLayerDestroyEnumHandle0(h, cursor);
+            result?;
+        }
         Ok(out)
     }
 
-    fn of_exe(&self, exe: &str, kinds: &[Kind]) -> Result<Vec<Installed>, String> {
+    fn filters_for(&self, exe: &str, persistent: bool) -> Result<Vec<Installed>, String> {
         let key = exe_key(exe);
-        Ok(self
-            .list()?
+        let engine = if persistent {
+            &self.persistent
+        } else {
+            &self.dynamic
+        };
+        Ok(Self::list_in(engine)?
             .into_iter()
-            .filter(|f| f.kind.is_some_and(|k| kinds.contains(&k)) && exe_key(&f.exe) == key)
+            .filter(|f| {
+                f.kind.is_some_and(|k| k.persistent() == persistent) && exe_key(&f.exe) == key
+            })
             .collect())
     }
 
-    /// 确保 `exe` 在四个层上各有一条 `kinds` 中每种过滤器；不是恰好这一整套时，
-    /// 在一个事务里删掉已有的再整套重装（不会出现半套）。`kinds` 必须同属一个会话。
-    fn ensure(&mut self, exe: &str, kinds: &[Kind]) -> Result<(), String> {
+    fn ensure(&mut self, exe: &str, wanted: &[Placement]) -> Result<(), String> {
         self.register()?;
-        let have = self.of_exe(exe, kinds)?;
-        let complete = have.len() == kinds.len() * LAYERS.len()
-            && kinds.iter().all(|k| {
-                (0..LAYERS.len()).all(|l| have.iter().any(|f| f.kind == Some(*k) && f.layer == l))
-            });
-        if complete {
-            return Ok(());
-        }
-        let app = AppId::of(exe)?;
-        let eng = self.engine(Some(kinds[0]));
+        let eng = self.engine(Some(wanted[0].kind));
         eng.txn(|| {
+            let have = self.filters_for(exe, wanted[0].kind.persistent())?;
+            let complete = have.len() == wanted.len()
+                && wanted.iter().all(|p| {
+                    have.iter()
+                        .any(|f| f.kind == Some(p.kind) && f.layer == p.layer && f.boot == p.boot)
+                });
+            if complete {
+                return Ok(());
+            }
+            let app = AppId::of(exe)?;
             for f in &have {
                 eng.delete(f.id)?;
             }
-            for &kind in kinds {
-                for layer in LAYERS {
-                    add_filter(eng, kind, layer, exe, &app)?;
-                }
+            for p in wanted {
+                add_filter(eng, p.kind, LAYERS[p.layer], p.boot, exe, &app)?;
             }
             Ok(())
         })
     }
 
-    /// 删除 `exe` 的 `kinds` 过滤器（同属一个会话）；没有则什么也不做。
-    fn remove(&mut self, exe: &str, kinds: &[Kind]) -> Result<(), String> {
-        let have = self.of_exe(exe, kinds)?;
-        if have.is_empty() {
-            return Ok(());
-        }
-        let eng = self.engine(Some(kinds[0]));
-        eng.txn(|| have.iter().try_for_each(|f| eng.delete(f.id)))
+    fn permits_for(&self, exe: &str) -> Result<Vec<Installed>, String> {
+        self.filters_for(exe, false)
     }
 }
 
-fn add_filter(eng: &Engine, kind: Kind, layer: GUID, exe: &str, app: &AppId) -> Result<(), String> {
+fn add_filter(
+    eng: &Engine,
+    kind: Kind,
+    layer: GUID,
+    boot: bool,
+    exe: &str,
+    app: &AppId,
+) -> Result<(), String> {
     let mut name = wide(&filter_name(kind, exe));
     let mut desc = wide(exe);
     let mut pkey = PROVIDER_KEY;
@@ -420,7 +532,9 @@ fn add_filter(eng: &Engine, kind: Kind, layer: GUID, exe: &str, app: &AppId) -> 
         let mut f: FWPM_FILTER0 = zeroed();
         f.displayData.name = name.as_mut_ptr();
         f.displayData.description = desc.as_mut_ptr();
-        f.flags = if kind.persistent() {
+        f.flags = if boot {
+            FWPM_FILTER_FLAG_BOOTTIME
+        } else if kind.persistent() {
             FWPM_FILTER_FLAG_PERSISTENT
         } else {
             FWPM_FILTER_FLAG_NONE
@@ -430,7 +544,45 @@ fn add_filter(eng: &Engine, kind: Kind, layer: GUID, exe: &str, app: &AppId) -> 
         f.subLayerKey = SUBLAYER_KEY;
         f.weight.r#type = FWP_UINT8;
         f.weight.Anonymous.uint8 = kind.weight();
-        f.numFilterConditions = if kind == Kind::Loopback { 2 } else { 1 };
+        let mut luid;
+        let mut v4;
+        let mut v6;
+        f.numFilterConditions = match kind {
+            Kind::Loopback => 2,
+            Kind::Lan(net) => {
+                conds[1].fieldKey = FWPM_CONDITION_IP_REMOTE_ADDRESS;
+                conds[1].matchType = FWP_MATCH_EQUAL;
+                let value = &mut conds[1].conditionValue;
+                match net {
+                    IpNet::V4(net) => {
+                        v4 = FWP_V4_ADDR_AND_MASK {
+                            addr: u32::from(net.network()),
+                            mask: u32::from(net.netmask()),
+                        };
+                        value.r#type = FWP_V4_ADDR_MASK;
+                        value.Anonymous.v4AddrMask = &mut v4;
+                    }
+                    IpNet::V6(net) => {
+                        v6 = FWP_V6_ADDR_AND_MASK {
+                            addr: net.network().octets(),
+                            prefixLength: net.prefix_len(),
+                        };
+                        value.r#type = FWP_V6_ADDR_MASK;
+                        value.Anonymous.v6AddrMask = &mut v6;
+                    }
+                }
+                2
+            }
+            Kind::TunPermit(value) => {
+                luid = value;
+                conds[1].fieldKey = FWPM_CONDITION_IP_LOCAL_INTERFACE;
+                conds[1].matchType = FWP_MATCH_EQUAL;
+                conds[1].conditionValue.r#type = FWP_UINT64;
+                conds[1].conditionValue.Anonymous.uint64 = &mut luid;
+                2
+            }
+            _ => 1,
+        };
         f.filterCondition = conds.as_mut_ptr();
         f.action.r#type = if kind == Kind::Block {
             FWP_ACTION_BLOCK
@@ -445,39 +597,92 @@ fn add_filter(eng: &Engine, kind: Kind, layer: GUID, exe: &str, app: &AppId) -> 
     }
 }
 
+#[cfg(test)]
+impl Wfp {
+    #[cfg(test)]
+    fn permit(&mut self, exe: &str) -> Result<(), String> {
+        self.ensure(exe, &placements(&[Kind::Permit], false))
+    }
+
+}
+
 impl Guard for Wfp {
     fn ensure_block(&mut self, exe: &str) -> Result<(), String> {
-        self.ensure(exe, &[Kind::Block, Kind::Loopback])
+        self.ensure(exe, &PROTECTION)
     }
 
     fn remove_block(&mut self, exe: &str) -> Result<(), String> {
-        self.remove(exe, &[Kind::Block, Kind::Loopback])
+        self.persistent.txn(|| {
+            for f in self.filters_for(exe, true)? {
+                self.persistent.delete(f.id)?;
+            }
+            Ok(())
+        })
     }
 
-    fn permit(&mut self, exe: &str) -> Result<(), String> {
-        self.ensure(exe, &[Kind::Permit])
+    fn tun_luid(&self) -> Option<u64> {
+        use windows_sys::Win32::NetworkManagement::IpHelper::{
+            ConvertInterfaceAliasToLuid, GetIfEntry2, IF_TYPE_PROP_VIRTUAL, MIB_IF_ROW2,
+        };
+        use windows_sys::Win32::NetworkManagement::Ndis::IfOperStatusUp;
+        // Windows can still resolve an alias after the adapter has disappeared.
+        // SAFETY: both calls write into a live row; read its fields only on success.
+        unsafe {
+            let mut row: MIB_IF_ROW2 = zeroed();
+            if ConvertInterfaceAliasToLuid(wide("RoutaTun").as_ptr(), &mut row.InterfaceLuid) != 0
+                || GetIfEntry2(&mut row) != 0
+                || row.OperStatus != IfOperStatusUp
+                || row.Type != IF_TYPE_PROP_VIRTUAL
+            {
+                return None;
+            }
+            Some(row.InterfaceLuid.Value)
+        }
+    }
+
+    fn permit_tun(&mut self, exe: &str, luid: u64) -> Result<(), String> {
+        self.ensure(exe, &placements(&[Kind::TunPermit(luid)], false))
     }
 
     fn revoke(&mut self, exe: &str) -> Result<(), String> {
-        self.remove(exe, &[Kind::Permit])
+        let have = self.permits_for(exe)?;
+        if have.is_empty() {
+            return Ok(());
+        }
+        self.dynamic
+            .txn(|| have.iter().try_for_each(|f| self.dynamic.delete(f.id)))
     }
 
     fn cleanup_all(&mut self) -> Result<(), String> {
-        for (id, kind) in self.list_any_layer()? {
-            self.engine(kind).delete(id)?;
-        }
+        let (dynamic, persistent): (Vec<_>, Vec<_>) = self
+            .list_any_layer()?
+            .into_iter()
+            .partition(|(_, kind)| kind.is_some_and(|k| !k.persistent()));
+        // 先撤销动态放行。持久阻断、局域网例外、开机副本与注册对象一起提交；
+        // 任一删除失败时回滚持久事务，下次卸载能从完整的防护状态重试。
+        self.dynamic.txn(|| {
+            dynamic
+                .iter()
+                .try_for_each(|(id, _)| self.dynamic.delete(*id))
+        })?;
         let h = self.persistent.0;
-        // SAFETY: h 是有效引擎句柄；key 在调用期间有效。
-        unsafe {
-            let rc = FwpmSubLayerDeleteByKey0(h, &SUBLAYER_KEY);
-            if !is(rc, FWP_E_SUBLAYER_NOT_FOUND) {
-                check("FwpmSubLayerDeleteByKey0", rc)?;
+        self.persistent.txn(|| {
+            for (id, _) in persistent {
+                self.persistent.delete(id)?;
             }
-            let rc = FwpmProviderDeleteByKey0(h, &PROVIDER_KEY);
-            if !is(rc, FWP_E_PROVIDER_NOT_FOUND) {
-                check("FwpmProviderDeleteByKey0", rc)?;
+            // SAFETY: 事务内引擎句柄与两个固定 GUID 有效。
+            unsafe {
+                let rc = FwpmSubLayerDeleteByKey0(h, &SUBLAYER_KEY);
+                if !is(rc, FWP_E_SUBLAYER_NOT_FOUND) {
+                    check("FwpmSubLayerDeleteByKey0", rc)?;
+                }
+                let rc = FwpmProviderDeleteByKey0(h, &PROVIDER_KEY);
+                if !is(rc, FWP_E_PROVIDER_NOT_FOUND) {
+                    check("FwpmProviderDeleteByKey0", rc)?;
+                }
             }
-        }
+            Ok(())
+        })?;
         self.registered = false;
         Ok(())
     }
@@ -485,7 +690,9 @@ impl Guard for Wfp {
     fn blocked_exes(&mut self) -> Result<Vec<String>, String> {
         let mut out: Vec<String> = Vec::new();
         for f in self.list()? {
-            if f.kind == Some(Kind::Block) && !out.iter().any(|e| exe_key(e) == exe_key(&f.exe)) {
+            if f.kind.is_some_and(Kind::persistent)
+                && !out.iter().any(|e| exe_key(e) == exe_key(&f.exe))
+            {
                 out.push(f.exe);
             }
         }
@@ -507,7 +714,12 @@ mod tests {
 
     #[test]
     fn filter_names_round_trip() {
-        for kind in [Kind::Block, Kind::Loopback, Kind::Permit] {
+        for kind in [
+            Kind::Block,
+            Kind::Loopback,
+            Kind::Permit,
+            Kind::TunPermit(42),
+        ] {
             let name = filter_name(kind, r"C:\测试\a b.exe");
             assert!(name.starts_with("Routa – "), "{name}");
             assert_eq!(kind_of(&name), Some(kind));
@@ -589,9 +801,20 @@ mod tests {
         assert!(out.status.success(), "netsh 失败：{out:?}");
         let xml = std::fs::read(&file).expect("read filters.xml");
         let _ = std::fs::remove_file(&file);
-        let text = String::from_utf8_lossy(&xml).to_lowercase();
+        // netsh 的 XML 可为 UTF-16LE。
+        let text = if xml.starts_with(&[0xff, 0xfe]) {
+            let wide = xml[2..]
+                .chunks_exact(2)
+                .map(|b| u16::from_le_bytes([b[0], b[1]]))
+                .collect::<Vec<_>>();
+            String::from_utf16_lossy(&wide)
+        } else {
+            String::from_utf8_lossy(&xml).into_owned()
+        }
+        .to_lowercase();
         assert!(
-            !text.contains("5f3b2c1e-7a44-4d2b-9c51-0b6f2a7e1d0"),
+            !text.contains("b5369787-c391-42d7-b081-73cc10187ca1")
+                && !text.contains("3bcde26f-d02b-4390-8ee4-7904c9f8bed6"),
             "filters.xml 中仍有 Routa 的 provider/sublayer"
         );
     }
@@ -652,7 +875,9 @@ mod tests {
         let _serial = serial();
         let _c = Cleanup;
         let mut w = open().expect("open");
-        let upper = CURL.to_uppercase();
+        let me = std::env::current_exe().unwrap();
+        let exe = me.to_str().unwrap();
+        let upper = exe.to_uppercase();
         let count = |w: &Wfp, k: Kind| {
             w.list()
                 .unwrap()
@@ -661,25 +886,25 @@ mod tests {
                 .count()
         };
 
-        w.ensure_block(CURL).unwrap();
+        w.ensure_block(exe).unwrap();
         w.ensure_block(&upper).unwrap();
-        assert_eq!(count(&w, Kind::Block), 4);
-        assert_eq!(count(&w, Kind::Loopback), 4);
+        assert_eq!(count(&w, Kind::Block), 8);
+        assert_eq!(count(&w, Kind::Loopback), 8);
         assert_eq!(
             w.blocked_exes().unwrap(),
-            vec![CURL.to_string()],
+            vec![exe.to_string()],
             "按安装时的写法"
         );
 
         w.permit(&upper).unwrap();
-        w.permit(CURL).unwrap();
+        w.permit(exe).unwrap();
         assert_eq!(count(&w, Kind::Permit), 4);
-        w.revoke(CURL).unwrap();
+        w.revoke(exe).unwrap();
         w.revoke(&upper).unwrap();
         assert_eq!(count(&w, Kind::Permit), 0);
 
         w.remove_block(&upper).unwrap();
-        w.remove_block(CURL).unwrap();
+        w.remove_block(exe).unwrap();
         assert!(w.list().unwrap().is_empty());
         assert!(w.blocked_exes().unwrap().is_empty());
 
@@ -691,20 +916,23 @@ mod tests {
         // cleanup_all 之后同一个实例仍可用（provider/sublayer 按需重建）
         w.cleanup_all().unwrap();
         w.cleanup_all().unwrap();
-        w.ensure_block(CURL).unwrap();
-        assert_eq!(count(&w, Kind::Block), 4);
+        w.ensure_block(exe).unwrap();
+        assert_eq!(count(&w, Kind::Block), 8);
 
         // 旧版本可能在别的层留下过滤器：cleanup_all 也要清掉，否则删 sublayer/provider 会失败
-        let app = AppId::of(CURL).unwrap();
-        add_filter(
-            &w.persistent,
-            Kind::Block,
-            FWPM_LAYER_ALE_AUTH_LISTEN_V4,
-            CURL,
-            &app,
-        )
-        .unwrap();
-        assert_eq!(w.list_any_layer().unwrap().len(), 9);
+        let app = AppId::of(exe).unwrap();
+        for boot in [false, true] {
+            add_filter(
+                &w.persistent,
+                Kind::Block,
+                FWPM_LAYER_ALE_AUTH_LISTEN_V4,
+                boot,
+                exe,
+                &app,
+            )
+            .unwrap();
+        }
+        assert_eq!(w.list_any_layer().unwrap().len(), PROTECTION.len() + 2);
         w.cleanup_all().expect("cleanup_all 应清掉任意层上的过滤器");
         assert!(w.list_any_layer().unwrap().is_empty());
     }
@@ -807,4 +1035,6 @@ mod tests {
             "spec 第 10 节结论：会话关闭后已授权的 UDP 会话不应漏包"
         );
     }
+    mod lan_boot;
+    mod tun_guard;
 }

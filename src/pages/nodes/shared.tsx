@@ -61,8 +61,7 @@ import {
   validationText,
 } from "../../api/client";
 import { delayText, delayTone } from "../../lib/format";
-import { visibleExits, visibleListeners } from "../../lib/hidden";
-import { isAppRule, ruleLabel } from "../../lib/processRule";
+import { isAppRule, ruleNode, ruleLabel } from "../../lib/processRule";
 import { subscriptionProblem } from "../../lib/subscriptions";
 import { expandMembers, MANUAL_PREFIX, nodeKey } from "../../lib/refs";
 import { exitCandidates, useTailnetPeers } from "../../lib/tailnet";
@@ -171,9 +170,9 @@ export function manualNodeUsages(model: Model, manualNode: ManualNode): string[]
   const isManual = (r: NodeRef) => "manual_id" in r && r.manual_id === manualId;
   const isManualMem = (m: ExitMember) => !("group" in m) && isManual(m);
   const used = new Set<string>();
-  const listeners = visibleListeners(model);
+  const listeners = model.listeners;
 
-  for (const exit of visibleExits(model)) {
+  for (const exit of model.exits) {
     const k = exit.kind;
     if (
       typeof k === "object" &&
@@ -186,7 +185,8 @@ export function manualNodeUsages(model: Model, manualNode: ManualNode): string[]
     }
   }
   for (const r of model.process_routing.rules) {
-    if (r.node && isManual(r.node)) {
+    const node = ruleNode(r);
+    if (node && isManual(node)) {
       used.add(isAppRule(r) ? `应用「${ruleLabel(r)}」` : `规则「${ruleLabel(r)}」`);
     }
   }
@@ -204,9 +204,9 @@ export function nodeGroupUsages(model: Model, groupId: string): string[] {
   const isCustomGrp = (m: ExitMember) =>
     "group" in m && "Custom" in m.group && m.group.Custom === groupId;
   const used = new Set<string>();
-  const listeners = visibleListeners(model);
+  const listeners = model.listeners;
 
-  for (const exit of visibleExits(model)) {
+  for (const exit of model.exits) {
     if (
       typeof exit.kind === "object" &&
       "Group" in exit.kind &&
@@ -274,8 +274,8 @@ export function useNodeInventory(params: {
       if (!cur.includes(label)) map.set(k, [...cur, label]);
     };
 
-    const exits = visibleExits(model);
-    for (const l of visibleListeners(model)) {
+    const exits = model.exits;
+    for (const l of model.listeners) {
       if (!l.exit) continue;
       const ex = exits.find((e) => e.id === l.exit);
       if (!ex || typeof ex.kind !== "object") continue;
@@ -285,7 +285,8 @@ export function useNodeInventory(params: {
       }
     }
     for (const r of model.process_routing.rules) {
-      if (r.node) add(r.node, ruleLabel(r));
+      const node = ruleNode(r);
+      if (node) add(node, ruleLabel(r));
     }
     return map;
   }, [model]);

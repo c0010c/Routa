@@ -49,6 +49,10 @@ fn is_routable_v6(a: Ipv6Addr) -> bool {
 pub trait InterfaceSource: Send + Sync {
     fn list(&self) -> Vec<NetInterface>;
 
+    fn check_tun_routes(&self, _own_tun_active: bool) -> Result<(), String> {
+        Ok(())
+    }
+
     /// Whether Windows itself sees internet access (the taskbar network
     /// icon's verdict); `None` when it cannot tell.
     fn internet_access(&self) -> Option<bool> {
@@ -57,11 +61,24 @@ pub trait InterfaceSource: Send + Sync {
 }
 
 /// In-memory source for tests.
-pub struct FakeInterfaces(pub Mutex<Vec<NetInterface>>);
+#[derive(Default)]
+pub struct FakeInterfaces {
+    pub interfaces: Mutex<Vec<NetInterface>>,
+    pub route_warning: Mutex<Option<String>>,
+}
+impl FakeInterfaces {
+    pub fn new(interfaces: Vec<NetInterface>) -> Self {
+        Self { interfaces: Mutex::new(interfaces), ..Default::default() }
+    }
+}
 
 impl InterfaceSource for FakeInterfaces {
+    fn check_tun_routes(&self, _own_tun_active: bool) -> Result<(), String> {
+        self.route_warning.lock().unwrap().clone().map_or(Ok(()), Err)
+    }
+
     fn list(&self) -> Vec<NetInterface> {
-        self.0.lock().unwrap().clone()
+        self.interfaces.lock().unwrap().clone()
     }
 }
 
@@ -71,6 +88,10 @@ pub struct WindowsInterfaces;
 
 #[cfg(windows)]
 impl InterfaceSource for WindowsInterfaces {
+    fn check_tun_routes(&self, own_tun_active: bool) -> Result<(), String> {
+        routa_procsvc_proto::netroute::check_default_routes(own_tun_active)
+    }
+
     fn internet_access(&self) -> Option<bool> {
         use windows::Networking::Connectivity::{NetworkConnectivityLevel, NetworkInformation};
         // No profile (every adapter down) also comes back as an error; that and
@@ -89,7 +110,11 @@ impl InterfaceSource for WindowsInterfaces {
         };
         adapters
             .iter()
-            .filter(|a| !matches!(a.if_type(), IfType::SoftwareLoopback | IfType::Tunnel))
+            .filter(|a| match a.if_type() {
+                IfType::SoftwareLoopback => false,
+                IfType::Tunnel => a.friendly_name().eq_ignore_ascii_case("RoutaTun"),
+                _ => true,
+            })
             .map(|a| {
                 let mut ipv4 = Vec::new();
                 let mut ipv6 = Vec::new();
@@ -152,7 +177,7 @@ mod tests {
     #[test]
     fn fake_source_returns_contents() {
         let n = nic(true, &[Ipv4Addr::new(10, 0, 0, 1)], &[]);
-        let src = FakeInterfaces(Mutex::new(vec![n.clone()]));
+        let src = FakeInterfaces::new(vec![n.clone()]);
         assert_eq!(src.list(), vec![n]);
     }
 

@@ -100,6 +100,9 @@ describe("applyOutcomeMessages", () => {
 describe("listenerNotEffective", () => {
   const base: RuntimeStatus = {
     core: "Running",
+    tun_mode: "Off",
+    tun_app_count: 0,
+    tun_route_warning: null,
     last_apply: null,
     health: { exits: {}, listeners: {} },
     delays: {},

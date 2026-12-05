@@ -108,6 +108,7 @@ export function ExitConfirmDialog() {
         <Checkbox checked={dontAsk} onChange={(e) => setDontAsk(Boolean(e.target.checked))}>
           不再提示
         </Checkbox>
+        {dontAsk && <Typography.Text type="secondary" size="small">可在设置的「进程分流」中重新开启「暂停或退出时提示」。</Typography.Text>}
       </div>
     </Modal>
   );

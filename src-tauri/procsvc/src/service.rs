@@ -21,10 +21,8 @@ use windows_service::service_control_handler::{
 };
 use windows_service::{define_windows_service, service_dispatcher};
 
-use crate::engine::{ConnKiller, Guard, Interceptor};
+use crate::engine::{ConnKiller, Guard};
 use crate::install::{install_dir, OWNER_SID_FILE};
-use crate::lazy::Lazy;
-use crate::pb_ffi::{self, ProxyBridge};
 use crate::persist;
 use crate::reconcile::Reconciler;
 use crate::server::{lock, run_pipe, Server};
@@ -33,7 +31,6 @@ use crate::wfp::{self, Wfp};
 
 /// 服务特定退出码（`sc query` 的 SERVICE_EXIT_CODE），便于定位启动失败的原因。
 const EXIT_OWNER_SID: u32 = 1;
-const EXIT_PROXYBRIDGE: u32 = 3;
 const EXIT_WFP: u32 = 4;
 const EXIT_RUNTIME: u32 = 5;
 const EXIT_PIPE: u32 = 6;
@@ -42,7 +39,7 @@ const EXIT_INSTALL_DIR: u32 = 7;
 const START_WAIT_HINT: Duration = Duration::from_secs(30);
 const STOP_WAIT_HINT: Duration = Duration::from_secs(10);
 
-type RealServer = Server<Lazy<ProxyBridge>, Wfp, TcpKiller>;
+type RealServer = Server<Wfp, TcpKiller>;
 
 define_windows_service!(ffi_service_main, service_main);
 
@@ -124,16 +121,13 @@ fn run_service(status: &ServiceStatusHandle, rx: UnboundedReceiver<Event>) -> Se
     ServiceExitCode::NO_ERROR
 }
 
-/// 用安装目录里的 owner.sid、ProxyBridgeCore.dll 和 WFP 装配服务。失败时返回服务特定退出码。
-/// ProxyBridge 此时只加载不启动：有规则时才启动（见 [`Lazy`]）。
 fn boot(dir: &Path, previous_stop_clean: bool) -> Result<RealServer, u32> {
     let owner_sid = std::fs::read_to_string(dir.join(OWNER_SID_FILE))
         .map(|s| s.trim().to_string())
         .map_err(|_| EXIT_OWNER_SID)?;
-    let pb = pb_ffi::load(dir).map_err(|_| EXIT_PROXYBRIDGE)?;
     let wfp = wfp::open().map_err(|_| EXIT_WFP)?;
     Ok(Server::boot(
-        Reconciler::new(Lazy::new(pb), wfp, TcpKiller),
+        Reconciler::new(wfp, TcpKiller),
         dir.join(persist::STATE_FILE),
         owner_sid,
         previous_stop_clean,
@@ -144,13 +138,12 @@ fn boot(dir: &Path, previous_stop_clean: bool) -> Result<RealServer, u32> {
 /// - 停止：按 Routa 正常退出回落一次，返回 `Ok`；
 /// - 注销：该会话是在场 Routa 所在的会话时按正常退出回落，继续运行；
 /// - 管道出错：返回 `Err`（不回落，由服务重启后的启动流程按崩溃处理）。
-async fn serve<I, G, K>(
-    server: &Arc<Mutex<Server<I, G, K>>>,
+async fn serve<G, K>(
+    server: &Arc<Mutex<Server<G, K>>>,
     pipe_name: &str,
     mut rx: UnboundedReceiver<Event>,
 ) -> io::Result<()>
 where
-    I: Interceptor,
     G: Guard,
     K: ConnKiller,
 {
@@ -187,9 +180,10 @@ fn service_status(state: ServiceState, exit_code: ServiceExitCode) -> ServiceSta
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::engine::PbAction;
+    use routa_procsvc_proto::Action;
+    use crate::server::tests::{A,B};
     use crate::server::tests::{
-        action, applied, current_user_sid, hello, log, rig, state, unique_pipe_name, Shared,
+        protection, applied, current_user_sid, hello, log, rig, state, unique_pipe_name, Shared,
     };
     use crate::server::windows_session_of;
     use std::future::Future;
@@ -202,6 +196,7 @@ mod tests {
     fn applied_server(dir: &Path, sid: String) -> (TestServer, Shared) {
         let (rec, world) = rig(&[]);
         let mut srv = Server::boot(rec, dir.join(persist::STATE_FILE), sid, true);
+        srv.simulate_test_tun();
         let mut s = hello(&mut srv);
         applied(&mut srv, &mut s, state());
         (Arc::new(Mutex::new(srv)), world)
@@ -227,7 +222,7 @@ mod tests {
         let fut = serve(&server, &name, rx);
         tokio::pin!(fut);
         settle(&mut fut).await;
-        assert_eq!(action(&world, "b"), Some(PbAction::Proxy));
+        assert_eq!(protection(&world, B), None);
 
         // 别的会话注销：不回落
         let before = log(&world);
@@ -238,8 +233,8 @@ mod tests {
         // Routa 所在会话注销：按每条规则的 on_fault 回落，服务继续
         send(&tx, Event::Logoff(mine));
         settle(&mut fut).await;
-        assert_eq!(action(&world, "a"), Some(PbAction::Block));
-        assert_eq!(action(&world, "b"), Some(PbAction::Direct));
+        assert_eq!(protection(&world, A), Some(Action::Block));
+        assert_eq!(protection(&world, B), None);
         let after_logoff = log(&world);
         assert_ne!(after_logoff, before);
 
@@ -257,8 +252,8 @@ mod tests {
         send(&tx, Event::Stop);
         let before = log(&world).len();
         serve(&server, &unique_pipe_name(), rx).await.unwrap();
-        assert_eq!(action(&world, "a"), Some(PbAction::Block));
-        assert_eq!(action(&world, "b"), Some(PbAction::Direct));
+        assert_eq!(protection(&world, A), Some(Action::Block));
+        assert_eq!(protection(&world, B), None);
         let after = log(&world);
         // 再要一次回落（例如随后的关机路径）：已无在场的 Routa，没有新操作
         lock(&server).system_ending();

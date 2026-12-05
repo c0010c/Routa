@@ -44,6 +44,7 @@ vi.mock("../bindings", () => ({
     deleteOrHideApp: vi.fn(),
     restoreHiddenApp: vi.fn(),
     resetBuiltinApp: vi.fn(),
+    saveAppConfig: vi.fn(),
     openAppDownload: vi.fn(),
   },
 }));
@@ -90,7 +91,9 @@ const BASE_DESKTOP: DesktopState = {
   connection: null,
   requested: null,
   error: null,
-  is_admin: true,
+  core_service_available: false,
+  auto_tun: null,
+  tun_block_reason: null,
   system_listener_id: null,
   taskbar_status_supported: true,
 };
@@ -106,6 +109,7 @@ function makeApp(overrides: Partial<AppView> = {}): AppView {
     rule_id: null,
     enabled: false,
     node: null,
+    target: null,
     held: [],
     source: "builtin",
     hidden: false,
@@ -125,6 +129,9 @@ function makeStatus(core: RuntimeStatus["core"] = "Running"): RuntimeStatus {
   return {
     core,
     core_version: "1.19.0",
+    tun_mode: "Off",
+    tun_app_count: 0,
+    tun_route_warning: null,
     last_apply: null,
     health: { listeners: [], exits: [] },
     delays: {},
@@ -140,14 +147,12 @@ function makeStatus(core: RuntimeStatus["core"] = "Running"): RuntimeStatus {
 function makeProcRoute(component: ProcRouteStatus["component"] = "Running"): ProcRouteStatus {
   return {
     component,
-    forward_mode: "Native",
-    forwarding_ready: component === "Running",
+    tun_ready: component === "Running",
     guard_state: component === "Running" ? "Active" : "Inactive",
     actions: {},
     last_interruption: null,
     conflicts: [],
     apply_errors: [],
-    truncated_flows: false,
   };
 }
 
@@ -176,6 +181,8 @@ function renderAppsPage(qc?: QueryClient) {
 }
 
 describe("AppsPage Scheme B launch semantics", () => {
+  beforeAll(() => { HTMLElement.prototype.scrollIntoView ??= vi.fn(); });
+
   beforeEach(() => {
     vi.clearAllMocks();
     mockInvoke.mockResolvedValue(structuredClone(BASE_DESKTOP));
@@ -195,6 +202,59 @@ describe("AppsPage Scheme B launch semantics", () => {
     vi.mocked(commands.procrouteInstall).mockResolvedValue({ status: "ok", data: null });
     vi.mocked(commands.procrouteRetry).mockResolvedValue({ status: "ok", data: null });
     vi.mocked(commands.listRunningProcesses).mockResolvedValue([]);
+  });
+
+  it("enables a saved direct target from the card without selecting or probing a node", async () => {
+    vi.mocked(commands.appsList).mockResolvedValue([makeApp({ target: "Direct", on_fault: "Direct" })]);
+    renderAppsPage();
+    const toggle = await screen.findByLabelText("Claude 分流开关");
+    fireEvent.click(toggle);
+    await waitFor(() => expect(commands.enableApp).toHaveBeenCalledWith("claude", "Direct"));
+    expect(commands.testAppDelay).not.toHaveBeenCalled();
+  });
+
+  it("edits a protected application to direct and saves its target and policy together", async () => {
+    vi.mocked(commands.appsList).mockResolvedValue([makeApp({ target: { Node: VALID_NODE }, node: VALID_NODE })]);
+    vi.mocked(commands.saveAppConfig).mockResolvedValue({ status: "ok", data: "claude" });
+    renderAppsPage();
+    fireEvent.click(await screen.findByRole("button", { name: "Claude 更多操作" }));
+    fireEvent.click(await screen.findByText("编辑配置"));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(within(dialog).getByText("高级选项"));
+    expect(within(dialog).getByText("阻断联网（推荐）")).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole("radio", { name: "直连" }));
+    expect(within(dialog).queryByText("阻断联网（推荐）")).toBeNull();
+    fireEvent.click(within(dialog).getByRole("button", { name: "保存配置" }));
+    await waitFor(() => expect(commands.saveAppConfig).toHaveBeenCalledWith(expect.objectContaining({
+      id: "claude", target: "Direct", on_fault: "Direct",
+    })));
+    expect(commands.enableApp).not.toHaveBeenCalled();
+  });
+
+  it("hides the protection choice for app configurations when the platform lacks a guard", async () => {
+    vi.mocked(commands.procrouteStatus).mockResolvedValue({ ...makeProcRoute(), guard_state: "Unsupported" });
+    vi.mocked(commands.appsList).mockResolvedValue([makeApp({ node: VALID_NODE, target: { Node: VALID_NODE } })]);
+    vi.mocked(commands.saveAppConfig).mockResolvedValue({ status: "ok", data: "claude" });
+    renderAppsPage();
+    fireEvent.click(await screen.findByRole("button", { name: "Claude 更多操作" }));
+    fireEvent.click(await screen.findByText("编辑配置"));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(within(dialog).getByText("高级选项"));
+    expect(within(dialog).queryByText("阻断联网（推荐）")).toBeNull();
+    fireEvent.click(within(dialog).getByRole("button", { name: "保存配置" }));
+    await waitFor(() => expect(commands.saveAppConfig).toHaveBeenCalledWith(expect.objectContaining({
+      target: { Node: VALID_NODE }, on_fault: "Direct",
+    })));
+  });
+
+  it("shows and clears a VPN route warning without changing application rules", async () => {
+    const warning = "Office VPN（IPv4）已接管默认路由";
+    vi.mocked(commands.getStatus).mockResolvedValue({ ...makeStatus(), tun_mode: "Auto", tun_route_warning: warning });
+    const { qc } = renderAppsPage();
+    expect(await screen.findByText(warning)).toBeInTheDocument();
+    act(() => { qc.setQueryData(["status"], { ...makeStatus(), tun_mode: "Auto" }); });
+    await waitFor(() => expect(screen.queryByText(warning)).not.toBeInTheDocument());
+    expect(commands.disableApp).not.toHaveBeenCalled();
   });
 
   it("preserves Direct semantics without shield or escape hatch", async () => {
@@ -296,7 +356,7 @@ describe("AppsPage Scheme B launch semantics", () => {
     const nodeOption = await screen.findByRole("option");
     fireEvent.click(nodeOption);
 
-    await waitFor(() => expect(commands.enableApp).toHaveBeenCalledWith("claude", VALID_NODE));
+    await waitFor(() => expect(commands.enableApp).toHaveBeenCalledWith("claude", { Node: VALID_NODE }));
     await waitFor(() => expect(commands.launchApp).toHaveBeenCalledWith("claude"));
     expect(vi.mocked(commands.enableApp).mock.invocationCallOrder[0]).toBeLessThan(
       vi.mocked(commands.launchApp).mock.invocationCallOrder[0],
@@ -334,7 +394,7 @@ describe("AppsPage Scheme B launch semantics", () => {
     expect(commands.launchApp).not.toHaveBeenCalled();
 
     fireEvent.click(within(dialog).getByRole("button", { name: "移交并启动" }));
-    await waitFor(() => expect(commands.enableApp).toHaveBeenCalledWith("claude", VALID_NODE));
+    await waitFor(() => expect(commands.enableApp).toHaveBeenCalledWith("claude", { Node: VALID_NODE }));
     await waitFor(() => expect(commands.launchApp).toHaveBeenCalledWith("claude"));
   });
 
@@ -370,7 +430,7 @@ describe("AppsPage Scheme B launch semantics", () => {
       qc.setQueryData(["status"], makeStatus("Running"));
     });
 
-    await waitFor(() => expect(commands.enableApp).toHaveBeenCalledWith("claude", VALID_NODE));
+    await waitFor(() => expect(commands.enableApp).toHaveBeenCalledWith("claude", { Node: VALID_NODE }));
     await waitFor(() => expect(commands.launchApp).toHaveBeenCalledWith("claude"));
   });
 

@@ -1,6 +1,7 @@
-import { verifyService, verifyFrontend, guiSources } from "./build-artifacts.mjs";
+import { verifyCore, verifyService, verifyFrontend, guiSources } from "./build-artifacts.mjs";
 
 try {
+  verifyCore();
   const service = verifyService();
   const frontend = verifyFrontend();
   // build.rs 将这些校验过的摘要嵌入 GUI，可用于核对 --skip-build 打包产物。

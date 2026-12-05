@@ -1,6 +1,6 @@
 import { renderHook } from "@testing-library/react";
 import type { AppView, DesktopState, Model, RuntimeStatus } from "../bindings";
-import { collectOverviewProblems, resolveDefaultListenerId } from "./overviewModel";
+import { collectOverviewProblems, resolveDefaultListenerId, resolveOverviewSummary } from "./overviewModel";
 import { deriveStatus } from "../pages/apps/shared";
 import { toggleMonitorMembers, useNodeInventory } from "../pages/nodes/shared";
 
@@ -8,7 +8,7 @@ describe("UI interaction alignment regressions", () => {
   it("offers 自动换端口 for port conflicts and warns on NotInstalled only when routing rules are enabled", () => {
     const baseModel = {
       subscriptions: [],
-      process_routing: { exit_prompt: true, rules: [] },
+      process_routing: { pause: "Active", exit_prompt: true, rules: [] },
     } as unknown as Model;
     const status = {
       core: "Running",
@@ -28,7 +28,7 @@ describe("UI interaction alignment regressions", () => {
       model: {
         ...baseModel,
         process_routing: {
-          exit_prompt: true,
+          pause: "Active", exit_prompt: true,
           rules: [{ id: "r1", user_enabled: true } as Model["process_routing"]["rules"][number]],
         },
       },
@@ -36,7 +36,7 @@ describe("UI interaction alignment regressions", () => {
       component: "NotInstalled",
     });
     expect(activeRuleProblems.find((p) => p.id === "procroute-component")?.title).toBe(
-      "进程分流组件未安装",
+      "服务组件未安装",
     );
   });
 
@@ -115,6 +115,15 @@ describe("UI interaction alignment regressions", () => {
     ]);
   });
 
+  it("allows a saved TUN exit without a listener while system proxy still requires one", () => {
+    const model = { listeners: [], exits: [{ id: "exit", name: "直连", kind: "Direct" }] } as unknown as Model;
+    const status = { core: "Running", tun_mode: "Off", delays: {} } as RuntimeStatus;
+    const summary = resolveOverviewSummary({ model, status, defaultListenerId: null, defaultExitId: "exit" });
+    expect(summary.tunReason).toBe("");
+    expect(summary.systemReason).not.toBe("");
+    expect(summary.exit?.id).toBe("exit");
+  });
+
   it("resolves defaultListenerId from active System override only while System proxy is active", () => {
     const basePrefs = {
       listener_id: "lis-tun",
@@ -161,7 +170,7 @@ describe("UI interaction alignment regressions", () => {
       node_groups: [],
       exits: [],
       listeners: [],
-      process_routing: { exit_prompt: true, rules: [] },
+      process_routing: { pause: "Active", exit_prompt: true, rules: [] },
       settings: { node_monitor: { members: [] } },
     } as unknown as Model;
 

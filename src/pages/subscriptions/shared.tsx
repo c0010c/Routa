@@ -20,7 +20,6 @@ import type {
 import { useModel, useSaveSubscription } from "../../api/client";
 import { subscriptionError, useSubscriptionCommands } from "../../api/subscriptions";
 import { formatBytes } from "../../lib/format";
-import { visibleListeners } from "../../lib/hidden";
 import { nodeKey } from "../../lib/refs";
 import {
   subscriptionHost,
@@ -319,7 +318,7 @@ export function SubscriptionFormModal({
   const { show: showOutcome } = useApplyResult();
 
   const subscriptions = model?.subscriptions ?? [];
-  const listeners = useMemo(() => (model ? visibleListeners(model) : []), [model]);
+  const listeners = useMemo(() => (model?.listeners ?? []), [model]);
   const isEdit = subscriptions.some((s) => s.id === subscription.id);
 
   const [name, setName] = useState(subscription.name);

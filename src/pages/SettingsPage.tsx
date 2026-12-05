@@ -1,3 +1,4 @@
+import { serviceLabel, tunLabel, guardLabel } from "../lib/routingStatus";
 import { Fragment, useEffect, useMemo, useState, type ReactNode } from "react";
 import {
   Button,
@@ -31,7 +32,6 @@ import {
 } from "../api/procroute";
 import { settingsSaveMessage, useSettingsSave } from "../api/settings";
 import { checkUpdate, installUpdate, useUpdate } from "../api/update";
-import { visibleListeners } from "../lib/hidden";
 import { failureText } from "../lib/monitor";
 import { expandMembers, nodeKey } from "../lib/refs";
 import { ConfirmDeleteModal } from "../components/ConfirmModal";
@@ -575,7 +575,7 @@ export function SettingsPage() {
 
   const settings = model?.settings;
   const prefs = desktop?.preferences;
-  const listeners = useMemo(() => (model ? visibleListeners(model) : []), [model]);
+  const listeners = useMemo(() => (model?.listeners ?? []), [model]);
   const activeListeners = useMemo(
     () => listeners.filter((l) => l.user_enabled),
     [listeners],
@@ -913,6 +913,13 @@ export function SettingsPage() {
 
             <SettingsSection title="内核">
               {[
+                procStatus && procStatus.guard_state !== "Unsupported" && <SettingsRow key="dns-mode" label="TUN DNS 模式"
+                  hint="系统 DNS 会向本地 DNS 服务器发送查询，包括防泄漏应用访问的域名。">
+                  <Select aria-label="TUN DNS 模式" style={{ width: 160 }} disabled={!settings || coreStarting}
+                    value={settings?.dns_mode ?? "FakeIp"}
+                    optionList={[{ value: "FakeIp", label: "Fake-IP（默认）" }, { value: "System", label: "系统 DNS" }]}
+                    onChange={(v) => void saveSettingsPatch({ dns_mode: v === "System" ? "System" : "FakeIp" }, true)} />
+                </SettingsRow>,
                 <SettingsRow key="bin" label="内置 mihomo">
                   <Typography.Text type="secondary">v1.19.33 · 随 Routa 提供</Typography.Text>
                 </SettingsRow>,
@@ -990,11 +997,11 @@ export function SettingsPage() {
               {[
                 <SettingsRow
                   key="exit-prompt"
-                  label="退出时阻断提示"
-                  hint="退出 Routa 会让选了故障阻断的程序断网时，先询问是否临时解除阻断"
+                  label="暂停或退出时提示"
+                  hint="暂停分流或退出 Routa 时，询问是否为本次操作解除阻断"
                 >
                   <Switch
-                    aria-label="退出时阻断提示"
+                    aria-label="暂停或退出时提示"
                     checked={model?.process_routing.exit_prompt ?? true}
                     onChange={(v) => setExitPrompt.mutate(v)}
                   />
@@ -1013,9 +1020,12 @@ export function SettingsPage() {
               ]}
             </SettingsSection>
 
-            <SettingsSection title="分流组件">
+            <SettingsSection title="服务组件">
               {[
-                <SettingsRow
+                <SettingsRow key="service" label="服务状态">{serviceLabel(procStatus?.component)}</SettingsRow>,
+                <SettingsRow key="tun" label="TUN 网卡">{tunLabel(procStatus)}</SettingsRow>,
+                <SettingsRow key="guard" label="系统级阻断">{guardLabel(procStatus?.guard_state)}</SettingsRow>,
+                procStatus && procStatus.guard_state !== "Unsupported" && <SettingsRow
                   key="cleanup"
                   label="清理残留阻断规则"
                   description="解除系统防火墙中所有 Routa 阻断规则，被保护程序将立即恢复直接联网。"
@@ -1028,7 +1038,7 @@ export function SettingsPage() {
                     清理规则
                   </Button>
                 </SettingsRow>,
-                <SettingsRow
+                procStatus && procStatus.guard_state !== "Unsupported" && <SettingsRow
                   key="uninstall"
                   label="卸载组件"
                   description="停止并删除分流服务，需要管理员授权。"
@@ -1056,7 +1066,7 @@ export function SettingsPage() {
                 <SettingsRow
                   key="diag"
                   label="故障诊断"
-                  hint="查看内核、监听端口、系统代理和分流组件状态"
+                  hint="查看内核、监听端口、系统代理和服务组件状态"
                 >
                   <Button
                     className="routa-btn-neutral"
@@ -1132,7 +1142,7 @@ export function SettingsPage() {
           text="将停止并删除分流服务，并清除它的所有阻断规则。需要管理员授权。"
           onConfirm={async () => {
             await uninstallComp.mutateAsync();
-            Toast.success({ content: "已卸载进程分流组件", duration: 1.8, showClose: false });
+            Toast.success({ content: "已卸载服务组件", duration: 1.8, showClose: false });
             setConfirmAction(null);
           }}
           onCancel={() => setConfirmAction(null)}

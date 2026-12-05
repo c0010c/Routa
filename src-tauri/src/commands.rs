@@ -237,12 +237,11 @@ pub mod ops {
                     }
                 }
 
-                // Replace or clear references in process routing rules
-                for rule in &mut m.process_routing.rules {
-                    if rule.node.as_ref().is_some_and(is_target) {
-                        rule.node = replacement.clone();
-                        if rule.node.is_none() {
-                            rule.user_enabled = false;
+                // A missing node keeps its rule pointed at REJECT until restored or replaced.
+                if let Some(node) = &replacement {
+                    for rule in &mut m.process_routing.rules {
+                        if rule.node().is_some_and(is_target) {
+                            rule.target = Some(RuleTarget::Node(node.clone()));
                         }
                     }
                 }
@@ -309,7 +308,7 @@ pub mod ops {
         .await
     }
 
-    /// Upsert by id. Reloads mihomo only when the hidden listeners change.
+    /// Upsert by id. Changes affecting the active TUN rules reload mihomo.
     /// The stored rule's `learned` is kept (the incoming one is ignored; a new
     /// rule starts empty). Process names that newly enter learning (Name +
     /// Block) get the paths of their currently running exes recorded first.
@@ -764,6 +763,12 @@ pub async fn delete_process_rule(rt: Rt<'_>, id: ProcessRuleId) -> Result<Option
 
 #[tauri::command]
 #[specta::specta]
+pub async fn set_app_routing_pause(dt: State<'_, Arc<crate::desktop::Desktop>>, rt: Rt<'_>, pr: Pr<'_>, paused: bool, allow_direct: Option<bool>) -> Result<Vec<String>, String> {
+    dt.change_app_routing_pause(&rt, &pr, paused, allow_direct).await
+}
+
+#[tauri::command]
+#[specta::specta]
 pub async fn set_exit_prompt(rt: Rt<'_>, enabled: bool) -> Result<(), Vec<ValidationError>> {
     rt.mutate_process_routing(|p| p.exit_prompt = enabled).await.map(|_| ())
 }
@@ -885,7 +890,7 @@ pub(crate) mod tests {
         let (tx, _rx) = mpsc::channel(16);
         Runtime::new(
             store,
-            Arc::new(FakeInterfaces(Mutex::new(vec![]))),
+            Arc::new(FakeInterfaces::new(vec![])),
             launcher_for,
             api_for,
             Arc::new(FakePortOwners(Mutex::new(Default::default()))),
@@ -894,7 +899,7 @@ pub(crate) mod tests {
     }
 
     fn direct_exit(name: &str) -> Exit {
-        Exit { id: ExitId::new(), name: name.into(), kind: ExitKind::Direct, interface: None, hidden: false }
+        Exit { id: ExitId::new(), name: name.into(), kind: ExitKind::Direct, interface: None }
     }
 
     #[tokio::test]
@@ -1085,7 +1090,7 @@ pub(crate) mod tests {
                 selected: None,
             },
             interface: None,
-            hidden: false,
+
         };
         ops::save_exit(&rt, group.clone()).await.unwrap();
         ops::select_group_member(&rt, group.id.clone(), node.clone()).await.unwrap();
@@ -1157,7 +1162,7 @@ pub(crate) mod tests {
             name: "组".into(),
             kind: ExitKind::Group { strategy: GroupStrategy::Select, members: vec![], selected: None },
             interface: None,
-            hidden: false,
+
         };
         ops::save_exit(&rt, group.clone()).await.unwrap();
         let not_member = ops::select_group_member(&rt, group.id, node).await;
@@ -1255,7 +1260,7 @@ pub(crate) mod tests {
         let rt = runtime(&td);
         let n = proxy_node("m1", vec![]);
         ops::save_manual_node(&rt, n.clone()).await.unwrap();
-        let exit = Exit { id: ExitId::new(), name: "e".into(), kind: ExitKind::Node { node: mref(&n) }, interface: None, hidden: false };
+        let exit = Exit { id: ExitId::new(), name: "e".into(), kind: ExitKind::Node { node: mref(&n) }, interface: None };
         ops::save_exit(&rt, exit).await.unwrap();
         let before = rt.model();
 
@@ -1297,7 +1302,7 @@ pub(crate) mod tests {
                 selected: None,
             },
             interface: None,
-            hidden: false,
+
         };
         ops::save_exit(&rt, exit).await.unwrap();
         let errs = ops::delete_node_group(&rt, g.id).await.unwrap_err();
@@ -1333,9 +1338,9 @@ pub(crate) mod tests {
         ops::save_manual_node(&rt, t.clone()).await.unwrap();
         ops::save_manual_node(&rt, p.clone()).await.unwrap();
         let only_ts =
-            Exit { id: ExitId::new(), name: "ts".into(), kind: ExitKind::Node { node: mref(&t) }, interface: None, hidden: false };
+            Exit { id: ExitId::new(), name: "ts".into(), kind: ExitKind::Node { node: mref(&t) }, interface: None };
         let other =
-            Exit { id: ExitId::new(), name: "p".into(), kind: ExitKind::Node { node: mref(&p) }, interface: None, hidden: false };
+            Exit { id: ExitId::new(), name: "p".into(), kind: ExitKind::Node { node: mref(&p) }, interface: None };
         ops::save_exit(&rt, only_ts.clone()).await.unwrap();
         ops::save_exit(&rt, other.clone()).await.unwrap();
 
@@ -1373,7 +1378,7 @@ pub(crate) mod tests {
                 selected: None,
             },
             interface: None,
-            hidden: false,
+
         };
         ops::save_exit(&rt, group.clone()).await.unwrap();
         let jp = NodeRef::Subscription { subscription_id: sid.clone(), name: "JP".into() };

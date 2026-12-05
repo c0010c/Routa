@@ -14,10 +14,9 @@ pub mod store;
 pub mod tun;
 
 pub use backend::{
-    ComponentState, ForwardMode, GoodbyeOutcome, GuardState, InterruptionView, MaintenanceCmd,
+    ComponentState, GoodbyeOutcome, GuardState, InterruptionView, MaintenanceCmd,
     PlatformBackend, PlatformCapabilities, ProcRouteStatus, RuleView, SettleOutcome,
 };
-pub use decide::{decide, decide_with_mode};
 pub use manager::{ProcRouteManager, ServiceOperation};
 
 /// 使用当前平台的默认后端创建进程分流协调管家。

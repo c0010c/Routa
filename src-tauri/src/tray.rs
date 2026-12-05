@@ -142,6 +142,8 @@ pub enum ExitSwitchTarget {
 /// refreshes do not rebuild the OS menu.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TrayMenuView {
+    pub routing_paused: bool,
+    pub enabled_rules: usize,
     pub status_label: String,
     pub capture_mode: Option<CaptureMode>,
     pub default_port: Option<u16>,
@@ -221,13 +223,12 @@ fn resolve_default_listener<'a>(model: &'a Model, desktop: Option<&DesktopState>
             d.preferences.listener_id.as_ref().or(d.preferences.system_listener_id.as_ref())
         }
     });
-    let mut visible = model.listeners.iter().filter(|l| !l.hidden);
     if let Some(id) = preferred {
-        if let Some(found) = model.listeners.iter().find(|l| !l.hidden && &l.id == id) {
+        if let Some(found) = model.listeners.iter().find(|l| &l.id == id) {
             return Some(found);
         }
     }
-    visible.next()
+    model.listeners.first()
 }
 
 pub fn build_menu_view(
@@ -240,7 +241,7 @@ pub fn build_menu_view(
     let listener = resolve_default_listener(model, desktop);
     let exit = listener
         .and_then(|l| l.exit.as_ref())
-        .and_then(|eid| model.exits.iter().find(|e| &e.id == eid && !e.hidden));
+        .and_then(|eid| model.exits.iter().find(|e| &e.id == eid));
 
     let (active_label, selected_ref, switch_target, candidate_refs, extra_testable): (
         String,
@@ -332,20 +333,18 @@ pub fn build_menu_view(
         }
     }
 
-    let capture_mode = desktop.and_then(|d| match d.connection {
-        Some(CaptureMode::System) => Some(CaptureMode::System),
-        Some(CaptureMode::Tun) => Some(CaptureMode::Tun),
-        _ => None,
-    });
+    let capture_mode = desktop.and_then(|d| d.requested);
     let has_listener = listener.is_some();
     let core_running = matches!(status.core, CoreState::Running);
 
     TrayMenuView {
+        routing_paused: model.process_routing.pause != crate::model::AppRoutingPause::Active,
+        enabled_rules: model.process_routing.rules.iter().filter(|r| r.user_enabled).count(),
         status_label,
         capture_mode,
         default_port: listener.map(|l| l.port),
         can_system: has_listener,
-        can_tun: has_listener,
+        can_tun: cfg!(windows) && (exit.is_some() || desktop.and_then(|d| d.preferences.exit_id.as_ref()).is_some_and(|id| model.exits.iter().any(|e| &e.id == id))),
         switch_target,
         nodes,
         can_test_delay: core_running && !testable_proxies.is_empty(),
@@ -385,7 +384,7 @@ pub fn blocking_rule_names(m: &Model) -> Vec<String> {
 
 /// Quitting would leave some programs offline and the user still wants to be asked.
 pub fn exit_needs_confirm(m: &Model) -> bool {
-    m.process_routing.exit_prompt && blocking_rules(m).next().is_some()
+    m.process_routing.pause != crate::model::AppRoutingPause::AllowDirect && m.process_routing.exit_prompt && blocking_rules(m).next().is_some()
 }
 
 /// What "停用所有规则并退出" does after the disable was saved.
@@ -528,6 +527,7 @@ fn build_menu(app: &AppHandle, view: &TrayMenuView) -> tauri::Result<Menu<tauri:
         view.capture_mode == Some(CaptureMode::System),
         None::<&str>,
     )?)?;
+    #[cfg(windows)]
     menu.append(&CheckMenuItem::with_id(
         app,
         "capture-tun",
@@ -539,10 +539,15 @@ fn build_menu(app: &AppHandle, view: &TrayMenuView) -> tauri::Result<Menu<tauri:
     menu.append(&CheckMenuItem::with_id(
         app,
         "capture-off",
-        "仅端口代理（不接管）",
+        "关闭系统接管",
         true,
         view.capture_mode.is_none(),
         None::<&str>,
+    )?)?;
+    #[cfg(windows)]
+    menu.append(&CheckMenuItem::with_id(
+        app, "pause-app-routing", format!("暂停全部应用分流 · {}", view.enabled_rules),
+        view.routing_paused || view.enabled_rules > 0, view.routing_paused, None::<&str>,
     )?)?;
     menu.append(&PredefinedMenuItem::separator(app)?)?;
 
@@ -590,6 +595,30 @@ fn refresh_menu(app: &AppHandle) {
         Ok(()) => *shown = Some(view),
         Err(e) => eprintln!("set tray menu failed: {e}"),
     }
+}
+
+fn toggle_app_routing(app: &AppHandle) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let rt = app.state::<Arc<Runtime>>();
+        let pr = app.state::<Arc<ProcRouteManager>>();
+        let paused = rt.model().process_routing.pause == crate::model::AppRoutingPause::Active;
+        let desktop = app.state::<Arc<Desktop>>();
+        match desktop.change_app_routing_pause(&rt, &pr, paused, None).await {
+            Ok(names) if !names.is_empty() => {
+                show_main_window(&app);
+                let _ = app.emit("confirm-routing-pause", names);
+            }
+            Err(message) => {
+                show_main_window(&app);
+                let _ = app.emit("routing-pause-error", message);
+            }
+            _ => {}
+        }
+        // Native check items toggle on click even if the confirmation was cancelled.
+        *SHOWN_MENU.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        refresh_menu(&app);
+    });
 }
 
 fn switch_capture(app: &AppHandle, mode: Option<CaptureMode>) {
@@ -691,6 +720,8 @@ pub fn show_main_window(app: &AppHandle) {
 
 pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     let view = current_menu_view(app).unwrap_or_else(|| TrayMenuView {
+        routing_paused: false,
+        enabled_rules: 0,
         status_label: "启动中 · 准备本地代理".into(),
         capture_mode: None,
         default_port: None,
@@ -711,6 +742,7 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
         .on_menu_event(|app, event| match event.id.as_ref() {
             "open" => show_main_window(app),
             "capture-system" => switch_capture(app, Some(CaptureMode::System)),
+            "pause-app-routing" => toggle_app_routing(app),
             "capture-tun" => switch_capture(app, Some(CaptureMode::Tun)),
             "capture-off" => switch_capture(app, None),
             "test-delays" => trigger_delay_test(app),
@@ -759,6 +791,9 @@ mod tests {
         RuntimeStatus {
             core: CoreState::Running,
             core_version: None,
+            tun_mode: crate::config_gen::TunMode::Off,
+            tun_app_count: 0,
+            tun_route_warning: None,
             last_apply: Some(ApplyOutcome::Reloaded { cut: 0, uncut: 0, failed_listeners: vec![] }),
             health: Health { exits: HashMap::new(), listeners: HashMap::new() },
             delays: DelayBook::default(),
@@ -780,14 +815,12 @@ mod tests {
     fn pr() -> ProcRouteStatus {
         ProcRouteStatus {
             component: ComponentState::NotInstalled,
-            forward_mode: crate::procroute::ForwardMode::Native,
-            forwarding_ready: false,
+            tun_ready: false,
             guard_state: crate::procroute::GuardState::Inactive,
             actions: HashMap::new(),
             last_interruption: None,
             conflicts: vec![],
             apply_errors: vec![],
-            truncated_flows: false,
         }
     }
 
@@ -935,7 +968,9 @@ mod tests {
             connection: conn,
             requested: conn,
             error: None,
-            is_admin: false,
+            core_service_available: false,
+            auto_tun: None,
+            tun_block_reason: None,
             system_listener_id: None,
             taskbar_status_supported: false,
         }
@@ -963,7 +998,7 @@ mod tests {
             name: "默认代理".into(),
             kind: ExitKind::Node { node: hk_ref.clone() },
             interface: None,
-            hidden: false,
+
         };
         let mut listener = Listener::new_default("默认监听器".into(), 7881);
         listener.exit = Some(exit.id.clone());
@@ -1019,7 +1054,7 @@ mod tests {
                 selected: Some(last_ref.clone()),
             },
             interface: None,
-            hidden: false,
+
         };
         let mut listener = Listener::new_default("默认".into(), 7890);
         listener.exit = Some(exit.id.clone());
@@ -1031,6 +1066,25 @@ mod tests {
         assert_eq!(view.nodes.len(), MAX_TRAY_NODES);
         assert!(view.nodes.iter().any(|n| n.node == last_ref && n.selected));
         assert_eq!(view.capture_mode, None);
+    }
+
+    #[test]
+    fn tray_keeps_user_intent_separate_from_auto_tun_and_pause() {
+        let mut model = Model::default();
+        model.process_routing.rules.push(crate::model::ProcessRule { user_enabled: true, ..Default::default() });
+        let mut status = running();
+        status.tun_mode = crate::config_gen::TunMode::Auto;
+        let mut desktop = sample_desktop(None, None);
+        let auto = build_menu_view(&model, &status, &pr(), Some(&desktop));
+        assert_eq!(auto.capture_mode, None);
+        assert_eq!(auto.enabled_rules, 1);
+        assert!(!auto.routing_paused);
+        desktop.requested = Some(CaptureMode::Tun);
+        model.process_routing.pause = crate::model::AppRoutingPause::KeepBlocked;
+        let pending = build_menu_view(&model, &status, &pr(), Some(&desktop));
+        assert_eq!(pending.capture_mode, Some(CaptureMode::Tun));
+        assert!(pending.routing_paused);
+        assert_eq!(pending.enabled_rules, 1);
     }
 
     #[test]

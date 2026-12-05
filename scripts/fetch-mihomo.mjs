@@ -5,6 +5,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync, copyFileS
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { coreExe, coreDigest } from "./build-artifacts.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const binDir = join(root, "src-tauri", "binaries");
@@ -12,9 +13,9 @@ const version = readFileSync(join(binDir, "MIHOMO_VERSION"), "utf8").trim();
 
 // Digests are tied to `version` (v1.19.33); update together when bumping.
 const ZIP_SHA256 = "6ab2180875f9f6fff8b19386d760daec257f66b45f72b3afc650634272fa837a";
-const EXE_SHA256 = "1cde41cfffd3de0aedad63c0a8515e1ce5eea507e8133aed0f637d316c93800a";
+const EXE_SHA256 = coreDigest();
 
-const target = join(binDir, "mihomo-x86_64-pc-windows-msvc.exe");
+const target = coreExe;
 const sha256 = (buf) => createHash("sha256").update(buf).digest("hex");
 
 if (existsSync(target) && sha256(readFileSync(target)) === EXE_SHA256) {

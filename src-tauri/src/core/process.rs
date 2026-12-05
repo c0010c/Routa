@@ -29,7 +29,7 @@ pub trait CoreHandleLike {
     async fn stop(&mut self) -> io::Result<()>;
     /// `Some(code)` once the process has exited (`code` is `None` if killed by
     /// a signal), `None` while it still runs.
-    fn try_wait(&mut self) -> Option<Option<i32>>;
+    async fn try_wait(&mut self) -> Option<Option<i32>>;
     fn pid(&self) -> u32;
 }
 
@@ -362,7 +362,7 @@ impl CoreHandleLike for CoreProcess {
     async fn stop(&mut self) -> io::Result<()> {
         CoreProcess::stop(self).await
     }
-    fn try_wait(&mut self) -> Option<Option<i32>> {
+    async fn try_wait(&mut self) -> Option<Option<i32>> {
         CoreProcess::try_wait(self)
     }
     fn pid(&self) -> u32 {

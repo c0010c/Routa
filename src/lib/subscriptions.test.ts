@@ -25,12 +25,12 @@ it("formats subscription usages with explicit resource type prefixes", () => {
   const n = { subscription_id: "s1", name: "HK 01" };
   const model = {
     listeners: [{ id: "l1", name: "主代理", exit: "e1" }],
-    exits: [{ id: "e1", name: "默认出口", hidden: false, kind: { Node: { node: n } } }],
+    exits: [{ id: "e1", name: "默认出口", kind: { Node: { node: n } } }],
     process_routing: {
       exit_prompt: true,
       rules: [
-        { id: "r1", name: "Claude", processes: [], learned: [], node: n, app_id: "claude" },
-        { id: "r2", name: "开发环境", processes: [], learned: [], node: n, app_id: null },
+        { id: "r1", name: "Claude", processes: [], learned: [], target: { Node: n }, app_id: "claude" },
+        { id: "r2", name: "开发环境", processes: [], learned: [], target: { Node: n }, app_id: null },
       ],
     },
     node_groups: [{ id: "g1", name: "低延迟", members: [n] }],

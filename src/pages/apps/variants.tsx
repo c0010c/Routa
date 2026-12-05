@@ -47,6 +47,7 @@ function BlockShieldIcon() {
 export function CardGlow(p: CardProps) {
   const { app, status, busy, nodeText, nodeValid } = p;
   const hasNode = !!app.node;
+  const hasTarget = hasNode || app.target === "Direct";
   const hasLaunch = app.can_launch;
   const isBuiltin = app.source !== "custom";
   const isIssue = status.tone === "warn" || status.tone === "error";
@@ -185,15 +186,15 @@ export function CardGlow(p: CardProps) {
       <div
         className={`v2-surface-pill ${!app.enabled ? "dim" : ""} ${hasNode && !nodeValid ? "err" : ""}`}
       >
-        <Tooltip content={hasNode ? nodeText : "点击选择出口节点"} position="top">
+        <Tooltip content={hasTarget ? nodeText : "点击选择出口节点"} position="top">
           <button
             type="button"
             className="v2-surface-pill-main"
             disabled={busy}
             onClick={p.onPickNode}
           >
-            <span className={`v2-node-name ${!hasNode ? "empty" : ""}`}>
-              {hasNode ? (nodeValid ? nodeText : `${nodeText}（失效）`) : "选择出口节点"}
+            <span className={`v2-node-name ${!hasTarget ? "empty" : ""}`}>
+              {hasTarget ? (nodeValid ? nodeText : `${nodeText}（失效）`) : "选择出口节点"}
             </span>
             <IconChevronDown size="small" className="v2-chev" />
           </button>

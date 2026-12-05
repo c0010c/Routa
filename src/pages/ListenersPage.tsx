@@ -54,7 +54,6 @@ import {
 } from "../api/client";
 import { desktopApi, useDesktopMutation, useDesktopState } from "../api/desktop";
 import { delayText, delayTone, formatBytes, formatRate } from "../lib/format";
-import { visibleExits, visibleListeners } from "../lib/hidden";
 import { proposePort, TYPE_LABEL } from "../lib/overviewModel";
 import { expandMembers, memberKey, nodeKey, nodeLabel, proxyNameOf } from "../lib/refs";
 import { ConfirmDeleteModal } from "../components/ConfirmModal";
@@ -196,8 +195,8 @@ export function ListenerFormModal({
   const { data: status } = useStatus();
   const saveProxy = useSaveProxy({ errorFeedback: "local" });
 
-  const listeners = useMemo(() => (model ? visibleListeners(model) : []), [model]);
-  const exits = useMemo(() => (model ? visibleExits(model) : []), [model]);
+  const listeners = useMemo(() => (model?.listeners ?? []), [model]);
+  const exits = useMemo(() => (model?.exits ?? []), [model]);
   const isEdit = listeners.some((x) => x.id === listener.id);
   const existingExit: Exit = exits.find((e) => e.id === listener.exit) ?? {
     id: `proxy-${listener.id}`,
@@ -1082,8 +1081,8 @@ export function ListenersPage() {
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [choosingExit, setChoosingExit] = useState<{ listener: Listener; exit: Exit } | null>(null);
 
-  const listeners = useMemo(() => (model ? visibleListeners(model) : []), [model]);
-  const exits = useMemo(() => (model ? visibleExits(model) : []), [model]);
+  const listeners = useMemo(() => (model?.listeners ?? []), [model]);
+  const exits = useMemo(() => (model?.exits ?? []), [model]);
   const failedIds = useMemo(
     () => new Set((status?.failed_listeners ?? []).map((f) => f.id)),
     [status],

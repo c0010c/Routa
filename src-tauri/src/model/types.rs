@@ -156,14 +156,7 @@ pub struct Exit {
     pub name: String,
     pub kind: ExitKind,
     pub interface: Option<InterfaceGuid>,
-    // 进程分流按节点自动创建的出口：不在出口页显示，没有规则引用时自动删除。
-    // `default` must follow `skip_serializing_if`: specta resets `optional` on the latter.
-    #[serde(skip_serializing_if = "std::ops::Not::not", default)]
-    pub hidden: bool,
 }
-
-/// 隐藏监听器（进程分流自动管理）使用的端口范围。
-pub const HIDDEN_PORT_RANGE: std::ops::RangeInclusive<u16> = 37800..=37999;
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, specta::Type)]
 pub enum ListenerType {
@@ -192,10 +185,6 @@ pub struct Listener {
     #[serde(default)]
     #[specta(optional)]
     pub routing: Option<ListenerRouting>,
-    // 进程分流按节点自动创建的监听器：不在监听器页显示，没有规则引用时自动删除。
-    // `default` must follow `skip_serializing_if`: specta resets `optional` on the latter.
-    #[serde(skip_serializing_if = "std::ops::Not::not", default)]
-    pub hidden: bool,
 }
 
 /// Per-port routing; None preserves legacy uniform forwarding.
@@ -234,7 +223,7 @@ impl Default for Subscription {
 
 impl Default for Exit {
     fn default() -> Self {
-        Self { id: ExitId::new(), name: String::new(), kind: ExitKind::Direct, interface: None, hidden: false }
+        Self { id: ExitId::new(), name: String::new(), kind: ExitKind::Direct, interface: None }
     }
 }
 
@@ -256,14 +245,22 @@ impl Listener {
             exit: None,
             user_enabled: true,
             routing: None,
-            hidden: false,
+
         }
     }
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq, specta::Type)]
+pub enum DnsMode {
+    #[default]
+    FakeIp,
+    System,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, specta::Type)]
 #[serde(default)]
 pub struct Settings {
+    pub dns_mode: DnsMode,
     pub autostart: bool,
     pub core_path: Option<String>,
     pub controller_port: u16,
@@ -275,6 +272,7 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
+            dns_mode: DnsMode::FakeIp,
             autostart: false,
             core_path: None,
             controller_port: 19097,
@@ -329,6 +327,11 @@ pub struct TailscaleOpts {
 }
 
 impl TailscaleOpts {
+    /// All rules using this instance share its single outbound interface.
+    pub fn permits_rule_interface(&self, interface: Option<&InterfaceGuid>) -> bool {
+        interface.is_none() || interface == self.interface.as_ref()
+    }
+
     pub fn defaults_for(name: &str) -> Self {
         Self {
             hostname: format!("mihomo-{name}"),
@@ -410,7 +413,13 @@ impl ProcessEntry {
     }
 }
 
-/// 按进程分流的一条规则：一组程序的流量走某个 Listener。
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, specta::Type)]
+pub enum RuleTarget {
+    Node(NodeRef),
+    Direct,
+}
+
+/// An application route can be saved before its target is selected.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, specta::Type)]
 #[serde(default)]
 pub struct ProcessRule {
@@ -419,18 +428,12 @@ pub struct ProcessRule {
     pub name: String,
     /// 规则里的程序，每个条目自带匹配方式。
     pub processes: Vec<ProcessEntry>,
-    /// 按进程名匹配的条目已知的完整路径（服务从连接里学到），用于 WFP 守护。
+    /// 按进程名匹配的条目已知的完整路径（从 mihomo 连接记录中学习），用于 WFP 守护。
     pub learned: Vec<String>,
-    /// 旧字段，只读：旧版规则指向的 Listener，只用于读取旧数据。
-    #[serde(skip_serializing)]
-    #[specta(skip)]
-    pub listener: ListenerId,
-    /// 直接选择的节点；设置后由程序自动管理隐藏监听器。
-    #[serde(default)]
-    pub node: Option<NodeRef>,
-    /// 出站网卡（仅 `node` 模式使用）。
-    #[serde(default)]
+    pub target: Option<RuleTarget>,
     pub interface: Option<InterfaceGuid>,
+    /// Last known mihomo interface name, retained while the adapter is offline.
+    pub interface_name: Option<String>,
     pub on_fault: FaultPolicy,
     pub reset_on_change: bool,
     pub user_enabled: bool,
@@ -439,15 +442,12 @@ pub struct ProcessRule {
     pub app_id: Option<String>,
 }
 
-#[cfg(test)]
-mod legacy_listener_tests {
-    use super::*;
-
-    #[test]
-    fn saved_rule_omits_legacy_listener() {
-        assert!(!serde_json::to_string(&ProcessRule::default()).unwrap().contains("\"listener\""));
-        let old: ProcessRule = serde_json::from_str(r#"{"listener":"x"}"#).unwrap();
-        assert_eq!(old.listener, ListenerId("x".into()));
+impl ProcessRule {
+    pub fn node(&self) -> Option<&NodeRef> {
+        match &self.target {
+            Some(RuleTarget::Node(node)) => Some(node),
+            _ => None,
+        }
     }
 }
 
@@ -458,8 +458,8 @@ impl Default for ProcessRule {
             name: String::new(),
             processes: vec![],
             learned: vec![],
-            listener: ListenerId(String::new()),
-            node: None,
+            target: None,
+            interface_name: None,
             interface: None,
             on_fault: FaultPolicy::Direct,
             reset_on_change: false,
@@ -469,37 +469,33 @@ impl Default for ProcessRule {
     }
 }
 
-#[derive(Serialize, Clone, Debug, PartialEq, specta::Type)]
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq, specta::Type)]
+pub enum AppRoutingPause {
+    #[default]
+    Active,
+    KeepBlocked,
+    AllowDirect,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, specta::Type)]
+#[serde(default)]
 pub struct ProcessRouting {
+    pub pause: AppRoutingPause,
     pub rules: Vec<ProcessRule>,
     /// 退出 Routa 时是否提示（默认提示）。
     pub exit_prompt: bool,
 }
-
-impl Default for ProcessRouting {
-    fn default() -> Self {
-        Self { rules: vec![], exit_prompt: true }
+impl ProcessRouting {
+    pub fn requests_auto_tun(&self) -> bool {
+        self.pause == AppRoutingPause::Active
+            && self.rules.iter().any(|r| r.user_enabled && !r.processes.is_empty())
     }
 }
 
-// Legacy global pause becomes individual disabled rules. New state has no master switch.
-impl<'de> Deserialize<'de> for ProcessRouting {
-    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(Deserialize)]
-        #[serde(default)]
-        struct Stored {
-            enabled: Option<bool>,
-            rules: Vec<ProcessRule>,
-            exit_prompt: bool,
-        }
-        impl Default for Stored {
-            fn default() -> Self { Self { enabled: None, rules: vec![], exit_prompt: true } }
-        }
-        let mut stored = Stored::deserialize(deserializer)?;
-        if stored.enabled == Some(false) {
-            for rule in &mut stored.rules { rule.user_enabled = false; }
-        }
-        Ok(Self { rules: stored.rules, exit_prompt: stored.exit_prompt })
+
+impl Default for ProcessRouting {
+    fn default() -> Self {
+        Self { pause: AppRoutingPause::Active, rules: vec![], exit_prompt: true }
     }
 }
 
@@ -554,17 +550,8 @@ mod tests {
     fn legacy_rule_with_listener_loads_without_node() {
         let r: ProcessRule =
             serde_json::from_str(r#"{"id":"r1","processes":[{"kind":"Name","value":"a.exe"}],"listener":"l1"}"#).unwrap();
-        assert_eq!(r.node, None);
+        assert_eq!(r.target, None);
         assert_eq!(r.interface, None);
-    }
-
-    #[test]
-    fn hidden_exit_flag_round_trips_and_is_omitted_when_false() {
-        let e = Exit::default();
-        assert!(!serde_json::to_string(&e).unwrap().contains("hidden"));
-        let e = Exit { hidden: true, ..Exit::default() };
-        let back: Exit = serde_json::from_str(&serde_json::to_string(&e).unwrap()).unwrap();
-        assert!(back.hidden);
     }
 
     #[test]
@@ -647,7 +634,7 @@ mod tests {
                 selected: None,
             },
             interface: Some(InterfaceGuid("{abc}".into())),
-            hidden: false,
+
         };
         let mut l = Listener::new_default("监听 😀".into(), 7891);
         l.exit = Some(exit.id.clone());
@@ -680,7 +667,7 @@ mod tests {
                     name: "直连".into(),
                     kind: ExitKind::Direct,
                     interface: None,
-                    hidden: false,
+
                 },
             ],
             listeners: vec![l],
@@ -688,6 +675,7 @@ mod tests {
             manual_nodes: vec![proxy_node, ts_node],
             node_groups: vec![group],
             process_routing: ProcessRouting {
+                pause: AppRoutingPause::Active,
                 exit_prompt: false,
                 rules: vec![ProcessRule {
                     name: "测试".into(),

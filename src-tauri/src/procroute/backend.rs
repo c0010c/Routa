@@ -1,13 +1,12 @@
 //! 进程分流平台后端抽象与对外状态类型。
 //!
-//! 平台后端以单会话原子方式封装平台相关的转发与守护执行（Windows 上即 RoutaProcSvc 单管道），
-//! 避免将物理耦合的转发与防火墙强行拆成两个互相冲突的通道。
+//! Windows 服务通过单个管道会话托管内核并同步应用守护规则。
 
 use std::collections::HashMap;
 use std::path::PathBuf;
 
 use async_trait::async_trait;
-use routa_procsvc_proto::{DesiredState, Flow, SvcStatus};
+use routa_procsvc_proto::{DesiredState, SvcStatus};
 use serde::Serialize;
 use tokio::sync::mpsc;
 
@@ -25,15 +24,6 @@ pub enum ComponentState {
     Error { message: String },
 }
 
-#[derive(Serialize, Clone, Copy, Debug, Default, PartialEq, Eq, specta::Type)]
-pub enum ForwardMode {
-    /// 右路：平台内核转发（Windows = WinDivert / ProxyBridge）。
-    #[default]
-    Native,
-    /// 左路：Mihomo TUN 转发（三端通用）。
-    Tun,
-}
-
 #[derive(Serialize, Clone, Debug, PartialEq, Eq, specta::Type)]
 pub enum GuardState {
     /// 存在需要守护的规则且平台门卫已确认生效。
@@ -49,8 +39,7 @@ pub enum GuardState {
 #[derive(Serialize, Clone, Debug, PartialEq, specta::Type)]
 pub struct ProcRouteStatus {
     pub component: ComponentState,
-    pub forward_mode: ForwardMode,
-    pub forwarding_ready: bool,
+    pub tun_ready: bool,
     pub guard_state: GuardState,
     /// 当前启用规则的服务确认结果；未确认时为 Pending / Failed / Unknown。
     pub actions: HashMap<ProcessRuleId, RuleView>,
@@ -58,8 +47,6 @@ pub struct ProcRouteStatus {
     pub conflicts: Vec<String>,
     /// 最近一次应用错误；由用户主动重试。
     pub apply_errors: Vec<String>,
-    /// 连接列表达到服务的上限、被截断了（界面标明"仅显示最近 400 条"）。
-    pub truncated_flows: bool,
 }
 
 #[derive(Serialize, Clone, Debug, PartialEq, specta::Type)]
@@ -82,14 +69,12 @@ impl ProcRouteStatus {
     pub fn initial() -> Self {
         Self {
             component: ComponentState::Stopped,
-            forward_mode: ForwardMode::Native,
-            forwarding_ready: false,
+            tun_ready: false,
             guard_state: GuardState::Inactive,
             actions: HashMap::new(),
             last_interruption: None,
             conflicts: Vec::new(),
             apply_errors: Vec::new(),
-            truncated_flows: false,
         }
     }
 }
@@ -123,8 +108,6 @@ pub enum SettleOutcome {
 /// 平台能力声明（按 OS 编译期确定）。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PlatformCapabilities {
-    /// 是否具备右路平台内核转发能力（Windows = true；macOS / Linux = false）。
-    pub has_native_forwarder: bool,
     /// 开启 TUN 前是否强制要求平台助手服务已安装并运行（Windows = true；macOS / Linux 初期 = false）。
     pub requires_helper_for_tun: bool,
     /// 是否支持安装/卸载/残留清理等维护命令。
@@ -166,12 +149,14 @@ impl PackageUpdateWatcher {
 /// 与平台后端的一条独占会话。外层 `Err` 仅表示传输层异常（读写失败、超时、协议错乱）。
 #[async_trait]
 pub trait BackendSession: Send {
+    fn core_channel(&self) -> Option<std::sync::Arc<dyn crate::core::managed::CoreChannel>> {
+        None
+    }
+
     /// 登记管理进程 PID；失败时返回原因。
     async fn attach(&mut self, routa_pid: u32) -> Result<(), String>;
     /// 下发期望状态（`retry = true` 表示用户主动重试）。
     async fn apply(&mut self, state: DesiredState, retry: bool) -> Result<BackendApplyResult, String>;
-    /// 获取当前活跃连接列表。
-    async fn get_flows(&mut self) -> Result<Vec<Flow>, String>;
     /// 获取后端确认状态。
     async fn get_status(&mut self) -> Result<SvcStatus, String>;
     /// 通知后端正常退出；返回服务端是否确认。

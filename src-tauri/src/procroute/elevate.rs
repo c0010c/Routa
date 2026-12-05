@@ -22,8 +22,6 @@ use windows_sys::Win32::UI::Shell::{
 use windows_sys::Win32::UI::WindowsAndMessaging::SW_HIDE;
 
 const HELPER: &str = "routa-procsvc.exe";
-/// 组件的其余文件（ProxyBridgeCore.dll、WinDivert）所在目录名。
-const SOURCE_DIR: &str = "procsvc";
 /// 组件安装目录（相对 Program Files），与 routa-procsvc 的 `install_dir` 一致。
 const INSTALLED_DIR: &str = r"Routa\ProcessRouting";
 
@@ -104,7 +102,10 @@ fn component_exes_in(exe_dir: Option<&Path>, manifest: Option<&Path>, program_fi
             out.push(p);
         }
     }
-    out.extend(program_files.map(|p| p.join(INSTALLED_DIR).join(HELPER)));
+    if let Some(dir) = program_files.map(|p| p.join(INSTALLED_DIR)) {
+        out.push(dir.join(HELPER));
+        out.push(dir.join("mihomo.exe"));
+    }
     out
 }
 
@@ -171,13 +172,18 @@ fn locate_helper(exe_dir: Option<&Path>, manifest: Option<&Path>) -> Result<Path
         .ok_or_else(|| format!("找不到进程分流组件 {HELPER}"))
 }
 
-/// 与 Routa 同目录的 `procsvc\`；有源码树（debug）时退回到 `binaries\procsvc`。
+/// Release packages put the two sidecars next to the GUI; development builds may
+/// use the target-suffixed binary under src-tauri/binaries.
 fn locate_source(exe_dir: Option<&Path>, manifest: Option<&Path>) -> Result<PathBuf, String> {
     exe_dir
-        .map(|d| d.join(SOURCE_DIR))
-        .filter(|p| p.is_dir())
-        .or_else(|| manifest.map(|m| m.join("binaries").join(SOURCE_DIR)).filter(|p| p.is_dir()))
-        .ok_or_else(|| format!("找不到进程分流组件的文件目录 {SOURCE_DIR}"))
+        .filter(|d| d.join("mihomo.exe").is_file())
+        .map(Path::to_owned)
+        .or_else(|| {
+            manifest
+                .map(|m| m.join("binaries"))
+                .filter(|d| d.join("mihomo-x86_64-pc-windows-msvc.exe").is_file())
+        })
+        .ok_or_else(|| "找不到随附的 mihomo 内核".to_string())
 }
 
 /// 按 Windows 命令行的解析规则（CommandLineToArgvW / MSVC CRT）拼接参数。
@@ -358,14 +364,14 @@ mod tests {
         let pf = Path::new(r"C:\Program Files");
         let installed = PathBuf::from(r"C:\Program Files\Routa\ProcessRouting\routa-procsvc.exe");
         // 旁边的副本即使还不存在也要禁止；源码树里没有构建产物
-        assert_eq!(component_exes_in(Some(&app), Some(&manifest), Some(pf)), [app.join(HELPER), installed.clone()]);
+        assert_eq!(component_exes_in(Some(&app), Some(&manifest), Some(pf)), [app.join(HELPER), installed.clone(), pf.join(INSTALLED_DIR).join("mihomo.exe")]);
         // debug 构建实际会用的源码树产物也禁止
         let debug = manifest.join("target/debug");
         fs::create_dir_all(&debug).unwrap();
         fs::write(debug.join(HELPER), b"").unwrap();
         assert_eq!(
             component_exes_in(Some(&app), Some(&manifest), Some(pf)),
-            [app.join(HELPER), debug.join(HELPER), installed.clone()]
+            [app.join(HELPER), debug.join(HELPER), installed.clone(), pf.join(INSTALLED_DIR).join("mihomo.exe")]
         );
         assert_eq!(component_exes_in(None, None, None), Vec::<PathBuf>::new());
         let real = component_exes();
@@ -376,13 +382,15 @@ mod tests {
     fn locates_next_to_exe_first() {
         let td = tempfile::tempdir().unwrap();
         let (app, manifest) = (td.path().join("app"), td.path().join("src-tauri"));
-        fs::create_dir_all(app.join(SOURCE_DIR)).unwrap();
+        fs::create_dir_all(&app).unwrap();
+        fs::write(app.join("mihomo.exe"), b"").unwrap();
         fs::write(app.join(HELPER), b"").unwrap();
         fs::create_dir_all(manifest.join("target/debug")).unwrap();
         fs::write(manifest.join("target/debug").join(HELPER), b"").unwrap();
-        fs::create_dir_all(manifest.join("binaries").join(SOURCE_DIR)).unwrap();
+        fs::create_dir_all(manifest.join("binaries")).unwrap();
+        fs::write(manifest.join("binaries/mihomo-x86_64-pc-windows-msvc.exe"), b"").unwrap();
         assert_eq!(locate_helper(Some(&app), Some(&manifest)), Ok(app.join(HELPER)));
-        assert_eq!(locate_source(Some(&app), Some(&manifest)), Ok(app.join(SOURCE_DIR)));
+        assert_eq!(locate_source(Some(&app), Some(&manifest)), Ok(app.clone()));
     }
 
     #[test]
@@ -392,7 +400,8 @@ mod tests {
         fs::create_dir_all(&app).unwrap();
         fs::create_dir_all(manifest.join("target/release")).unwrap();
         fs::write(manifest.join("target/release").join(HELPER), b"").unwrap();
-        fs::create_dir_all(manifest.join("binaries").join(SOURCE_DIR)).unwrap();
+        fs::create_dir_all(manifest.join("binaries")).unwrap();
+        fs::write(manifest.join("binaries/mihomo-x86_64-pc-windows-msvc.exe"), b"").unwrap();
         assert!(locate_helper(Some(&app), Some(&manifest)).is_ok());
         assert!(locate_helper(Some(&app), None).is_err());
         assert!(locate_source(Some(&app), None).is_err());
@@ -424,7 +433,8 @@ mod tests {
             .set_modified(old - Duration::from_secs(60)).unwrap();
         assert_eq!(locate_helper(None, Some(&manifest)), Ok(debug.join(HELPER)));
 
-        fs::create_dir_all(manifest.join("binaries").join(SOURCE_DIR)).unwrap();
-        assert_eq!(locate_source(Some(&app), Some(&manifest)), Ok(manifest.join("binaries").join(SOURCE_DIR)));
+        fs::create_dir_all(manifest.join("binaries")).unwrap();
+        fs::write(manifest.join("binaries/mihomo-x86_64-pc-windows-msvc.exe"), b"").unwrap();
+        assert_eq!(locate_source(Some(&app), Some(&manifest)), Ok(manifest.join("binaries")));
     }
 }

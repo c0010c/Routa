@@ -6,6 +6,7 @@
 //! live api/plan are std mutexes, never held across an await. Traffic updates
 //! take `live` before `traffic`/`status` so samples and corrections stay ordered.
 
+mod host;
 mod tasks;
 mod subscriptions;
 pub use subscriptions::SubscriptionDeleted;
@@ -25,11 +26,12 @@ use tokio::task::JoinHandle;
 use tokio::time::Instant;
 
 use crate::config_gen::{
-    delay_fingerprints, emitted_tailscale_names, empty_config, generate_for_capture, node_proxy_name, nodes_check_config, GenInput,
+    delay_fingerprints, emitted_tailscale_names, generate_for_capture, node_proxy_name, nodes_check_config, GenInput, TunMode,
 };
 use crate::core::api::{ConnectionsSnapshot, MihomoApi};
 use crate::core::apply::{Applier, ApplyOutcome, FailedListener};
 use crate::core::ports::PortOwners;
+use crate::core::managed::{CoreChannel, ManagedCore};
 use crate::core::process::{wait_ready, CheckError, CoreHandleLike, CoreLauncher, CoreState};
 use crate::model::health::{evaluate, ExitStatus, Health};
 use crate::model::normalize::normalize;
@@ -69,6 +71,10 @@ pub struct RuntimeStatus {
     pub core: CoreState,
     #[specta(optional)]
     pub core_version: Option<String>,
+    /// TUN is enabled in the configuration last accepted by the current core.
+    pub tun_mode: TunMode,
+    pub tun_app_count: usize,
+    pub tun_route_warning: Option<String>,
     pub last_apply: Option<ApplyOutcome>,
     pub health: Health,
     pub delays: DelayBook,
@@ -125,6 +131,8 @@ pub enum RuntimeEvent {
 
 /// One running mihomo instance.
 struct CoreRun {
+    controller_port: u16,
+    service: Option<Arc<dyn CoreChannel>>,
     handle: Box<dyn CoreHandleLike + Send>,
     secret: String,
     pid: u32,
@@ -163,15 +171,19 @@ const DELAY_EMIT_EVERY: Duration = Duration::from_millis(250);
 struct Engine {
     model: Model,
     core: Option<CoreRun>,
+    retiring_controller: Option<(u16,u32)>,
     /// Whether the supervisor restarts the core when it is not running.
     supervise: bool,
-    tun_exit: Option<ExitId>,
+    user_tun: Option<ExitId>,
+
     alloc: PortAllocator,
 }
 
 /// What the samplers need without taking the engine lock.
 #[derive(Default)]
 struct Live {
+    tun_rules: std::collections::BTreeMap<crate::model::ProcessRuleId,crate::procroute::tun::PlannedTunRule>,
+    managed: Option<ManagedCore>,
     api: Option<Arc<dyn MihomoApi>>,
     /// Invalidates requests started before a core change or totals reset.
     traffic_generation: u64,
@@ -202,6 +214,7 @@ struct MonitorRun {
 }
 
 struct Inner {
+    service: Mutex<Option<Arc<dyn CoreChannel>>>,
     store: Store,
     nics: Arc<dyn InterfaceSource>,
     launcher_for: LauncherFor,
@@ -284,11 +297,7 @@ fn connection_info(c: crate::core::api::Conn, names: &HashMap<String, String>) -
     };
     ConnectionInfo {
         id: c.id,
-        listener: if c.metadata.inbound_name.starts_with(crate::model::hidden::HIDDEN_NAME_PREFIX) {
-            crate::model::hidden::HIDDEN_ENTRY_LABEL.to_owned()
-        } else {
-            c.metadata.inbound_name
-        },
+        listener: c.metadata.inbound_name,
         process: if c.metadata.process_path.is_empty() { c.metadata.process } else { c.metadata.process_path },
         target,
         node: node.to_owned(),
@@ -322,6 +331,10 @@ fn load_or_quarantine<T: Default>(loaded: io::Result<T>, path: &Path, errors: &m
         Ok(v) => return (v, true),
         Err(e) => e,
     };
+    if e.kind() != io::ErrorKind::InvalidData {
+        errors.push(format!("{} 无法读取或更新（{e}），本次运行不会覆盖该文件", path.display()));
+        return (T::default(), false);
+    }
     let mut target = path.as_os_str().to_owned();
     target.push(format!(".corrupt-{}", now_unix()));
     match std::fs::rename(path, &target) {
@@ -561,6 +574,7 @@ impl Inner {
         let nics = self.nics.list();
         let health = evaluate(m, &nics);
         let fetch = fetch_listener_ports(m, &mut eng.alloc);
+        let managed = eng.core.as_ref().is_some_and(|run| run.service.is_some());
         let generated = generate_for_capture(
             &GenInput {
                 model: m,
@@ -569,7 +583,7 @@ impl Inner {
                 fetch_listeners: &fetch,
                 nics: &nics,
             },
-            eng.tun_exit.as_ref(),
+            TunMode::effective(m, eng.user_tun.as_ref(), managed),
         );
         match self.check_yaml(&m.settings, &generated.yaml).await {
             Ok(()) => Ok(()),
@@ -603,12 +617,18 @@ impl Inner {
             run.traffic_stream.abort();
             run.log_stream.abort();
             if let Err(e) = run.handle.stop().await {
-                eprintln!("runtime: stopping mihomo failed: {e}");
+                if run.service.is_some() {
+                    // Losing the pipe can precede the service reclaiming its job.
+                    eng.retiring_controller = Some((run.controller_port,run.pid));
+                } else {
+                    eprintln!("runtime: stopping mihomo failed: {e}");
+                }
             }
         }
         {
             let mut live = self.live.lock().unwrap();
             live.api = None;
+            live.tun_rules.clear();
             live.delay_generation += 1;
             live.traffic_generation += 1;
             live.name_to_id.clear();
@@ -631,6 +651,8 @@ impl Inner {
             ts.exit_retrying.clear();
             let mut st = self.status.lock().unwrap();
             st.effective_listeners.clear();
+            st.tun_mode = TunMode::Off;
+            st.tun_app_count = 0;
             for result in st.delays.0.values_mut() { result.stale = true; }
             st.tailscale.clear();
             st.tailscale_exit_errors.clear();
@@ -746,36 +768,49 @@ impl Inner {
     }
 
     async fn launch_core(self: &Arc<Self>, eng: &mut Engine) -> Result<(), String> {
-        let secret = random_secret();
+        if let Some((port, pid)) = eng.retiring_controller {
+            let deadline = Instant::now() + READY_TIMEOUT;
+            while self.ports.listening_owners(&[port]).get(&port) == Some(&pid) {
+                if Instant::now() >= deadline {
+                    return Err("正在等待上一托管内核释放控制端口".into());
+                }
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+            eng.retiring_controller = None;
+        }
         let port = eng.model.settings.controller_port;
         let config = self.store.config_path();
-        std::fs::write(&config, empty_config(port, &secret)).map_err(|e| format!("写入 mihomo 配置失败: {e}"))?;
-        let launcher = (self.launcher_for)(&eng.model.settings);
-        let mut handle = launcher
-            .launch(&config)
-            .await
-            .map_err(|e| format!("启动 mihomo 失败: {e}"))?;
-        let pid = handle.pid();
+        let service = self.service.lock().unwrap().clone();
+        use host::{CoreHost, LocalCoreHost, ServiceCoreHost, StartedCore};
+        let mut started = match &service {
+            Some(channel) => ServiceCoreHost(channel.clone()).start(port, &config).await?,
+            None => LocalCoreHost {
+                launcher: (self.launcher_for)(&eng.model.settings),
+            }.start(port, &config).await?,
+        };
+        let pid = started.handle.pid();
         // Never talk to a controller we do not own (it could be another
         // app's mihomo without a secret): wait until our child holds the port.
         let deadline = Instant::now() + READY_TIMEOUT;
         loop {
             match self.ports.listening_owners(&[port]).get(&port) {
                 Some(&owner) if owner != pid => {
-                    let _ = handle.stop().await;
-                    let msg = format!("{CONTROLLER_BUSY_PREFIX} {port} 已被其他程序占用，请在设置中更换");
+                    let _ = started.handle.stop().await;
+                    let msg =
+                        format!("{CONTROLLER_BUSY_PREFIX} {port} 已被其他程序占用，请在设置中更换");
                     self.status.lock().unwrap().startup_error = Some(msg.clone());
                     return Err(msg);
                 }
                 Some(_) => break,
                 None if Instant::now() >= deadline => {
-                    let _ = handle.stop().await;
+                    let _ = started.handle.stop().await;
                     return Err(format!("mihomo 未在 5 秒内监听控制端口 {port}"));
                 }
                 None => tokio::time::sleep(Duration::from_millis(50)).await,
             }
         }
-        let api = (self.api_for)(port, secret.clone());
+        let api = started.controller(port, &self.api_for);
+        let StartedCore { mut handle, secret, managed } = started;
         let left = deadline
             .saturating_duration_since(Instant::now())
             .max(Duration::from_secs(1));
@@ -794,8 +829,14 @@ impl Inner {
         // lines are seen.
         let generation = self.tailscale.lock().unwrap().generation;
         let log_stream = tokio::spawn(tasks::log_stream(self.clone(), api.clone(), generation));
-        self.live.lock().unwrap().api = Some(api.clone());
+        {
+            let mut live = self.live.lock().unwrap();
+            live.api = Some(api.clone());
+            live.managed = managed;
+        }
         eng.core = Some(CoreRun {
+            controller_port: port,
+            service,
             handle,
             secret,
             pid,
@@ -816,7 +857,7 @@ impl Inner {
             model,
             core,
             alloc,
-            tun_exit,
+            user_tun,
             ..
         } = eng;
         let health = evaluate(model, &nics);
@@ -833,7 +874,7 @@ impl Inner {
                         fetch_listeners: &fetch,
                         nics: &nics,
                     },
-                    tun_exit.as_ref(),
+                    TunMode::effective(model, user_tun.as_ref(), run.service.is_some()),
                 );
                 let plan = generated.plan.clone();
                 let CoreRun {
@@ -853,7 +894,21 @@ impl Inner {
                 if !matches!(out, ApplyOutcome::Reloaded { .. }) {
                     eprintln!("runtime: applying configuration failed: {out:?}");
                 }
-                self.status.lock().unwrap().effective_listeners = applier.effective_listeners();
+                {
+                    let mut st = self.status.lock().unwrap();
+                    st.effective_listeners = applier.effective_listeners();
+                    match &out {
+                        ApplyOutcome::Reloaded { .. } => {
+                            st.tun_mode = plan.tun_mode.clone();
+                            st.tun_app_count = if plan.pause == crate::model::AppRoutingPause::Active { plan.tun_rules.len() } else { 0 };
+                        }
+                        ApplyOutcome::FailedClosed { .. } | ApplyOutcome::FailedCoreStopped { .. } => {
+                            st.tun_mode = TunMode::Off;
+                            st.tun_app_count = 0;
+                        }
+                        _ => {}
+                    }
+                }
                 // Keep login states only for nodes in the config mihomo now holds.
                 match &out {
                     ApplyOutcome::Reloaded { .. } => self.retain_tailscale(&tailscales),
@@ -863,6 +918,7 @@ impl Inner {
                 let mut live = self.live.lock().unwrap();
                 match &out {
                     ApplyOutcome::Reloaded { .. } => {
+                        live.tun_rules = plan.tun_rules;
                         live.connection_nodes = connection_node_names(model);
                         live.name_to_id = plan
                             .listeners
@@ -871,6 +927,7 @@ impl Inner {
                             .collect();
                     }
                     ApplyOutcome::FailedClosed { .. } | ApplyOutcome::FailedCoreStopped { .. } => {
+                        live.tun_rules.clear();
                         live.name_to_id.clear();
                         live.connection_nodes.clear();
                     }
@@ -1042,6 +1099,26 @@ impl Inner {
         }
     }
 
+    fn refresh_tun_routes(&self) -> Result<(), String> {
+        let active = self.status.lock().unwrap().tun_mode != TunMode::Off;
+        let result = self.nics.check_tun_routes(active);
+        let warning = result.as_ref().err();
+        let mut status = self.status.lock().unwrap();
+        if (status.tun_mode != TunMode::Off) == active && status.tun_route_warning.as_ref() != warning {
+            status.tun_route_warning = warning.cloned();
+            drop(status);
+            self.emit_status();
+        }
+        result
+    }
+
+    fn check_tun_admission(&self) -> Result<(), String> {
+        if self.status.lock().unwrap().tun_mode != TunMode::Off {
+            return Ok(());
+        }
+        self.refresh_tun_routes()
+    }
+
     async fn refresh_interfaces(self: &Arc<Self>) -> bool {
         let mut eng = self.engine.lock().await;
         if self.is_shut_down() {
@@ -1177,6 +1254,9 @@ impl Runtime {
         let status = RuntimeStatus {
             core: CoreState::Stopped,
             core_version: None,
+            tun_mode: TunMode::Off,
+            tun_app_count: 0,
+            tun_route_warning: None,
             last_apply: None,
             health: evaluate(&model, &interfaces),
             delays: DelayBook::default(),
@@ -1194,6 +1274,7 @@ impl Runtime {
             monitor: MonitorStatus::default(),
         };
         let inner = Inner {
+            service: Mutex::new(None),
             store,
             nics,
             launcher_for,
@@ -1203,8 +1284,9 @@ impl Runtime {
             engine: tokio::sync::Mutex::new(Engine {
                 model: model.clone(),
                 core: None,
+                retiring_controller: None,
                 supervise: false,
-                tun_exit: None,
+                user_tun: None,
                 alloc: PortAllocator::new(),
             }),
             model: Mutex::new(model),
@@ -1221,6 +1303,32 @@ impl Runtime {
             subscription_undo: Mutex::new(None),
         };
         Self { inner: Arc::new(inner) }
+    }
+
+    pub(crate) fn set_core_channel(&self, service: Option<Arc<dyn CoreChannel>>) {
+        *self.inner.service.lock().unwrap() = service;
+    }
+    pub fn core_service_available(&self) -> bool {
+        self.inner.service.lock().unwrap().is_some()
+    }
+    pub(crate) fn applied_app_rules(
+        &self,
+    ) -> std::collections::BTreeMap<crate::model::ProcessRuleId, crate::procroute::tun::PlannedTunRule>
+    {
+        self.inner.live.lock().unwrap().tun_rules.clone()
+    }
+    pub fn has_managed_core(&self) -> bool {
+        let live = self.inner.live.lock().unwrap();
+        live.api.is_some() && live.managed.is_some()
+    }
+    pub async fn managed_log_tail(&self) -> Option<Result<String, String>> {
+        let core = self.inner.live.lock().unwrap().managed.clone()?;
+        Some(
+            core.logs(0)
+                .await
+                .map(|(_, lines)| lines.join("\n"))
+                .map_err(|e| e.to_string()),
+        )
     }
 
     /// Starts mihomo (empty config → latest model) and the background tasks.
@@ -1277,8 +1385,12 @@ impl Runtime {
         settings.core_path = None;
         let old_autostart = eng.model.settings.autostart;
         let autostart_changed = settings.autostart != old_autostart;
-        let core_changed = settings.controller_port != eng.model.settings.controller_port
+        let restart_needed = settings.controller_port != eng.model.settings.controller_port
             || settings.core_path != eng.model.settings.core_path;
+        let dns_changed = settings.dns_mode != eng.model.settings.dns_mode;
+        let managed = eng.core.as_ref().is_some_and(|r| r.service.is_some());
+        let tun_enabled = TunMode::effective(&eng.model, eng.user_tun.as_ref(), managed) != TunMode::Off;
+        let core_changed = restart_needed || (dns_changed && tun_enabled);
         let mut model = eng.model.clone();
         model.settings = settings;
         normalize(&mut model);
@@ -1311,7 +1423,7 @@ impl Runtime {
             self.inner.emit_status();
             return Ok(ApplyOutcome::Reloaded { cut: 0, uncut: 0, failed_listeners: vec![] });
         }
-        if eng.supervise {
+        if restart_needed && eng.supervise {
             return Ok(match self.inner.start_core(&mut eng).await {
                 Ok(()) => self.inner.status.lock().unwrap().last_apply.clone().unwrap_or_else(core_not_running),
                 Err(error) => ApplyOutcome::NotRunning { error },
@@ -1357,14 +1469,38 @@ impl Runtime {
         Ok((self.inner.check_commit_apply(&mut eng, m).await?, r))
     }
 
-    /// clone → f → normalize → validate (the rules must not name Routa or a
-    /// mihomo binary) → save → update the model → emit. Reloads mihomo (as
-    /// `mutate` does, including `mihomo -t`) only when normalizing changed
-    /// the hidden process-routing listeners/exits; otherwise the change is not
-    /// part of mihomo's config and nothing is reloaded. Validation
-    /// errors leave everything untouched. Returns the reload's outcome, or
-    /// `None` when nothing was reloaded. After `shutdown` nothing is saved
-    /// and `Ok(None)` is returned (the app is exiting; there is nobody to tell).
+    /// The saved pause choice and the per-rule switches have independent lifetimes.
+    pub async fn set_app_routing_pause(&self, pause: crate::model::AppRoutingPause) -> Result<(), String> {
+        let mut eng = self.inner.engine.lock().await;
+        if self.inner.is_shut_down() || !self.inner.persist_model {
+            return Err("当前无法保存应用分流状态".into());
+        }
+        let mut model = eng.model.clone();
+        model.process_routing.pause = pause;
+        if model.process_routing.requests_auto_tun() && !eng.model.process_routing.requests_auto_tun() {
+            self.inner.check_tun_admission()?;
+        }
+        let live = eng.core.as_ref().is_some_and(|run| run.service.is_some())
+            && model.process_routing.rules.iter().any(|r| r.user_enabled && !r.processes.is_empty());
+        if live {
+            self.inner.check_model(&mut eng, &model).await.map_err(crate::desktop::validation)?;
+        }
+        let saved = self.inner.store.save_model(&model);
+        let error = saved.as_ref().err().map(|e| format!("保存应用分流状态失败：{e}"));
+        self.inner.note_save(true, saved);
+        if let Some(error) = error { return Err(error); }
+        *self.inner.model.lock().unwrap() = model.clone();
+        eng.model = model;
+        self.inner.emit_status();
+        if live {
+            let outcome = self.inner.apply(&mut eng).await;
+            crate::desktop::result_ok(&outcome)?;
+        }
+        Ok(())
+    }
+
+    /// Validate and persist the edit. Reload when listeners, exits or active TUN
+    /// rules change. Edits to display names and learned paths only update the model.
     pub async fn mutate_process_routing(
         &self,
         f: impl FnOnce(&mut ProcessRouting),
@@ -1375,15 +1511,43 @@ impl Runtime {
         }
         let mut m = eng.model.clone();
         f(&mut m.process_routing);
+        let interfaces = self.status().interfaces;
+        for rule in &mut m.process_routing.rules {
+            rule.interface_name = rule.interface.as_ref().and_then(|guid| {
+                interfaces.iter().find(|nic| &nic.guid == guid).map(|nic| nic.mihomo_name.clone())
+                    .or_else(|| eng.model.process_routing.rules.iter()
+                        .find(|old| old.id == rule.id && old.interface.as_ref() == Some(guid))
+                        .and_then(|old| old.interface_name.clone()))
+            });
+        }
         normalize(&mut m);
         let mut errors = validate_forbidden_exes(&m.process_routing, &self.inner.forbidden_exes(&m.settings))
             .err()
             .unwrap_or_default();
         errors.extend(validate(&m).err().unwrap_or_default());
+        for rule in &m.process_routing.rules {
+            if eng.model.process_routing.rules.iter().any(|old|
+                old.id == rule.id && old.target == rule.target && old.interface == rule.interface
+            ) {
+                continue;
+            }
+            let Some(crate::model::RuleTarget::Node(target)) = &rule.target else { continue };
+            if let Some(crate::model::Resolved::Tailscale { node, opts }) = crate::model::resolve(&m, target) {
+                if !opts.permits_rule_interface(rule.interface.as_ref()) {
+                    errors.push(ValidationError::RuleInterfaceMismatch {
+                        rule: crate::model::validate::process_rule_label(rule),
+                        node: node.name.clone(),
+                    });
+                }
+            }
+        }
         if !errors.is_empty() {
             return Err(errors);
         }
-        let tun_rules_changed = eng.tun_exit.is_some()
+        if m.process_routing.requests_auto_tun() && !eng.model.process_routing.requests_auto_tun() {
+            self.inner.check_tun_admission().map_err(|message| vec![ValidationError::TunUnavailable { message }])?;
+        }
+        let tun_rules_changed = eng.core.as_ref().is_some_and(|run| run.service.is_some())
             && crate::procroute::tun::rules_signature(&eng.model)
                 != crate::procroute::tun::rules_signature(&m);
         let outcome = if m.listeners != eng.model.listeners || m.exits != eng.model.exits || tun_rules_changed {
@@ -1438,6 +1602,10 @@ impl Runtime {
             return Err(SHUT_DOWN.into());
         }
         if let Some(id) = &target {
+            self.inner.check_tun_admission()?;
+            if !eng.core.as_ref().is_some_and(|run| run.service.is_some()) {
+                return Err("开启 TUN 需要分流服务托管内核".into());
+            }
             if !self
                 .status()
                 .health
@@ -1447,23 +1615,33 @@ impl Runtime {
             {
                 return Err("TUN 对应的出口不可用".into());
             }
-            if eng.core.is_none() {
-                return Err("请先启动内核".into());
-            }
         }
-        let old = eng.tun_exit.clone();
+        let old = eng.user_tun.clone();
         if target.is_none() && eng.core.is_none() {
-            eng.tun_exit = None;
+            eng.user_tun = None;
             return Ok(());
         }
-        eng.tun_exit = target;
+        eng.user_tun = target;
         let outcome = self.inner.apply(&mut eng).await;
-        if !matches!(&outcome, ApplyOutcome::Reloaded { failed_listeners, .. } if failed_listeners.is_empty()) {
-            eng.tun_exit = old;
+        // Listener bind errors are reported separately and do not affect the applied TUN exit.
+        if !matches!(&outcome, ApplyOutcome::Reloaded { uncut: 0, .. }) {
+            eng.user_tun = old;
             let _ = self.inner.apply(&mut eng).await;
             return Err(format!("TUN 设置未能生效：{outcome:?}"));
         }
         Ok(())
+    }
+
+    pub fn check_tun_admission(&self) -> Result<(), String> {
+        self.inner.check_tun_admission()
+    }
+
+    pub fn managed_tun_ready(&self) -> bool {
+        let active = {
+            let st = self.inner.status.lock().unwrap();
+            st.core == CoreState::Running && st.tun_mode != TunMode::Off
+        };
+        active && self.has_managed_core() && self.tun_adapter_ready()
     }
 
     pub fn tun_adapter_ready(&self) -> bool {
@@ -1471,7 +1649,7 @@ impl Runtime {
             .nics
             .list()
             .iter()
-            .any(|n| n.is_up && (n.friendly_name == "RoutaTun" || n.mihomo_name == "RoutaTun"))
+            .any(|n| n.is_up && (n.friendly_name.eq_ignore_ascii_case("RoutaTun") || n.mihomo_name.eq_ignore_ascii_case("RoutaTun")))
     }
 
     pub fn status(&self) -> RuntimeStatus {

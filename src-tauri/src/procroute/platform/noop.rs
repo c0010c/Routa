@@ -17,7 +17,6 @@ pub struct NoopBackend;
 impl PlatformBackend for NoopBackend {
     fn capabilities(&self) -> PlatformCapabilities {
         PlatformCapabilities {
-            has_native_forwarder: false,
             requires_helper_for_tun: false,
             supports_maintenance: false,
         }
@@ -58,7 +57,6 @@ mod tests {
         assert_eq!(
             b.capabilities(),
             PlatformCapabilities {
-                has_native_forwarder: false,
                 requires_helper_for_tun: false,
                 supports_maintenance: false,
             }

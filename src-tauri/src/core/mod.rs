@@ -6,3 +6,5 @@ pub mod apply;
 pub mod fake;
 pub mod ports;
 pub mod process;
+
+pub mod managed;

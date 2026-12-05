@@ -4,7 +4,6 @@
 use serde::Serialize;
 
 use super::TargetSpec;
-use crate::model::hidden::rule_listener;
 use crate::model::{expand, manual_proxy_name, resolve, Exit, ExitKind, GroupStrategy, Model, NodeRef, ProcessRule, Resolved};
 
 /// Targets in `members` order, each probed through the node's own proxy.
@@ -107,20 +106,21 @@ fn rule_label(r: &ProcessRule) -> &str {
 fn uses(model: &Model) -> Vec<Use> {
     let find_exit = |id: &crate::model::ExitId| model.exits.iter().find(|e| &e.id == id);
     let mut exits: Vec<(&Exit, String)> = Vec::new();
-    for l in model.visible_listeners().filter(|l| l.user_enabled) {
+    for l in model.listeners.iter().filter(|l| l.user_enabled) {
         if let Some(e) = l.exit.as_ref().and_then(find_exit) {
             exits.push((e, format!("{} :{}", l.name, l.port)));
         }
     }
-    for r in model.process_routing.rules.iter().filter(|r| r.user_enabled && r.node.is_some()) {
-        if let Some(e) = rule_listener(model, r).and_then(|l| l.exit.as_ref()).and_then(find_exit) {
-            exits.push((e, format!("进程分流 · {}", rule_label(r))));
+    let mut uses: Vec<_> = exits.into_iter()
+        .filter_map(|(e, user)| Some(Use { node: exit_node(model, e)?, exit: e.name.clone(), user }))
+        .collect();
+    for rule in model.process_routing.rules.iter().filter(|r| r.user_enabled) {
+        if let Some(node) = rule.node().filter(|n| resolve(model, n).is_some()) {
+            uses.push(Use { node: Some(node.clone()), exit: crate::procroute::tun::app_outbound_name(&rule.id),
+                user: format!("进程分流 · {}", rule_label(rule)) });
         }
     }
-    exits
-        .into_iter()
-        .filter_map(|(e, user)| Some(Use { node: exit_node(model, e)?, exit: e.name.clone(), user }))
-        .collect()
+    uses
 }
 
 #[cfg(test)]
@@ -145,7 +145,7 @@ mod tests {
     }
 
     fn exit(id: &str, kind: ExitKind) -> Exit {
-        Exit { id: ExitId(id.into()), name: id.into(), kind, interface: None, hidden: false }
+        Exit { id: ExitId(id.into()), name: id.into(), kind, interface: None }
     }
 
     fn listener(name: &str, port: u16, exit: &str) -> Listener {
@@ -181,25 +181,17 @@ mod tests {
         let mut off = listener("关闭", 7891, "节点");
         off.user_enabled = false;
         let mut m = model(vec![exit("节点", ExitKind::Node { node: nref("甲") }), exit("隐藏", ExitKind::Node { node: nref("乙") })], vec![off]);
-        m.exits[1].hidden = true;
-        let mut hidden = listener("__proc_x", 37800, "隐藏");
-        hidden.hidden = true;
-        m.listeners.push(hidden);
-        m.process_routing.rules.push(ProcessRule { user_enabled: false, name: "微信".into(), node: Some(nref("乙")), ..ProcessRule::default() });
+        m.process_routing.rules.push(ProcessRule { user_enabled: false, name: "微信".into(), target: Some(RuleTarget::Node(nref("乙"))), ..ProcessRule::default() });
         assert_eq!(in_use_nodes(&m), InUseNodes::default());
     }
 
     #[test]
     fn targets_carry_every_user_of_the_node() {
         let mut m = model(vec![exit("隐藏", ExitKind::Node { node: nref("甲") })], vec![]);
-        m.exits[0].hidden = true;
-        let mut hidden = listener("__proc_x", 37800, "隐藏");
-        hidden.hidden = true;
         m.listeners.push(listener("工作代理", 7890, "隐藏"));
-        m.listeners.push(hidden);
         m.process_routing.rules.push(ProcessRule {
             processes: vec![ProcessEntry::name("WeChat.exe")],
-            node: Some(nref("甲")),
+            target: Some(RuleTarget::Node(nref("甲"))),
             ..ProcessRule::default()
         });
         m.settings.node_monitor.members = vec![ExitMember::Node(nref("甲")), ExitMember::Node(nref("乙"))];

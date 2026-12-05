@@ -2,18 +2,20 @@
 //! 提权维护命令、以及 MSIX 商店应用更新监听。
 
 use std::io;
+use std::sync::Arc;
+use crate::core::managed::CoreChannel;
 use std::os::windows::io::AsRawHandle;
 use std::path::PathBuf;
 use std::time::Duration;
 
 use async_trait::async_trait;
 use routa_procsvc_proto::{
-    decode, decode_len, encode, DesiredState, Flow, Request, Response, SvcStatus, PIPE_NAME,
+    decode, decode_len, encode, CoreRequest, DesiredState, Request, Response, SvcStatus, PIPE_NAME,
     PROTO_VERSION, SERVICE_NAME,
 };
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::windows::named_pipe::{ClientOptions, NamedPipeClient};
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, oneshot};
 use tokio::time::timeout;
 use windows_sys::Win32::Foundation::{
     ERROR_ACCESS_DENIED, ERROR_FILE_NOT_FOUND, ERROR_PIPE_BUSY, ERROR_SERVICE_ALREADY_RUNNING,
@@ -45,7 +47,6 @@ pub struct WindowsBackend;
 impl PlatformBackend for WindowsBackend {
     fn capabilities(&self) -> PlatformCapabilities {
         PlatformCapabilities {
-            has_native_forwarder: true,
             requires_helper_for_tun: true,
             supports_maintenance: true,
         }
@@ -53,7 +54,7 @@ impl PlatformBackend for WindowsBackend {
 
     async fn connect(&self) -> Result<Box<dyn BackendSession>, ComponentState> {
         let conn = handshake(Box::new(open_pipe()?)).await?;
-        Ok(Box::new(PipeSession(conn)))
+        Ok(Box::new(PipeSession::new(conn)))
     }
 
     fn start_service(&self) -> Result<(), String> {
@@ -107,16 +108,118 @@ impl PipeConn {
 #[async_trait]
 impl SvcConn for PipeConn {
     async fn call(&mut self, req: Request) -> Result<Response, String> {
-        timeout(CALL_TIMEOUT, self.exchange(&req))
+        let budget = match &req {
+            Request::Core(routa_procsvc_proto::CoreRequest::Delay { timeout_ms, .. }) =>
+                Duration::from_millis(u64::from((*timeout_ms).min(30_000))) + CALL_TIMEOUT,
+            Request::Core(routa_procsvc_proto::CoreRequest::Start { .. }) => Duration::from_secs(15),
+            _ => CALL_TIMEOUT,
+        };
+        timeout(budget, self.exchange(&req))
             .await
             .unwrap_or_else(|_| Err("分流服务响应超时".into()))
     }
 }
 
-struct PipeSession(Box<dyn SvcConn>);
+
+struct Call {
+    request: Request,
+    instance: Option<u64>,
+    reply: oneshot::Sender<Result<Response, String>>,
+}
+
+struct SharedPipe {
+    requests: mpsc::Sender<Call>,
+    management: mpsc::Sender<Call>,
+}
+impl SharedPipe {
+    async fn request(&self, request: Request, instance: Option<u64>) -> Result<Response, String> {
+        let (reply, receive) = oneshot::channel();
+        let queue = if instance.is_none() || matches!(request, Request::Core(CoreRequest::Stop)) {
+            &self.management
+        } else {
+            &self.requests
+        };
+        queue
+            .send(Call {
+                request,
+                instance,
+                reply,
+            })
+            .await
+            .map_err(|_| "分流服务会话已关闭")?;
+        receive.await.map_err(|_| "分流服务会话已关闭".to_owned())?
+    }
+    async fn call(&self, request: Request) -> Result<Response, String> {
+        self.request(request, None).await
+    }
+}
+#[async_trait]
+impl CoreChannel for SharedPipe {
+    async fn core(&self, instance: u64, op: CoreRequest) -> Result<Response, String> {
+        self.request(Request::Core(op), Some(instance)).await
+    }
+}
+
+struct PipeSession(Arc<SharedPipe>, tokio::task::JoinHandle<()>);
+impl PipeSession {
+    fn new(mut conn: Box<dyn SvcConn>) -> Self {
+        let (tx, mut rx) = mpsc::channel::<Call>(16);
+        let (management, mut priority) = mpsc::channel::<Call>(8);
+        let worker = tokio::spawn(async move {
+            let mut current = None;
+            loop {
+                let call = tokio::select! { biased;
+                    msg=priority.recv()=>msg,
+                    msg=rx.recv()=>msg,
+                };
+                let Some(call) = call else { break };
+
+                if call.reply.is_closed() {
+                    continue;
+                }
+                let starting = matches!(call.request, Request::Core(CoreRequest::Start { .. }));
+                if call.instance.is_some() && !starting && call.instance != current {
+                    let _ = call.reply.send(Err("内核运行实例已更换".into()));
+                    continue;
+                }
+                let leaving = matches!(call.request, Request::Goodbye);
+                let result = conn.call(call.request).await;
+                if result.is_err() {
+                    let _ = call.reply.send(result);
+                    break;
+                }
+                if starting
+                    && matches!(result, Ok(Response::CoreState(ref state)) if state.pid.is_some())
+                {
+                    current = call.instance;
+                }
+                if leaving {
+                    current = None;
+                }
+                // 即使调用方中途取消，也已读完对应回复，下一请求从完整帧开始。
+                let _ = call.reply.send(result);
+            }
+        });
+        Self(
+            Arc::new(SharedPipe {
+                requests: tx,
+                management,
+            }),
+            worker,
+        )
+    }
+}
+impl Drop for PipeSession {
+    fn drop(&mut self) {
+        self.1.abort();
+    }
+}
 
 #[async_trait]
 impl BackendSession for PipeSession {
+    fn core_channel(&self) -> Option<Arc<dyn CoreChannel>> {
+        Some(self.0.clone())
+    }
     async fn attach(&mut self, routa_pid: u32) -> Result<(), String> {
         match self.0.call(Request::Attach { routa_pid }).await {
             Ok(Response::Ok) => Ok(()),
@@ -133,13 +236,6 @@ impl BackendSession for PipeSession {
             other => Ok(BackendApplyResult::ProtocolError(format!(
                 "Apply 的回复不合协议：{other:?}"
             ))),
-        }
-    }
-
-    async fn get_flows(&mut self) -> Result<Vec<Flow>, String> {
-        match self.0.call(Request::GetFlows).await? {
-            Response::Flows(f) => Ok(f),
-            other => Err(format!("GetFlows 的回复不合协议：{other:?}")),
         }
     }
 
@@ -180,6 +276,17 @@ async fn handshake(mut conn: Box<dyn SvcConn>) -> Result<Box<dyn SvcConn>, Compo
         Ok(other) => Err(component_error(format!("分流服务握手回复异常：{other:?}"))),
         Err(e) => Err(component_error(e)),
     }
+}
+
+/// Isolated fixture has its own pipe and does not register a machine-wide service.
+#[cfg(test)]
+pub(crate) async fn fixture_session(name: &str) -> Box<dyn BackendSession> {
+    assert!(name.starts_with(r"\\.\pipe\RoutaProcSvc-test-"));
+    let client = ClientOptions::new().open(name).unwrap();
+    let raw = handshake(Box::new(PipeConn(client))).await.unwrap();
+    let mut session = PipeSession::new(raw);
+    session.attach(std::process::id()).await.unwrap();
+    Box::new(session)
 }
 
 fn open_pipe() -> Result<PipeConn, ComponentState> {
@@ -369,6 +476,70 @@ mod tests {
 
     use super::*;
 
+    #[tokio::test]
+    async fn old_core_handle_cannot_stop_replacement() {
+        let state = |pid| {
+            Ok(Response::CoreState(routa_procsvc_proto::CoreState {
+                pid,
+                last_exit: None,
+            }))
+        };
+        let (raw, sent) = FakeConn::new(vec![
+            state(Some(42)),
+            state(None),
+            state(Some(43)),
+            state(Some(43)),
+        ]);
+        let session = PipeSession::new(Box::new(raw));
+        let pipe = session.core_channel().unwrap();
+        let start = || CoreRequest::Start {
+            controller_port: 9090,
+        };
+        pipe.core(1, start()).await.unwrap();
+        pipe.core(1, CoreRequest::Stop).await.unwrap();
+        pipe.core(2, start()).await.unwrap();
+        assert!(pipe.core(1, CoreRequest::Stop).await.is_err());
+        assert!(
+            matches!(pipe.core(2,CoreRequest::State).await,Ok(Response::CoreState(s)) if s.pid==Some(43))
+        );
+        assert_eq!(sent.lock().unwrap().len(), 4);
+    }
+
+    #[tokio::test]
+    async fn cancelled_caller_does_not_discard_the_next_reply() {
+        struct Waiting {
+            entered: Option<oneshot::Sender<()>>,
+            release: oneshot::Receiver<()>,
+        }
+        #[async_trait]
+        impl SvcConn for Waiting {
+            async fn call(&mut self, req: Request) -> Result<Response, String> {
+                match req {
+                    Request::GetStatus => {
+                        self.entered.take().unwrap().send(()).unwrap();
+                        (&mut self.release).await.unwrap();
+                        Ok(Response::Error("cancelled caller".into()))
+                    }
+                    Request::Goodbye => Ok(Response::Ok),
+                    _ => panic!("unexpected call"),
+                }
+            }
+        }
+        let (entered, ready) = oneshot::channel();
+        let (release, wait) = oneshot::channel();
+        let mut session = PipeSession::new(Box::new(Waiting {
+            entered: Some(entered),
+            release: wait,
+        }));
+        let endpoint = session.0.clone();
+        let reader = tokio::spawn(async move { endpoint.call(Request::GetStatus).await });
+        ready.await.unwrap();
+        reader.abort();
+        assert!(reader.await.unwrap_err().is_cancelled());
+        release.send(()).unwrap();
+        assert!(session.goodbye().await.unwrap());
+    }
+
     struct FakeConn {
         sent: Arc<Mutex<Vec<Request>>>,
         replies: Vec<Result<Response, String>>,
@@ -405,7 +576,6 @@ mod tests {
         assert_eq!(
             WindowsBackend.capabilities(),
             PlatformCapabilities {
-                has_native_forwarder: true,
                 requires_helper_for_tun: true,
                 supports_maintenance: true,
             }

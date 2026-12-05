@@ -7,6 +7,8 @@ import { fileURLToPath } from "node:url";
 export const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 export const serviceExe = join(root, "src-tauri/binaries/routa-procsvc-x86_64-pc-windows-msvc.exe");
 export const serviceReceipt = join(root, "src-tauri/binaries/routa-procsvc.build.json");
+export const coreExe = join(root, "src-tauri/binaries/mihomo-x86_64-pc-windows-msvc.exe");
+export const coreDigest = () => readFileSync(join(root, "src-tauri/procsvc/mihomo.sha256"), "utf8").trim();
 export const frontendReceipt = join(root, "dist/routa-frontend.json");
 export const sha256 = (path) => createHash("sha256").update(readFileSync(path)).digest("hex");
 
@@ -57,6 +59,10 @@ export function readBuildInfo(exe) {
 
 export function assertMatch(actual, expected, message) {
   if (actual !== expected) throw new Error(message);
+}
+
+export function verifyCore() {
+  assertMatch(sha256(coreExe), coreDigest(), "mihomo 与服务内置的 SHA-256 不一致，请运行 pnpm fetch-mihomo");
 }
 
 export function verifyService({ receiptPath = serviceReceipt, exe = serviceExe, sourceHash = serviceSources(), protocol = protocolVersion() } = {}) {

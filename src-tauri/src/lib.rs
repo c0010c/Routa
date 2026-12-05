@@ -8,7 +8,6 @@ pub mod monitor;
 pub mod netif;
 pub mod notify;
 pub mod procroute;
-pub mod relaunch;
 pub mod runtime;
 pub mod scheduler;
 pub mod stats;
@@ -181,6 +180,7 @@ fn specta_builder() -> Builder<tauri::Wry> {
             commands::remove_learned_process_path,
             commands::delete_process_rule,
             commands::set_exit_prompt,
+            commands::set_app_routing_pause,
             commands::quit_app,
             commands::disable_routing_and_quit,
             commands::procroute_status,
@@ -216,7 +216,6 @@ fn specta_builder() -> Builder<tauri::Wry> {
             updater::update_status,
             updater::update_check,
             updater::update_install,
-            relaunch::relaunch_as_admin,
         ])
         // Payload of the "procroute-flows" event (not returned by any command).
         .typ::<routa_procsvc_proto::Flow>()
@@ -251,8 +250,6 @@ pub fn run() {
         }
     }
 
-    // An elevated relaunch waits here for the old instance, which still holds the single-instance lock.
-    relaunch::wait_for_previous_instance();
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             if let Some(w) = app.get_webview_window("main") {
@@ -313,6 +310,7 @@ pub fn run() {
                         apps::commands::sync_rules(&rt, &apps.effective_catalog()).await
                     });
                 });
+                let session = procroute.startup_session(&rt).await;
                 match rt.start().await {
                     Ok(()) => eprintln!("runtime: started"),
                     Err(e) => eprintln!("runtime: start failed: {e}"),
@@ -320,17 +318,13 @@ pub fn run() {
                 // Only now: before the first start the core reads as Stopped
                 // (no reason), which would push Block to every rule. Until
                 // then the service keeps its own "Routa absent" fallback.
-                procroute.spawn(rt.clone(), handle);
+                procroute.spawn(rt.clone(), handle, session);
                 if updater::is_nsis_install() {
                     updater.spawn_background();
                 }
                 desktop.clone().spawn_monitor(rt.clone());
                 let preferences = desktop.state(&rt).preferences;
-                if relaunch::connect_tun_requested() && desktop::is_admin() {
-                    if let Err(e) = desktop.connect(&rt, &procroute, Some(desktop::CaptureMode::Tun)).await {
-                        eprintln!("connect TUN after relaunch: {e}");
-                    }
-                } else if preferences.auto_connect {
+                if preferences.auto_connect {
                     let result = if preferences.capture_mode == desktop::CaptureMode::System {
                         if let Some(id) = preferences.system_listener_id {
                             desktop.system_for_listener(&rt, &procroute, id).await
@@ -397,7 +391,7 @@ pub fn run() {
             let state = state.clone();
             tauri::async_runtime::spawn(async move {
                 // Before the core stops: tells the service this is a normal
-                // exit (rules fall back per on_fault). Bounded at 1s inside.
+                // exit (rules fall back per on_fault). Waits for the bounded management reply.
                 let pr = app
                     .try_state::<Arc<procroute::ProcRouteManager>>()
                     .map(|p| Arc::clone(&*p));

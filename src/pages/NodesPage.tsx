@@ -2,7 +2,6 @@ import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import type { Listener, ManualNode, NodeGroup, NodeRef } from "../bindings";
 import { useModel } from "../api/client";
-import { visibleListeners } from "../lib/hidden";
 import { ListenerFormModal, newListener } from "./ListenersPage";
 import {
   BatchYamlModal,
@@ -20,7 +19,7 @@ export function NodesPage() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const { data: model } = useModel();
-  const listeners = useMemo(() => (model ? visibleListeners(model) : []), [model]);
+  const listeners = useMemo(() => (model?.listeners ?? []), [model]);
 
   const subParam = searchParams.get("sub");
   const [showBackToSubs, setShowBackToSubs] = useState(() => Boolean(subParam));

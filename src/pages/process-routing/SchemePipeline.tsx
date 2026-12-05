@@ -1,3 +1,4 @@
+import { AppRoutingPauseButton } from "../../components/AppRoutingPause";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Button, Empty, Input, Popover, Switch, Toast, Tooltip, Typography } from "@douyinfe/semi-ui-19";
 import {
@@ -327,18 +328,18 @@ export function SchemePipeline({
     const exitMainBtn = (
       <button
         type="button"
-        className={`pr-exit-main ${!rule.node ? "empty" : ""} ${rule.node && !vm.nodeValid ? "err" : ""}`}
+        className={`pr-exit-main ${!rule.target ? "empty" : ""} ${rule.target && !vm.nodeValid ? "err" : ""}`}
         aria-label={`切换规则 ${vm.label} 的节点`}
         onClick={() => onPickNode(rule)}
       >
-        <span className="pr-exit-name">{vm.nodeName}</span>
+        <span className="pr-exit-name">{vm.nodeName}{!vm.nodeValid ? "（节点失效）" : ""}</span>
         <IconChevronDown size="small" style={{ color: "#647082", flexShrink: 0 }} />
       </button>
     );
 
     const exitPill = (
       <div
-        className={`pr-exit-pill ${!rule.user_enabled ? "dim" : ""} ${!rule.node || !vm.nodeValid ? "err" : ""}`}
+        className={`pr-exit-pill ${!rule.user_enabled ? "dim" : ""} ${!rule.target || !vm.nodeValid ? "err" : ""}`}
       >
         {vm.nodeSource ? (
           <Tooltip content={`来源：${vm.nodeSource}`}>{exitMainBtn}</Tooltip>
@@ -346,12 +347,12 @@ export function SchemePipeline({
           exitMainBtn
         )}
 
-        <ProcessDelayButton
+        {rule.target !== "Direct" && <ProcessDelayButton
           vm={vm}
           coreRunning={coreRunning}
           showDivider
           onTest={() => vm.proxyName && testDelays.mutate([vm.proxyName])}
-        />
+        />}
       </div>
     );
 
@@ -375,7 +376,7 @@ export function SchemePipeline({
             )}
             {vm.customIfaceName && (
               <span className="pr-soft-tag pr-iface-tag" style={{ fontSize: 11.5 }}>
-                网卡 · {vm.customIfaceName}
+                网卡 · {vm.customIfaceName}{vm.interfaceUnavailable ? "（不可用）" : ""}
               </span>
             )}
           </div>
@@ -509,6 +510,7 @@ export function SchemePipeline({
       subtitle={subtitle}
       extra={
         <>
+          <AppRoutingPauseButton />
           <Button
             className="routa-btn-neutral"
             icon={<IconRefresh />}

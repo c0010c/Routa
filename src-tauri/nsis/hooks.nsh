@@ -48,7 +48,7 @@
 !macroend
 
 ; 卸载时没能删除组件：说明残留了什么、怎样手动删除。
-!define ROUTA_PROCSVC_LEFTOVER "进程分流组件没有删除（未获得管理员权限或执行失败）：它的服务和防护规则仍留在系统里，被设为“阻断”的程序会继续无法联网。"
+!define ROUTA_PROCSVC_LEFTOVER "进程分流组件未能删除。服务和防护规则可能仍在，启用防泄漏的应用可能无法联网。"
 !define ROUTA_PROCSVC_MANUAL "以后可以以管理员身份运行下面的命令删除服务和防护规则（它删不掉 routa-procsvc.exe 本身，之后手动删除 ProcessRouting 文件夹即可）："
 !define ROUTA_PROCSVC_MANUAL_CMD "$\"${ROUTA_PROCSVC_DIR}\${ROUTA_PROCSVC_EXE}$\" --uninstall"
 
@@ -101,6 +101,15 @@
 !macroend
 
 !macro NSIS_HOOK_POSTINSTALL
+  ; Tauri 的 /UPDATE 会跳过旧卸载程序。旧包把三个组件放在应用目录的 procsvc 中。
+  ; 只移除已知文件，空目录才删除；Program Files 中的已注册组件由服务安装命令处理。
+  ${If} ${FileExists} "$INSTDIR\procsvc\*.*"
+    Delete "$INSTDIR\procsvc\ProxyBridgeCore.dll"
+    Delete "$INSTDIR\procsvc\WinDivert.dll"
+    Delete "$INSTDIR\procsvc\WinDivert64.sys"
+    RMDir "$INSTDIR\procsvc"
+    ClearErrors
+  ${EndIf}
   Push $R7
   Push $R8
   Push $R9
@@ -112,14 +121,14 @@
     ; 服务在运行、owner.sid 就是当前用户、已安装的文件与本次安装包里的完全一致：
     ; 不提权、不弹 UAC，直接跳过。--check-install 只读且不需要管理员；
     ; 任何非 0 退出码（包括无法运行）都走原有的提权安装。
-    nsExec::Exec '"$INSTDIR\${ROUTA_PROCSVC_EXE}" --check-install --source "$INSTDIR\procsvc" --owner-sid $R8'
+    nsExec::Exec '"$INSTDIR\${ROUTA_PROCSVC_EXE}" --check-install --source "$INSTDIR" --owner-sid $R8'
     Pop $0
     ; nsExec 启动失败时返回 "error"，用数字比较会被当成 0，所以按字符串比较
     ${If} $0 == "0"
       DetailPrint "进程分流组件：已是最新，跳过注册"
     ${Else}
       DetailPrint "进程分流组件：注册服务（需要管理员权限）"
-      StrCpy $R9 '--install --owner-sid $R8 --source "$INSTDIR\procsvc"'
+      StrCpy $R9 '--install --owner-sid $R8 --source "$INSTDIR"'
       !insertmacro ROUTA_PROCSVC_RUN_ELEVATED
     ${EndIf}
   ${EndIf}
@@ -134,7 +143,7 @@
   ; （installer.nsi 的 PageLeaveReinstall，reinst_uninstall 分支）用
   ;   ExecWait '"<旧目录>\uninstall.exe" [/UPDATE] [/P] _?=<旧目录>'
   ; 原地运行旧卸载程序，随后马上重新安装。这时不能删除服务：--uninstall 会删掉全部 Routa
-  ; WFP 过滤器（包括持久阻断），到重新安装的 UAC 之前（拒绝则一直）“阻断”的程序会直连。
+  ; WFP 过滤器（包括持久阻断），到重新安装的 UAC 之前（拒绝则一直）启用防泄漏的应用可能直连。
   ; 区分方法：用户正常卸载时 NSIS 卸载程序先把自己复制到 %TEMP%\~nsuX.tmp 再从那里运行，
   ; $EXEDIR 是临时目录；只有带 _?= 原地运行时 $EXEDIR 才等于 $INSTDIR（_?= 本身不出现在
   ; $CMDLINE 里，无法直接判断）。手工带 _?= 运行卸载程序同样会跳过，此时可在页面上“卸载组件”。

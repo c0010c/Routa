@@ -5,7 +5,7 @@ import type { NodeRef, ProcessRule } from "../bindings";
 import { errorMessage, useModel, useStatus, useTestDelays } from "../api/client";
 import { desktopApi, useDesktopMutation } from "../api/desktop";
 import { useDeleteProcessRule } from "../api/procroute";
-import { ruleLabel } from "../lib/processRule";
+import { ruleNode, ruleLabel } from "../lib/processRule";
 import { proxyNameOf } from "../lib/refs";
 import { ConfirmDeleteModal } from "../components/ConfirmModal";
 import { NodePickerModal } from "../components/NodePickerModal";
@@ -27,7 +27,7 @@ export function ProcessRoutingPage() {
   const deleteRule = useDeleteProcessRule();
   const desktopMut = useDesktopMutation((fn: () => Promise<unknown>) => fn());
   const { showError } = useApplyResult();
-  const { items, truncatedFlows } = useProcessRoutingModel();
+  const { items } = useProcessRoutingModel();
 
   const [editing, setEditing] = useState<{ rule?: ProcessRule } | null>(null);
   const [convertingRule, setConvertingRule] = useState<ProcessRule | null>(null);
@@ -86,7 +86,7 @@ export function ProcessRoutingPage() {
         <NodePickerModal
           visible
           title={`选择节点 · ${ruleLabel(pickingForRule)}`}
-          value={pickingForRule.node ?? null}
+          value={ruleNode(pickingForRule)}
           onCancel={() => setPickingForRule(null)}
           onPick={(node) => void handlePickNode(pickingForRule, node)}
         />
@@ -108,7 +108,6 @@ export function ProcessRoutingPage() {
 
       <RuleFlowsSideSheet
         vm={viewingVm}
-        truncated={truncatedFlows}
         onClose={() => setViewingRuleId(null)}
       />
     </div>

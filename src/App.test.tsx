@@ -31,7 +31,9 @@ const desktop: DesktopState = {
   connection: null,
   requested: null,
   error: null,
-  is_admin: false,
+  core_service_available: false,
+  auto_tun: null,
+  tun_block_reason: null,
   system_listener_id: null,
   taskbar_status_supported: true,
 };

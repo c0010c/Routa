@@ -356,6 +356,14 @@ async setExitPrompt(enabled: boolean) : Promise<Result<null, ValidationError[]>>
     else return { status: "error", error: e  as any };
 }
 },
+async setAppRoutingPause(paused: boolean, allowDirect: boolean | null) : Promise<Result<string[], string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("set_app_routing_pause", { paused, allowDirect }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 /**
  * Exits right away (the shutdown runs in RunEvent::ExitRequested).
  */
@@ -515,9 +523,9 @@ async readCoreLog() : Promise<Result<string, string>> {
     else return { status: "error", error: e  as any };
 }
 },
-async enableApp(appId: string, node: NodeRef) : Promise<Result<null, string>> {
+async enableApp(appId: string, target: RuleTarget) : Promise<Result<null, string>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("enable_app", { appId, node }) };
+    return { status: "ok", data: await TAURI_INVOKE("enable_app", { appId, target }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -632,17 +640,6 @@ async updateInstall() : Promise<Result<null, string>> {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
 }
-},
-/**
- * Starts the elevated copy, then exits through the normal shutdown path.
- */
-async relaunchAsAdmin(connectTun: boolean) : Promise<Result<null, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("relaunch_as_admin", { connectTun }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
 }
 }
 
@@ -656,12 +653,13 @@ async relaunchAsAdmin(connectTun: boolean) : Promise<Result<null, string>> {
 
 /** user-defined types **/
 
-export type AppConfigDraft = { id: string | null; name: string; launch_path: string | null; processes: string[]; test_url: string | null; on_fault: FaultPolicy; reset_on_change: boolean; interface: InterfaceGuid | null; 
+export type AppConfigDraft = { id: string | null; name: string; launch_path: string | null; processes: string[]; test_url: string | null; on_fault: FaultPolicy; reset_on_change: boolean; interface: InterfaceGuid | null; target: RuleTarget | null;
 /**
  * 若提供，则在单事务中将对应手动进程分流规则原子转换为该应用并移除原手动规则。
  */
-from_rule_id: ProcessRuleId | null }
+from_rule_id: ProcessRuleId | null; keep_enabled: boolean }
 export type AppConflict = { rule_id: ProcessRuleId; rule_name: string; process: string; removes_rule: boolean }
+export type AppRoutingPause = "Active" | "KeepBlocked" | "AllowDirect"
 export type AppView = { id: string; name: string; 
 /**
  * 本机已安装时为该应用自己的图标，否则为列表里的占位图。
@@ -670,7 +668,7 @@ icon: string; download_url: string; installed: boolean; running: boolean; rule_i
 /**
  * 开关开着时，列表里这个应用的进程中仍由手动规则管着的那些（列表更新新增、同步时跳过的）。
  */
-held: AppConflict[]; source: string; hidden: boolean; customized: boolean; can_launch: boolean; launch_path: string | null; processes: string[]; test_url: string; on_fault: FaultPolicy; reset_on_change: boolean; interface: InterfaceGuid | null }
+held: AppConflict[]; source: string; hidden: boolean; customized: boolean; can_launch: boolean; launch_path: string | null; processes: string[]; test_url: string; on_fault: FaultPolicy; reset_on_change: boolean; interface: InterfaceGuid | null; target: RuleTarget | null }
 export type ApplyOutcome = { Reloaded: { cut: number; 
 /**
  * Affected connections that could not be closed even after a retry.
@@ -690,6 +688,7 @@ uncut: number } } | { FailedCoreStopped: { error: string } } |
  */
 { NotRunning: { error: string } }
 export type Auth = { username: string; password: string }
+export type AutoTun = { apps: number }
 export type Bytes = { up: number; down: number }
 export type CaptureMode = "System" | "Tun"
 export type ComponentState = "NotInstalled" | "Stopped" | "Running" | 
@@ -755,8 +754,9 @@ error?: DelayError | null;
  * The measured path/test settings changed after this result was produced.
  */
 stale?: boolean }
-export type DesktopState = { preferences: UiPreferences; connection: CaptureMode | null; requested: CaptureMode | null; error: string | null; is_admin: boolean; system_listener_id: ListenerId | null; taskbar_status_supported: boolean }
-export type Exit = { id: ExitId; name: string; kind: ExitKind; interface: InterfaceGuid | null; hidden?: boolean }
+export type DesktopState = { preferences: UiPreferences; connection: CaptureMode | null; requested: CaptureMode | null; error: string | null; auto_tun: AutoTun | null; tun_block_reason: string | null; core_service_available: boolean; system_listener_id: ListenerId | null; taskbar_status_supported: boolean }
+export type DnsMode = "FakeIp" | "System"
+export type Exit = { id: ExitId; name: string; kind: ExitKind; interface: InterfaceGuid | null }
 export type ExitHealth = { status: ExitStatus; effective_members: NodeRef[]; missing_members: ExitMember[]; 
 /**
  * Resolved adapter; `Some` even when it is not usable.
@@ -777,15 +777,6 @@ export type FetchResult = { Ok: { node_count: number;
  */
 skipped_tailscale?: number } } | { Failed: { reason: string } }
 export type Flow = { pid: number; rule_id: string | null; exe_path: string | null; host: string; port: number; udp: boolean; age_ms: number | null; sent: number; received: number }
-export type ForwardMode = 
-/**
- * 右路：平台内核转发（Windows = WinDivert / ProxyBridge）。
- */
-"Native" | 
-/**
- * 左路：Mihomo TUN 转发（三端通用）。
- */
-"Tun"
 /**
  * 指向一组节点：一个订阅的全部节点，或一个自定义节点组。
  */
@@ -828,7 +819,7 @@ export type InterfaceGuid = string
 export type InterruptionView = { at_unix: number; reason: string }
 export type JsonValue = null | boolean | number | string | JsonValue[] | Partial<{ [key in string]: JsonValue }>
 export type LaunchOutcome = "Launched" | "Focused"
-export type Listener = { id: ListenerId; name: string; listener_type: ListenerType; listen: string; port: number; auth: Auth | null; exit: ExitId | null; user_enabled: boolean; routing?: ListenerRouting | null; hidden?: boolean }
+export type Listener = { id: ListenerId; name: string; listener_type: ListenerType; listen: string; port: number; auth: Auth | null; exit: ExitId | null; user_enabled: boolean; routing?: ListenerRouting | null }
 export type ListenerId = string
 /**
  * Per-port routing; None preserves legacy uniform forwarding.
@@ -925,7 +916,7 @@ export type ParsedProxy = { raw: JsonValue;
 stripped: string[] }
 export type PickedExe = { path: string; name: string; icon: string | null }
 export type PortRule = { matcher: RuleMatch; value: string; action: RuleAction }
-export type ProcRouteStatus = { component: ComponentState; forward_mode: ForwardMode; forwarding_ready: boolean; guard_state: GuardState; 
+export type ProcRouteStatus = { component: ComponentState; tun_ready: boolean; guard_state: GuardState;
 /**
  * 当前启用规则的服务确认结果；未确认时为 Pending / Failed / Unknown。
  */
@@ -933,11 +924,7 @@ actions: Partial<{ [key in ProcessRuleId]: RuleView }>; last_interruption: Inter
 /**
  * 最近一次应用错误；由用户主动重试。
  */
-apply_errors: string[]; 
-/**
- * 连接列表达到服务的上限、被截断了（界面标明"仅显示最近 400 条"）。
- */
-truncated_flows: boolean }
+apply_errors: string[] }
 /**
  * 规则里的一个程序：按进程名（`a.exe`）或完整路径（`C:\…\a.exe`）匹配。
  */
@@ -946,13 +933,13 @@ export type ProcessEntry = { kind: ProcessKind; value: string }
  * 规则里 `exe_path` 的含义。
  */
 export type ProcessKind = "Name" | "Path"
-export type ProcessRouting = { rules: ProcessRule[]; 
+export type ProcessRouting = { pause: AppRoutingPause; rules: ProcessRule[];
 /**
  * 退出 Routa 时是否提示（默认提示）。
  */
 exit_prompt: boolean }
 /**
- * 按进程分流的一条规则：一组程序的流量走某个 Listener。
+ * An application route can be saved before its target is selected.
  */
 export type ProcessRule = { id: ProcessRuleId; 
 /**
@@ -964,17 +951,13 @@ name: string;
  */
 processes: ProcessEntry[]; 
 /**
- * 按进程名匹配的条目已知的完整路径（服务从连接里学到），用于 WFP 守护。
+ * 按进程名匹配的条目已知的完整路径（从 mihomo 连接记录中学习），用于 WFP 守护。
  */
-learned: string[]; 
+learned: string[]; target: RuleTarget | null; interface: InterfaceGuid | null;
 /**
- * 直接选择的节点；设置后由程序自动管理隐藏监听器。
+ * Last known mihomo interface name, retained while the adapter is offline.
  */
-node?: NodeRef | null; 
-/**
- * 出站网卡（仅 `node` 模式使用）。
- */
-interface?: InterfaceGuid | null; on_fault: FaultPolicy; reset_on_change: boolean; user_enabled: boolean; 
+interface_name: string | null; on_fault: FaultPolicy; reset_on_change: boolean; user_enabled: boolean;
 /**
  * 由「应用」页管理的规则所属的应用 id；进程分流页不显示、不可编辑。
  */
@@ -995,6 +978,7 @@ export type RuleMatch = "Domain" | "DomainSuffix" | "Ipv4Cidr"
  * Why the rule dialog's save failed: field errors for the form, or a message.
  */
 export type RuleSaveError = ValidationError[] | string
+export type RuleTarget = { Node: NodeRef } | "Direct"
 export type RuleView = { 
 /**
  * "Proxy" | "Direct" | "Block" | "Pending" | "Failed" | "Unknown"
@@ -1009,7 +993,11 @@ export type RunningProcess = { pid: number;
  * exe 文件名。
  */
 name: string; exe_path: string }
-export type RuntimeStatus = { core: CoreState; core_version?: string | null; last_apply: ApplyOutcome | null; health: Health; delays: DelayBook; traffic: TrafficTick | null; interfaces: NetInterface[]; failed_listeners: FailedListener[]; 
+export type RuntimeStatus = { core: CoreState; core_version?: string | null;
+/**
+ * TUN is enabled in the configuration last accepted by the current core.
+ */
+tun_mode: TunMode; tun_app_count: number; tun_route_warning: string | null; last_apply: ApplyOutcome | null; health: Health; delays: DelayBook; traffic: TrafficTick | null; interfaces: NetInterface[]; failed_listeners: FailedListener[];
 /**
  * Listeners in the config mihomo currently holds (empty when no core
  * runs or after a fail-closed apply). An active listener missing here is
@@ -1056,7 +1044,7 @@ core_recovering: boolean;
  * Node monitor snapshot (targets, round timing, network verdict).
  */
 monitor: MonitorStatus }
-export type Settings = { autostart: boolean; core_path: string | null; controller_port: number; delay_test_interval_mins: number | null; delay_test_url: string; node_monitor: NodeMonitorSettings }
+export type Settings = { dns_mode: DnsMode; autostart: boolean; core_path: string | null; controller_port: number; delay_test_interval_mins: number | null; delay_test_url: string; node_monitor: NodeMonitorSettings }
 export type SettingsSaveError = ValidationError[] | string
 export type Subscription = { id: SubscriptionId; name: string; url: string; update_interval_mins: number | null; fallback_exit: ExitId | null; fallback_listener?: ListenerId | null; 
 /**
@@ -1109,6 +1097,10 @@ per_listener_rate: Partial<{ [key in ListenerId]: Rate }>;
  */
 tun_rate: Rate; totals: TrafficTotals }
 export type TrafficTotals = { total: Bytes; per_listener: Partial<{ [key in ListenerId]: Bytes }> }
+/**
+ * Effective mode of the TUN in the generated core configuration.
+ */
+export type TunMode = "Off" | "Auto" | { User: ExitId }
 export type UiPreferences = { listener_id: ListenerId | null; exit_id: ExitId | null; system_listener_id: ListenerId | null; capture_mode: CaptureMode; auto_connect: boolean; close_to_tray: boolean; taskbar_status: TaskbarStatusPrefs; 
 /**
  * The apps page no longer asks before resetting an app's connections.
@@ -1128,19 +1120,15 @@ export type ValidationError = { DuplicateName: { kind: string; name: string } } 
 /**
  * A Tailscale instance used by the exit is bound to a different interface than the exit.
  */
-{ InterfaceMismatch: { exit: string; node: string } } | { InvalidProxy: { name: string; reason: string } } | 
+{ InterfaceMismatch: { exit: string; node: string } } | { RuleInterfaceMismatch: { rule: string; node: string } } | { InvalidProxy: { name: string; reason: string } } |
 /**
  * The generated config was rejected by `mihomo -t`.
  */
-{ CoreRejected: { message: string } } | 
+{ CoreRejected: { message: string } } | { TunUnavailable: { message: string } } |
 /**
  * 同一个进程名或同一条路径出现在多处：同类条目只能属于一条规则。
  */
-{ DuplicateProcessRule: { exe_path: string } } | { InvalidExePath: { exe_path: string; reason: string } } | 
-/**
- * 已启用规则里走代理的「节点 + 生效网卡」组合数超过上限。
- */
-{ TooManyProcessRules: { max: number } } | { EmptyProcessRule: { rule: string } } | 
+{ DuplicateProcessRule: { exe_path: string } } | { InvalidExePath: { exe_path: string; reason: string } } | { EmptyProcessRule: { rule: string } } |
 /**
  * 手动规则里的进程已由应用页管理；`app` 是应用规则的名称（应用显示名）。
  */

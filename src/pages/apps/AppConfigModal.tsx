@@ -32,10 +32,10 @@ import {
   type NodeRef,
   type ProcessRule,
 } from "../../bindings";
-import { useModel, useStatus } from "../../api/client";
-import { useRunningProcesses } from "../../api/procroute";
-import { fileName, ruleLabel } from "../../lib/processRule";
-import { expandMembers, nodeLabel, proxyNameOf } from "../../lib/refs";
+import { errorMessage, useModel, useStatus } from "../../api/client";
+import { useProcRouteStatus, useRunningProcesses } from "../../api/procroute";
+import { fileName, ruleNode, ruleLabel } from "../../lib/processRule";
+import { expandMembers, nodeLabel } from "../../lib/refs";
 import { AppIcon } from "../../components/AppIcons";
 import { NodePickerModal } from "../../components/NodePickerModal";
 import {
@@ -92,6 +92,8 @@ export function AppConfigModal({
   const { data: status } = useStatus();
   const { data: runningProcesses = [] } = useRunningProcesses();
 
+  const { data: procStatus } = useProcRouteStatus();
+  const supportsBlock = !!procStatus && procStatus.guard_state !== "Unsupported";
   const uid = useId();
   const isEdit = Boolean(editingApp);
   const isBuiltinEdit = Boolean(editingApp && editingApp.source !== "custom");
@@ -129,9 +131,11 @@ export function AppConfigModal({
   const [iface, setIface] = useState<string>(
     () => editingApp?.interface ?? fromRule?.interface ?? "",
   );
-  const [pickedNode, setPickedNode] = useState<NodeRef | null>(() => fromRule?.node ?? null);
+  const [pickedNode, setPickedNode] = useState<NodeRef | null>(() => editingApp?.node ?? ruleNode(fromRule));
+  const [direct, setDirect] = useState(() => (editingApp?.target ?? fromRule?.target) === "Direct");
+  const target: AppConfigDraft["target"] = direct ? "Direct" : pickedNode ? { Node: pickedNode } : null;
   const [enableNow, setEnableNow] = useState<boolean>(() =>
-    Boolean(fromRule?.user_enabled && fromRule?.node),
+    Boolean(fromRule?.user_enabled && fromRule?.target),
   );
   const [pickingNode, setPickingNode] = useState(false);
   const [pickingExe, setPickingExe] = useState(false);
@@ -185,6 +189,7 @@ export function AppConfigModal({
 
   const handleImportRule = (ruleId: string) => {
     if (!ruleId) {
+      setDirect(false);
       setSourceRuleId(null);
       setName("");
       setProcesses([]);
@@ -204,11 +209,12 @@ export function AppConfigModal({
     setName(ruleLabel(r));
     setProcesses(Array.from(new Set(r.processes.map((p) => fileName(p.value)))));
     setLaunchPath(inferLaunchPathFromRule(r));
+    setDirect(r.target === "Direct");
     setOnFault(r.on_fault);
     setResetOnChange(r.reset_on_change);
     setIface(r.interface ?? "");
-    setPickedNode(r.node ?? null);
-    setEnableNow(Boolean(r.user_enabled && r.node));
+    setPickedNode(ruleNode(r));
+    setEnableNow(Boolean(r.user_enabled && r.target));
     setErrors({});
   };
 
@@ -284,7 +290,9 @@ export function AppConfigModal({
       launch_path: launchPath.trim() || null,
       processes: finalProcesses,
       test_url: testUrl.trim() || null,
-      on_fault: onFault,
+      on_fault: direct || !supportsBlock ? "Direct" : onFault,
+      target,
+      keep_enabled: enableNow,
       reset_on_change: resetOnChange,
       interface: iface || null,
       from_rule_id: convertedRuleId,
@@ -301,71 +309,16 @@ export function AppConfigModal({
       const savedId = res.data;
 
       let actuallyEnabled = false;
-      if (!isEdit) {
-        const persistDisabledRuleNode = async (node: NodeRef) => {
-          const manualNames = new Set(
-            processRules
-              .filter((r) => !r.app_id)
-              .flatMap((r) => r.processes.map((p) => fileName(p.value).toLowerCase())),
-          );
-          const freeProcs = finalProcesses.filter((p) => !manualNames.has(p.toLowerCase()));
-          if (freeProcs.length > 0) {
-            await commands.saveProcessRule({
-              id: `app-${savedId}`,
-              name: name.trim(),
-              processes: freeProcs.map((p) => ({ kind: "Name", value: p })),
-              learned: [],
-              node,
-              interface: iface || null,
-              on_fault: onFault,
-              reset_on_change: resetOnChange,
-              user_enabled: false,
-              app_id: savedId,
-            });
-          }
-        };
-
-        if (pickedNode && enableNow) {
-          const cRes = await commands.appConflicts(savedId);
-          const conflicts = cRes.status === "ok" ? cRes.data : [];
-          if (conflicts.length > 0) {
-            await persistDisabledRuleNode(pickedNode);
-            Toast.warning({
-              content: "已保存应用配置；因存在同名手动进程规则，请点击卡片开关确认移交后再启用",
-              duration: 2.8,
-              showClose: true,
-            });
-          } else {
-            const enRes = await commands.enableApp(savedId, pickedNode);
-            if (enRes.status === "error") {
-              Toast.warning({ content: enRes.error, duration: 2.5 });
-            } else {
-              actuallyEnabled = true;
-              const proxy = model ? proxyNameOf(model, pickedNode) : null;
-              if (proxy) {
-                void commands.testAppDelay(savedId, proxy).then((r) => {
-                  if (r.status === "ok") {
-                    qc.setQueryData(["appDelay", savedId, proxy], r.data);
-                  }
-                });
-              }
-            }
-          }
-        } else if (convertedRuleId) {
-          if (!enableNow) {
-            await commands.disableApp(savedId);
-          }
-          if (pickedNode) {
-            const freshModel = await commands.getModel();
-            const createdRule = freshModel.process_routing.rules.find(
-              (r) => r.app_id === savedId,
-            );
-            if (createdRule) {
-              await commands.changeProcessNode(createdRule.id, pickedNode);
-            }
-          }
-        } else if (pickedNode && !enableNow) {
-          await persistDisabledRuleNode(pickedNode);
+      if (!isEdit && target && enableNow) {
+        const conflicts = await commands.appConflicts(savedId);
+        if (conflicts.status === "error") {
+          Toast.warning({ content: conflicts.error });
+        } else if (conflicts.data.length) {
+          Toast.warning({ content: "已保存分流目标，请在卡片上确认移交同名进程后启用。" });
+        } else {
+          const result = await commands.enableApp(savedId, target);
+          if (result.status === "error") Toast.warning({ content: result.error });
+          else actuallyEnabled = true;
         }
       }
 
@@ -385,8 +338,10 @@ export function AppConfigModal({
         duration: 1.8,
         showClose: false,
       });
-      onSaved?.(savedId, Boolean(convertedRuleId), !isEdit ? pickedNode : null, actuallyEnabled);
+      onSaved?.(savedId, Boolean(convertedRuleId), !isEdit && !direct ? pickedNode : null, actuallyEnabled);
       onCancel();
+    } catch (e) {
+      setErrors({ submit: errorMessage(e) });
     } finally {
       setSaving(false);
     }
@@ -475,6 +430,7 @@ export function AppConfigModal({
                 theme="solid"
                 type="primary"
                 loading={saving}
+                disabled={!procStatus || (isEdit && editingApp?.enabled && !target)}
                 onClick={() => void handleSubmit()}
               >
                 {isEdit ? "保存配置" : sourceRuleId ? "转换并添加" : "添加应用"}
@@ -667,48 +623,25 @@ export function AppConfigModal({
             )}
           </div>
 
-          {!isEdit && (
-            <div className="v2-form-block">
-              <div className="v2-form-label-row">
-                <label htmlFor={`${uid}-node`} className="v2-form-label">
-                  出口节点（可选）
-                </label>
-                <HelpTip
-                  label="出口节点说明"
-                  content="创建时可直接绑定节点并启用代理，也可留空稍后在卡片上选择。"
-                />
-              </div>
-              <div className="v2-node-setup-row">
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <PickerTrigger
-                    label={nodeText}
-                    placeholder="暂不指定（稍后选择）"
-                    hasValue={!!pickedNode}
-                    error={!!pickedNode && !nodeValid}
-                    ariaLabel="选择初始出口节点"
-                    onClick={() => setPickingNode(true)}
-                  />
-                </div>
-                {pickedNode ? (
-                  <Checkbox
-                    id={`${uid}-enable-now`}
-                    checked={enableNow}
-                    onChange={(e) => setEnableNow(Boolean(e.target.checked))}
-                  >
-                    立即开启代理
-                  </Checkbox>
-                ) : (
-                  <Tooltip content="请先选择出口节点">
-                    <span style={{ display: "inline-flex", cursor: "not-allowed" }}>
-                      <Checkbox id={`${uid}-enable-now`} checked={false} disabled>
-                        立即开启代理
-                      </Checkbox>
-                    </span>
-                  </Tooltip>
-                )}
-              </div>
+          <div className="v2-form-block">
+            <span className="v2-form-label">分流目标</span>
+            <div className="v2-node-setup-row">
+              <RadioGroup type="button" buttonSize="small" aria-label="分流目标"
+                value={direct ? "direct" : "node"} onChange={e => {
+                  const chosen = e.target.value === "direct";
+                  setDirect(chosen);
+                  if (chosen) setOnFault("Direct");
+                }}>
+                <Radio value="node">节点</Radio>
+                <Radio value="direct">直连</Radio>
+              </RadioGroup>
+              {!direct && <PickerTrigger label={nodeText} placeholder="选择出口节点"
+                hasValue={!!pickedNode} error={!!pickedNode && !nodeValid}
+                ariaLabel="选择出口节点" onClick={() => setPickingNode(true)} />}
+              {!isEdit && <Checkbox checked={!!target && enableNow} disabled={!target}
+                onChange={e => setEnableNow(Boolean(e.target.checked))}>立即启用分流</Checkbox>}
             </div>
-          )}
+          </div>
 
           <div className="v2-form-block">
             <div className="v2-form-label-row">
@@ -751,13 +684,13 @@ export function AppConfigModal({
               )}
               <span>高级选项</span>
               <span className="v2-adv-summary">
-                {onFault === "Block" ? "故障阻断" : "故障直连"}
+                {!direct && supportsBlock && onFault === "Block" ? "故障阻断" : "故障直连"}
                 {resetOnChange ? " · 切换断连" : ""}
               </span>
             </button>
             <Collapsible isOpen={advancedOpen}>
               <div className="v2-adv-body">
-                <div className="v2-adv-item">
+                {!direct && supportsBlock && <div className="v2-adv-item">
                   <div className="v2-form-label-row">
                     <span className="v2-form-label">代理不可用时</span>
                     <HelpTip
@@ -774,7 +707,7 @@ export function AppConfigModal({
                     <Radio value="Block">阻断联网（推荐）</Radio>
                     <Radio value="Direct">回退直连</Radio>
                   </RadioGroup>
-                </div>
+                </div>}
 
                 <div className="v2-adv-item-inline">
                   <div className="v2-form-label-row">
@@ -823,7 +756,7 @@ export function AppConfigModal({
         <NodePickerModal
           visible
           nested
-          title="选择初始出口节点"
+          title="选择出口节点"
           value={pickedNode}
           onCancel={() => setPickingNode(false)}
           onPick={(node) => {
@@ -863,7 +796,7 @@ export function AppConfigModal({
           }
         >
           <Typography.Text style={{ lineHeight: 1.6 }}>
-            将还原「{editingApp.name}」的名称、启动程序、关联进程、测速地址及高级选项为内置默认值，已选出口节点与代理开关状态会保留。
+            将还原「{editingApp.name}」的名称、启动程序、关联进程、测速地址及高级选项为内置默认值，已选分流目标与分流开关状态会保留。
           </Typography.Text>
         </Modal>
       )}

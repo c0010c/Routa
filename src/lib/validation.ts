@@ -18,8 +18,12 @@ export function fieldErrors(errors: ValidationError[]): FieldErrors {
       out.name ??= e.InvalidName.reason;
     } else if ("DanglingRef" in e) {
       out.form.push(`仍被引用：${e.DanglingRef.what}`);
+    } else if ("TunUnavailable" in e) {
+      out.form.push(e.TunUnavailable.message);
     } else if ("CoreRejected" in e) {
       out.form.push(`mihomo 拒绝了该配置：${e.CoreRejected.message}`);
+    } else if ("RuleInterfaceMismatch" in e) {
+      out.form.push(`规则「${e.RuleInterfaceMismatch.rule}」的网卡需要与 Tailscale 节点「${e.RuleInterfaceMismatch.node}」一致`);
     } else if ("InterfaceMismatch" in e) {
       out.form.push(`出口「${e.InterfaceMismatch.exit}」与 Tailscale「${e.InterfaceMismatch.node}」的网卡不一致`);
     } else if ("InvalidProxy" in e) {
@@ -32,8 +36,6 @@ export function fieldErrors(errors: ValidationError[]): FieldErrors {
       out.form.push("至少添加一个进程");
     } else if ("AppProcess" in e) {
       out.form.push(`${e.AppProcess.exe_path} 已由应用「${e.AppProcess.app}」管理，请在应用页操作`);
-    } else if ("TooManyProcessRules" in e) {
-      out.form.push(`走代理的「节点 + 网卡」组合最多 ${e.TooManyProcessRules.max} 个`);
     } else {
       out.form.push(`${e.IntervalOutOfRange.field} 的值 ${e.IntervalOutOfRange.value} 超出允许范围`);
     }

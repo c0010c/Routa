@@ -3,6 +3,7 @@ import { Button, Checkbox, Modal, Spin, Switch, Tooltip, Typography } from "@dou
 import { IconExternalOpen, IconRefresh } from "@douyinfe/semi-icons";
 import type {
   AppConflict,
+  AppRoutingPause,
   AppView,
   ComponentState,
   CoreState,
@@ -46,9 +47,16 @@ export function deriveStatus(
   ruleActions: Partial<Record<string, RuleView>> | undefined,
   core: CoreState | undefined,
   component: ComponentState | undefined,
+  pause: AppRoutingPause = "Active",
 ): AppStatus {
   if (!app.enabled) {
-    return { tone: "off", label: "直连", detail: "代理已关闭，流量直连", short: "直连" };
+    return { tone: "off", label: "未启用", detail: "分流已关闭，流量使用默认出口", short: "未启用" };
+  }
+  if (pause !== "Active") {
+    const protect = pause === "KeepBlocked" && app.on_fault === "Block";
+    const action = app.rule_id ? ruleActions?.[app.rule_id]?.action : undefined;
+    const detail = protect ? (action === "Block" ? "故障阻断已生效" : "等待确认故障阻断") : "流量使用当前默认出口";
+    return { tone: protect && action !== "Block" ? "warn" : "off", label: "已暂停", detail, short: "已暂停" };
   }
   if (core !== "Running") {
     const canStart = core !== "Starting";
@@ -62,7 +70,7 @@ export function deriveStatus(
     };
   }
   if (!component) {
-    return { tone: "pending", label: "生效中", detail: "正在等待分流组件确认", short: "等待确认" };
+    return { tone: "pending", label: "生效中", detail: "正在等待服务组件确认", short: "等待确认" };
   }
   if (component !== "Running") {
     const canFix = component !== "OwnedByOtherUser";
@@ -71,8 +79,8 @@ export function deriveStatus(
       label: "未生效",
       detail:
         component === "OwnedByOtherUser"
-          ? "分流组件正被其他系统用户占用"
-          : "进程分流组件未就绪，点击立即修复",
+          ? "服务组件正被其他系统用户占用"
+          : "服务组件未就绪，点击立即修复",
       short: component === "OwnedByOtherUser" ? "组件被占用" : "组件未就绪",
       action: canFix ? "fix-component" : undefined,
       actionLabel: canFix ? "组件未就绪 · 点击修复" : undefined,
@@ -100,10 +108,13 @@ export function deriveStatus(
       actionLabel: "规则冲突 · 点击移交",
     };
   }
+  if (app.target === "Direct" && view?.action === "Direct") {
+    return { tone: "ok", label: "已直连", detail: "直连规则已生效", short: "" };
+  }
   if (view?.action === "Proxy") {
     return { tone: "ok", label: "已加速", detail: "代理规则已生效", short: "" };
   }
-  return { tone: "pending", label: "生效中", detail: "正在等待分流组件确认", short: "等待确认" };
+  return { tone: "pending", label: "生效中", detail: "正在等待服务组件确认", short: "等待确认" };
 }
 
 export interface CardProps {
@@ -184,14 +195,14 @@ export function ProxySwitch({
   onToggle,
 }: Pick<CardProps, "app" | "busy" | "onToggle"> & { hasIssue?: boolean }) {
   return (
-    <Tooltip content={app.enabled ? "关闭代理（恢复直连）" : "开启应用代理"}>
+    <Tooltip content={app.enabled ? "关闭应用分流" : "开启应用分流"}>
       <span style={{ display: "inline-flex" }} onClick={(e) => e.stopPropagation()}>
         <Switch
           size="small"
           className={hasIssue ? "routa-switch-pending" : undefined}
           checked={app.enabled}
           disabled={busy}
-          aria-label={`${app.name} 代理开关`}
+          aria-label={`${app.name} 分流开关`}
           onChange={(checked) => onToggle(checked)}
         />
       </span>

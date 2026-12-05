@@ -1,8 +1,12 @@
-import type { ProcessEntry, ProcessKind, ProcessRule } from "../bindings";
+import type { NodeRef, ProcessEntry, ProcessKind, ProcessRule } from "../bindings";
 
 /** 进程（进程名或完整路径）的文件名部分。 */
 export function fileName(path: string): string {
   return path.split(/[\\/]/).pop() || path;
+}
+
+export function ruleNode(rule?: ProcessRule | null): NodeRef | null {
+  return rule?.target && rule.target !== "Direct" ? rule.target.Node : null;
 }
 
 /** 由「应用」页管理的规则：进程分流页不显示、不可编辑。 */

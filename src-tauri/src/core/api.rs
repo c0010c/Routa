@@ -70,7 +70,7 @@ pub struct ConnectionsSnapshot {
 }
 
 #[derive(Deserialize)]
-struct RawSnapshot {
+pub(super) struct RawSnapshot {
     #[serde(rename = "uploadTotal", default)]
     upload_total: u64,
     #[serde(rename = "downloadTotal", default)]
@@ -78,6 +78,16 @@ struct RawSnapshot {
     // mihomo sends `null` when there are no connections.
     #[serde(default)]
     connections: Option<Vec<Conn>>,
+}
+
+impl From<RawSnapshot> for ConnectionsSnapshot {
+    fn from(raw: RawSnapshot) -> Self {
+        Self {
+            upload_total: raw.upload_total,
+            download_total: raw.download_total,
+            connections: raw.connections.unwrap_or_default(),
+        }
+    }
 }
 
 #[async_trait]
@@ -88,6 +98,13 @@ pub trait MihomoApi: Send + Sync {
     /// the old listener on a moved port is gone). Callers MUST verify each
     /// listener's port owner afterwards.
     async fn reload(&self, config_path: &Path) -> Result<(), ApiError>;
+    async fn reload_yaml(&self, path: &Path, yaml: &str) -> Result<(), ApiError> {
+        self.restore_yaml(path, yaml).map_err(unreachable)?;
+        self.reload(path).await
+    }
+    fn restore_yaml(&self, path: &Path, yaml: &str) -> std::io::Result<()> {
+        super::apply::write_atomic(path, yaml)
+    }
     async fn connections(&self) -> Result<ConnectionsSnapshot, ApiError>;
     async fn close_connection(&self, id: &str) -> Result<(), ApiError>;
     async fn close_all_connections(&self) -> Result<(), ApiError>;
@@ -215,11 +232,7 @@ impl MihomoApi for HttpMihomoApi {
 
     async fn connections(&self) -> Result<ConnectionsSnapshot, ApiError> {
         let raw: RawSnapshot = self.json(self.client.get(format!("{}/connections", self.base))).await?;
-        Ok(ConnectionsSnapshot {
-            upload_total: raw.upload_total,
-            download_total: raw.download_total,
-            connections: raw.connections.unwrap_or_default(),
-        })
+        Ok(raw.into())
     }
 
     async fn close_connection(&self, id: &str) -> Result<(), ApiError> {

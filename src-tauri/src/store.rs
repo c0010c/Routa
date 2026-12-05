@@ -66,23 +66,26 @@ pub(crate) fn write_json_atomic<T: Serialize>(path: &Path, value: &T) -> io::Res
     result
 }
 
-/// 从原始状态 JSON 的 `process_routing.rules` 里删掉旧格式规则（`processes` 含字符串元素，
-/// 或带 `exe_path` / `match_full_path` 键），返回删掉的条数。旧规则不再兼容：直接丢弃，
-/// 以免整份状态文件反序列化失败而被隔离（订阅等其它配置要保留）。
-pub fn drop_old_process_rules(raw: &mut serde_json::Value) -> usize {
-    let Some(rules) = raw.pointer_mut("/process_routing/rules").and_then(|r| r.as_array_mut()) else {
-        return 0;
-    };
-    let before = rules.len();
-    rules.retain(|r| {
-        let old_keys = r.get("exe_path").is_some() || r.get("match_full_path").is_some();
-        let string_entries = r
-            .get("processes")
-            .and_then(|p| p.as_array())
-            .is_some_and(|ps| ps.iter().any(|p| p.is_string()));
-        !(old_keys || string_entries)
-    });
-    before - rules.len()
+const PROCESS_ROUTING_VERSION: u64 = 2;
+
+/// Reset only the resources formerly created for application routing.
+fn reset_legacy_rules(raw: &mut serde_json::Value) {
+    if let Some(routing) = raw.get_mut("process_routing").and_then(|v| v.as_object_mut()) {
+        routing.insert("rules".into(), serde_json::json!([]));
+        routing.remove("enabled");
+    }
+}
+
+fn drop_legacy_endpoints(raw: &mut serde_json::Value) -> bool {
+    let mut removed = false;
+    for key in ["listeners", "exits"] {
+        if let Some(items) = raw.get_mut(key).and_then(|v| v.as_array_mut()) {
+            let before = items.len();
+            items.retain(|item| item.get("hidden").and_then(|v| v.as_bool()) != Some(true));
+            removed |= before != items.len();
+        }
+    }
+    removed
 }
 
 impl Store {
@@ -94,23 +97,35 @@ impl Store {
     pub fn load_model(&self) -> io::Result<Model> {
         let raw: Option<serde_json::Value> = read_json(&self.dir.join(STATE_FILE))?;
         let Some(mut raw) = raw else { return Ok(Model::default()); };
-        let dropped = drop_old_process_rules(&mut raw);
-        if dropped > 0 {
-            eprintln!("load_model: dropped {dropped} old-format process rule(s)");
+        let version = raw.get("process_routing_version").map_or(Ok(0), |v| {
+            v.as_u64().ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "应用规则格式版本无效"))
+        })?;
+        if version > PROCESS_ROUTING_VERSION {
+            return Err(io::Error::new(io::ErrorKind::Unsupported, "应用规则来自更新版本"));
         }
+        let reset = version < PROCESS_ROUTING_VERSION;
+        if reset { reset_legacy_rules(&mut raw); }
+        let removed_endpoints = drop_legacy_endpoints(&mut raw);
         let old = raw.get("proxy_layout_version").and_then(|v| v.as_u64()).unwrap_or(0) < 1;
-        let mut model: Model = serde_json::from_value(raw).map_err(|e| invalid_data(&self.state_path(), e))?;
+        let mut model: Model = serde::Deserialize::deserialize(&raw).map_err(|e| invalid_data(&self.state_path(), e))?;
         if old {
-            let backup = self.dir.join("state.before-v43.json");
-            if !backup.exists() { fs::copy(self.state_path(), backup)?; }
             crate::model::migrate::private_outbounds(&mut model);
         }
         model.settings.core_path = None;
+        if reset || removed_endpoints {
+            if old {
+                self.save_model(&model)?;
+            } else {
+                raw["process_routing_version"] = PROCESS_ROUTING_VERSION.into();
+                write_json_atomic(&self.state_path(), &raw)?;
+            }
+        }
         Ok(model)
     }
 
     pub fn save_model(&self, m: &Model) -> io::Result<()> {
         let mut value = serde_json::to_value(m).map_err(io::Error::other)?;
+        value["process_routing_version"] = PROCESS_ROUTING_VERSION.into();
         value["proxy_layout_version"] = serde_json::json!(1);
         write_json_atomic(&self.dir.join(STATE_FILE), &value)
     }
@@ -151,7 +166,7 @@ mod tests {
     }
 
     #[test]
-    fn legacy_state_migrates_once_with_original_backup() {
+    fn legacy_layout_preserves_user_exit_without_backup() {
         let (_td, store) = open_tmp();
         let mut model = Model::default();
         let e = crate::model::Exit { name: "旧方案".into(), ..Default::default() };
@@ -162,66 +177,49 @@ mod tests {
         assert_eq!(migrated.listeners.len(),1);
         assert!(!migrated.listeners[0].user_enabled);
         assert_eq!(migrated.listeners[0].exit,Some(e.id));
-        assert_eq!(fs::read(store.dir.join("state.before-v43.json")).unwrap(),original);
+        assert!(!store.dir.join("state.before-v43.json").exists());
         store.save_model(&migrated).unwrap();
         assert_eq!(store.load_model().unwrap(),migrated);
-        assert_eq!(fs::read(store.dir.join("state.before-v43.json")).unwrap(),original);
+        assert!(!store.dir.join("state.before-v43.json").exists());
     }
     #[test]
-    fn old_format_rules_are_dropped_not_quarantined() {
+    fn legacy_rules_reset_once_preserving_user_resources() {
         let (_td, store) = open_tmp();
         let raw = serde_json::json!({
             "proxy_layout_version": 1,
-            "subscriptions": [{"id": "s1", "name": "订阅", "url": "https://x/sub"}],
-            "process_routing": {"enabled": true, "rules": [
-                {"id": "old1", "processes": ["a.exe"], "match_full_path": false},
-                {"id": "old2", "exe_path": r"C:\a.exe"},
-                {"id": "new1", "processes": [{"kind": "Path", "value": r"C:\b.exe"}]}
-            ]}
+            "subscriptions": [{"id":"s","name":"订阅","url":"https://example.org/sub"}],
+            "listeners": [{"id":"mine","exit":"out"},{"id":"auto","hidden":true}],
+            "exits": [{"id":"out"},{"id":"private","hidden":true}],
+            "process_routing":{"exit_prompt":false,"rules":[{"node":"old"},{"exe_path":"old"}]}
         });
-        fs::write(store.state_path(), serde_json::to_vec(&raw).unwrap()).unwrap();
-        let m = store.load_model().unwrap();
-        assert_eq!(m.subscriptions.len(), 1);
-        assert_eq!(m.subscriptions[0].url, "https://x/sub");
-        let ids: Vec<_> = m.process_routing.rules.iter().map(|r| r.id.0.as_str()).collect();
-        assert_eq!(ids, ["new1"]);
-        assert_eq!(m.process_routing.rules[0].processes, vec![crate::model::ProcessEntry::path(r"C:\b.exe")]);
-
-        let mut raw = raw;
-        assert_eq!(drop_old_process_rules(&mut raw), 2);
-        assert_eq!(drop_old_process_rules(&mut raw), 0);
-        assert_eq!(drop_old_process_rules(&mut serde_json::json!({})), 0);
+        write_json_atomic(&store.state_path(), &raw).unwrap();
+        let mut m = store.load_model().unwrap();
+        assert!(m.process_routing.rules.is_empty());
+        assert!(!m.process_routing.exit_prompt);
+        assert_eq!((m.listeners.len(), m.exits.len(), m.subscriptions.len()), (1,1,1));
+        assert_eq!(m.listeners[0].exit.as_ref(), Some(&m.exits[0].id));
+        let saved: serde_json::Value = read_json(&store.state_path()).unwrap().unwrap();
+        assert_eq!(saved["process_routing_version"], PROCESS_ROUTING_VERSION);
+        assert_eq!(fs::read_dir(&store.dir).unwrap().count(), 2); // state.json and mihomo/
+        m.process_routing.rules.push(crate::model::ProcessRule {
+            target: Some(crate::model::RuleTarget::Direct), ..Default::default()
+        });
+        store.save_model(&m).unwrap();
+        assert_eq!(store.load_model().unwrap(), m);
     }
 
     #[test]
-    fn legacy_pause_becomes_individual_disabled_rules_and_survives_save() {
+    fn removing_obsolete_hidden_endpoints_preserves_v2_rules() {
         let (_td, store) = open_tmp();
-        let mut raw = serde_json::json!({
-            "proxy_layout_version": 1,
-            "process_routing": {"enabled": false, "exit_prompt": false, "rules": [
-                {"id": "ai", "ai_app": "chatgpt", "user_enabled": true, "node": {"manual_id": "n"}, "processes": [{"kind": "Name", "value": "ChatGPT.exe"}]},
-                {"id": "manual", "user_enabled": true, "processes": [{"kind": "Name", "value": "git.exe"}]},
-                {"id": "off", "user_enabled": false, "processes": [{"kind": "Name", "value": "curl.exe"}]}
-            ]}
-        });
-        fs::write(store.state_path(), serde_json::to_vec(&raw).unwrap()).unwrap();
-        let mut model = store.load_model().unwrap();
-        assert!(model.process_routing.rules.iter().all(|r| !r.user_enabled));
-        assert!(!model.process_routing.exit_prompt);
-        assert_eq!(model.process_routing.rules[0].app_id.as_deref(), Some("chatgpt"));
-        assert_eq!(model.process_routing.rules[0].node, Some(crate::model::NodeRef::Manual { manual_id: crate::model::ManualNodeId("n".into()) }));
-        // Enabling one app never resumes the old paused manual rule.
-        model.process_routing.rules[0].user_enabled = true;
+        let mut model = Model::default();
+        model.process_routing.rules.push(crate::model::ProcessRule::default());
         store.save_model(&model).unwrap();
+        let mut raw: serde_json::Value = read_json(&store.state_path()).unwrap().unwrap();
+        raw["listeners"] = serde_json::json!([{"id":"unused","hidden":true}]);
+        write_json_atomic(&store.state_path(), &raw).unwrap();
         assert_eq!(store.load_model().unwrap(), model);
         let saved: serde_json::Value = read_json(&store.state_path()).unwrap().unwrap();
-        assert!(saved["process_routing"].get("enabled").is_none());
-        assert!(!model.process_routing.rules[1].user_enabled);
-        // An old active configuration retains individual switches.
-        raw["process_routing"]["enabled"] = serde_json::json!(true);
-        fs::write(store.state_path(), serde_json::to_vec(&raw).unwrap()).unwrap();
-        let model = store.load_model().unwrap();
-        assert_eq!(model.process_routing.rules.iter().map(|r| r.user_enabled).collect::<Vec<_>>(), vec![true, true, false]);
+        assert_eq!(saved["listeners"], serde_json::json!([]));
     }
 
     #[test]

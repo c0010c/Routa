@@ -19,14 +19,17 @@ const model: Model = {
     { id: "l2", name: "下载", listener_type: "Mixed", listen: "0.0.0.0", port: 7891, auth: null, exit: "e3", user_enabled: true },
     { id: "l3", name: "备用", listener_type: "Mixed", listen: "0.0.0.0", port: 7892, auth: null, exit: null, user_enabled: true },
   ],
-  settings: { autostart: false, core_path: null, controller_port: 19097, delay_test_interval_mins: 10, delay_test_url: "u", node_monitor: { enabled: false, members: [], interval_secs: 300, fail_threshold: 2, latency_limit_ms: 1000, notify_recovery: true } },
+  settings: { dns_mode: "FakeIp", autostart: false, core_path: null, controller_port: 19097, delay_test_interval_mins: 10, delay_test_url: "u", node_monitor: { enabled: false, members: [], interval_secs: 300, fail_threshold: 2, latency_limit_ms: 1000, notify_recovery: true } },
   manual_nodes: [],
   node_groups: [],
-  process_routing: { rules: [], exit_prompt: true },
+  process_routing: { pause: "Active", rules: [], exit_prompt: true },
 };
 
 const status: RuntimeStatus = {
   core: "Running",
+  tun_mode: "Off",
+  tun_app_count: 0,
+  tun_route_warning: null,
   last_apply: null,
   health: {
     exits: {
@@ -67,18 +70,5 @@ describe("collectProblems", () => {
     expect(of({ FailedClosed: { error: "b", uncut: 0 } })).toEqual(["已保存，但未生效，代理端口已关闭，请检查配置后手动重试"]);
     expect(of({ FailedCoreStopped: { error: "c" } })).toEqual(["已保存，但未生效，内核已停止，请检查配置后手动重试"]);
     expect(of({ NotRunning: { error: "d" } })).toEqual(["已保存，但内核未能启动，请检查设置后手动重试"]);
-  });
-  it("skips health problems of hidden exits", () => {
-    const m = { ...model, exits: [...model.exits, { id: "h", name: "__proc_e", kind: "Direct" as const, interface: null, hidden: true }] };
-    const st = { ...healthy, health: { exits: { h: { status: "NodeMissing" as const, effective_members: [], missing_members: [], interface: null } }, listeners: {} } };
-    expect(collectProblems(m, st)).toEqual([]);
-  });
-});
-
-describe("collectProblems hidden failed listeners", () => {
-  it("skips failed hidden listeners by id", () => {
-    const m = { ...model, listeners: [...model.listeners, { ...model.listeners[0], id: "h", name: "同名", hidden: true }] };
-    const st: RuntimeStatus = { ...status, health: { exits: {}, listeners: {} }, failed_listeners: [{ id: "h", name: "办公", port: 37800 }] };
-    expect(collectProblems(m, st)).toEqual([]);
   });
 });

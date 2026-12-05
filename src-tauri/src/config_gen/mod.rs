@@ -44,6 +44,8 @@ pub struct PlannedListener {
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct EffectivePlan {
+    pub tun_mode: TunMode,
+    pub pause: AppRoutingPause,
     /// Keyed by listener name; user listeners only, never `__fetch__`.
     pub listeners: BTreeMap<String, PlannedListener>,
     /// Active process rules applied under TUN mode, for reload diff connection cutting.
@@ -377,10 +379,6 @@ pub fn nodes_check_config(controller_port: u16, secret: &str, sub: &Subscription
 }
 
 pub fn generate(input: &GenInput) -> Generated {
-    generate_inner(input).0
-}
-
-fn generate_inner(input: &GenInput) -> (Generated, BTreeMap<ExitId, u64>) {
     let model = input.model;
 
     // Every subscription node, for the node page's delay tests.
@@ -523,28 +521,45 @@ fn generate_inner(input: &GenInput) -> (Generated, BTreeMap<ExitId, u64>) {
 
     let mut root: Value = serde_yaml_ng::from_str(&base_config(model.settings.controller_port, input.secret, proxies, groups, listeners)).expect("generated config");
     if !sub_rules.is_empty() { root["sub-rules"] = Value::Mapping(sub_rules); }
-    (
-        Generated {
-            yaml: serde_yaml_ng::to_string(&root).expect("routing config"),
-            plan: EffectivePlan { listeners: plan, tun_rules: BTreeMap::new() },
-            selects,
-        },
-        fingerprints,
-    )
+    Generated {
+        yaml: serde_yaml_ng::to_string(&root).expect("routing config"),
+        plan: EffectivePlan { tun_mode: TunMode::Off, pause: model.process_routing.pause, listeners: plan, tun_rules: BTreeMap::new() },
+        selects,
+    }
 }
 
-/// TUN has its own explicit exit. User listeners keep their per-listener proxy.
-/// An invalid exit is rejected rather than falling back to DIRECT.
-/// Enabled process rules are prepended ahead of the default TUN rules (`PROCESS-PATH` before `PROCESS-NAME`).
-pub fn generate_for_capture(input: &GenInput, tun_exit: Option<&ExitId>) -> Generated {
-    let (mut generated, fingerprints) = generate_inner(input);
-    let Some(id) = tun_exit else { return generated };
+/// Effective mode of the TUN in the generated core configuration.
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, specta::Type)]
+pub enum TunMode {
+    #[default]
+    Off,
+    Auto,
+    User(ExitId),
+}
+
+impl TunMode {
+    pub fn effective(model: &Model, user_exit: Option<&ExitId>, managed: bool) -> Self {
+        match (managed, user_exit) {
+            (true, Some(id)) => Self::User(id.clone()),
+            (true, None) if model.process_routing.requests_auto_tun() => Self::Auto,
+            _ => Self::Off,
+        }
+    }
+}
+
+pub fn generate_for_capture(input: &GenInput, mode: TunMode) -> Generated {
+    let mut generated = generate(input);
+    let tun_exit = match &mode {
+        TunMode::Off => return generated,
+        TunMode::Auto => None,
+        TunMode::User(id) => Some(id),
+    };
     let mut root: Value = serde_yaml_ng::from_str(&generated.yaml).expect("generated yaml");
     let target = input
         .model
         .exits
         .iter()
-        .find(|e| &e.id == id)
+        .find(|e| Some(&e.id) == tun_exit)
         .filter(|e| {
             input
                 .health
@@ -554,55 +569,160 @@ pub fn generate_for_capture(input: &GenInput, tun_exit: Option<&ExitId>) -> Gene
         })
         .map(|e| e.name.as_str())
         .unwrap_or("REJECT");
-    let tun_plan = crate::procroute::tun::tun_rules(input.model, input.health, &fingerprints);
-    // A reserved alias keeps user names (including commas) out of the rule grammar.
-    let pg = root["proxy-groups"].as_sequence_mut().expect("proxy groups");
-    for g in &tun_plan.alias_groups {
-        pg.push(map(vec![
-            ("name", s(&g.alias)),
+    let group = |alias: &str, member: &str| {
+        map(vec![
+            ("name", s(alias)),
             ("type", s("select")),
-            ("proxies", Value::Sequence(vec![s(&g.exit_name)])),
+            ("proxies", Value::Sequence(vec![s(member)])),
+        ])
+    };
+    let tun_plan = crate::procroute::tun::tun_rules(input.model, |rule, alias| {
+        if input.model.process_routing.pause == AppRoutingPause::KeepBlocked {
+            root["proxy-groups"].as_sequence_mut().unwrap().push(group(alias, "REJECT"));
+            return ("REJECT".into(), 0);
+        }
+        let iface = match &rule.interface {
+            None => Some(None),
+            Some(guid) => input.nics.iter().find(|nic| &nic.guid == guid)
+                .map(|nic| nic.mihomo_name.as_str())
+                .or_else(|| rule.interface_name.as_deref().filter(|name| {
+                    !input.nics.iter().any(|nic| nic.mihomo_name == *name)
+                }))
+                .filter(|name| !name.is_empty())
+                .map(Some),
+        };
+        let definition = match &rule.target {
+            Some(RuleTarget::Direct) => iface.map(|name| match name {
+                Some(name) => {
+                    let proxy = map(vec![
+                        ("name", s(alias)), ("type", s("direct")), ("interface-name", s(name)),
+                    ]);
+                    ("proxies", proxy, None)
+                }
+                None => ("proxy-groups", group(alias, "DIRECT"), None),
+            }),
+            Some(RuleTarget::Node(node)) => match resolve(input.model, node) {
+                Some(Resolved::Copyable { raw, manual, .. }) => iface
+                    .and_then(|nic| resolved_copy(raw, manual, alias, nic))
+                    .map(|proxy| ("proxies", proxy, None)),
+                Some(Resolved::Tailscale { node, opts }) if opts.permits_rule_interface(rule.interface.as_ref()) => {
+                    tailscale_def(node, opts, input.nics)
+                        .map(|def| ("proxy-groups", group(alias, &manual_proxy_name(node)), Some(def)))
+                }
+                Some(Resolved::Tailscale { .. }) | None => None,
+            },
+            None => None,
+        };
+        let rejected = definition.is_none();
+        let (key, def, shared) =
+            definition.unwrap_or_else(|| ("proxy-groups", group(alias, "REJECT"), None));
+        let fp = hash_yaml(&Value::Sequence(vec![
+            def.clone(),
+            shared.unwrap_or(Value::Null),
         ]));
-    }
-    pg.push(map(vec![
-        ("name", s("__routa_tun__")),
-        ("type", s("select")),
-        ("proxies", Value::Sequence(vec![s(target)])),
-    ]));
-    let mut rules: Vec<Value> = tun_plan.rules.iter().map(|r| s(r)).collect();
-    if let Some(l) = input.model.listeners.iter().find(|l| l.exit.as_ref() == Some(id) && l.routing.is_some()) {
-        if let Some(sub) = root.get("sub-rules").and_then(|v| v.get(format!("__port_{}", l.id.0))).and_then(Value::as_sequence) {
+        root[key].as_sequence_mut().unwrap().push(def);
+        (if rejected { "REJECT" } else { alias }.into(), fp)
+    });
+    let mut rules: Vec<Value> = routa_procsvc_proto::APP_ROUTING_LAN_CIDRS
+        .iter()
+        .map(|cidr| {
+            s(&format!(
+                "{},{cidr},DIRECT,no-resolve",
+                if cidr.contains(':') {
+                    "IP-CIDR6"
+                } else {
+                    "IP-CIDR"
+                }
+            ))
+        })
+        .collect();
+    rules.extend(tun_plan.rules.iter().map(|r| s(r)));
+    if let Some(id) = tun_exit {
+        root["proxy-groups"]
+            .as_sequence_mut()
+            .unwrap()
+            .push(group("__routa_tun__", target));
+        let sub = input
+            .model
+            .listeners
+            .iter()
+            .find(|l| l.exit.as_ref() == Some(id) && l.routing.is_some())
+            .and_then(|l| {
+                root.get("sub-rules")?
+                    .get(format!("__port_{}", l.id.0))?
+                    .as_sequence()
+            });
+        if let Some(sub) = sub {
             rules.extend(sub.iter().cloned());
         } else {
             rules.push(s("MATCH,__routa_tun__"));
         }
     } else {
-        rules.push(s("MATCH,__routa_tun__"));
+        rules.push(s("MATCH,DIRECT"));
     }
     root["rules"] = Value::Sequence(rules);
+    generated.plan.tun_mode = mode;
     generated.plan.tun_rules = tun_plan.planned;
+    root["ipv6"] = Value::Bool(true);
     root["auto-detect-interface"] = Value::Bool(true);
     root["tun"] = map(vec![
         ("enable", Value::Bool(true)),
         ("device", s("RoutaTun")),
+        ("inet6-address", Value::Sequence(vec![s("fdfe:dcba:9876::1/126")])),
         ("stack", s("gvisor")),
         ("auto-route", Value::Bool(true)),
         ("strict-route", Value::Bool(true)),
         ("auto-detect-interface", Value::Bool(true)),
-        ("dns-hijack", Value::Sequence(vec![s("any:53"), s("tcp://any:53")])),
-    ]);
-    root["dns"] = map(vec![
-        ("enable", Value::Bool(true)),
-        ("enhanced-mode", s("fake-ip")),
-        ("fake-ip-range", s("198.18.0.1/16")),
         (
-            "nameserver",
-            Value::Sequence(vec![s("https://1.1.1.1/dns-query"), s("https://8.8.8.8/dns-query")]),
+            "dns-hijack",
+            Value::Sequence(vec![s("any:53"), s("tcp://any:53")]),
         ),
     ]);
+    root["dns"] = match input.model.settings.dns_mode {
+        DnsMode::System => map(vec![
+            ("enable", Value::Bool(true)),
+            ("enhanced-mode", s("redir-host")),
+            ("nameserver", Value::Sequence(vec![s("system")])),
+        ]),
+        DnsMode::FakeIp => map(vec![
+            ("enable", Value::Bool(true)),
+            ("enhanced-mode", s("fake-ip")),
+            ("fake-ip-range", s("198.18.0.1/16")),
+            ("fake-ip-filter-mode", s("rule")),
+            (
+                "fake-ip-filter",
+                Value::Sequence(
+                    [
+                        "DOMAIN,localhost,real-ip",
+                        "DOMAIN-SUFFIX,local,real-ip",
+                        "DOMAIN-SUFFIX,lan,real-ip",
+                        "DOMAIN-SUFFIX,home.arpa,real-ip",
+                        "DOMAIN-SUFFIX,msftconnecttest.com,real-ip",
+                        "DOMAIN-SUFFIX,msftncsi.com,real-ip",
+                        "DOMAIN,time.windows.com,real-ip",
+                        "DOMAIN-SUFFIX,pool.ntp.org,real-ip",
+                        "MATCH,fake-ip",
+                    ]
+                    .into_iter()
+                    .map(s)
+                    .collect(),
+                ),
+            ),
+            (
+                "nameserver",
+                Value::Sequence(vec![
+                    s("https://1.1.1.1/dns-query"),
+                    s("https://8.8.8.8/dns-query"),
+                ]),
+            ),
+        ]),
+    };
     generated.yaml = serde_yaml_ng::to_string(&root).expect("capture yaml");
     generated
 }
+
+#[cfg(test)]
+mod app_tun_tests;
 
 #[cfg(test)]
 mod tests {
@@ -661,11 +781,11 @@ mod tests {
             name: name.into(),
             kind,
             interface: Some(InterfaceGuid(g.into())),
-            hidden: false,
+
         };
         let lis = |id: &str, name: &str, t, listen: &str, port, auth, e: &str| Listener {
             routing: None,
-            hidden: false,
+
             id: ListenerId(id.into()),
             name: name.into(),
             listener_type: t,
@@ -815,9 +935,9 @@ mod tests {
             fetch_listeners: &[],
             nics: &adapters,
         };
-        let enabled = parse(&generate_for_capture(&input, Some(&m.exits[0].id)).yaml);
+        let enabled = parse(&generate_for_capture(&input, TunMode::User(m.exits[0].id.clone())).yaml);
         assert_eq!(enabled["tun"]["enable"], true);
-        assert_eq!(enabled["rules"][0], "MATCH,__routa_tun__");
+        assert_eq!(enabled["rules"].as_sequence().unwrap().last().unwrap(), "MATCH,__routa_tun__");
         let alias = enabled["proxy-groups"]
             .as_sequence()
             .unwrap()
@@ -825,7 +945,7 @@ mod tests {
             .find(|g| g["name"] == "__routa_tun__")
             .unwrap();
         assert_eq!(alias["proxies"][0], "出口,包含逗号");
-        let missing = parse(&generate_for_capture(&input, Some(&ExitId("missing".into()))).yaml);
+        let missing = parse(&generate_for_capture(&input, TunMode::User(ExitId("missing".into()))).yaml);
         let alias = missing["proxy-groups"]
             .as_sequence()
             .unwrap()
@@ -833,7 +953,7 @@ mod tests {
             .find(|g| g["name"] == "__routa_tun__")
             .unwrap();
         assert_eq!(alias["proxies"][0], "REJECT");
-        assert_eq!(generate_for_capture(&input, None), generate(&input));
+        assert_eq!(generate_for_capture(&input, TunMode::Off), generate(&input));
     }
 
     #[test]
@@ -852,7 +972,7 @@ mod tests {
                 fetch_listeners: &[],
                 nics: &[],
             },
-            Some(&m.exits[0].id),
+            TunMode::User(m.exits[0].id.clone()),
         );
         let td = tempfile::tempdir().unwrap();
         let path = td.path().join("tun.yaml");
@@ -1286,7 +1406,7 @@ mod tests {
             name: "出口D".into(),
             kind: group_kind(vec![ExitMember::Node(mref("t1"))]),
             interface: None,
-            hidden: false,
+
         });
         let v = parse(&gen(&m).yaml);
         let ts: Vec<_> = v["proxies"]

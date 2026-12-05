@@ -45,7 +45,7 @@ use crate::engine::Guard;
 use crate::localfile::{self, Expect};
 use crate::paths::same_path;
 use crate::server::SecurityDescriptor;
-use crate::{pb_ffi, wfp};
+use crate::wfp;
 
 /// 安装目录里记录组件所有者 SID 的文件。
 pub const OWNER_SID_FILE: &str = "owner.sid";
@@ -53,8 +53,9 @@ const EXE_NAME: &str = "routa-procsvc.exe";
 /// WinDivert 内核驱动文件，以及 WinDivert.dll 为它注册的驱动服务名。
 const DRIVER_FILE: &str = "WinDivert64.sys";
 const DRIVER_SERVICE: &str = "WinDivert";
+const LEGACY_FILES: [&str; 3] = ["ProxyBridgeCore.dll", "WinDivert.dll", DRIVER_FILE];
 const DISPLAY_NAME: &str = "Routa 进程分流";
-const DESCRIPTION: &str = "按进程把程序的网络连接转发到 Routa 的代理或阻断（Routa 进程分流组件）。";
+const DESCRIPTION: &str = "托管 mihomo 内核，并通过 Windows 筛选平台保护应用的网络连接。";
 /// SCM 给新建服务的默认 DACL：SYSTEM 管理、Administrators 完全控制、交互/服务登录用户只读。
 const DEFAULT_SERVICE_DACL: &str = "D:(A;;CCLCSWRPWPDTLOCRRC;;;SY)     (A;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;BA)(A;;CCLCSWLOCRRC;;;IU)(A;;CCLCSWLOCRRC;;;SU)";
 /// 安装目录的 DACL：受保护（不继承上级）；SYSTEM、Administrators 完全控制，Users 只读与执行
@@ -74,7 +75,7 @@ const POLL: Duration = Duration::from_millis(250);
 /// LocalSystem 服务必须得到同一个目录，且用户改环境变量不能把服务的二进制路径引到可写目录。
 /// 取不到时报错，不猜测位置（安装、卸载、服务启动都随之失败）。
 pub fn install_dir() -> Result<PathBuf, String> {
-    Ok(program_files()?.join("Routa").join("ProcessRouting"))
+    Ok(known_folder(&FOLDERID_ProgramFiles)?.join("Routa").join("ProcessRouting"))
 }
 
 /// 安装后的服务 exe：`<安装目录>\routa-procsvc.exe`。
@@ -82,13 +83,13 @@ pub fn installed_exe() -> Result<PathBuf, String> {
     Ok(install_dir()?.join(EXE_NAME))
 }
 
-fn program_files() -> Result<PathBuf, String> {
+pub(crate) fn known_folder(id: &windows_sys::core::GUID) -> Result<PathBuf, String> {
     let mut p: PWSTR = std::ptr::null_mut();
     // SAFETY: 成功与否 p 都要用 CoTaskMemFree 释放（失败时为 null，释放 null 无害）；
     // 成功时 p 是以 NUL 结尾的宽字符串。
     unsafe {
         let hr = SHGetKnownFolderPath(
-            &FOLDERID_ProgramFiles,
+            id,
             KF_FLAG_DEFAULT as u32,
             std::ptr::null_mut(),
             &mut p,
@@ -98,7 +99,7 @@ fn program_files() -> Result<PathBuf, String> {
             PathBuf::from(OsString::from_wide(std::slice::from_raw_parts(p, len)))
         });
         CoTaskMemFree(p as *const _);
-        path.ok_or_else(|| format!("无法确定 Program Files 目录（HRESULT {hr:#010x}）"))
+        path.ok_or_else(|| format!("无法确定系统目录（HRESULT {hr:#010x}）"))
     }
 }
 
@@ -154,13 +155,17 @@ fn set_dacl(f: &fs::File, sddl: &str) -> Result<(), String> {
 }
 
 /// 复制到安装目录的文件。第一个（服务 exe）取自正在运行的 exe，其余取自 `--source`。
-pub fn files_to_copy() -> [&'static str; 4] {
-    [
-        EXE_NAME,
-        pb_ffi::DLL_NAME,
-        "WinDivert.dll",
-        DRIVER_FILE,
-    ]
+pub fn files_to_copy() -> [&'static str; 2] {
+    [EXE_NAME, "mihomo.exe"]
+}
+
+fn source_asset(source: &Path, name: &str) -> PathBuf {
+    let local = source.join(name);
+    if name == "mihomo.exe" && !local.is_file() {
+        let dev = source.join("mihomo-x86_64-pc-windows-msvc.exe");
+        if dev.is_file() { return dev; }
+    }
+    local
 }
 
 /// `files_to_copy()` 里的每个文件在 `installed` 下都存在且内容逐字节相同。
@@ -169,11 +174,14 @@ pub fn files_to_copy() -> [&'static str; 4] {
 pub fn install_matches(source_exe: &Path, source: &Path, installed: &Path) -> io::Result<bool> {
     let [exe_name, rest @ ..] = files_to_copy();
     let pairs = std::iter::once((source_exe.to_path_buf(), exe_name))
-        .chain(rest.into_iter().map(|name| (source.join(name), name)));
+        .chain(rest.into_iter().map(|name| (source_asset(source, name), name)));
     for (src, name) in pairs {
         if !same_contents(&src, &installed.join(name))? {
             return Ok(false);
         }
+    }
+    for file in LEGACY_FILES {
+        if installed.join(file).try_exists()? {return Ok(false);}
     }
     Ok(true)
 }
@@ -261,10 +269,11 @@ pub fn install(owner_sid: &str, source: &Path) -> Result<(), String> {
     let [exe_name, rest @ ..] = files_to_copy();
     let mut copies = vec![(exe, exe_name)];
     for name in rest {
-        let src = source.join(name);
+        let src = source_asset(source, name);
         if !src.is_file() {
             return Err(format!("找不到组件文件：{}", src.display()));
         }
+        if name == "mihomo.exe" { crate::core_host::verify_binary(&src)?; }
         copies.push((src, name));
     }
 
@@ -289,10 +298,6 @@ pub fn install(owner_sid: &str, source: &Path) -> Result<(), String> {
         if !same {
             pending.push((src, dst));
         }
-    }
-    // 驱动在内核里加载期间，系统一直占用它的 .sys；分流服务停了，驱动也不会自己卸载
-    if pending.iter().any(|(_, dst)| dst.file_name() == Some(DRIVER_FILE.as_ref())) {
-        stop_driver(&mgr, &dir.join(DRIVER_FILE))?;
     }
     for (src, dst) in pending {
         retry(|| fs::copy(&src, &dst).map(drop))
@@ -351,7 +356,10 @@ pub fn install(owner_sid: &str, source: &Path) -> Result<(), String> {
         Err(e) if os_code(&e) == Some(ERROR_SERVICE_ALREADY_RUNNING) => {}
         r => r.map_err(|e| failed("启动服务", e))?,
     }
-    wait_running(&svc)
+    wait_running(&svc)?;
+    // Keep the new guard running if a locked legacy file requires another cleanup attempt.
+    remove_legacy_driver(&mgr, DRIVER_SERVICE, &dir.join(DRIVER_FILE))?;
+    remove_legacy_files(&dir)
 }
 
 /// 停止并删除服务 → 删除全部 Routa WFP 过滤器 → 删除安装目录。尽量做完每一步，最后汇总错误。
@@ -373,12 +381,15 @@ pub fn uninstall() -> Result<(), String> {
         errors.push(e);
     }
     match install_dir() {
-        Ok(dir) => match retry(|| fs::remove_dir_all(&dir)) {
-            Err(e) if e.kind() != io::ErrorKind::NotFound => {
-                errors.push(format!("删除 {} 失败：{e}", dir.display()))
+        Ok(dir) => {
+            remove_legacy_driver(&mgr, DRIVER_SERVICE, &dir.join(DRIVER_FILE))?;
+            match retry(|| fs::remove_dir_all(&dir)) {
+                Err(e) if e.kind() != io::ErrorKind::NotFound => {
+                    errors.push(format!("删除 {} 失败：{e}", dir.display()))
+                }
+                _ => {}
             }
-            _ => {}
-        },
+        }
         Err(e) => errors.push(e),
     }
     if errors.is_empty() {
@@ -504,26 +515,70 @@ fn stop_target(target: &mut impl StopTarget, limit: Duration, poll: Duration) ->
     }
 }
 
-/// 停止并等待从 `driver_file` 加载的 WinDivert 驱动卸载，好让新的 .sys 能覆盖进去。
-/// 驱动服务不存在，或加载的是别处的 .sys（其他程序自带的 WinDivert），就什么都不做。
-/// 只在分流服务已停止后调用：本组件已不再持有 WinDivert 句柄。
-fn stop_driver(mgr: &ServiceManager, driver_file: &Path) -> Result<(), String> {
-    let access = ServiceAccess::QUERY_CONFIG | ServiceAccess::STOP | ServiceAccess::QUERY_STATUS;
-    let svc = match mgr.open_service(DRIVER_SERVICE, access) {
-        Ok(svc) => svc,
-        Err(e) if os_code(&e) == Some(ERROR_SERVICE_DOES_NOT_EXIST) => return Ok(()),
-        Err(e) => return Err(failed("打开 WinDivert 驱动服务", e)),
+/// Only retire a driver whose registered image belongs to this installation.
+fn remove_legacy_driver(
+    mgr: &ServiceManager,
+    service_name: &str,
+    driver_file: &Path,
+) -> Result<(), String> {
+    let lookup = |access| match mgr.open_service(service_name, access) {
+        Ok(svc) => Ok(Some(svc)),
+        Err(e)
+            if matches!(
+                os_code(&e),
+                Some(ERROR_SERVICE_DOES_NOT_EXIST | ERROR_SERVICE_MARKED_FOR_DELETE)
+            ) =>
+        {
+            Ok(None)
+        }
+        Err(e) => Err(failed("打开旧驱动服务", e)),
     };
-    let image = svc
-        .query_config()
-        .map_err(|e| failed("读取 WinDivert 驱动服务配置", e))?
-        .executable_path;
-    if !same_path(driver_image_path(&image.to_string_lossy()), &driver_file.to_string_lossy()) {
+    let belongs_here = |svc: &Service| -> Result<bool, String> {
+        let config = svc
+            .query_config()
+            .map_err(|e| failed("读取旧驱动服务配置", e))?;
+        Ok(config.service_type == ServiceType::KERNEL_DRIVER
+            && same_path(
+                driver_image_path(&config.executable_path.to_string_lossy()),
+                &driver_file.to_string_lossy(),
+            ))
+    };
+    let Some(query) = lookup(ServiceAccess::QUERY_CONFIG)? else {
+        return Ok(());
+    };
+    if !belongs_here(&query)? {
         return Ok(());
     }
-    stop_and_wait(&svc).map_err(|e| {
-        format!("WinDivert 驱动没有卸载，无法更新 {DRIVER_FILE}（可能有其他程序正在使用它，重启电脑后再试）：{e}")
-    })
+    let access = ServiceAccess::QUERY_CONFIG
+        | ServiceAccess::QUERY_STATUS
+        | ServiceAccess::STOP
+        | ServiceAccess::DELETE;
+    let Some(svc) = lookup(access)? else {
+        return Ok(());
+    };
+    if !belongs_here(&svc)? {
+        return Ok(());
+    }
+    stop_and_wait(&svc)?;
+    match svc.delete() {
+        Err(e) if os_code(&e) != Some(ERROR_SERVICE_MARKED_FOR_DELETE) => {
+            Err(failed("移除旧驱动服务", e))
+        }
+        _ => Ok(()),
+    }
+}
+
+fn remove_legacy_files(dir: &Path) -> Result<(), String> {
+    for name in LEGACY_FILES {
+        let path = dir.join(name);
+        match retry(|| fs::remove_file(&path)) {
+            Err(e) if e.kind() != io::ErrorKind::NotFound => {
+                return Err(format!("移除 {} 失败：{e}", path.display()))
+            }
+            _ => {}
+        }
+    }
+    Ok(())
 }
 
 /// 驱动服务的 ImagePath 常带 NT 前缀 `\??\` 或 `\\?\`，去掉后才是普通的 Win32 路径。
@@ -668,9 +723,7 @@ mod tests {
             files_to_copy(),
             [
                 "routa-procsvc.exe",
-                "ProxyBridgeCore.dll",
-                "WinDivert.dll",
-                "WinDivert64.sys"
+                "mihomo.exe"
             ]
         );
     }
@@ -795,6 +848,13 @@ mod tests {
             std::fs::write(dst.path().join(name), name.as_bytes()).unwrap();
         }
         assert!(install_matches(&src_exe, src.path(), dst.path()).unwrap());
+        for legacy in LEGACY_FILES { fs::write(dst.path().join(legacy), b"legacy").unwrap(); }
+        fs::write(dst.path().join("state.json"), b"saved rules").unwrap();
+        assert!(!install_matches(&src_exe, src.path(), dst.path()).unwrap());
+        remove_legacy_files(dst.path()).unwrap();
+        remove_legacy_files(dst.path()).unwrap();
+        assert!(install_matches(&src_exe, src.path(), dst.path()).unwrap());
+        assert_eq!(fs::read(dst.path().join("state.json")).unwrap(), b"saved rules");
         std::fs::write(dst.path().join(rest[0]), b"changed").unwrap();
         assert!(!install_matches(&src_exe, src.path(), dst.path()).unwrap());
         std::fs::remove_file(dst.path().join(rest[0])).unwrap();
@@ -815,6 +875,61 @@ mod tests {
         use std::os::windows::fs::OpenOptionsExt;
         let _locked = OpenOptions::new().read(true).share_mode(FILE_SHARE_READ).open(&dst).unwrap();
         assert!(same_contents(&src, &dst).unwrap());
+    }
+
+    #[test]
+    #[ignore = "requires admin to create a temporary stopped kernel service"]
+    fn upgrade_removes_only_owned_driver_registration() {
+        let mgr =
+            manager(ServiceManagerAccess::CONNECT | ServiceManagerAccess::CREATE_SERVICE).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let driver = dir.path().join(DRIVER_FILE);
+        let name = format!("RoutaTestRetireDriver{}", std::process::id());
+        let info = ServiceInfo {
+            name: name.clone().into(),
+            display_name: name.clone().into(),
+            service_type: ServiceType::KERNEL_DRIVER,
+            start_type: ServiceStartType::OnDemand,
+            error_control: ServiceErrorControl::Normal,
+            executable_path: driver.clone(),
+            launch_arguments: Vec::<OsString>::new(),
+            dependencies: vec![],
+            account_name: None,
+            account_password: None,
+        };
+        struct Cleanup(Service);
+        impl Drop for Cleanup {
+            fn drop(&mut self) {
+                let _ = self.0.delete();
+            }
+        }
+        let cleanup = Cleanup(
+            mgr.create_service(&info, ServiceAccess::DELETE | ServiceAccess::QUERY_STATUS)
+                .unwrap(),
+        );
+        remove_legacy_driver(&mgr, &name, &dir.path().join("another.sys")).unwrap();
+        assert!(mgr.open_service(&name, ServiceAccess::QUERY_STATUS).is_ok());
+        remove_legacy_driver(&mgr, &name, &driver).unwrap();
+        // Keep the cleanup handle through the assertions so a panic also deletes the fixture.
+        assert!(
+            matches!(
+                mgr.open_service(&name, ServiceAccess::QUERY_STATUS)
+                    .err()
+                    .as_ref()
+                    .and_then(os_code),
+                Some(ERROR_SERVICE_MARKED_FOR_DELETE) | Some(ERROR_SERVICE_DOES_NOT_EXIST)
+            ) || cleanup.0.delete().as_ref().err().and_then(os_code)
+                == Some(ERROR_SERVICE_MARKED_FOR_DELETE)
+        );
+        drop(cleanup);
+        assert_eq!(
+            mgr.open_service(&name, ServiceAccess::QUERY_STATUS)
+                .err()
+                .as_ref()
+                .and_then(os_code),
+            Some(ERROR_SERVICE_DOES_NOT_EXIST)
+        );
+        remove_legacy_driver(&mgr, &name, &driver).unwrap();
     }
 
     #[test]

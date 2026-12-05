@@ -8,8 +8,8 @@ import {
   IconRefresh,
   IconStop,
 } from "@douyinfe/semi-icons";
-import { useNavigate } from "react-router-dom";
-import type { CaptureMode, CoreState, Listener } from "../bindings";
+import { Link, useNavigate } from "react-router-dom";
+import type { CaptureMode, CoreState, Listener, DesktopState, RuntimeStatus } from "../bindings";
 import type { OverviewProblem } from "../lib/overviewModel";
 import { TYPE_LABEL } from "../lib/overviewModel";
 import { getWindowBodyContainer, InfoButton } from "./Primitives";
@@ -344,28 +344,42 @@ export function CoreActionGroup({
   );
 }
 
+export function AppRoutingIndicator({ autoTun, mode, count }: {
+  autoTun: DesktopState["auto_tun"];
+  mode?: RuntimeStatus["tun_mode"];
+  count: number;
+}) {
+  const label = mode === "Auto" && autoTun?.apps
+    ? `应用分流使用中 · ${autoTun.apps} 个应用`
+    : mode && typeof mode === "object" && count > 0 ? `含 ${count} 个应用分流` : null;
+  if (!label) return null;
+  return <Link to="/apps" style={{ fontSize: 12, color: "#647082" }}>{label}</Link>;
+}
+
 export function CaptureModeSegment({
   connectionMode,
   switchingMode,
   systemReason,
   tunReason,
+  showTun = true,
   onSelect,
 }: {
   connectionMode: CaptureMode | null;
   switchingMode?: CaptureMode | null;
   systemReason: string;
   tunReason: string;
+  showTun?: boolean;
   onSelect: (mode: CaptureMode | null) => void;
 }) {
   const items: { key: "Off" | "System" | "Tun"; label: string; reason: string }[] = [
     { key: "Off", label: "关闭", reason: "" },
     { key: "System", label: "系统代理", reason: connectionMode === "System" ? "" : systemReason },
-    { key: "Tun", label: "TUN", reason: connectionMode === "Tun" ? "" : tunReason },
+    { key: "Tun", label: "TUN", reason: tunReason },
   ];
 
   return (
     <div className="routa-capture-seg" role="group" aria-label="系统接管方式">
-      {items.map((item) => {
+      {items.filter(item => showTun || item.key !== "Tun").map((item) => {
         const isSwitchingHere = switchingMode === item.key;
         const active =
           isSwitchingHere ||

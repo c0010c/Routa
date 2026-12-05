@@ -37,14 +37,12 @@ describe("fieldErrors", () => {
     const r = fieldErrors([
       { DuplicateProcessRule: { exe_path: "C:\a.exe" } },
       { InvalidExePath: { exe_path: "a.exe", reason: "必须是绝对路径" } },
-      { TooManyProcessRules: { max: 32 } },
       { EmptyProcessRule: { rule: "AI" } },
     ]);
     expect(r.name).toBeUndefined();
     expect(r.form).toEqual([
       "C:\a.exe 已在其他规则中，同一个进程名或路径只能属于一条规则",
       "「a.exe」无效：必须是绝对路径",
-      "走代理的「节点 + 网卡」组合最多 32 个",
       "至少添加一个进程",
     ]);
   });

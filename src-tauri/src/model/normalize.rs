@@ -43,7 +43,6 @@ pub fn is_guard_path_for<S: AsRef<str>>(names: &[S], path: &str) -> bool {
 }
 
 pub fn normalize(model: &mut Model) {
-    super::hidden::reconcile_hidden_listeners(model);
     for sub in &mut model.subscriptions {
         if let Some(id) = &sub.fallback_listener {
             sub.fallback_exit = model.listeners.iter().find(|l| &l.id == id).and_then(|l| l.exit.clone());
@@ -139,7 +138,7 @@ mod tests {
         }
     }
     fn exit(kind: ExitKind, interface: Option<InterfaceGuid>) -> Exit {
-        Exit { id: ExitId::new(), name: "e".into(), kind, interface, hidden: false }
+        Exit { id: ExitId::new(), name: "e".into(), kind, interface }
     }
 
     #[test]

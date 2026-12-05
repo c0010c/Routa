@@ -1,10 +1,36 @@
 //! Routa 与进程分流服务（RoutaProcSvc）之间命名管道协议：消息类型与分帧。
 
+#[cfg(windows)]
+pub mod netroute;
+
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 
-pub const PROTO_VERSION: u32 = 7;
+// v10 uses WFP for fault fallback and needs no native interception driver.
+pub const PROTO_VERSION: u32 = 10;
 pub const PIPE_NAME: &str = r"\\.\pipe\RoutaProcSvc";
 pub const SERVICE_NAME: &str = "RoutaProcSvc";
+/// 应用分流中允许绕过 TUN 的局域网、链路本地、组播和有限广播目的地址。
+pub const APP_ROUTING_LAN_CIDRS: &[&str] = &[
+    "10.0.0.0/8",
+    "172.16.0.0/12",
+    "192.168.0.0/16",
+    "169.254.0.0/16",
+    "224.0.0.0/4",
+    "255.255.255.255/32",
+    "fc00::/7",
+    "fe80::/10",
+    "ff00::/8",
+];
+/// Keep the existing v8 error representation for clients and helpers upgraded separately.
+pub fn controller_http_error(status: u16) -> String {
+    format!("内核拒绝请求（HTTP {status}）")
+}
+
+pub fn controller_http_status(error: &str) -> Option<u16> {
+    let code = error.strip_prefix("内核拒绝请求（HTTP ")?.strip_suffix('）')?.parse().ok()?;
+    (100..=599).contains(&code).then_some(code)
+}
+
 /// 单帧 JSON 正文的最大字节数。
 pub const MAX_FRAME: usize = 1 << 20;
 
@@ -35,8 +61,7 @@ pub enum Action {
     Proxy(ProxyTarget),
     Direct,
     Block,
-    /// 由上层 TUN 接管转发：ProxyBridge 不下发拦截规则（全部为 Tun 时停止 WinDivert），
-    /// WFP 按 `on_fault=Block` 照常守护并在异常退出时回落。
+    /// 转发由托管 TUN 接管，WFP 只在 TUN 接口上放行受保护应用。
     Tun,
 }
 
@@ -51,7 +76,7 @@ pub enum ProcessKind {
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct RuleSpec {
     pub id: String,
-    /// `kind=Name` 时是进程名（`a.exe`），阻断由 ProxyBridge 按名称执行；
+    /// `kind=Name` 时是进程名（`a.exe`），WFP 守护 guard_paths 中的完整路径；
     /// `kind=Path` 时是完整路径（`X:\…\a.exe`）。
     pub exe_path: String,
     pub kind: ProcessKind,
@@ -78,17 +103,71 @@ pub struct LearnedPath {
     pub path: String,
 }
 
+/// 仅暴露桌面端使用的内核操作。路径、controller URL 和凭据均由服务决定。
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub enum CoreRequest {
+    Start {
+        controller_port: u16,
+    },
+    ApplyConfig {
+        config: serde_json::Value,
+    },
+    Stop,
+    State,
+    Version,
+    Connections,
+    CloseConnection {
+        id: String,
+    },
+    CloseAllConnections,
+    Delay {
+        proxy: String,
+        url: String,
+        timeout_ms: u32,
+    },
+    /// Return a ticket so connection tests never hold the management pipe.
+    BeginDelay {
+        proxy: String,
+        url: String,
+        timeout_ms: u32,
+    },
+    PollDelay {
+        ticket: u64,
+    },
+    Select {
+        group: String,
+        member: String,
+    },
+    Selected {
+        group: String,
+    },
+    Traffic,
+    Logs {
+        after: u64,
+    },
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+pub struct CoreState {
+    pub pid: Option<u32>,
+    pub last_exit: Option<u32>,
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub enum Request {
-    Hello { version: u32 },
+    Hello {
+        version: u32,
+    },
     /// 登记管理进程，不应用配置或重试失败操作。
-    Attach { routa_pid: u32 },
+    Attach {
+        routa_pid: u32,
+    },
     Apply(DesiredState),
     /// 用户主动重试，包括上次未成功断开的连接。
     RetryApply(DesiredState),
     Goodbye,
-    GetFlows,
     GetStatus,
+    Core(CoreRequest),
     CleanupFilters,
 }
 
@@ -104,9 +183,10 @@ pub enum Response {
     Applied {
         errors: Vec<String>,
     },
-    Flows(Vec<Flow>),
     Status(SvcStatus),
-    /// 请求被拒绝，什么都没改。
+    CoreState(CoreState),
+    CoreData(serde_json::Value),
+    /// 请求失败。托管内核在重载结果无法确认时会停止。
     Error(String),
 }
 
@@ -126,6 +206,13 @@ pub struct Flow {
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct SvcStatus {
+    /// A newly active hosted TUN needs the current desktop rules before WFP can permit it.
+    #[serde(default)]
+    pub needs_guard_sync: bool,
+    #[serde(default)]
+    pub core: CoreState,
+    /// 当前处于运行状态的 RoutaTun 接口。
+    pub tun_luid: Option<u64>,
     pub version: u32,
     pub owner_sid: String,
     pub last_interruption: Option<Interruption>,
@@ -305,7 +392,7 @@ mod tests {
 
         let ds = serde_json::to_string(&DesiredState { rules: vec![], routa_pid: 1 }).unwrap();
         assert!(!ds.contains("on_routa_exit"));
-        assert_eq!(PROTO_VERSION, 7);
+        assert_eq!(PROTO_VERSION, 10);
         let tun_json = serde_json::to_string(&Action::Tun).unwrap();
         assert_eq!(serde_json::from_str::<Action>(&tun_json).unwrap(), Action::Tun);
         let lp = LearnedPath { rule_id: "r1".into(), path: r"C:\a\x.exe".into() };

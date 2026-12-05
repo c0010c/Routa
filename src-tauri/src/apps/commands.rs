@@ -12,7 +12,7 @@ use super::launch::LaunchOutcome;
 use super::rules::{self, AppConflict};
 use super::{detect, BuiltinAppOverride, CustomAppEntry, EffectiveApp, ManagedApps};
 use crate::desktop::Desktop;
-use crate::model::{InterfaceGuid, Model, NodeRef, ProcessEntry, ProcessRuleId};
+use crate::model::{AppRoutingPause, InterfaceGuid, Model, NodeRef, RuleTarget, ProcessEntry, ProcessRuleId};
 use crate::runtime::Runtime;
 use crate::stats::delay::DelayResult;
 
@@ -44,6 +44,7 @@ pub struct AppView {
     pub on_fault: FaultPolicy,
     pub reset_on_change: bool,
     pub interface: Option<InterfaceGuid>,
+    pub target: Option<RuleTarget>,
 }
 
 #[derive(Deserialize, Clone, Debug, specta::Type)]
@@ -56,8 +57,10 @@ pub struct AppConfigDraft {
     pub on_fault: FaultPolicy,
     pub reset_on_change: bool,
     pub interface: Option<InterfaceGuid>,
+    pub target: Option<RuleTarget>,
     /// 若提供，则在单事务中将对应手动进程分流规则原子转换为该应用并移除原手动规则。
     pub from_rule_id: Option<ProcessRuleId>,
+    pub keep_enabled: bool,
 }
 
 #[derive(Serialize, Clone, Debug, specta::Type)]
@@ -98,6 +101,11 @@ pub(crate) fn build_effective_views(
                 .as_ref()
                 .and_then(&local_icon)
                 .unwrap_or_else(|| a.icon.clone());
+            let route = rule.map(|r| &r.target).unwrap_or(&eff.target).clone();
+            let on_fault = match &route {
+                Some(RuleTarget::Direct) => FaultPolicy::Direct,
+                _ => rule.map(|r| r.on_fault.clone()).unwrap_or_else(|| a.on_fault.clone()),
+            };
             AppView {
                 id: a.id.clone(),
                 name: a.name.clone(),
@@ -107,7 +115,8 @@ pub(crate) fn build_effective_views(
                 running: target.as_ref().is_some_and(&running),
                 rule_id: rule.map(|r| r.id.clone()),
                 enabled,
-                node: rule.and_then(|r| r.node.clone()),
+                node: match &route { Some(RuleTarget::Node(node)) => Some(node.clone()), _ => None },
+                target: route,
                 held: if enabled {
                     rules::conflicts(&model.process_routing, a)
                 } else {
@@ -120,7 +129,7 @@ pub(crate) fn build_effective_views(
                 launch_path: eff.launch_path.clone(),
                 processes: a.processes.clone(),
                 test_url: a.test_url.clone(),
-                on_fault: a.on_fault.clone(),
+                on_fault,
                 reset_on_change: rule.map(|r| r.reset_on_change).unwrap_or(eff.reset_on_change),
                 interface: rule.and_then(|r| r.interface.clone()).or_else(|| eff.interface.clone()),
             }
@@ -223,12 +232,14 @@ pub async fn launch_app(
         .await
         .map_err(|e| format!("检测安装失败：{e}"))?
         .ok_or("未绑定启动程序或应用未安装")?;
-    let app_enabled =
-        rules::app_rule(&rt.model().process_routing, &app_id).is_some_and(|r| r.user_enabled);
-    if app_enabled {
+    let routing = rt.model().process_routing;
+    let rule = rules::app_rule(&routing, &app_id).filter(|r| r.user_enabled);
+    if routing.pause == AppRoutingPause::Active && rule.is_some() {
         dt.prepare_app(&rt, &pr, &app_id).await?;
     }
-    tauri::async_runtime::spawn_blocking(move || super::launch::focus_or_launch(&target))
+    let allow_start = routing.pause != AppRoutingPause::KeepBlocked
+        || !rule.is_some_and(|r| r.on_fault == FaultPolicy::Block);
+    tauri::async_runtime::spawn_blocking(move || super::launch::focus_or_launch(&target, allow_start))
         .await
         .map_err(|e| format!("启动失败：{e}"))?
 }
@@ -251,7 +262,14 @@ pub async fn save_app_config(
     apps: Apps<'_>,
     rt: Rt<'_>,
     draft: AppConfigDraft,
+    dt: Dt<'_>,
+    pr_manager: State<'_, Arc<crate::procroute::ProcRouteManager>>,
 ) -> Result<String, String> {
+    let _operation = dt.operation.lock().await;
+    let mut draft = draft;
+    if draft.target == Some(RuleTarget::Direct) || !cfg!(windows) {
+        draft.on_fault = FaultPolicy::Direct;
+    }
     let name = draft.name.trim().to_string();
     if name.is_empty() {
         return Err("请输入应用名称".into());
@@ -265,6 +283,24 @@ pub async fn save_app_config(
     if processes.is_empty() {
         return Err("请至少配置一个进程名".into());
     }
+    for process in &processes {
+        if let Some(reason) = crate::model::validate::process_entry_problem(crate::model::ProcessKind::Name, process) {
+            return Err(format!("进程名「{process}」无效：{reason}"));
+        }
+    }
+    let model = rt.model();
+    if let Some(source) = &draft.from_rule_id {
+        if !model.process_routing.rules.iter().any(|r| &r.id == source && r.app_id.is_none()) {
+            return Err("原进程规则已发生变化，请重新选择".into());
+        }
+    }
+    if let Some(RuleTarget::Node(target)) = &draft.target {
+        if let Some(crate::model::Resolved::Tailscale { node, opts }) = crate::model::resolve(&model, target) {
+            if !opts.permits_rule_interface(draft.interface.as_ref()) {
+                return Err(format!("应用的网卡需要与 Tailscale 节点「{}」一致", node.name));
+            }
+        }
+    }
     let launch_path = draft
         .launch_path
         .map(|s| s.trim().to_string())
@@ -274,7 +310,7 @@ pub async fn save_app_config(
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty());
 
-    let builtin_ids: Vec<String> = apps.catalog().apps.into_iter().map(|a| a.id).collect();
+    let catalog = apps.catalog();
     let app_id = draft.id.unwrap_or_else(|| {
         format!(
             "custom-{}",
@@ -284,18 +320,22 @@ pub async fn save_app_config(
                 .unwrap_or(0)
         )
     });
-    let is_builtin = builtin_ids.iter().any(|id| id == &app_id);
+    let builtin = catalog.apps.iter().find(|a| a.id == app_id);
+    let is_builtin = builtin.is_some();
 
+    let previous = apps.user_config();
     apps.mutate_user_config(|cfg| {
-        if is_builtin {
+        if let Some(base) = builtin {
             let entry = cfg.builtin_overrides.entry(app_id.clone()).or_default();
-            entry.name = Some(name.clone());
+            entry.name = (name != base.name).then(|| name.clone());
             entry.launch_path = launch_path.clone();
-            entry.processes = Some(processes.clone());
-            entry.test_url = test_url.clone();
-            entry.on_fault = Some(draft.on_fault.clone());
-            entry.reset_on_change = Some(draft.reset_on_change);
-            entry.interface = Some(draft.interface.clone());
+            entry.processes = (processes != base.processes).then(|| processes.clone());
+            let url = test_url.as_deref().unwrap_or_default();
+            entry.test_url = (url != base.test_url).then(|| url.into());
+            entry.target = draft.target.clone();
+            entry.on_fault = (draft.on_fault != base.on_fault).then(|| draft.on_fault.clone());
+            entry.reset_on_change = (!draft.reset_on_change).then_some(false);
+            entry.interface = draft.interface.clone().map(Some);
             entry.hidden = false;
         } else {
             let item = CustomAppEntry {
@@ -304,6 +344,7 @@ pub async fn save_app_config(
                 launch_path: launch_path.clone(),
                 processes: processes.clone(),
                 test_url: test_url.clone(),
+                target: draft.target.clone(),
                 on_fault: draft.on_fault.clone(),
                 reset_on_change: draft.reset_on_change,
                 interface: draft.interface.clone(),
@@ -317,6 +358,9 @@ pub async fn save_app_config(
         Ok(())
     })?;
 
+    if draft.from_rule_id.is_none() && rules::app_rule(&model.process_routing, &app_id).is_none() {
+        return Ok(app_id);
+    }
     let effective_cat = apps.effective_catalog();
     let from_rule_id = draft.from_rule_id;
     let on_fault = draft.on_fault;
@@ -324,13 +368,16 @@ pub async fn save_app_config(
     let interface = draft.interface;
     let target_id = app_id.clone();
 
-    rt.mutate_process_routing(|pr| {
+    let edited = apps.user_config();
+    let result = crate::desktop::apply_confirmed(&rt, &pr_manager, |pr| {
         if let Some(ref src_id) = from_rule_id {
             if let Some(pos) = pr.rules.iter().position(|r| &r.id == src_id && r.app_id.is_none()) {
                 let mut moved = pr.rules.remove(pos);
+                moved.user_enabled &= draft.keep_enabled;
                 moved.app_id = Some(target_id.clone());
                 moved.name = name.clone();
                 moved.processes = processes.iter().cloned().map(ProcessEntry::name).collect();
+                moved.target = draft.target.clone();
                 moved.on_fault = on_fault.clone();
                 moved.reset_on_change = reset_on_change;
                 moved.interface = interface.clone();
@@ -338,15 +385,32 @@ pub async fn save_app_config(
             }
         } else if let Some(rule) = pr.rules.iter_mut().find(|r| r.app_id.as_deref() == Some(target_id.as_str())) {
             rule.name = name.clone();
-            rule.processes = processes.iter().cloned().map(ProcessEntry::name).collect();
+            rule.target = draft.target.clone();
             rule.on_fault = on_fault.clone();
             rule.reset_on_change = reset_on_change;
             rule.interface = interface.clone();
         }
         rules::sync_with_catalog(pr, &effective_cat);
-    })
-    .await
-    .map_err(crate::desktop::validation)?;
+    }, "应用配置").await;
+    if let Err(error) = result {
+        apps.mutate_user_config(|cfg| {
+            if is_builtin {
+                if cfg.builtin_overrides.get(&app_id) == edited.builtin_overrides.get(&app_id) {
+                    cfg.builtin_overrides.remove(&app_id);
+                    if let Some(old) = previous.builtin_overrides.get(&app_id) {
+                        cfg.builtin_overrides.insert(app_id.clone(), old.clone());
+                    }
+                }
+            } else if cfg.custom_apps.iter().find(|a| a.id == app_id) == edited.custom_apps.iter().find(|a| a.id == app_id) {
+                cfg.custom_apps.retain(|a| a.id != app_id);
+                if let Some(old) = previous.custom_apps.iter().find(|a| a.id == app_id) {
+                    cfg.custom_apps.push(old.clone());
+                }
+            }
+            Ok(())
+        })?;
+        return Err(error);
+    }
 
     Ok(app_id)
 }
@@ -403,7 +467,11 @@ pub async fn reset_builtin_app(
     app_id: String,
 ) -> Result<(), String> {
     apps.mutate_user_config(|cfg| {
-        cfg.builtin_overrides.remove(&app_id);
+        if let Some(old) = cfg.builtin_overrides.remove(&app_id) {
+            if old.target.is_some() {
+                cfg.builtin_overrides.insert(app_id.clone(), BuiltinAppOverride { target: old.target, ..Default::default() });
+            }
+        }
         Ok(())
     })?;
     let eff = apps.effective_catalog();
@@ -486,6 +554,22 @@ mod tests {
         app.launch_path = Some(exe.to_string_lossy().into_owned());
         app.catalog.processes = vec!["other.exe".into()];
         assert!(view(&app).running);
+    }
+
+    #[test]
+    fn saved_direct_target_survives_a_restart_without_creating_or_enabling_a_rule() {
+        let dir = tempfile::tempdir().unwrap();
+        let cache = dir.path().join("catalog.json");
+        let apps = ManagedApps::new(cache.clone());
+        apps.mutate_user_config(|cfg| {
+            cfg.builtin_overrides.entry("cursor".into()).or_default().target = Some(RuleTarget::Direct);
+            Ok(())
+        }).unwrap();
+        let app = find_effective_app(&ManagedApps::new(cache), "cursor").unwrap();
+        let view = build_effective_views(&[app], &Model::default(), |_| None, |_| false, |_| None).pop().unwrap();
+        assert_eq!(view.target, Some(RuleTarget::Direct));
+        assert_eq!(view.on_fault, FaultPolicy::Direct);
+        assert!(view.node.is_none() && view.rule_id.is_none() && !view.enabled);
     }
 
     #[test]

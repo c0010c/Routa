@@ -1,7 +1,7 @@
 //! 应用规则的纯函数变换：冲突检测、启用、停用、与列表同步。
 
 use super::catalog::{Catalog, CatalogApp};
-use crate::model::types::{NodeRef, ProcessEntry, ProcessKind, ProcessRouting, ProcessRule, ProcessRuleId};
+use crate::model::types::{RuleTarget, ProcessEntry, ProcessKind, ProcessRouting, ProcessRule, ProcessRuleId};
 use crate::model::validate::{process_file_name, process_rule_label};
 use serde::Serialize;
 
@@ -53,7 +53,7 @@ fn app_entries(app: &CatalogApp) -> Vec<ProcessEntry> {
 
 /// 移除冲突条目（规则变空就删除），插入或更新应用规则（node、processes、on_fault、name、
 /// reset_on_change=true、user_enabled=true）。返回被整条删除的规则 id。
-pub fn enable(pr: &mut ProcessRouting, app: &CatalogApp, node: NodeRef) -> Vec<ProcessRuleId> {
+pub fn enable(pr: &mut ProcessRouting, app: &CatalogApp, target: RuleTarget) -> Vec<ProcessRuleId> {
     let mut removed = vec![];
     for r in pr.rules.iter_mut().filter(|r| r.app_id.is_none()) {
         let before = r.processes.len();
@@ -67,16 +67,15 @@ pub fn enable(pr: &mut ProcessRouting, app: &CatalogApp, node: NodeRef) -> Vec<P
     let idx = match pr.rules.iter().position(|r| r.app_id.as_deref() == Some(app.id.as_str())) {
         Some(i) => i,
         None => {
-            pr.rules.push(ProcessRule { app_id: Some(app.id.clone()), ..ProcessRule::default() });
+            pr.rules.push(ProcessRule { app_id: Some(app.id.clone()), reset_on_change: true, ..ProcessRule::default() });
             pr.rules.len() - 1
         }
     };
     let r = &mut pr.rules[idx];
     r.name = app.name.clone();
     r.processes = app_entries(app);
-    r.on_fault = app.on_fault.clone();
-    r.node = Some(node);
-    r.reset_on_change = true;
+    r.on_fault = if target == RuleTarget::Direct { crate::model::FaultPolicy::Direct } else { app.on_fault.clone() };
+    r.target = Some(target);
     r.user_enabled = true;
 
     removed
@@ -109,10 +108,15 @@ pub fn sync_with_catalog(pr: &mut ProcessRouting, catalog: &Catalog) -> bool {
             .filter(|p| !manual.iter().any(|e| entry_matches(e, &p.value)))
             .collect();
         let entries = if free.is_empty() { r.processes.clone() } else { free };
-        if r.name != app.name || r.processes != entries || r.on_fault != app.on_fault {
+        let on_fault = if matches!(r.target, Some(crate::model::RuleTarget::Direct)) {
+            crate::model::FaultPolicy::Direct
+        } else {
+            app.on_fault.clone()
+        };
+        if r.name != app.name || r.processes != entries || r.on_fault != on_fault {
             r.name = app.name.clone();
             r.processes = entries;
-            r.on_fault = app.on_fault.clone();
+            r.on_fault = on_fault;
             changed = true;
         }
     }
@@ -122,7 +126,7 @@ pub fn sync_with_catalog(pr: &mut ProcessRouting, catalog: &Catalog) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::types::ManualNodeId;
+    use crate::model::types::{ManualNodeId, NodeRef};
     use routa_procsvc_proto::FaultPolicy;
 
     fn app(id: &str, procs: &[&str]) -> CatalogApp {
@@ -182,24 +186,39 @@ mod tests {
             rule("a", vec![ProcessEntry::name("ChatGPT.exe"), ProcessEntry::name("notepad.exe")]),
             rule("b", vec![ProcessEntry::name("Codex.exe")]),
         ]);
-        let removed = enable(&mut p, &app("chatgpt", &["ChatGPT.exe", "Codex.exe"]), node("n"));
+        let removed = enable(&mut p, &app("chatgpt", &["ChatGPT.exe", "Codex.exe"]), RuleTarget::Node(node("n")));
         assert_eq!(removed, vec![ProcessRuleId("b".into())]);
         assert_eq!(p.rules.len(), 2);
         assert_eq!(p.rules[0].processes, vec![ProcessEntry::name("notepad.exe")]);
     }
 
     #[test]
+    fn direct_app_survives_disable_reenable_and_catalog_refresh() {
+        let a = app("editor", &["editor.exe"]);
+        let mut p = pr(vec![]);
+        enable(&mut p, &a, RuleTarget::Direct);
+        disable(&mut p, &a.id);
+        enable(&mut p, &a, RuleTarget::Direct);
+        let mut catalog = crate::apps::bundled();
+        catalog.apps = vec![a];
+        sync_with_catalog(&mut p, &catalog);
+        assert_eq!(p.rules[0].target, Some(RuleTarget::Direct));
+        assert_eq!(p.rules[0].on_fault, FaultPolicy::Direct);
+        assert!(p.rules[0].user_enabled);
+    }
+
+    #[test]
     fn enable_creates_enabled_tagged_rule() {
         let mut p = pr(vec![]);
         let a = app("chatgpt", &["ChatGPT.exe", "Codex.exe"]);
-        enable(&mut p, &a, node("n"));
+        enable(&mut p, &a, RuleTarget::Node(node("n")));
         let r = app_rule(&p, "chatgpt").unwrap();
         assert_eq!(r.app_id.as_deref(), Some("chatgpt"));
         assert_eq!(r.name, a.name);
         assert_eq!(r.processes, vec![ProcessEntry::name("ChatGPT.exe"), ProcessEntry::name("Codex.exe")]);
         assert!(r.reset_on_change && r.user_enabled);
         assert_eq!(r.on_fault, FaultPolicy::Block);
-        assert_eq!(r.node, Some(node("n")));
+        assert_eq!(r.node().cloned(), Some(node("n")));
     }
 
     #[test]
@@ -210,7 +229,7 @@ mod tests {
         other.app_id = Some("claude".into());
         other.user_enabled = false;
         let mut p = pr(vec![manual.clone(), other.clone()]);
-        enable(&mut p, &app("chatgpt", &["ChatGPT.exe"]), node("n"));
+        enable(&mut p, &app("chatgpt", &["ChatGPT.exe"]), RuleTarget::Node(node("n")));
         assert!(app_rule(&p, "chatgpt").unwrap().user_enabled);
         assert_eq!(p.rules[0], manual);
         assert_eq!(p.rules[1], other);
@@ -222,26 +241,26 @@ mod tests {
     fn enable_again_updates_node_without_duplicating() {
         let mut p = pr(vec![]);
         let a = app("chatgpt", &["ChatGPT.exe"]);
-        enable(&mut p, &a, node("n1"));
+        enable(&mut p, &a, RuleTarget::Node(node("n1")));
         let id = p.rules[0].id.clone();
         p.rules[0].learned = vec!["C:\\x\\ChatGPT.exe".into()];
         p.rules[0].user_enabled = false;
-        enable(&mut p, &a, node("n2"));
+        enable(&mut p, &a, RuleTarget::Node(node("n2")));
         assert_eq!(p.rules.len(), 1);
         assert_eq!(p.rules[0].id, id);
         assert_eq!(p.rules[0].learned.len(), 1);
-        assert_eq!(p.rules[0].node, Some(node("n2")));
+        assert_eq!(p.rules[0].node().cloned(), Some(node("n2")));
         assert!(p.rules[0].user_enabled);
     }
 
     #[test]
     fn disable_keeps_rule_and_node() {
         let mut p = pr(vec![]);
-        enable(&mut p, &app("chatgpt", &["ChatGPT.exe"]), node("n"));
+        enable(&mut p, &app("chatgpt", &["ChatGPT.exe"]), RuleTarget::Node(node("n")));
         disable(&mut p, "chatgpt");
         let r = app_rule(&p, "chatgpt").unwrap();
         assert!(!r.user_enabled);
-        assert_eq!(r.node, Some(node("n")));
+        assert_eq!(r.node().cloned(), Some(node("n")));
     }
 
     fn cat(apps: Vec<CatalogApp>) -> Catalog {
@@ -251,7 +270,7 @@ mod tests {
     #[test]
     fn sync_updates_processes_and_on_fault() {
         let mut p = pr(vec![]);
-        enable(&mut p, &app("chatgpt", &["ChatGPT.exe"]), node("n"));
+        enable(&mut p, &app("chatgpt", &["ChatGPT.exe"]), RuleTarget::Node(node("n")));
         let mut a = app("chatgpt", &["ChatGPT.exe", "New.exe"]);
         a.name = "Renamed".into();
         a.on_fault = FaultPolicy::Direct;
@@ -260,13 +279,13 @@ mod tests {
         assert_eq!(r.name, "Renamed");
         assert_eq!(r.processes.len(), 2);
         assert_eq!(r.on_fault, FaultPolicy::Direct);
-        assert_eq!(r.node, Some(node("n")));
+        assert_eq!(r.node().cloned(), Some(node("n")));
     }
 
     #[test]
     fn sync_removes_rules_of_apps_gone_from_catalog() {
         let mut p = pr(vec![rule("plain", vec![ProcessEntry::name("a.exe")])]);
-        enable(&mut p, &app("gone", &["Gone.exe"]), node("n"));
+        enable(&mut p, &app("gone", &["Gone.exe"]), RuleTarget::Node(node("n")));
         assert!(sync_with_catalog(&mut p, &cat(vec![])));
         assert_eq!(p.rules.len(), 1);
         assert!(p.rules[0].app_id.is_none());
@@ -279,8 +298,8 @@ mod tests {
             rule("bypath", vec![ProcessEntry::path("C:\\X\\Helper.exe")]),
         ];
         let mut p = pr(manual.clone());
-        enable(&mut p, &app("chatgpt", &["ChatGPT.exe"]), node("n"));
-        enable(&mut p, &app("gone", &["Gone.exe"]), node("n"));
+        enable(&mut p, &app("chatgpt", &["ChatGPT.exe"]), RuleTarget::Node(node("n")));
+        enable(&mut p, &app("gone", &["Gone.exe"]), RuleTarget::Node(node("n")));
         let added = app("chatgpt", &["ChatGPT.exe", "Codex.exe", "helper.exe"]);
         assert!(sync_with_catalog(&mut p, &cat(vec![added])));
         assert_eq!(app_rule(&p, "chatgpt").unwrap().processes, vec![ProcessEntry::name("ChatGPT.exe")]);
@@ -293,7 +312,7 @@ mod tests {
     #[test]
     fn sync_keeps_current_processes_when_all_new_ones_are_held() {
         let mut p = pr(vec![]);
-        enable(&mut p, &app("chatgpt", &["ChatGPT.exe"]), node("n"));
+        enable(&mut p, &app("chatgpt", &["ChatGPT.exe"]), RuleTarget::Node(node("n")));
         p.rules.push(rule("m", vec![ProcessEntry::name("Other.exe")]));
         let mut moved = app("chatgpt", &["Other.exe"]);
         moved.name = "Renamed".into();
@@ -307,7 +326,7 @@ mod tests {
     fn sync_reports_no_change_when_equal() {
         let mut p = pr(vec![]);
         let a = app("chatgpt", &["ChatGPT.exe"]);
-        enable(&mut p, &a, node("n"));
+        enable(&mut p, &a, RuleTarget::Node(node("n")));
         assert!(!sync_with_catalog(&mut p, &cat(vec![a])));
     }
 }

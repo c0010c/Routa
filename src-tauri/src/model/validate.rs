@@ -10,21 +10,18 @@ pub enum ValidationError {
     DanglingRef { what: String },
     /// A Tailscale instance used by the exit is bound to a different interface than the exit.
     InterfaceMismatch { exit: String, node: String },
+    RuleInterfaceMismatch { rule: String, node: String },
     InvalidProxy { name: String, reason: String },
     /// The generated config was rejected by `mihomo -t`.
     CoreRejected { message: String },
+    TunUnavailable { message: String },
     /// 同一个进程名或同一条路径出现在多处：同类条目只能属于一条规则。
     DuplicateProcessRule { exe_path: String },
     InvalidExePath { exe_path: String, reason: String },
-    /// 已启用规则里走代理的「节点 + 生效网卡」组合数超过上限。
-    TooManyProcessRules { max: u32 },
     EmptyProcessRule { rule: String },
     /// 手动规则里的进程已由应用页管理；`app` 是应用规则的名称（应用显示名）。
     AppProcess { exe_path: String, app: String },
 }
-
-/// 已启用规则里不同「节点 + 生效网卡」组合的上限（每个组合对应一个代理配置，与服务端一致）。
-pub const MAX_PROCESS_RULES: u32 = 32;
 
 /// 规则的显示名：名称为空时用第一个进程的文件名。
 pub fn process_rule_label(r: &ProcessRule) -> String {
@@ -39,14 +36,16 @@ pub fn process_file_name(p: &str) -> &str {
     p.rsplit(['\\', '/']).next().unwrap_or(p)
 }
 
-/// ProxyBridge 的上游连接仅支持 IPv4；不能把 IPv6 监听冒充为 IPv4 入口。
-pub(crate) fn process_proxy_host(listen: &str) -> Option<String> {
-    let t = listen.trim();
-    let t = t.strip_prefix('[').and_then(|s| s.strip_suffix(']')).unwrap_or(t);
-    if t.eq_ignore_ascii_case("localhost") || matches!(t, "" | "0.0.0.0") {
-        return Some("127.0.0.1".into());
+pub(crate) fn process_entry_problem(kind: ProcessKind, value: &str) -> Option<String> {
+    if value.chars().any(char::is_control) {
+        return Some("进程名或路径不能包含控制字符".into());
     }
-    t.parse::<std::net::Ipv4Addr>().ok().map(|ip| ip.to_string())
+    match kind {
+        ProcessKind::Path => routa_procsvc_proto::exe_path_problem(value),
+        ProcessKind::Name if !routa_procsvc_proto::is_process_name(value) =>
+            Some("按进程名匹配时只填写进程名，如 app.exe".into()),
+        ProcessKind::Name => routa_procsvc_proto::process_name_problem(value),
+    }
 }
 
 fn validate_process_routing(model: &Model, errors: &mut Vec<ValidationError>) {
@@ -64,19 +63,15 @@ fn validate_process_routing(model: &Model, errors: &mut Vec<ValidationError>) {
     let mut groups: Vec<((ProcessKind, String), Hits)> = Vec::new();
     let mut index: std::collections::HashMap<(ProcessKind, String), usize> = std::collections::HashMap::new();
     for r in &pr.rules {
+        if matches!(r.target, Some(RuleTarget::Direct)) && r.on_fault != FaultPolicy::Direct {
+            errors.push(ValidationError::InvalidName { name: process_rule_label(r), reason: "直连目标的故障策略必须为直连".into() });
+        }
         if r.processes.is_empty() {
             errors.push(ValidationError::EmptyProcessRule { rule: process_rule_label(r) });
         }
         for entry in &r.processes {
             let p = normalize_exe_path(&entry.value);
-            let problem = if entry.kind == ProcessKind::Path {
-                routa_procsvc_proto::exe_path_problem(&p)
-            } else if !routa_procsvc_proto::is_process_name(&p) {
-                Some("按进程名匹配时只填写进程名，如 app.exe".to_string())
-            } else {
-                routa_procsvc_proto::process_name_problem(&p)
-            };
-            if let Some(reason) = problem {
+            if let Some(reason) = process_entry_problem(entry.kind, &p) {
                 errors.push(ValidationError::InvalidExePath { exe_path: p, reason });
                 continue;
             }
@@ -108,22 +103,7 @@ fn validate_process_routing(model: &Model, errors: &mut Vec<ValidationError>) {
             None => {}
         }
     }
-    // 与隐藏监听器同样按 (节点, 生效网卡) 分组；只数启用且选了节点的规则。
-    let mut pairs: Vec<(&NodeRef, Option<InterfaceGuid>)> = Vec::new();
-    for r in pr.rules.iter().filter(|r| r.user_enabled) {
-        let Some(node) = &r.node else { continue };
-        // 与隐藏监听器一致：找不到的节点不会生成监听器，也不占名额。
-        if super::resolve::resolve(model, node).is_none() {
-            continue;
-        }
-        let iface = super::hidden::effective_interface(model, node, &r.interface);
-        if !pairs.iter().any(|(n, i)| *n == node && *i == iface) {
-            pairs.push((node, iface));
-        }
-    }
-    if pairs.len() > MAX_PROCESS_RULES as usize {
-        errors.push(ValidationError::TooManyProcessRules { max: MAX_PROCESS_RULES });
-    }
+
 }
 
 /// 规则的 exe 不得是 Routa 自身、内置 mihomo 或自定义内核（大小写不敏感）。
@@ -375,11 +355,8 @@ pub fn validate(model: &Model) -> Result<(), Vec<ValidationError>> {
     for s in &model.subscriptions {
         check_name(&s.name, true, &mut errors);
     }
-    // Hidden listeners/exits are generated with reserved `__proc` names.
     for e in &model.exits {
-        if !e.hidden {
-            check_name(&e.name, true, &mut errors);
-        }
+        check_name(&e.name, true, &mut errors);
         const BUILTIN: [&str; 6] = ["DIRECT", "REJECT", "REJECT-DROP", "PASS", "COMPATIBLE", "GLOBAL"];
         if BUILTIN.iter().any(|b| b.eq_ignore_ascii_case(&e.name)) {
             errors.push(ValidationError::InvalidName {
@@ -388,7 +365,7 @@ pub fn validate(model: &Model) -> Result<(), Vec<ValidationError>> {
             });
         }
     }
-    for l in model.listeners.iter().filter(|l| !l.hidden) {
+    for l in &model.listeners {
         check_name(&l.name, false, &mut errors);
     }
 
@@ -471,7 +448,7 @@ mod tests {
             name: name.into(),
             kind: ExitKind::Direct,
             interface: None,
-            hidden: false,
+
         }
     }
     fn sub(name: &str) -> Subscription {
@@ -557,49 +534,6 @@ mod tests {
     }
 
     #[test]
-    fn limit_counts_node_interface_pairs() {
-        // 真实可解析的手动节点
-        let pm = |rules: Vec<ProcessRule>, nodes: usize| {
-            let mut m = pmodel(|_| rules);
-            for i in 0..nodes {
-                m.manual_nodes.push(mnode(&format!("n{i}"), &format!("node{i}"), ss()));
-            }
-            m
-        };
-        let node = |i: usize| NodeRef::Manual { manual_id: ManualNodeId(format!("n{i}")) };
-        let rule = |n: NodeRef, iface: Option<&str>, tag: &str| ProcessRule {
-            node: Some(n),
-            interface: iface.map(|g| InterfaceGuid(g.into())),
-            processes: vec![ProcessEntry::name(format!("{tag}.exe")), ProcessEntry::path(format!(r"C:\p\{tag}.exe"))],
-            ..ProcessRule::default()
-        };
-        let over = ValidationError::TooManyProcessRules { max: 32 };
-        // 40 条规则只用到 3 个节点
-        let e = errs(&pm((0..40).map(|i| rule(node(i % 3), None, &format!("a{i}"))).collect(), 3));
-        assert!(!e.contains(&over), "{e:?}");
-        let e = errs(&pm((0..33).map(|i| rule(node(i), None, &format!("a{i}"))).collect(), 33));
-        assert!(e.contains(&over), "{e:?}");
-        // 同节点不同网卡算两个：16 x 2 = 32 刚好，再多一张网卡就超限
-        let two = |extra: bool| {
-            let mut v: Vec<ProcessRule> = (0..16)
-                .flat_map(|i| ["A", "B"].map(|g| rule(node(i), Some(g), &format!("a{i}{g}"))))
-                .collect();
-            if extra {
-                v.push(rule(node(0), Some("C"), "z"));
-            }
-            v
-        };
-        assert!(!errs(&pm(two(false), 16)).contains(&over));
-        assert!(errs(&pm(two(true), 16)).contains(&over));
-        // 停用的规则不计
-        let e = errs(&pm((0..33).map(|i| ProcessRule { user_enabled: false, ..rule(node(i), None, &format!("a{i}")) }).collect(), 33));
-        assert!(!e.contains(&over));
-        // 找不到的节点不计：33 条规则只有 3 个节点存在
-        let e = errs(&pm((0..33).map(|i| rule(node(i), None, &format!("a{i}"))).collect(), 3));
-        assert!(!e.contains(&over), "{e:?}");
-    }
-
-    #[test]
     fn forbidden_exe_by_name() {
         let m = pmodel(|l| vec![nrule(&["Mihomo.EXE"], l)]);
         let forbidden = vec![std::path::PathBuf::from("c:\\core\\mihomo.exe")];
@@ -675,10 +609,10 @@ mod tests {
         assert!(!dangling(&errs(&m)), "{:?}", errs(&m));
         assert_eq!(validate(&m), Ok(()));
         // node = a subscription node that does not exist.
-        m.process_routing.rules[0].node = Some(NodeRef::Subscription {
+        m.process_routing.rules[0].target = Some(RuleTarget::Node(NodeRef::Subscription {
             subscription_id: SubscriptionId("nope".into()),
             name: "n1".into(),
-        });
+        }));
         assert!(!dangling(&errs(&m)), "{:?}", errs(&m));
         assert_eq!(validate(&m), Ok(()));
     }
@@ -929,7 +863,7 @@ mod tests {
             name: name.into(),
             kind: ExitKind::Group { strategy: GroupStrategy::Select, members, selected },
             interface: None,
-            hidden: false,
+
         }
     }
 
@@ -1065,7 +999,7 @@ mod tests {
         ));
         assert_eq!(dangling(&m), 2);
         let mut m = Model::default();
-        m.exits.push(Exit { id: ExitId::new(), name: "n".into(), kind: ExitKind::Node { node: mref("zz") }, interface: None, hidden: false });
+        m.exits.push(Exit { id: ExitId::new(), name: "n".into(), kind: ExitKind::Node { node: mref("zz") }, interface: None });
         assert_eq!(dangling(&m), 1);
         let mut m = Model::default();
         let mut n = mnode("a", "n", ss());

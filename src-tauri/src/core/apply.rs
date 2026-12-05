@@ -83,7 +83,7 @@ pub struct Applier {
     last_yaml: Option<String>,
 }
 
-fn write_atomic(path: &Path, content: &str) -> std::io::Result<()> {
+pub(super) fn write_atomic(path: &Path, content: &str) -> std::io::Result<()> {
     let mut tmp = path.as_os_str().to_owned();
     tmp.push(".tmp");
     let tmp = PathBuf::from(tmp);
@@ -113,10 +113,8 @@ impl Applier {
     /// `Err((rejected, message))`; `rejected` is true only when mihomo
     /// answered with a non-2xx status (so the old config is certainly intact).
     async fn write_and_reload(&self, yaml: &str) -> Result<(), (bool, String)> {
-        write_atomic(&self.config_path, yaml)
-            .map_err(|e| (false, format!("write config: {e}")))?;
         self.api
-            .reload(&self.config_path)
+            .reload_yaml(&self.config_path, yaml)
             .await
             .map_err(|e: ApiError| (matches!(e, ApiError::Rejected { .. }), e.to_string()))
     }
@@ -271,7 +269,7 @@ impl Applier {
     ) -> ApplyOutcome {
         let old_plan = self.last_plan.clone().unwrap_or_default();
         let affected = affected_listeners(&old_plan, &generated.plan);
-        let affected_tun = affected_tun_processes(&old_plan.tun_rules, &generated.plan.tun_rules);
+        let affected_tun = affected_tun_processes(&old_plan.tun_rules, &generated.plan.tun_rules, old_plan.pause != generated.plan.pause);
 
         match self.write_and_reload(&generated.yaml).await {
             Ok(()) => {
@@ -329,7 +327,7 @@ impl Applier {
                     failed_listeners,
                 }
             }
-            Err((rejected, error)) if !rejected || !affected.is_empty() => {
+            Err((rejected, error)) if !rejected || !affected.is_empty() || old_plan.tun_rules != generated.plan.tun_rules => {
                 // Either a tightening change was rejected (mihomo may keep
                 // routing the old way), or the outcome is ambiguous (timeout,
                 // transport error: mihomo may have applied the new config).
@@ -339,7 +337,7 @@ impl Applier {
             Err((_, error)) => {
                 // Rejected, non-tightening: mihomo still holds the previous config.
                 if let Some(prev) = &self.last_yaml {
-                    if let Err(e) = write_atomic(&self.config_path, prev) {
+                    if let Err(e) = self.api.restore_yaml(&self.config_path, prev) {
                         eprintln!("apply: restoring previous config failed: {e}");
                     }
                 }
@@ -557,6 +555,25 @@ mod tests {
             std::fs::read_to_string(&path).unwrap(),
             empty_config(9097, "s")
         );
+    }
+
+    #[tokio::test]
+    async fn rejected_node_change_fails_closed_even_when_connection_resets_are_disabled() {
+        let api = FakeApi::with_reload_results(vec![Err(rejected()), Ok(())]);
+        let (mut applier, _, _dir, _) = setup(api, owning(&[]));
+        let mut before = EffectivePlan::default();
+        let id = crate::model::ProcessRuleId("app".into());
+        before.tun_rules.insert(id.clone(), crate::procroute::tun::PlannedTunRule {
+            processes: vec![ProcessEntry::name("client.exe")],
+            rule_target: None, interface_name: None, interface: None, target: "__app_test".into(),
+            exit_fingerprint: 1, reset_on_change: false,
+        });
+        let mut after = before.clone();
+        after.tun_rules.get_mut(&id).unwrap().exit_fingerprint = 2;
+        applier.last_plan = Some(before);
+        let out = applier.apply(generated("NEW", after), 9097, "s", PID, async || {}).await;
+        assert!(matches!(out, ApplyOutcome::FailedClosed { .. }), "{out:?}");
+        assert_eq!(applier.last_plan, Some(EffectivePlan::default()));
     }
 
     #[tokio::test]

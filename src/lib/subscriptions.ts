@@ -31,14 +31,13 @@ export function subscriptionUsages(model: Model, id: string): string[] {
   const member = (m: ExitMember) => "group" in m ? "Subscription" in m.group && m.group.Subscription === id : node(m);
   const used = new Set<string>();
   for (const exit of model.exits) {
-    if (exit.hidden) continue;
     const k = exit.kind;
     if (typeof k === "object" && ("Node" in k ? node(k.Node.node) : k.Group.members.some(member) || !!k.Group.selected && node(k.Group.selected))) {
       for (const l of model.listeners.filter(l => l.exit === exit.id)) used.add(`代理「${l.name}」`);
     }
   }
   model.process_routing.rules
-    .filter(r => r.node && node(r.node))
+    .filter(r => r.target && r.target !== "Direct" && node(r.target.Node))
     .forEach(r => used.add(isAppRule(r) ? `应用「${ruleLabel(r)}」` : `分流规则「${ruleLabel(r)}」`));
   model.node_groups.filter(g => g.members?.some(member)).forEach(g => used.add(`节点组「${g.name}」`));
   if (model.settings.node_monitor.members.some(member)) used.add("节点监测");

@@ -1,3 +1,4 @@
+import { AppRoutingPauseDialog } from "./components/AppRoutingPause";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useState } from "react";
 import { HashRouter, Navigate, Route, Routes } from "react-router-dom";
@@ -25,6 +26,7 @@ function ApplicationShell() {
   return (
     <AppShell>
       <ExitConfirmDialog />
+      <AppRoutingPauseDialog />
       <Routes>
         <Route path="/" element={<OverviewPage />} />
         <Route path="/listeners" element={<ListenersPage />} />

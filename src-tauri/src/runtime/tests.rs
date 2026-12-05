@@ -69,7 +69,7 @@ impl CoreHandleLike for FakeHandle {
         }
         Ok(())
     }
-    fn try_wait(&mut self) -> Option<Option<i32>> {
+    async fn try_wait(&mut self) -> Option<Option<i32>> {
         *self.exit.lock().unwrap()
     }
     fn pid(&self) -> u32 {
@@ -137,6 +137,30 @@ struct Harness {
     api_args: Arc<Mutex<Vec<(u16, String)>>>,
 }
 
+impl Harness {
+    // Mark the existing fake handle and fake controller as the session's hosted instance.
+    async fn attach_test_host(&self) {
+        struct TestChannel;
+        #[async_trait]
+        impl CoreChannel for TestChannel {
+            async fn core(&self, _: u64, op: routa_procsvc_proto::CoreRequest) -> Result<routa_procsvc_proto::Response, String> {
+                assert!(matches!(op, routa_procsvc_proto::CoreRequest::Start { .. }));
+                Ok(routa_procsvc_proto::Response::CoreState(routa_procsvc_proto::CoreState { pid: Some(PID), last_exit: None }))
+            }
+        }
+        let channel: Arc<dyn CoreChannel> = Arc::new(TestChannel);
+        self.rt.inner.engine.lock().await.core.as_mut().unwrap().service = Some(channel.clone());
+        let managed = ManagedCore::start(channel.clone(), self.rt.model().settings.controller_port).await.unwrap();
+        self.rt.inner.live.lock().unwrap().managed = Some(managed);
+        self.rt.set_core_channel(Some(channel));
+    }
+
+    async fn enable_test_tun(&self) -> Result<(), String> {
+        self.attach_test_host().await;
+        self.rt.set_tun_exit(Some(ExitId("exit-1".into()))).await
+    }
+}
+
 fn nic() -> NetInterface {
     NetInterface {
         guid: InterfaceGuid(NIC_GUID.into()),
@@ -159,7 +183,7 @@ fn harness_with(model: Option<&Model>, prepare: impl FnOnce(&Path)) -> Harness {
     prepare(&data);
     let api = Arc::new(FakeApi::new());
     let launcher = Arc::new(FakeLauncher::default());
-    let nics = Arc::new(FakeInterfaces(Mutex::new(vec![nic()])));
+    let nics = Arc::new(FakeInterfaces::new(vec![nic()]));
     // The first hidden process-routing ports listen too, as they would in mihomo.
     let ports = Arc::new(FakePortOwners(Mutex::new(
         [(PORT, PID), (19097, PID), (37800, PID), (37801, PID)].into_iter().collect(),
@@ -193,7 +217,7 @@ fn model_with_listener(bind_nic: bool) -> Model {
         name: "直连出口".into(),
         kind: ExitKind::Direct,
         interface: bind_nic.then(|| InterfaceGuid(NIC_GUID.into())),
-        hidden: false,
+
     };
     let mut l = Listener::new_default("L1".into(), PORT);
     l.id = ListenerId("lis-1".into());
@@ -379,7 +403,7 @@ async fn interface_unplug_disables_listener() {
 
     // mihomo closes the removed listener's socket.
     h.ports.0.lock().unwrap().remove(&PORT);
-    h.nics.0.lock().unwrap().clear();
+    h.nics.interfaces.lock().unwrap().clear();
     assert!(h.rt.refresh_interfaces().await);
 
     assert!(listener_names(&last_reload(&h.api)).is_empty());
@@ -399,11 +423,11 @@ async fn interface_unplug_disables_listener() {
 async fn interface_replug_restores_listener() {
     let m = model_with_listener(true);
     let h = harness(&m);
-    h.nics.0.lock().unwrap().clear();
+    h.nics.interfaces.lock().unwrap().clear();
     h.rt.restart_core().await;
     assert!(listener_names(&last_reload(&h.api)).is_empty());
 
-    h.nics.0.lock().unwrap().push(nic());
+    h.nics.interfaces.lock().unwrap().push(nic());
     assert!(h.rt.refresh_interfaces().await);
 
     assert_eq!(listener_names(&last_reload(&h.api)), vec!["L1".to_string()]);
@@ -1617,10 +1641,10 @@ async fn restart_clears_reason() {
 }
 
 #[test]
-fn connection_from_hidden_listener_shows_process_routing_label() {
+fn connection_shows_the_actual_inbound_name() {
     let names = HashMap::new();
-    let c = conn("c1", "__proc_lis-9", 1, 2);
-    assert_eq!(connection_info(c, &names).listener, "进程分流");
+    let c = conn("c1", "RoutaTun", 1, 2);
+    assert_eq!(connection_info(c, &names).listener, "RoutaTun");
 }
 
 fn process_rule(exe: &str) -> ProcessRule {
@@ -1720,31 +1744,34 @@ fn model_with_node() -> Model {
 }
 
 fn node_rule(exe: &str) -> ProcessRule {
-    ProcessRule { processes: vec![ProcessEntry::path(exe)], node: Some(m1_ref()), ..ProcessRule::default() }
-}
-
-fn hidden(m: &Model) -> Vec<Listener> {
-    m.listeners.iter().filter(|l| l.hidden).cloned().collect()
+    ProcessRule { processes: vec![ProcessEntry::path(exe)], target: Some(RuleTarget::Node(m1_ref())), ..ProcessRule::default() }
 }
 
 #[tokio::test(start_paused = true)]
-async fn saving_rule_with_node_creates_hidden_listener_and_reloads() {
+async fn rule_edit_rejects_a_different_interface_for_a_shared_tailscale_node() {
+    let mut model = model_with_node();
+    model.manual_nodes[0].kind = ManualNodeKind::Tailscale(crate::model::TailscaleOpts::defaults_for("shared"));
+    let h = harness(&model);
+    let mut rule = node_rule(r"C:\Apps\game.exe");
+    rule.interface = Some(InterfaceGuid("other".into()));
+    let errors = h.rt.mutate_process_routing(|pr| pr.rules.push(rule.clone())).await.unwrap_err();
+    assert!(errors.iter().any(|e| matches!(e, ValidationError::RuleInterfaceMismatch { .. })));
+    assert!(h.rt.model().process_routing.rules.is_empty());
+    rule.interface = None;
+    h.rt.mutate_process_routing(|pr| pr.rules.push(rule)).await.unwrap();
+}
+
+#[tokio::test(start_paused = true)]
+async fn saving_local_rule_does_not_allocate_a_port_or_reload() {
     let h = harness(&model_with_node());
     h.rt.restart_core().await;
     let reloads = h.api.reloads.lock().unwrap().len();
 
     crate::commands::ops::save_process_rule(&h.rt, node_rule(r"C:\Apps\game.exe")).await.unwrap();
 
-    let hid = hidden(&h.rt.model());
-    assert_eq!(hid.len(), 1);
-    assert_eq!(hid[0].port, 37800);
-    assert_eq!(h.api.reloads.lock().unwrap().len(), reloads + 1);
-    let yaml = last_reload(&h.api);
-    assert!(listener_names(&yaml).contains(&hid[0].name), "{yaml}");
-    let v: serde_yaml_ng::Value = serde_yaml_ng::from_str(&yaml).unwrap();
-    let l = v["listeners"].as_sequence().unwrap().iter().find(|l| l["name"].as_str() == Some(hid[0].name.as_str())).unwrap();
-    assert_eq!(l["type"].as_str(), Some("socks"));
-    assert_eq!(l["port"].as_u64(), Some(37800));
+    assert_eq!(h.rt.model().listeners.len(), 1);
+    assert_eq!(h.rt.model().exits.len(), 1);
+    assert_eq!(h.api.reloads.lock().unwrap().len(), reloads);
     assert_eq!(Store::open(h.data.clone()).unwrap().load_model().unwrap(), h.rt.model());
 }
 
@@ -1770,30 +1797,31 @@ async fn deleting_manual_node_used_by_rule_succeeds() {
     let h = harness(&model_with_node());
     h.rt.restart_core().await;
     crate::commands::ops::save_process_rule(&h.rt, node_rule(r"C:\Apps\game.exe")).await.unwrap();
-    assert_eq!(hidden(&h.rt.model()).len(), 1);
+    assert_eq!(h.rt.model().listeners.len(), 1);
 
-    crate::commands::ops::delete_manual_node(&h.rt, ManualNodeId("m1".into())).await.unwrap();
+    crate::commands::ops::delete_manual_node_replacing(&h.rt, ManualNodeId("m1".into()), None).await.unwrap();
 
     let m = h.rt.model();
-    assert_eq!(m.process_routing.rules[0].node, Some(m1_ref()));
-    assert!(hidden(&m).is_empty());
-    assert!(!m.exits.iter().any(|e| e.hidden));
+    assert!(m.process_routing.rules[0].user_enabled);
+    assert_eq!(m.process_routing.rules[0].node().cloned(), Some(m1_ref()));
+    assert_eq!(m.listeners.len(), 1);
+    assert_eq!(m.exits.len(), 1);
 }
 
 #[tokio::test(start_paused = true)]
-async fn user_listener_takes_hidden_port() {
+async fn app_rules_leave_ports_available_to_user_listeners() {
     let h = harness(&model_with_node());
     h.rt.restart_core().await;
     crate::commands::ops::save_process_rule(&h.rt, node_rule(r"C:\Apps\game.exe")).await.unwrap();
-    assert_eq!(hidden(&h.rt.model())[0].port, 37800);
+    assert_eq!(h.rt.model().listeners.len(), 1);
 
     let mut l = Listener::new_default("L2".into(), 37800);
     l.exit = Some(ExitId("exit-1".into()));
     crate::commands::ops::save_listener(&h.rt, l).await.unwrap();
 
     let m = h.rt.model();
-    assert!(m.listeners.iter().any(|l| !l.hidden && l.port == 37800));
-    assert_eq!(hidden(&m)[0].port, 37801);
+    assert!(m.listeners.iter().any(|l| l.port == 37800));
+    assert_eq!(m.listeners.len(), 2);
 }
 
 fn noop_procroute() -> crate::procroute::ProcRouteManager {
@@ -1801,34 +1829,32 @@ fn noop_procroute() -> crate::procroute::ProcRouteManager {
 }
 
 #[tokio::test(start_paused = true)]
-async fn set_rule_enabled_toggles_hidden_listener() {
+async fn set_rule_enabled_preserves_user_listeners() {
     let h = harness(&model_with_node());
     h.rt.restart_core().await;
+    h.enable_test_tun().await.unwrap();
     let ui = crate::desktop::Desktop::open(h.data.clone()).unwrap();
     let pr = noop_procroute();
     let rule = node_rule(r"C:\Apps\game.exe");
     crate::commands::ops::save_process_rule(&h.rt, rule.clone()).await.unwrap();
-    assert!(hidden(&h.rt.model())[0].user_enabled);
+    assert_eq!(h.rt.model().listeners.len(), 1);
     let reloads = h.api.reloads.lock().unwrap().len();
 
-    // mihomo releases the hidden port when the listener goes away.
-    h.ports.0.lock().unwrap().remove(&37800);
     ui.set_process_rule_enabled(&h.rt, &pr, rule.id.clone(), false).await.unwrap();
     let m = h.rt.model();
     assert!(!m.process_routing.rules[0].user_enabled);
-    assert!(!hidden(&m)[0].user_enabled);
+    assert_eq!(m.listeners.len(), 1);
     assert_eq!(h.api.reloads.lock().unwrap().len(), reloads + 1);
 
-    h.ports.0.lock().unwrap().insert(37800, PID);
     ui.set_process_rule_enabled(&h.rt, &pr, rule.id.clone(), true).await.unwrap();
     let m = h.rt.model();
     assert!(m.process_routing.rules[0].user_enabled);
-    assert!(hidden(&m)[0].user_enabled);
+    assert_eq!(m.listeners.len(), 1);
     assert!(ui.set_process_rule_enabled(&h.rt, &pr, ProcessRuleId::new(), true).await.is_err());
 }
 
 #[tokio::test(start_paused = true)]
-async fn change_process_node_switches_hidden_listener() {
+async fn change_process_node_updates_target_without_allocating_a_port() {
     let mut m = model_with_node();
     m.manual_nodes.push(ManualNode {
         id: ManualNodeId("m2".into()),
@@ -1844,18 +1870,10 @@ async fn change_process_node_switches_hidden_listener() {
     crate::commands::ops::save_process_rule(&h.rt, rule.clone()).await.unwrap();
     let m2 = NodeRef::Manual { manual_id: ManualNodeId("m2".into()) };
 
-    // The new listener gets a different port (the old one is not reused); mihomo
-    // releases the old hidden port when that listener goes away.
-    h.ports.0.lock().unwrap().remove(&37800);
     ui.change_process_node(&h.rt, &pr, rule.id.clone(), m2.clone()).await.unwrap();
     let m = h.rt.model();
-    assert_eq!(m.process_routing.rules[0].node, Some(m2));
-    assert_eq!(hidden(&m)[0].port, 37801);
-    let hid = hidden(&m);
-    assert_eq!(hid.len(), 1);
-    let exit = m.exits.iter().find(|e| Some(&e.id) == hid[0].exit.as_ref()).unwrap();
-    assert!(matches!(&exit.kind, ExitKind::Node { node } if *node == NodeRef::Manual { manual_id: ManualNodeId("m2".into()) }));
-
+    assert_eq!(m.process_routing.rules[0].node().cloned(), Some(m2));
+    assert_eq!(m.listeners.len(), 1);
     let gone = NodeRef::Manual { manual_id: ManualNodeId("nope".into()) };
     assert_eq!(ui.change_process_node(&h.rt, &pr, rule.id.clone(), gone).await.unwrap_err(), "节点已失效，请重新选择");
 }
@@ -1869,63 +1887,6 @@ fn model_with_two_nodes() -> Model {
         kind: ManualNodeKind::Proxy { raw: serde_json::json!({"name":"节点2","type":"socks5","server":"127.0.0.1","port":1081}) },
     });
     m
-}
-
-#[tokio::test(start_paused = true)]
-async fn desktop_init_fills_node_for_managed_rules() {
-    let rule = ProcessRule { processes: vec![ProcessEntry::path(r"C:\a\a.exe")], ..ProcessRule::default() };
-    let mut m = model_with_two_nodes();
-    m.exits.push(Exit {
-        id: ExitId("legacy-exit".into()),
-        name: "默认代理".into(),
-        kind: ExitKind::Node { node: m1_ref() },
-        interface: None,
-        hidden: false,
-    });
-    m.process_routing.rules.push(rule.clone());
-    let prefs = crate::desktop::UiPreferences {
-        listener_id: Some(ListenerId("lis-1".into())),
-        exit_id: Some(ExitId("legacy-exit".into())),
-        legacy_rule_ids: vec![rule.id.clone()],
-        ..Default::default()
-    };
-    let h = harness_with(Some(&m), |data| {
-        std::fs::write(data.join("ui-preferences.json"), serde_json::to_string(&prefs).unwrap()).unwrap();
-    });
-    h.rt.restart_core().await;
-    let ui = crate::desktop::Desktop::open(h.data.clone()).unwrap();
-
-    ui.initialize(&h.rt).await.unwrap();
-
-    assert_eq!(h.rt.model().process_routing.rules[0].node, Some(m1_ref()));
-}
-
-#[tokio::test(start_paused = true)]
-async fn desktop_init_survives_failed_node_fill() {
-    // A relative path matched by full path fails validation, so the fill cannot be saved.
-    let rule = ProcessRule { processes: vec![ProcessEntry::path("a.exe")], ..ProcessRule::default() };
-    let mut m = model_with_two_nodes();
-    m.exits.push(Exit {
-        id: ExitId("legacy-exit".into()),
-        name: "默认代理".into(),
-        kind: ExitKind::Node { node: m1_ref() },
-        interface: None,
-        hidden: false,
-    });
-    m.process_routing.rules.push(rule.clone());
-    let prefs = crate::desktop::UiPreferences {
-        listener_id: Some(ListenerId("lis-1".into())),
-        exit_id: Some(ExitId("legacy-exit".into())),
-        legacy_rule_ids: vec![rule.id.clone()],
-        ..Default::default()
-    };
-    let h = harness_with(Some(&m), |data| {
-        std::fs::write(data.join("ui-preferences.json"), serde_json::to_string(&prefs).unwrap()).unwrap();
-    });
-    let ui = crate::desktop::Desktop::open(h.data.clone()).unwrap();
-    ui.initialize(&h.rt).await.unwrap();
-    assert_eq!(h.rt.model().process_routing.rules[0].node, None);
-    assert!(ui.state(&h.rt).error.is_some());
 }
 
 fn reject_next_reload(api: &FakeApi) {
@@ -1991,10 +1952,11 @@ async fn subscription_delete_undo_never_overwrites_later_configuration() {
 async fn process_rule_save_and_delete_return_the_reload_outcome() {
     let h = harness(&model_with_node());
     h.rt.restart_core().await;
+    h.enable_test_tun().await.unwrap();
     let mut rule = node_rule(r"C:\Apps\game.exe");
     reject_next_reload(&h.api);
     let out = crate::commands::ops::save_process_rule(&h.rt, rule.clone()).await.unwrap();
-    assert!(matches!(out, Some(ApplyOutcome::FailedKeptPrevious { .. })), "{out:?}");
+    assert!(matches!(out, Some(ApplyOutcome::FailedClosed { .. })), "{out:?}");
 
     rule.name = "游戏".into();
     assert_eq!(crate::commands::ops::save_process_rule(&h.rt, rule.clone()).await.unwrap(), None);
@@ -2007,6 +1969,7 @@ async fn process_rule_save_and_delete_return_the_reload_outcome() {
 async fn change_process_node_reverts_when_the_reload_fails() {
     let h = harness(&model_with_two_nodes());
     h.rt.restart_core().await;
+    h.enable_test_tun().await.unwrap();
     let ui = crate::desktop::Desktop::open(h.data.clone()).unwrap();
     let pr = noop_procroute();
     let rule = node_rule(r"C:\Apps\game.exe");
@@ -2017,16 +1980,15 @@ async fn change_process_node_reverts_when_the_reload_fails() {
     let err = ui.change_process_node(&h.rt, &pr, rule.id.clone(), m2).await.unwrap_err();
     assert!(err.starts_with("内核重载失败："), "{err}");
     let m = h.rt.model();
-    assert_eq!(m.process_routing.rules[0].node, Some(m1_ref()));
-    let hid = hidden(&m);
-    let exit = m.exits.iter().find(|e| Some(&e.id) == hid[0].exit.as_ref()).unwrap();
-    assert!(matches!(&exit.kind, ExitKind::Node { node } if *node == m1_ref()));
+    assert_eq!(m.process_routing.rules[0].node().cloned(), Some(m1_ref()));
+    assert_eq!(m.listeners.len(), 1);
 }
 
 #[tokio::test(start_paused = true)]
 async fn set_rule_enabled_reverts_when_the_reload_fails() {
     let h = harness(&model_with_node());
     h.rt.restart_core().await;
+    h.enable_test_tun().await.unwrap();
     let ui = crate::desktop::Desktop::open(h.data.clone()).unwrap();
     let pr = noop_procroute();
     let rule = node_rule(r"C:\Apps\game.exe");
@@ -2037,7 +1999,7 @@ async fn set_rule_enabled_reverts_when_the_reload_fails() {
     assert!(err.starts_with("内核重载失败："), "{err}");
     let m = h.rt.model();
     assert!(m.process_routing.rules[0].user_enabled);
-    assert!(hidden(&m)[0].user_enabled);
+    assert_eq!(m.listeners.len(), 1);
 }
 
 #[tokio::test(start_paused = true)]
@@ -2049,9 +2011,9 @@ async fn confirmed_rule_save_without_component_saves_and_returns_outcome() {
     let mut rule = node_rule(r"C:\Apps\game.exe");
 
     let out = ui.save_process_rule_confirmed(&h.rt, &pr, rule.clone()).await.unwrap();
-    assert!(matches!(out, Some(ApplyOutcome::Reloaded { .. })), "{out:?}");
+    assert_eq!(out, None);
     assert_eq!(h.rt.model().process_routing.rules, vec![rule.clone()]);
-    assert_eq!(hidden(&h.rt.model()).len(), 1);
+    assert_eq!(h.rt.model().listeners.len(), 1);
 
     rule.name = "游戏".into();
     assert_eq!(ui.save_process_rule_confirmed(&h.rt, &pr, rule.clone()).await.unwrap(), None);
@@ -2067,6 +2029,7 @@ async fn confirmed_rule_save_without_component_saves_and_returns_outcome() {
 async fn confirmed_rule_save_reverts_when_the_reload_fails() {
     let h = harness(&model_with_two_nodes());
     h.rt.restart_core().await;
+    h.enable_test_tun().await.unwrap();
     let ui = crate::desktop::Desktop::open(h.data.clone()).unwrap();
     let pr = noop_procroute();
     let rule = node_rule(r"C:\Apps\game.exe");
@@ -2079,12 +2042,12 @@ async fn confirmed_rule_save_reverts_when_the_reload_fails() {
         "{err:?}"
     );
     assert!(h.rt.model().process_routing.rules.is_empty());
-    assert!(hidden(&h.rt.model()).is_empty());
+    assert_eq!(h.rt.model().listeners.len(), 1);
 
     // An edited rule gets its previous version back.
     ui.save_process_rule_confirmed(&h.rt, &pr, rule.clone()).await.unwrap();
     let mut edited = rule.clone();
-    edited.node = Some(NodeRef::Manual { manual_id: ManualNodeId("m2".into()) });
+    edited.target = Some(RuleTarget::Node(NodeRef::Manual { manual_id: ManualNodeId("m2".into()) }));
     reject_next_reload(&h.api);
     assert!(ui.save_process_rule_confirmed(&h.rt, &pr, edited).await.is_err());
     assert_eq!(h.rt.model().process_routing.rules, vec![rule]);
@@ -2404,4 +2367,253 @@ async fn monitor_voided_round_retries_soon_instead_of_waiting_the_interval() {
     wait_secs(60).await;
     assert_eq!(monitor_calls(&h.api).len(), 2);
     h.rt.shutdown().await;
+}
+
+#[cfg(windows)]
+#[tokio::test]
+#[ignore = "requires the isolated desktop_service_fixture and bundled mihomo"]
+async fn desktop_service_lifecycle() {
+    use crate::core::{api::HttpMihomoApi, ports::WindowsPortOwners, process::ProcessLauncher};
+    use crate::procroute::platform::windows::fixture_session;
+    let control = PathBuf::from(std::env::var_os("ROUTA_TEST_DESKTOP_DIR").unwrap());
+    let pipe = std::fs::read_to_string(control.join("pipe")).unwrap();
+    let mut session = fixture_session(&pipe).await;
+    let td = tempfile::tempdir().unwrap();
+    let store = Store::open(td.path().join("desktop")).unwrap();
+    let config = store.config_path();
+    let binary = PathBuf::from(std::env::var_os("ROUTA_TEST_MIHOMO").unwrap());
+    let launcher = Arc::new(ProcessLauncher {
+        bin: binary,
+        workdir: store.core_workdir(),
+    });
+    let free = || std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let reservations = [free(), free(), free()];
+    let [controller, listener, new_listener] = reservations
+        .each_ref()
+        .map(|s| s.local_addr().unwrap().port());
+    let mut model = model_with_listener(false);
+    model.settings.controller_port = controller;
+    model.listeners[0].port = listener;
+    store.save_model(&model).unwrap();
+    let (tx, _rx) = mpsc::channel(512);
+    let rt = Runtime::new(
+        store,
+        Arc::new(FakeInterfaces::new(vec![])),
+        Arc::new(move |_| launcher.clone()),
+        Box::new(|port, secret| Arc::new(HttpMihomoApi::new(port, secret))),
+        Arc::new(WindowsPortOwners),
+        tx,
+    );
+    drop(reservations);
+    rt.set_core_channel(session.core_channel());
+    rt.start().await.unwrap();
+    assert!(rt.has_managed_core());
+    assert!(
+        !config.is_file(),
+        "managed config must stay in the service directory"
+    );
+    assert_eq!(
+        rt.status().effective_listeners,
+        vec![ListenerId("lis-1".into())]
+    );
+    let pid = WindowsPortOwners.listening_owners(&[controller])[&controller];
+    assert_eq!(
+        WindowsPortOwners.listening_owners(&[listener])[&listener],
+        pid
+    );
+    let result = rt
+        .mutate(|model| model.listeners[0].port = new_listener)
+        .await
+        .unwrap();
+    assert!(
+        matches!(result, ApplyOutcome::Reloaded { uncut: 0, .. }),
+        "{result:?}"
+    );
+    assert_eq!(
+        WindowsPortOwners.listening_owners(&[new_listener])[&new_listener],
+        pid
+    );
+    assert!(!WindowsPortOwners
+        .listening_owners(&[listener])
+        .contains_key(&listener));
+    assert!(rt.connections_snapshot().await.is_some());
+    assert!(!rt.managed_log_tail().await.unwrap().unwrap().is_empty());
+    let test_origin = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+        .await
+        .unwrap();
+    let url = format!("http://{}/", test_origin.local_addr().unwrap());
+    let origin = tokio::spawn(async move {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let (mut socket, _) = test_origin.accept().await.unwrap();
+        let mut buf = [0; 1024];
+        let _ = socket.read(&mut buf).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(400)).await;
+        socket
+            .write_all(b"HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n")
+            .await
+            .unwrap();
+    });
+    let api = rt.inner.live.lock().unwrap().api.clone().unwrap();
+    let (delay, status) = tokio::join!(api.delay("DIRECT", &url, 3000), session.get_status());
+    assert!(delay.is_ok(), "{delay:?}");
+    assert_eq!(status.unwrap().core.pid, Some(pid));
+    origin.await.unwrap();
+    assert!(matches!(api.delay("missing-test-proxy",&url,200).await,Err(crate::core::api::ApiError::Rejected {status:404,..})));
+
+    rt.stop_core().await;
+    assert!(session.get_status().await.unwrap().core.pid.is_none());
+    tokio::time::sleep(Duration::from_millis(1100)).await;
+    assert!(matches!(rt.status().core, CoreState::Stopped));
+    rt.restart_core().await;
+    assert!(rt.has_managed_core());
+    // Losing this session reclaims its child. A supervised runtime can now
+    // launch locally, and a newly registered session takes over on its next tick.
+    drop(session);
+    rt.set_core_channel(None);
+    tokio::time::timeout(Duration::from_secs(16), async {
+        while rt.has_managed_core()
+            || !config.exists()
+            || !matches!(rt.status().core, CoreState::Running)
+        {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    })
+    .await
+    .unwrap();
+    let mut session = fixture_session(&pipe).await;
+    rt.set_core_channel(session.core_channel());
+    tokio::time::timeout(Duration::from_secs(16), async {
+        while !rt.has_managed_core() || rt.status().effective_listeners.is_empty() {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    })
+    .await
+    .unwrap();
+    let final_rules = routa_procsvc_proto::DesiredState {
+        rules: Vec::new(),
+        routa_pid: std::process::id(),
+    };
+    assert!(matches!(
+        session.apply(final_rules, false).await.unwrap(),
+        crate::procroute::backend::BackendApplyResult::Ok
+    ));
+    assert!(session.goodbye().await.unwrap());
+    rt.shutdown().await;
+    assert!(session.get_status().await.unwrap().core.pid.is_none());
+    assert!(WindowsPortOwners
+        .listening_owners(&[controller, new_listener])
+        .is_empty());
+    std::fs::write(control.join("done"), b"done").unwrap();
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_occupied_listener_port_does_not_block_user_tun() {
+    let h = harness(&model_with_listener(false));
+    h.ports.0.lock().unwrap().insert(PORT, 999);
+    h.rt.start().await.unwrap();
+    h.enable_test_tun().await.unwrap();
+    assert_eq!(h.rt.status().tun_mode, TunMode::User(ExitId("exit-1".into())));
+    assert_eq!(h.rt.status().failed_listeners[0].port, PORT);
+    h.rt.set_tun_exit(None).await.unwrap();
+    assert_eq!(h.rt.status().tun_mode, TunMode::Off);
+}
+
+#[tokio::test(start_paused = true)]
+async fn dns_and_pause_reload_user_tun_without_restarting_or_rewriting_rules() {
+    let mut model = model_with_node();
+    let mut rule = node_rule(r"C:\Apps\game.exe");
+    rule.on_fault = FaultPolicy::Block;
+    model.process_routing.rules.push(rule.clone());
+    let h = harness(&model);
+    h.rt.restart_core().await;
+    h.enable_test_tun().await.unwrap();
+    let starts = h.launcher.count();
+    let mut settings = h.rt.model().settings;
+    settings.dns_mode = DnsMode::System;
+    h.rt.save_settings(settings, |_| Ok(())).await.unwrap();
+    assert!(last_reload(&h.api).contains("redir-host"));
+    for choice in [AppRoutingPause::KeepBlocked, AppRoutingPause::AllowDirect, AppRoutingPause::Active] {
+        h.rt.set_app_routing_pause(choice).await.unwrap();
+        let saved = Store::open(h.data.clone()).unwrap().load_model().unwrap();
+        assert_eq!(saved.settings.dns_mode, DnsMode::System);
+        assert_eq!(saved.process_routing.pause, choice);
+        assert_eq!(saved.process_routing.rules, vec![rule.clone()]);
+        if choice == AppRoutingPause::KeepBlocked {
+            for policy in [FaultPolicy::Direct, FaultPolicy::Block] {
+                h.rt.mutate_process_routing(|r| r.rules[0].on_fault = policy.clone()).await.unwrap();
+                assert_eq!(last_reload(&h.api).contains("PROCESS-PATH,"), policy == FaultPolicy::Block);
+            }
+        }
+        assert!(last_reload(&h.api).contains("RoutaTun"));
+        assert_eq!(h.launcher.count(), starts);
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn route_conflicts_gate_new_tuns_and_only_warn_for_active_tuns() {
+    let h = harness(&model_with_node());
+    h.rt.start().await.unwrap();
+    let warning = "Office VPN（IPv4）已接管默认路由";
+    *h.nics.route_warning.lock().unwrap() = Some(warning.into());
+    let target = Some(ExitId("exit-1".into()));
+    assert_eq!(h.rt.set_tun_exit(target.clone()).await.unwrap_err(), warning);
+    let rule = node_rule(r"C:\Apps\game.exe");
+    assert!(h.rt.mutate_process_routing(|r| r.rules.push(rule.clone())).await.is_err());
+    assert!(h.rt.model().process_routing.rules.is_empty());
+
+    *h.nics.route_warning.lock().unwrap() = None;
+    assert!(h.rt.set_tun_exit(target).await.unwrap_err().contains("托管"));
+    assert_eq!(h.rt.status().tun_mode, TunMode::Off);
+    h.enable_test_tun().await.unwrap();
+    assert_eq!(h.rt.status().tun_mode, TunMode::User(ExitId("exit-1".into())));
+    let reloads = h.api.reloads.lock().unwrap().len();
+    *h.nics.route_warning.lock().unwrap() = Some(warning.into());
+    tokio::time::sleep(Duration::from_secs(6)).await;
+    assert_eq!(h.rt.status().tun_route_warning.as_deref(), Some(warning));
+    assert_eq!(h.rt.status().tun_mode, TunMode::User(ExitId("exit-1".into())));
+    assert_eq!(h.api.reloads.lock().unwrap().len(), reloads);
+    h.rt.set_tun_exit(None).await.unwrap();
+    assert_eq!(h.rt.status().tun_mode, TunMode::Off);
+
+    h.rt.set_app_routing_pause(AppRoutingPause::KeepBlocked).await.unwrap();
+    h.rt.mutate_process_routing(|r| r.rules.push(rule)).await.unwrap();
+    assert!(h.rt.set_app_routing_pause(AppRoutingPause::Active).await.is_err());
+    assert_eq!(h.rt.model().process_routing.pause, AppRoutingPause::KeepBlocked);
+    *h.nics.route_warning.lock().unwrap() = None;
+    tokio::time::sleep(Duration::from_secs(6)).await;
+    assert!(h.rt.status().tun_route_warning.is_none());
+    h.rt.shutdown().await;
+}
+
+#[cfg(windows)]
+#[tokio::test(start_paused = true)]
+async fn switching_between_user_and_auto_tun_uses_one_host_and_needs_only_an_exit() {
+    use crate::desktop::{CaptureMode, Desktop};
+    let mut model = model_with_node();
+    model.listeners.clear();
+    let h = harness(&model);
+    h.rt.restart_core().await;
+    h.attach_test_host().await;
+    let mut adapter = nic();
+    adapter.mihomo_name = "RoutaTun".into();
+    h.nics.interfaces.lock().unwrap().push(adapter);
+    h.rt.mutate_process_routing(|p| p.rules.push(node_rule(r"C:\Apps\editor.exe"))).await.unwrap();
+    let starts = h.launcher.count();
+    crate::store::write_json_atomic(&h.data.join("ui-preferences.json"), &serde_json::json!({"exit_id": "exit-1"})).unwrap();
+    let desktop = Desktop::open(h.data.clone()).unwrap();
+    let pr = Arc::new(noop_procroute());
+    let auto = desktop.state(&h.rt);
+    assert_eq!(auto.connection, None);
+    assert_eq!(auto.auto_tun.unwrap().apps, 1);
+    assert!(auto.tun_block_reason.is_none());
+    let user = desktop.connect(&h.rt, &pr, Some(CaptureMode::Tun)).await.unwrap();
+    assert_eq!(user.connection, Some(CaptureMode::Tun));
+    assert!(user.auto_tun.is_none());
+    assert!(last_reload(&h.api).contains("MATCH,__routa_tun__"));
+    let auto = desktop.connect(&h.rt, &pr, None).await.unwrap();
+    assert_eq!(auto.auto_tun.unwrap().apps, 1);
+    assert!(last_reload(&h.api).contains("MATCH,DIRECT"));
+    h.rt.mutate_process_routing(|p| p.rules.clear()).await.unwrap();
+    assert_eq!(h.rt.status().tun_mode, TunMode::Off);
+    assert_eq!(h.launcher.count(), starts);
 }

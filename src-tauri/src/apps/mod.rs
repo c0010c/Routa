@@ -16,7 +16,7 @@ use routa_procsvc_proto::FaultPolicy;
 use serde::{Deserialize, Serialize};
 
 pub use catalog::{bundled, parse_catalog, Catalog, CatalogApp, InstallSource};
-use crate::model::InterfaceGuid;
+use crate::model::{InterfaceGuid, RuleTarget};
 use crate::store::{read_json, write_json_atomic};
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -29,6 +29,7 @@ pub struct CustomAppEntry {
     pub on_fault: FaultPolicy,
     pub reset_on_change: bool,
     pub interface: Option<InterfaceGuid>,
+    pub target: Option<RuleTarget>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -41,6 +42,7 @@ pub struct BuiltinAppOverride {
     pub on_fault: Option<FaultPolicy>,
     pub reset_on_change: Option<bool>,
     pub interface: Option<Option<InterfaceGuid>>,
+    pub target: Option<RuleTarget>,
     pub hidden: bool,
 }
 
@@ -60,6 +62,7 @@ pub struct EffectiveApp {
     pub launch_path: Option<String>,
     pub reset_on_change: bool,
     pub interface: Option<InterfaceGuid>,
+    pub target: Option<RuleTarget>,
 }
 
 pub struct ManagedApps {
@@ -152,6 +155,7 @@ impl ManagedApps {
                     launch_path: ov.launch_path.clone(),
                     reset_on_change: ov.reset_on_change.unwrap_or(true),
                     interface: ov.interface.clone().flatten(),
+                    target: ov.target.clone(),
                 });
             } else {
                 out.push(EffectiveApp {
@@ -161,6 +165,7 @@ impl ManagedApps {
                     customized: false,
                     launch_path: None,
                     reset_on_change: true,
+                    target: None,
                     interface: None,
                 });
             }
@@ -184,6 +189,7 @@ impl ManagedApps {
                 launch_path: custom.launch_path.clone(),
                 reset_on_change: custom.reset_on_change,
                 interface: custom.interface.clone(),
+                target: custom.target.clone(),
             });
         }
 
@@ -235,6 +241,7 @@ mod tests {
                 test_url: None,
                 on_fault: FaultPolicy::Direct,
                 reset_on_change: true,
+                target: None,
                 interface: None,
             });
             cfg.builtin_overrides.insert(

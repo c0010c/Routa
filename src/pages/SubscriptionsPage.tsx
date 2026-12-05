@@ -9,7 +9,6 @@ import {
   useStatus,
 } from "../api/client";
 import { subscriptionError, useSubscriptionCommands } from "../api/subscriptions";
-import { visibleListeners } from "../lib/hidden";
 import { applicationProblem, subscriptionHost, subscriptionProblem } from "../lib/subscriptions";
 import { PageFrame } from "../components/Primitives";
 import { useApplyResult } from "../components/ApplyResultSnackbar";
@@ -38,7 +37,7 @@ export function SubscriptionsPage() {
   const [deleting, setDeleting] = useState<Subscription | null>(null);
 
   const subscriptions = model?.subscriptions ?? [];
-  const listeners = useMemo(() => (model ? visibleListeners(model) : []), [model]);
+  const listeners = useMemo(() => (model?.listeners ?? []), [model]);
 
   const shown = useMemo(() => {
     const q = search.trim().toLowerCase();

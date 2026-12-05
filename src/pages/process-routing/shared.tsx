@@ -1,3 +1,4 @@
+import { isInterfaceUsable } from "../../lib/interfaces";
 import { useMemo, useState } from "react";
 import {
   Button,
@@ -62,6 +63,7 @@ import {
   fileName,
   groupsOf,
   isAppRule,
+  ruleNode,
   ruleLabel,
   type ProcessGroup,
 } from "../../lib/processRule";
@@ -120,6 +122,7 @@ export interface ProcessRuleVM {
   delay?: DelayResult;
   delayPending: boolean;
   customIfaceName: string | null;
+  interfaceUnavailable: boolean;
   guardTone: "ok" | "block" | "warn" | "err" | "off";
   guardText: string;
   guardReason: string | null;
@@ -150,10 +153,10 @@ export function useProcessRoutingModel() {
       const label = ruleLabel(rule);
       const groups = groupsOf(rule.processes);
       const hasPathSpecific = rule.processes.some((p) => p.kind === "Path");
-      const rNode = rule.node ?? null;
+      const rNode = ruleNode(rule);
       const nodeValid =
         !rNode || !model || expandMembers(model, [rNode]).length > 0;
-      const nodeName = model && rNode ? nodeLabel(model, rNode) : "未选择节点";
+      const nodeName = rule.target === "Direct" ? "直连" : model && rNode ? nodeLabel(model, rNode) : "未选择节点";
       const nodeSource = rNode
         ? "subscription_id" in rNode
           ? (model?.subscriptions.find((s) => s.id === rNode.subscription_id)?.name ??
@@ -165,10 +168,9 @@ export function useProcessRoutingModel() {
       const delay = proxyName ? status?.delays[proxyName] : undefined;
       const delayPending = testDelays.waiting(proxyName, delay);
 
-      const customIfaceName = rule.interface
-        ? (interfaces.find((i) => i.guid === rule.interface)?.friendly_name ??
-          "网卡不可用")
-        : null;
+      const nic = interfaces.find(i => i.guid === rule.interface);
+      const customIfaceName = rule.interface ? nic?.friendly_name ?? rule.interface_name ?? rule.interface : null;
+      const interfaceUnavailable = Boolean(status && rule.interface && (!nic || !isInterfaceUsable(nic)));
 
       const view = procStatus?.actions[rule.id];
       let guardTone: ProcessRuleVM["guardTone"] = "off";
@@ -178,14 +180,21 @@ export function useProcessRoutingModel() {
       if (!rule.user_enabled) {
         guardTone = "off";
         guardText = "未启用";
+      } else if (model && model.process_routing.pause && model.process_routing.pause !== "Active") {
+        guardReason = view?.reason ?? null;
+        guardText = "分流已暂停";
+        if (model.process_routing.pause === "KeepBlocked" && rule.on_fault === "Block") {
+          guardTone = view?.action === "Block" ? "block" : "warn";
+          guardText = view?.action === "Block" ? "已暂停 · 已阻断" : "已暂停 · 阻断待确认";
+        }
       } else if (!coreRunning || !compRunning) {
         if (rule.on_fault === "Block") {
-          if (rule.learned.length > 0) {
+          if (view?.action === "Block") {
             guardTone = "block";
             guardText = "已阻断 · 防裸连";
           } else {
             guardTone = "warn";
-            guardText = "未代理 · 阻断待记录";
+            guardText = "阻断待确认";
           }
         } else if (!coreRunning) {
           guardTone = typeof core === "object" && core !== null ? "err" : "warn";
@@ -195,7 +204,7 @@ export function useProcessRoutingModel() {
           guardText =
             component === "OwnedByOtherUser" ? "组件被占用 · 直连" : "组件未就绪 · 直连";
         }
-      } else if (!rNode || !nodeValid) {
+      } else if (!rule.target || !nodeValid) {
         guardTone = "err";
         guardText = !rNode ? "未配节点" : "节点失效";
       } else if (!view) {
@@ -212,7 +221,8 @@ export function useProcessRoutingModel() {
           Unknown: { text: "状态未知", tone: "warn" },
         };
         const cfg = map[view.action] ?? { text: view.action, tone: "off" as const };
-        guardTone = cfg.tone;
+        const directReady = rule.target === "Direct" && view.action === "Direct" && !view.reason && procStatus?.tun_ready;
+        guardTone = directReady ? "ok" : cfg.tone;
         guardText = cfg.text;
       }
 
@@ -220,9 +230,8 @@ export function useProcessRoutingModel() {
         rule.user_enabled &&
         coreRunning &&
         compRunning &&
-        Boolean(rNode) &&
-        nodeValid &&
-        (!view || view.action === "Proxy");
+        !!procStatus?.tun_ready && !interfaceUnavailable && nodeValid &&
+        (view?.action === "Proxy" || (rule.target === "Direct" && view?.action === "Direct" && !view.reason));
 
       const cardTone: ProcessRuleVM["cardTone"] = !rule.user_enabled
         ? "off"
@@ -253,6 +262,7 @@ export function useProcessRoutingModel() {
         delay,
         delayPending,
         customIfaceName,
+        interfaceUnavailable,
         guardTone,
         guardText,
         guardReason,
@@ -295,7 +305,7 @@ export function useProcessRoutingModel() {
     };
   }, [items]);
 
-  return { items, stats, truncatedFlows: Boolean(procStatus?.truncated_flows) };
+  return { items, stats };
 }
 
 /** 严格无 Tooltip 与 title 属性的延迟测速按钮 */
@@ -323,9 +333,7 @@ export function ProcessDelayButton({
           ? "未运行"
           : vm.delay?.stale
             ? "待重测"
-            : vm.delay
-              ? delayText(vm.delay)
-              : "测速";
+            : vm.delay?.error ? "测速不可达" : vm.delay ? delayText(vm.delay) : "测速";
 
   const tone =
     vm.delayPending ||
@@ -370,6 +378,7 @@ export function ProcessDelayButton({
 
 /** 按需展示分流说明（符合 AGENTS.md 减少常驻说明规则） */
 export function HelpInfoPopover() {
+  const { data: model } = useModel();
   return (
     <Popover
       trigger="click"
@@ -379,8 +388,9 @@ export function HelpInfoPopover() {
         <div className="pr-help-popover">
           <div className="pr-help-title">进程分流行为说明</div>
           <div className="pr-help-item">
-            <strong>DNS 直连解析：</strong>
-            程序的域名解析由系统 DNS 服务代为发出，不经过进程分流，会照常直连。
+            <strong>TUN DNS：</strong>
+            {model?.settings.dns_mode === "System" ? "使用系统 DNS，本地 DNS 可看到应用查询的域名。"
+              : "使用 Fake-IP。局域网、联网检测和时间同步域名返回真实地址。"}
           </div>
           <div className="pr-help-item">
             <strong>换节点与连接重置：</strong>
@@ -443,7 +453,6 @@ export function CoreStoppedBanner() {
 
 /** 统一引擎状态预警横幅：单条合并呈现，避免内核与组件同时异常时双横幅叠加挤压首屏 */
 export function RoutingEngineAlerts() {
-  const { data: model } = useModel();
   const { data: status } = useStatus();
   const { data: procStatus } = useProcRouteStatus();
   const coreCtrl = useCoreControl();
@@ -454,7 +463,10 @@ export function RoutingEngineAlerts() {
   const component = procStatus?.component;
   const coreBad = Boolean(core && core !== "Running");
   const compBad = Boolean(component && component !== "Running");
-  if (!coreBad && !compBad) return null;
+  if (procStatus?.guard_state === "Unsupported") return <InlineAlert type="info" description="当前平台暂不支持应用分流。" />;
+  if (!coreBad && !compBad) {
+    return <ProcessRoutingAlerts />;
+  }
 
   if (coreBad && compBad && component) {
     const coreStarting = core === "Starting";
@@ -470,19 +482,13 @@ export function RoutingEngineAlerts() {
             : compError
               ? "修复组件"
               : null;
-    const activeBlockCount = (model?.process_routing.rules ?? []).filter(
-      (r) => !isAppRule(r) && r.user_enabled && r.on_fault === "Block" && r.learned.length > 0,
-    ).length;
     const componentBusy = installComp.isPending || retryComp.isPending;
 
     return (
       <InlineAlert
         type={coreCrashed || compError ? "danger" : "warning"}
         description={
-          `mihomo 内核${coreStarting ? "正在启动" : coreCrashed ? "异常退出" : "未运行"}且分流组件未就绪，规则暂无法代理转发` +
-          (activeBlockCount > 0
-            ? `（${activeBlockCount} 条阻断规则继续拦截防裸连）。`
-            : "（故障直连规则当前会直接联网）。")
+          `mihomo 内核${coreStarting ? "正在启动" : coreCrashed ? "异常退出" : "未运行"}且服务组件未就绪，规则暂无法转发。`
         }
         action={
           <>
@@ -754,11 +760,9 @@ export function RuleFlowsTable({
 
 export function RuleFlowsSideSheet({
   vm,
-  truncated = false,
   onClose,
 }: {
   vm: ProcessRuleVM | null;
-  truncated?: boolean;
   onClose: () => void;
 }) {
   const [protoFilter, setProtoFilter] = useState<"all" | "tcp" | "udp">("all");
@@ -847,8 +851,7 @@ export function RuleFlowsSideSheet({
           </div>
 
           <Typography.Text type="tertiary" size="small" style={{ flexShrink: 0 }}>
-            仅列出正在被代理的连接；直连与被阻断的连接不在此展示
-            {truncated ? "（连接数达上限，仅显示最近 400 条）" : ""}。
+            显示 mihomo 当前记录的该规则进程连接。
           </Typography.Text>
 
           <div
@@ -1212,6 +1215,8 @@ export function ProcessRuleFormModal({
 }) {
   const { data: model } = useModel();
   const { data: status } = useStatus();
+  const { data: procStatus } = useProcRouteStatus();
+  const supportsBlock = !!procStatus && procStatus.guard_state !== "Unsupported";
   const saveRule = useSaveProcessRuleConfirmed({ errorFeedback: "local" });
 
   const others = useMemo(
@@ -1222,7 +1227,8 @@ export function ProcessRuleFormModal({
 
   const [name, setName] = useState(rule?.name ?? "");
   const [processes, setProcesses] = useState<ProcessEntry[]>(rule?.processes ?? []);
-  const [node, setNode] = useState<NodeRef | null>(rule?.node ?? null);
+  const [direct, setDirect] = useState(rule?.target === "Direct");
+  const [node, setNode] = useState<NodeRef | null>(ruleNode(rule));
   const [iface, setIface] = useState<string | null>(rule?.interface ?? null);
   const [enabled, setEnabled] = useState(rule?.user_enabled ?? true);
   const [onFault, setOnFault] = useState<FaultPolicy>(rule?.on_fault ?? "Direct");
@@ -1243,7 +1249,7 @@ export function ProcessRuleFormModal({
       setError("请至少添加一个匹配进程");
       return;
     }
-    if (!node) {
+    if (!direct && !node) {
       setProcError(false);
       setNodeError(true);
       setError("请选择一个出口节点");
@@ -1258,9 +1264,10 @@ export function ProcessRuleFormModal({
       name: name.trim(),
       processes,
       learned: rule?.learned ?? [],
-      node,
+      target: direct ? "Direct" : node ? { Node: node } : null,
       interface: iface,
-      on_fault: onFault,
+      interface_name: interfaces.find((nic) => nic.guid === iface)?.mihomo_name ?? null,
+      on_fault: direct || !supportsBlock ? "Direct" : onFault,
       reset_on_change: resetOnChange,
       user_enabled: enabled,
       app_id: null,
@@ -1316,6 +1323,7 @@ export function ProcessRuleFormModal({
                 theme="solid"
                 type="primary"
                 loading={saveRule.isPending}
+                disabled={!procStatus}
                 onClick={() => void submit()}
               >
                 保存
@@ -1352,9 +1360,18 @@ export function ProcessRuleFormModal({
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
             <div>
               <Typography.Text strong size="small" style={{ display: "block", marginBottom: 6 }}>
-                出口节点
+                分流目标
               </Typography.Text>
-              <PickerTrigger
+              <RadioGroup type="button" value={direct ? "direct" : "node"}
+                onChange={(e) => {
+                  setDirect(e.target.value === "direct");
+                  if (e.target.value === "direct") setOnFault("Direct");
+                  setNodeError(false);
+                  if (error === "请选择一个出口节点") setError("");
+                }}>
+                <Radio value="node">节点</Radio><Radio value="direct">直连</Radio>
+              </RadioGroup>
+              {!direct && <PickerTrigger
                 label={
                   model && node
                     ? nodeLabel(model, node)
@@ -1365,7 +1382,7 @@ export function ProcessRuleFormModal({
                 hasValue={!!node}
                 error={nodeError}
                 onClick={() => setPickingNode(true)}
-              />
+              />}
             </div>
             <div>
               <Typography.Text strong size="small" style={{ display: "block", marginBottom: 6 }}>
@@ -1398,14 +1415,14 @@ export function ProcessRuleFormModal({
             <Switch checked={enabled} onChange={setEnabled} />
           </div>
 
-          <div>
+          {!direct && supportsBlock && <div>
             <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 8 }}>
               <Typography.Text strong size="small">
                 Routa 或组件不可用时（故障策略）
               </Typography.Text>
               <InfoButton
                 label="查看故障策略说明"
-                content="选阻断后，当 Routa 退出或内核/分流组件故障时，系统防火墙会继续拦截已记录位置的联网，避免流量裸连泄露。"
+                content="选阻断后，当 Routa 退出或内核/服务组件故障时，系统防火墙会继续拦截已记录位置的联网，避免流量裸连泄露。"
               />
             </div>
             <RadioGroup
@@ -1416,7 +1433,7 @@ export function ProcessRuleFormModal({
               <Radio value="Direct">直连（正常联网）</Radio>
               <Radio value="Block">阻断（断网保护）</Radio>
             </RadioGroup>
-          </div>
+          </div>}
 
           <div
             style={{
@@ -1433,7 +1450,7 @@ export function ProcessRuleFormModal({
               <span>规则变化时断开旧连接</span>
               <InfoButton
                 label="查看断开旧连接说明"
-                content="仅对 IPv4 TCP 连接有效；换节点、停用或删除规则时会断开已有连接让其重连。"
+                content="换节点、停用或删除规则时，断开匹配的已有连接，让程序按新规则重连。"
               />
             </div>
             <Switch checked={resetOnChange} onChange={setResetOnChange} />

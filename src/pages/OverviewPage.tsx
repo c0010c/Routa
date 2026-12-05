@@ -32,7 +32,6 @@ import {
   useProcRouteRetry,
   useProcRouteStatus,
 } from "../api/procroute";
-import { visibleListeners } from "../lib/hidden";
 import { delayText, delayTone, formatBytes, formatRate } from "../lib/format";
 import { nodeLabel, proxyNameOf } from "../lib/refs";
 import {
@@ -46,15 +45,15 @@ import {
 import { AppIcon } from "../components/AppIcons";
 import { DualSparklineChart } from "../components/OverviewCharts";
 import {
+  AppRoutingIndicator,
   CaptureModeSegment,
   CoreActionGroup,
   DefaultListenerPicker,
   ProblemsCapsule,
 } from "../components/OverviewShared";
 import { DelayBadge } from "../components/DelayBadge";
-import { AdminRelaunchModal } from "../components/AdminRelaunchModal";
 import { NodePickerModal } from "../components/NodePickerModal";
-import { getWindowBodyContainer, InfoButton, PageFrame } from "../components/Primitives";
+import { getWindowBodyContainer, InfoButton, InlineAlert, PageFrame } from "../components/Primitives";
 import { useApplyResult } from "../components/ApplyResultSnackbar";
 import { deriveStatus, UnifiedActionModal } from "./apps/shared";
 
@@ -92,7 +91,6 @@ export function OverviewPage() {
   const desktopMut = useDesktopMutation((fn: () => Promise<unknown>) => fn());
 
   const [pickingNode, setPickingNode] = useState(false);
-  const [adminModal, setAdminModal] = useState(false);
   const [switchingMode, setSwitchingMode] = useState<CaptureMode | null>(null);
   const [probingMonitor, setProbingMonitor] = useState(false);
   const [confirmClearOpen, setConfirmClearOpen] = useState(false);
@@ -120,7 +118,7 @@ export function OverviewPage() {
     refetchInterval: coreRunning ? 5000 : false,
   });
 
-  const listeners = useMemo(() => (model ? visibleListeners(model) : []), [model]);
+  const listeners = useMemo(() => (model?.listeners ?? []), [model]);
   const failedIds = useMemo(
     () => new Set((status?.failed_listeners ?? []).map((f) => f.id)),
     [status],
@@ -132,17 +130,20 @@ export function OverviewPage() {
 
   const defaultListenerId = resolveDefaultListenerId(desktop);
 
+  const defaultExitId = desktop?.preferences.exit_id;
   const summary = useMemo(
     () =>
       resolveOverviewSummary({
         model,
         status,
         defaultListenerId,
+        defaultExitId,
       }),
-    [model, status, defaultListenerId],
+    [model, status, defaultListenerId, defaultExitId],
   );
 
   const connectionMode = desktop?.connection ?? null;
+  const requestedMode = desktop?.requested ?? null;
   const hero = getHeroStateMeta(status?.core, connectionMode);
   const delayPending = testDelays.waiting(summary.proxyKey, summary.delayResult);
 
@@ -196,9 +197,9 @@ export function OverviewPage() {
     () =>
       installedApps.map((app) => ({
         app,
-        status: deriveStatus(app, procroute?.actions, status?.core, procroute?.component),
+        status: deriveStatus(app, procroute?.actions, status?.core, procroute?.component, model?.process_routing.pause),
       })),
-    [installedApps, procroute?.actions, status?.core, procroute?.component],
+    [installedApps, procroute?.actions, status?.core, procroute?.component, model?.process_routing.pause],
   );
   const effectiveAppCount = appEntries.filter(({ status: s }) => s.tone === "ok").length;
   const issueAppCount = appEntries.filter(
@@ -230,22 +231,24 @@ export function OverviewPage() {
     const showDisconnect = app.running && app.reset_on_change && !skipPrompt;
 
     if (checked) {
-      const targetNode = app.node ?? firstFallbackNode();
-      if (!targetNode) {
+      const node = app.node ?? (app.target === "Direct" ? null : firstFallbackNode());
+      const target = app.target ?? (node ? { Node: node } : null);
+      if (!target) {
         navigate("/apps");
         return;
       }
       setAppBusy(app.id, true);
       try {
         const res = await commands.appConflicts(app.id);
-        const conflicts = res.status === "ok" ? res.data : [];
+        if (res.status === "error") throw new Error(res.error);
+        const conflicts = res.data;
         const doEnable = async () => {
           setAppBusy(app.id, true);
           try {
-            await enableApp.mutateAsync(app.id, targetNode);
+            await enableApp.mutateAsync(app.id, target);
             await qc.invalidateQueries({ queryKey: ["apps"] });
-            probeAppDelay(app.id, targetNode);
-            Toast.success({ content: `已启用 ${app.name} 代理`, duration: 1.6, showClose: false });
+            if (target !== "Direct") probeAppDelay(app.id, target.Node);
+            Toast.success({ content: `已启用 ${app.name} 分流`, duration: 1.6, showClose: false });
           } finally {
             setAppBusy(app.id, false);
           }
@@ -317,10 +320,6 @@ export function OverviewPage() {
   const coreBusy = corePendingAction !== null;
 
   const handleSelectCapture = async (target: CaptureMode | null) => {
-    if (target === "Tun" && desktop && !desktop.is_admin) {
-      setAdminModal(true);
-      return;
-    }
     setSwitchingMode(target);
     try {
       if (target === "System" && summary.listener) {
@@ -501,6 +500,9 @@ export function OverviewPage() {
 
   return (
     <PageFrame title="概览" maxWidth={1060} footer={footer}>
+      {status && status.tun_mode !== "Off" && status.tun_route_warning && (
+        <InlineAlert type="warning" description={status.tun_route_warning} />
+      )}
       <div style={{ display: "flex", flexDirection: "column", gap: compactHeight ? 12 : 16 }}>
         {/* TOP HORIZON CARD */}
         <div className="routa-horizon-hero">
@@ -546,15 +548,17 @@ export function OverviewPage() {
                 </span>
                 <InfoButton
                   label="查看系统接管与内核独立运行说明"
-                  content="内核运行与系统接管互相独立；关闭系统代理和 TUN 后，本地代理端口与应用/进程分流规则仍可正常工作。"
+                  content="自动 TUN 只处理启用规则中的应用，其余流量直连。手动开启 TUN 后，其余流量走默认出口。"
                 />
               </div>
 
+              <AppRoutingIndicator autoTun={desktop?.auto_tun ?? null} mode={status?.tun_mode} count={status?.tun_app_count ?? 0} />
               <CaptureModeSegment
-                connectionMode={connectionMode}
+                connectionMode={requestedMode}
                 switchingMode={switchingMode}
                 systemReason={summary.systemReason}
-                tunReason={summary.tunReason}
+                tunReason={desktop?.tun_block_reason || (connectionMode === "Tun" ? "" : summary.tunReason)}
+                showTun={procroute?.guard_state !== "Unsupported"}
                 onSelect={(m) => void handleSelectCapture(m)}
               />
             </div>
@@ -596,7 +600,7 @@ export function OverviewPage() {
                 >
                   {summary.sourceLabel || "当前出口"}
                   {summary.strategyLabel ? ` · ${summary.strategyLabel}` : ""}
-                  {coreRunning && !connectionMode ? " · 仅本地端口生效" : ""}
+                  {coreRunning && !connectionMode && status?.tun_mode === "Off" ? " · 仅本地端口生效" : ""}
                 </div>
               </div>
 
@@ -637,7 +641,7 @@ export function OverviewPage() {
                 </span>
                 <InfoButton
                   label="查看接管入口说明"
-                  content="系统代理与 TUN 统一经由此入口转发；右侧「切换节点」直接切换该入口绑定的出口节点"
+                  content="系统代理使用此监听器，手动 TUN 使用默认出口。"
                 />
                 <DefaultListenerPicker
                   current={summary.listener}
@@ -889,7 +893,7 @@ export function OverviewPage() {
               ) : (
                 appEntries.map(({ app, status: appStatus }, appIdx) => {
                   const busy = busyAppIds.has(app.id);
-                  const nName = model && app.node ? nodeLabel(model, app.node) : "未选节点";
+                  const nName = app.target === "Direct" ? "直连" : model && app.node ? nodeLabel(model, app.node) : "未选节点";
                   const hasIssue =
                     app.enabled && (appStatus.tone === "warn" || appStatus.tone === "error");
                   const dotColor =
@@ -931,10 +935,10 @@ export function OverviewPage() {
                       }
                     } else if (appStatus.action === "diagnostics") {
                       navigate("/diagnostics");
-                    } else if (appStatus.action === "transfer" && app.node) {
+                    } else if (appStatus.action === "transfer" && app.target) {
                       const skipPrompt = Boolean(desktop?.preferences.skip_app_reset_prompt);
                       const showDisconnect = app.running && app.reset_on_change && !skipPrompt;
-                      const nodeToKeep = app.node;
+                      const keep = app.target;
                       setPendingAppModal({
                         app,
                         mode: "transfer",
@@ -943,9 +947,9 @@ export function OverviewPage() {
                         run: async () => {
                           setAppBusy(app.id, true);
                           try {
-                            await enableApp.mutateAsync(app.id, nodeToKeep);
+                            await enableApp.mutateAsync(app.id, keep);
                             await qc.invalidateQueries({ queryKey: ["apps"] });
-                            probeAppDelay(app.id, nodeToKeep);
+                            if (keep !== "Direct") probeAppDelay(app.id, keep.Node);
                           } finally {
                             setAppBusy(app.id, false);
                           }
@@ -1040,23 +1044,19 @@ export function OverviewPage() {
                           ? "未生效"
                           : hasFreshDelay && appDelay
                             ? delayText(appDelay)
-                            : appStatus.tone === "ok"
-                              ? "已加速"
-                              : app.enabled
-                                ? "生效中"
-                                : "直连"}
+                            : appStatus.label}
                       </span>
 
                       <Tooltip
                         content={
-                          hasIssue ? `${appStatus.detail}（点击移交后正式生效）` : undefined
+                          hasIssue ? appStatus.detail : undefined
                         }
                       >
                         <span style={{ display: "inline-flex", flexShrink: 0 }}>
                           <Switch
                             size="small"
                             className={hasIssue ? "routa-switch-pending" : undefined}
-                            aria-label={`${app.name} 代理开关`}
+                            aria-label={`${app.name} 分流开关`}
                             checked={app.enabled}
                             disabled={busy || !coreRunning}
                             onChange={(checked) => void handleToggleApp(app, checked)}
@@ -1306,7 +1306,6 @@ export function OverviewPage() {
         />
       )}
 
-      <AdminRelaunchModal visible={adminModal} onCancel={() => setAdminModal(false)} />
     </PageFrame>
   );
 }

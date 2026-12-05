@@ -51,7 +51,7 @@ pub fn pids_for_exe(exe: &str, path_rule_exes: &[String]) -> Vec<u32> {
 }
 
 /// 读取 IPv4 TCP 连接表（含所属 PID）。
-fn tcp_rows() -> Result<Vec<MIB_TCPROW_OWNER_PID>, String> {
+pub(crate) fn tcp_rows() -> Result<Vec<MIB_TCPROW_OWNER_PID>, String> {
     let mut size = 0u32;
     // 表在两次调用之间可能增长，留出重试
     for _ in 0..8 {

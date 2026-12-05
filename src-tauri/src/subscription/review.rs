@@ -54,9 +54,6 @@ fn matches_member(member: &ExitMember, id: &SubscriptionId, removed: Option<&[St
 pub fn affected(model: &Model, id: &SubscriptionId, removed: Option<&[String]>) -> Vec<String> {
     let mut labels = vec![];
     for exit in &model.exits {
-        if exit.hidden {
-            continue;
-        }
         let used = match &exit.kind {
             ExitKind::Node { node } => matches_node(node, id, removed),
             ExitKind::Group {
@@ -80,9 +77,7 @@ pub fn affected(model: &Model, id: &SubscriptionId, removed: Option<&[String]>) 
         }
     }
     for rule in &model.process_routing.rules {
-        if rule
-            .node
-            .as_ref()
+        if rule.node()
             .is_some_and(|n| matches_node(n, id, removed))
         {
             labels.push(crate::model::validate::process_rule_label(rule));
@@ -140,7 +135,7 @@ pub fn replace_references(
         }
     }
     for r in &mut model.process_routing.rules {
-        if let Some(n) = &mut r.node {
+        if let Some(crate::model::RuleTarget::Node(n)) = &mut r.target {
             replace_node(n);
         }
     }
@@ -238,7 +233,7 @@ mod tests {
         });
         m.process_routing.rules.push(ProcessRule {
             name: "已暂停应用".into(),
-            node: Some(old.clone()),
+            target: Some(crate::model::RuleTarget::Node(old.clone())),
             user_enabled: false,
             ..Default::default()
         });
@@ -252,7 +247,7 @@ mod tests {
         assert_eq!(affected(&m, &id, Some(&removed)).len(), 4);
         replace_references(&mut m, &id, Some(&removed), &next);
         assert!(affected(&m, &id, Some(&removed)).is_empty());
-        assert_eq!(m.process_routing.rules[0].node, Some(next.clone()));
+        assert_eq!(m.process_routing.rules[0].node().cloned(), Some(next.clone()));
         assert_eq!(m.node_groups[0].members, vec![next]);
     }
     #[test]

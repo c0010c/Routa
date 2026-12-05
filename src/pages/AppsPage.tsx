@@ -1,3 +1,4 @@
+import { AppRoutingPauseButton } from "../components/AppRoutingPause";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Button, Empty, Modal, Toast, Typography } from "@douyinfe/semi-ui-19";
 import { IconPlus, IconRefresh } from "@douyinfe/semi-icons";
@@ -11,6 +12,7 @@ import {
   type CoreState,
   type DelayResult,
   type NodeRef,
+  type RuleTarget,
   type ProcessRule,
 } from "../bindings";
 import { errorMessage, useCoreControl, useModel, useStatus } from "../api/client";
@@ -26,7 +28,6 @@ import {
   useProcRouteRetry,
   useProcRouteStatus,
 } from "../api/procroute";
-import { fileName } from "../lib/processRule";
 import { expandMembers, nodeKey, nodeLabel, proxyNameOf } from "../lib/refs";
 import { ConfirmDeleteModal } from "../components/ConfirmModal";
 import { NodePickerModal } from "../components/NodePickerModal";
@@ -76,10 +77,10 @@ function LaunchBlockedModal({
 
   const compReason =
     componentState === "OwnedByOtherUser"
-      ? "进程分流组件被其他系统用户占用"
+      ? "服务组件被其他系统用户占用"
       : typeof componentState === "object" && componentState !== null && "Error" in componentState
-        ? "进程分流组件异常"
-        : "进程分流组件未就绪";
+        ? "服务组件异常"
+        : "服务组件未就绪";
 
   const reason =
     coreStopped && compNotReady
@@ -128,9 +129,9 @@ function LaunchBlockedModal({
         />
         <Typography.Text type="secondary" size="small" style={{ lineHeight: 1.65 }}>
           {canAutoFix
-            ? `点击「${primaryLabel}」将先恢复代理服务，就绪后自动经由所选节点启动 ${app.name}，全程防止裸连。`
+            ? `点击「${primaryLabel}」将先恢复代理服务，规则确认后自动启动 ${app.name}。`
             : componentState === "OwnedByOtherUser"
-              ? "当前分流组件正被其他系统用户占用，请前往故障诊断排查后再启动应用。"
+              ? "当前服务组件正被其他系统用户占用，请前往故障诊断排查后再启动应用。"
               : "当前组件状态无法自动修复，请前往故障诊断排查后再启动应用。"}
         </Typography.Text>
       </div>
@@ -189,7 +190,6 @@ export function AppsPage() {
   const [busyAppIds, setBusyAppIds] = useState<Set<string>>(() => new Set());
   const [pendingDelayIds, setPendingDelayIds] = useState<Set<string>>(() => new Set());
   const [appDelays, setAppDelays] = useState<Record<string, DelayResult>>({});
-  const [pendingNodes, setPendingNodes] = useState<Record<string, NodeRef>>({});
 
   useEffect(() => {
     const fromRuleId = searchParams.get("fromRule");
@@ -222,11 +222,8 @@ export function AppsPage() {
   const coreRunning = status?.core === "Running";
 
   const visibleInstalled = useMemo(
-    () =>
-      apps
-        .filter((a) => a.installed && !a.hidden)
-        .map((a) => (a.node || !pendingNodes[a.id] ? a : { ...a, node: pendingNodes[a.id] })),
-    [apps, pendingNodes],
+    () => apps.filter(a => a.installed && !a.hidden),
+    [apps],
   );
   const uninstalled = useMemo(
     () => apps.filter((a) => !a.installed && !a.hidden),
@@ -242,13 +239,13 @@ export function AppsPage() {
       new Map(
         visibleInstalled.map((a) => [
           a.id,
-          deriveStatus(a, procroute?.actions, status?.core, procroute?.component),
+          deriveStatus(a, procroute?.actions, status?.core, procroute?.component, model?.process_routing.pause),
         ]),
       ),
-    [visibleInstalled, procroute?.actions, status?.core, procroute?.component],
+    [visibleInstalled, procroute?.actions, status?.core, procroute?.component, model?.process_routing.pause],
   );
 
-  const proxied = visibleInstalled.filter((a) => statuses.get(a.id)?.tone === "ok").length;
+  const routed = visibleInstalled.filter((a) => statuses.get(a.id)?.tone === "ok").length;
   const issues = visibleInstalled.filter((a) => {
     const t = statuses.get(a.id)?.tone;
     return t === "warn" || t === "error";
@@ -270,7 +267,8 @@ export function AppsPage() {
       setAppBusy(app.id, true);
       try {
         const res = await commands.appConflicts(app.id);
-        conflicts = res.status === "ok" ? res.data : [];
+        if (res.status === "error") { showError(res.error); return; }
+        conflicts = res.data;
       } finally {
         setAppBusy(app.id, false);
       }
@@ -308,19 +306,13 @@ export function AppsPage() {
     }
   };
 
-  const doEnableApp = async (app: AppView, node: NodeRef) => {
+  const doEnableApp = async (app: AppView, target: RuleTarget) => {
     setAppBusy(app.id, true);
     try {
-      await enableApp.mutateAsync(app.id, node);
-      setPendingNodes((prev) => {
-        if (!(app.id in prev)) return prev;
-        const next = { ...prev };
-        delete next[app.id];
-        return next;
-      });
+      await enableApp.mutateAsync(app.id, target);
       await qc.invalidateQueries({ queryKey: ["apps"] });
-      Toast.success({ content: `已启用 ${app.name} 代理`, duration: 1.6, showClose: false });
-      void probeAppDelay(app.id, node, true);
+      Toast.success({ content: `已启用 ${app.name} 分流`, duration: 1.6, showClose: false });
+      if (target !== "Direct") void probeAppDelay(app.id, target.Node, true);
     } catch (e) {
       showError(errorMessage(e));
     } finally {
@@ -333,7 +325,7 @@ export function AppsPage() {
     try {
       await disableApp.mutateAsync(app.id);
       await qc.invalidateQueries({ queryKey: ["apps"] });
-      Toast.info({ content: `已关闭 ${app.name} 代理`, duration: 1.6, showClose: false });
+      Toast.info({ content: `已关闭 ${app.name} 分流`, duration: 1.6, showClose: false });
     } catch (e) {
       showError(errorMessage(e));
     } finally {
@@ -348,11 +340,13 @@ export function AppsPage() {
       await qc.invalidateQueries({ queryKey: ["apps"] });
       if (outcome === "Focused") {
         Toast.info({ content: `已将 ${app.name} 窗口置于前台`, duration: 1.6, showClose: false });
-      } else if (app.enabled) {
+      } else if (model?.process_routing.pause && model.process_routing.pause !== "Active") {
+        Toast.info({ content: `已启动 ${app.name}（应用分流已暂停）`, duration: 1.8, showClose: false });
+      } else if (app.enabled && app.target !== "Direct") {
         Toast.success({ content: `已通过代理启动 ${app.name}`, duration: 1.8, showClose: false });
       } else {
         Toast.info({
-          content: `已直接启动 ${app.name}（代理开关未开启）`,
+          content: app.enabled ? `已启动 ${app.name}（直连规则）` : `已直接启动 ${app.name}（应用分流未开启）`,
           duration: 2,
           showClose: false,
         });
@@ -367,13 +361,7 @@ export function AppsPage() {
   const doEnableAndLaunch = async (app: AppView, node: NodeRef) => {
     setAppBusy(app.id, true);
     try {
-      await enableApp.mutateAsync(app.id, node);
-      setPendingNodes((prev) => {
-        if (!(app.id in prev)) return prev;
-        const next = { ...prev };
-        delete next[app.id];
-        return next;
-      });
+      await enableApp.mutateAsync(app.id, { Node: node });
       const outcome = await launchApp.mutateAsync(app.id);
       await qc.invalidateQueries({ queryKey: ["apps"] });
       if (outcome === "Focused") {
@@ -399,7 +387,8 @@ export function AppsPage() {
     let conflicts: AppConflict[] = [];
     try {
       const res = await commands.appConflicts(app.id);
-      conflicts = res.status === "ok" ? res.data : [];
+      if (res.status === "error") { showError(res.error); return; }
+      conflicts = res.data;
     } finally {
       setAppBusy(app.id, false);
     }
@@ -461,7 +450,7 @@ export function AppsPage() {
       showError(
         coreCrashed
           ? "mihomo 内核启动失败，请前往故障诊断排查"
-          : "进程分流组件状态异常，请前往故障诊断排查",
+          : "服务组件状态异常，请前往故障诊断排查",
       );
     }
   }, [
@@ -518,32 +507,16 @@ export function AppsPage() {
   const doChangeAppNode = async (app: AppView, node: NodeRef) => {
     setAppBusy(app.id, true);
     try {
-      if (app.enabled) {
-        await enableApp.mutateAsync(app.id, node);
-      } else if (app.rule_id) {
+      if (app.rule_id) {
         await desktopMut.mutateAsync(() => desktopApi.changeNode(app.rule_id!, node));
       } else {
-        setPendingNodes((prev) => ({ ...prev, [app.id]: node }));
-        const manualNames = new Set(
-          (model?.process_routing.rules ?? [])
-            .filter((r) => !r.app_id)
-            .flatMap((r) => r.processes.map((p) => fileName(p.value).toLowerCase())),
-        );
-        const freeProcs = app.processes.filter((p) => !manualNames.has(p.toLowerCase()));
-        if (freeProcs.length > 0) {
-          await commands.saveProcessRule({
-            id: `app-${app.id}`,
-            name: app.name,
-            processes: freeProcs.map((p) => ({ kind: "Name", value: p })),
-            learned: [],
-            node,
-            interface: app.interface ?? null,
-            on_fault: app.on_fault,
-            reset_on_change: app.reset_on_change,
-            user_enabled: false,
-            app_id: app.id,
-          });
-        }
+        const result = await commands.saveAppConfig({
+          id: app.id, name: app.name, launch_path: app.launch_path,
+          processes: app.processes, test_url: app.test_url || null, target: { Node: node },
+          interface: app.interface, on_fault: app.on_fault, reset_on_change: app.reset_on_change,
+          from_rule_id: null, keep_enabled: false,
+        });
+        if (result.status === "error") throw new Error(result.error);
       }
       await Promise.all([
         qc.invalidateQueries({ queryKey: ["apps"] }),
@@ -565,12 +538,16 @@ export function AppsPage() {
       void guardAction(app, "disconnect-only", () => doDisableApp(app));
       return;
     }
+    if (app.target === "Direct") {
+      void guardAction(app, "enable", () => doEnableApp(app, "Direct"));
+      return;
+    }
     if (!app.node || !isNodeRefValid(app.node)) {
       setPicking({ app, intent: "enable" });
       return;
     }
     const targetNode = app.node;
-    void guardAction(app, "enable", () => doEnableApp(app, targetNode));
+    void guardAction(app, "enable", () => doEnableApp(app, { Node: targetNode }));
   };
 
   /**
@@ -580,7 +557,12 @@ export function AppsPage() {
    * - on_fault === 'Block'：主按钮绝不裸连，依次校验有效节点 → 代理服务就绪 → 开启代理/移交冲突 → 启动应用。
    */
   const handleLaunch = (app: AppView) => {
-    if (app.running || app.on_fault !== "Block") {
+    const pause = model?.process_routing.pause ?? "Active";
+    if (!app.running && app.on_fault === "Block" && pause === "KeepBlocked") {
+      showError("应用分流已暂停。恢复分流后可按此规则启动。");
+      return;
+    }
+    if (app.running || app.on_fault !== "Block" || pause === "AllowDirect") {
       void doLaunchOnly(app);
       return;
     }
@@ -616,14 +598,14 @@ export function AppsPage() {
       proceedProtectedLaunch(app, node);
       return;
     }
-    void guardAction(app, "enable", () => doEnableApp(app, node));
+    void guardAction(app, "enable", () => doEnableApp(app, { Node: node }));
   };
 
   const handleIssueAction = (app: AppView, kind: IssueActionKind) => {
     if (kind === "transfer") {
-      if (app.node) {
-        const targetNode = app.node;
-        void guardAction(app, "transfer", () => doEnableApp(app, targetNode));
+      if (app.target) {
+        const target = app.target;
+        void guardAction(app, "transfer", () => doEnableApp(app, target));
       }
       return;
     }
@@ -741,8 +723,8 @@ export function AppsPage() {
     visibleInstalled.length === 0
       ? "点击右上角添加应用，或从进程分流转换"
       : issues > 0
-        ? `${visibleInstalled.length} 个应用 · ${proxied} 个已加速 · ${issues} 个需处理`
-        : `${visibleInstalled.length} 个应用 · ${proxied} 个已加速`;
+        ? `${visibleInstalled.length} 个应用 · ${routed} 个分流已生效 · ${issues} 个需处理`
+        : `${visibleInstalled.length} 个应用 · ${routed} 个分流已生效`;
 
   return (
     <PageFrame
@@ -750,6 +732,7 @@ export function AppsPage() {
       subtitle={subtitle}
       extra={
         <>
+          <AppRoutingPauseButton />
           <Button
             className="routa-btn-neutral"
             icon={<IconRefresh />}
@@ -790,7 +773,7 @@ export function AppsPage() {
             style={{ gridTemplateColumns: "repeat(auto-fill, minmax(268px, 1fr))" }}
           >
             {visibleInstalled.map((app) => {
-              const nodeText = model && app.node ? nodeLabel(model, app.node) : "";
+              const nodeText = app.target === "Direct" ? "直连" : model && app.node ? nodeLabel(model, app.node) : "";
               const proxyKey = model && app.node ? proxyNameOf(model, app.node) : null;
               const delay = proxyKey
                 ? (appDelays[`${app.id}:${proxyKey}`] ??
@@ -847,12 +830,7 @@ export function AppsPage() {
           editingApp={configModal.editingApp}
           fromRule={configModal.fromRule}
           onSaved={(savedId, _converted, preselectedNode, enabledNow) => {
-            if (preselectedNode) {
-              setPendingNodes((prev) => ({ ...prev, [savedId]: preselectedNode }));
-              if (enabledNow) {
-                void probeAppDelay(savedId, preselectedNode, true);
-              }
-            }
+            if (enabledNow && preselectedNode) void probeAppDelay(savedId, preselectedNode, true);
           }}
           onCancel={() => setConfigModal({ open: false, editingApp: null, fromRule: null })}
         />
@@ -963,7 +941,7 @@ export function AppsPage() {
           }
         >
           <Typography.Text style={{ lineHeight: 1.6 }}>
-            将还原「{resettingApp.name}」的名称、启动程序、关联进程、测速地址及高级选项为内置默认值，已选出口节点与代理开关状态会保留。
+            将还原「{resettingApp.name}」的名称、启动程序、关联进程、测速地址及高级选项为内置默认值，已选分流目标与分流开关状态会保留。
           </Typography.Text>
         </Modal>
       )}

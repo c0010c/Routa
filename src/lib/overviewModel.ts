@@ -12,7 +12,6 @@ import type {
   RuntimeStatus,
 } from "../bindings";
 import { applyOutcomeMessages } from "./format";
-import { visibleExits, visibleListeners } from "./hidden";
 import { expandMembers, nodeLabel, proxyNameOf } from "./refs";
 
 export function resolveDefaultListenerId(
@@ -125,14 +124,14 @@ export function collectOverviewProblems(params: {
   ) {
     const msg =
       component === "NotInstalled"
-        ? "进程分流组件未安装"
+        ? "服务组件未安装"
         : component === "Stopped"
-          ? "进程分流组件已停止"
+          ? "服务组件已停止"
           : component === "NeedsUpdate"
-            ? "进程分流组件需要更新"
+            ? "服务组件需要更新"
             : typeof component === "object" && "Error" in component
-              ? `分流组件异常：${component.Error.message}`
-              : "分流组件被其他用户占用";
+              ? `服务组件异常：${component.Error.message}`
+              : "服务组件被其他用户占用";
     out.push({
       id: "procroute-component",
       severity: typeof component === "object" ? "error" : "warning",
@@ -196,15 +195,16 @@ export function resolveOverviewSummary(params: {
   model: Model | undefined;
   status: RuntimeStatus | undefined;
   defaultListenerId: string | null;
+  defaultExitId?: string | null;
 }): ActiveRouteSummary {
   const { model, status, defaultListenerId } = params;
-  const listeners = model ? visibleListeners(model) : [];
-  const exits = model ? visibleExits(model) : [];
+  const listeners = model?.listeners ?? [];
+  const exits = model?.exits ?? [];
   const failedIds = new Set((status?.failed_listeners ?? []).map((f) => f.id));
   const effectiveIds = new Set(status?.effective_listeners ?? []);
 
   const listener = listeners.find((l) => l.id === defaultListenerId) ?? listeners[0];
-  const exit = exits.find((e) => e.id === listener?.exit);
+  const exit = exits.find((e) => e.id === (listener?.exit ?? params.defaultExitId));
 
   let label = "尚未选择默认代理";
   let sourceLabel = "";
@@ -214,7 +214,7 @@ export function resolveOverviewSummary(params: {
   let switchable = false;
   let valid = false;
 
-  if (model && listener && exit) {
+  if (model && exit) {
     if (exit.kind === "Direct") {
       label = "直连";
       sourceLabel = "不经节点";
@@ -263,7 +263,7 @@ export function resolveOverviewSummary(params: {
     (exit ? status?.delays[exit.name] : undefined);
 
   const coreRunning = status?.core === "Running";
-  const validListener = Boolean(listener?.user_enabled && valid && !failedIds.has(listener.id));
+  const validListener = Boolean(listener?.user_enabled && listener.exit && valid && !failedIds.has(listener.id));
   const systemReason = !coreRunning
     ? "请先启动 mihomo 内核"
     : !validListener
@@ -273,9 +273,9 @@ export function resolveOverviewSummary(params: {
         : "";
   const tunReason = !coreRunning
     ? "请先启动 mihomo 内核"
-    : !validListener
-      ? "请先选择可用的默认代理和节点"
-      : "";
+    : !valid || !exit
+      ? "请先选择可用出口"
+      : status && status.tun_mode !== "Off" ? "" : status?.tun_route_warning ?? "";
 
   const effectiveCount = coreRunning
     ? listeners.filter((l) => effectiveIds.has(l.id)).length
@@ -289,7 +289,7 @@ export function resolveOverviewSummary(params: {
     strategyLabel,
     selectedRef,
     groupMembers,
-    switchable,
+    switchable: switchable && Boolean(listener),
     valid,
     proxyKey,
     delayResult,

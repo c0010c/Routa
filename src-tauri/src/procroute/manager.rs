@@ -3,7 +3,7 @@
 //!
 //! 所有状态均收敛在 `ProcRouteManager` 实例中，无任何进程级全局静态变量。
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
@@ -15,21 +15,23 @@ use tokio::sync::{mpsc, oneshot, Notify};
 use tokio::time::{interval, timeout, Instant, MissedTickBehavior};
 
 use super::backend::{
-    component_error, BackendApplyResult, BackendSession, ComponentState, ForwardMode,
+    component_error, BackendApplyResult, BackendSession, ComponentState,
     GoodbyeOutcome, GuardState, InterruptionView, MaintenanceCmd, PlatformBackend,
     PlatformCapabilities, ProcRouteStatus, RuleView, SettleOutcome,
 };
-use super::decide::{self, decide_with_mode, rule_of_spec};
+use super::decide::{self, rule_of_spec};
 use super::{learn, tun};
 use crate::model::{Model, ProcessRuleId};
 use crate::runtime::Runtime;
 
 /// 定时同步（取连接列表、服务状态）的间隔。
 const TICK: Duration = Duration::from_secs(1);
+const CONFIG_PENDING: &str = "等待应用分流配置生效";
 /// 未连上时重试连接的间隔。
 const RECONNECT: Duration = Duration::from_secs(2);
 /// 退出时等 Goodbye 送达的上限。
-const GOODBYE_TIMEOUT: Duration = Duration::from_secs(1);
+// Allow the current bounded controller request to finish before Goodbye gets its reply.
+const GOODBYE_TIMEOUT: Duration = Duration::from_secs(6);
 
 // ---------------------------------------------------------------- 下发
 
@@ -150,11 +152,10 @@ struct Link {
     session: Option<Box<dyn BackendSession>>,
     registered: bool,
     syncer: Syncer,
-    rates: Rates,
     component: ComponentState,
     svc: Option<SvcStatus>,
+    #[cfg(test)]
     bps: HashMap<String, (u64, u64)>,
-    flows: Vec<Flow>,
     /// 退出已开始：不再同步。
     stopped: bool,
 }
@@ -165,11 +166,10 @@ impl Default for Link {
             session: None,
             registered: false,
             syncer: Syncer::default(),
-            rates: Rates::default(),
             component: ProcRouteStatus::initial().component,
             svc: None,
+            #[cfg(test)]
             bps: HashMap::new(),
-            flows: Vec::new(),
             stopped: false,
         }
     }
@@ -181,14 +181,12 @@ async fn round(
     syncer: &mut Syncer,
     desired: DesiredState,
     poll: bool,
-) -> Result<Option<(Vec<Flow>, SvcStatus)>, String> {
+) -> Result<Option<SvcStatus>, String> {
     let pushed = syncer.push(session, desired).await?;
     if !poll && !pushed {
         return Ok(None);
     }
-    let flows = if poll { session.get_flows().await? } else { Vec::new() };
-    let status = session.get_status().await?;
-    Ok(Some((flows, status)))
+    session.get_status().await.map(Some)
 }
 
 struct ReconnectSchedule {
@@ -219,7 +217,6 @@ impl Link {
                     self.syncer = Syncer::default();
                 }
                 self.svc = None;
-                self.rates = Rates::default();
                 self.component = ComponentState::Running;
             }
             Err(state) => self.disconnect(state),
@@ -231,8 +228,8 @@ impl Link {
         self.registered = false;
         self.component = state;
         self.svc = None;
+        #[cfg(test)]
         self.bps.clear();
-        self.flows.clear();
     }
 
     /// 退出开始后：不再下发任何状态（只剩 Goodbye）。
@@ -298,19 +295,7 @@ impl Link {
             }
         }
         match round(session, &mut self.syncer, desired, poll).await {
-            Ok(Some((mut flows, status))) => {
-                if poll {
-                    // 服务端按进程拆分规则；连接和速率都归回 Routa 的规则。
-                    for f in &mut flows {
-                        if let Some(id) = &mut f.rule_id {
-                            *id = rule_of_spec(id).to_string();
-                        }
-                    }
-                    self.bps = self.rates.update(&flows, Instant::now());
-                    self.flows = flows;
-                }
-                self.svc = Some(status);
-            }
+            Ok(Some(status)) => self.svc = Some(status),
             Ok(None) => {}
             Err(e) => self.disconnect(component_error(format!("与分流服务的连接中断：{e}"))),
         }
@@ -339,7 +324,6 @@ impl Link {
     #[cfg(test)]
     fn view(&self, desired: &DesiredState, reasons: &HashMap<ProcessRuleId, Option<String>>) -> ProcRouteStatus {
         let caps = PlatformCapabilities {
-            has_native_forwarder: true,
             requires_helper_for_tun: true,
             supports_maintenance: true,
         };
@@ -347,10 +331,9 @@ impl Link {
             desired,
             reasons,
             &Model::default(),
-            ForwardMode::Native,
             caps,
             false,
-            &HashMap::new(),
+            &self.bps,
         )
     }
 
@@ -360,17 +343,12 @@ impl Link {
         desired: &DesiredState,
         reasons: &HashMap<ProcessRuleId, Option<String>>,
         model: &Model,
-        mode: ForwardMode,
         caps: PlatformCapabilities,
         tun_ready: bool,
         tun_bps: &HashMap<String, (u64, u64)>,
     ) -> ProcRouteStatus {
         let pending = self.syncer.manual_retry || self.syncer.attempted.as_ref() != Some(desired);
         let confirmed = self.connected() && !pending && self.syncer.last_sent.as_ref() == Some(desired);
-        let bps_source = match mode {
-            ForwardMode::Native => &self.bps,
-            ForwardMode::Tun => tun_bps,
-        };
         // 每个进程（服务端规则）的状态，再按所属 Routa 规则合并：取其中最需要用户注意的一个。
         let mut actions: HashMap<ProcessRuleId, RuleView> = HashMap::new();
         for r in &desired.rules {
@@ -380,7 +358,7 @@ impl Link {
                 .flatten();
             let (action, reason) = if let Some(actual) = actual {
                 let raw = actual.action.as_deref().unwrap_or("Unknown");
-                if mode == ForwardMode::Tun && raw == "Tun" {
+                if raw == "Tun" {
                     if tun_ready {
                         ("Proxy", actual.reason.clone().or_else(|| reasons.get(&id).cloned().flatten()))
                     } else {
@@ -401,27 +379,30 @@ impl Link {
             if actions.get(&id).is_some_and(|v| severity(&v.action) >= severity(action)) {
                 continue;
             }
-            let (up_bps, down_bps) = bps_source.get(&id.0).copied().unwrap_or_default();
+            let (up_bps, down_bps) = tun_bps.get(&id.0).copied().unwrap_or_default();
             actions.insert(id, RuleView { action: action.into(), reason, up_bps, down_bps });
         }
         // TUN 模式下 on_fault=Direct 的启用规则不下发给后端，直接由 TUN 转发状态补充展示。
-        if mode == ForwardMode::Tun {
-            for r in model.process_routing.rules.iter().filter(|r| r.user_enabled) {
-                if actions.contains_key(&r.id) {
-                    continue;
-                }
-                let why = reasons.get(&r.id).cloned().flatten();
-                let (action, reason) = match why {
-                    None if tun_ready => ("Proxy", None),
-                    None => ("Pending", Some("等待 TUN 就绪".into())),
-                    Some(msg) => ("Direct", Some(msg)),
-                };
-                let (up_bps, down_bps) = bps_source.get(&r.id.0).copied().unwrap_or_default();
-                actions.insert(
-                    r.id.clone(),
-                    RuleView { action: action.into(), reason, up_bps, down_bps },
-                );
+        for r in model.process_routing.rules.iter().filter(|r| r.user_enabled) {
+            if actions.contains_key(&r.id) {
+                continue;
             }
+            let why = reasons.get(&r.id).cloned().flatten();
+            let (action, reason) = match why {
+                _ if model.process_routing.pause != crate::model::AppRoutingPause::Active =>
+                    ("Direct", Some("应用分流已暂停，使用默认出口".into())),
+                None if tun_ready && matches!(r.target, Some(crate::model::RuleTarget::Direct)) => ("Direct", None),
+                None if tun_ready => ("Proxy", None),
+                None => ("Pending", Some("等待 TUN 就绪".into())),
+                Some(msg) if msg == CONFIG_PENDING => ("Pending", Some(msg)),
+                Some(msg) if tun_ready => ("Block", Some(msg)),
+                Some(msg) => ("Direct", Some(msg)),
+            };
+            let (up_bps, down_bps) = tun_bps.get(&r.id.0).copied().unwrap_or_default();
+            actions.insert(
+                r.id.clone(),
+                RuleView { action: action.into(), reason, up_bps, down_bps },
+            );
         }
         let needs_guard = desired
             .rules
@@ -431,28 +412,27 @@ impl Link {
             GuardState::Unsupported
         } else if !needs_guard {
             GuardState::Inactive
-        } else if self.connected() && self.syncer.errors().is_empty() {
+        } else if desired.rules.iter().any(|r| r.on_fault == routa_procsvc_proto::FaultPolicy::Block
+            && r.kind == routa_procsvc_proto::ProcessKind::Name && r.guard_paths.is_empty()) {
+            GuardState::Degraded { reason: "部分应用尚未确认完整路径，暂时无法提供故障阻断".into() }
+        } else if confirmed && self.syncer.errors().is_empty() && self.svc.is_some() {
             GuardState::Active
         } else {
             let reason = match &self.component {
                 ComponentState::Error { message } => message.clone(),
-                ComponentState::NotInstalled => "分流组件未安装".into(),
-                ComponentState::NeedsUpdate => "分流组件需要更新".into(),
-                ComponentState::OwnedByOtherUser => "分流组件属于其他用户".into(),
+                ComponentState::NotInstalled => "服务组件未安装".into(),
+                ComponentState::NeedsUpdate => "服务组件需要更新".into(),
+                ComponentState::OwnedByOtherUser => "服务组件属于其他用户".into(),
                 ComponentState::Stopped => "分流服务未运行".into(),
+                ComponentState::Running if self.syncer.errors().is_empty() => "等待服务确认防护状态".into(),
                 ComponentState::Running => self.syncer.errors().join("；"),
             };
             GuardState::Degraded { reason }
         };
-        let forwarding_ready = match mode {
-            ForwardMode::Native => self.connected() && self.syncer.errors().is_empty(),
-            ForwardMode::Tun => tun_ready,
-        };
         let svc = self.svc.as_ref();
         ProcRouteStatus {
             component: self.component.clone(),
-            forward_mode: mode,
-            forwarding_ready,
+            tun_ready,
             guard_state,
             actions,
             last_interruption: svc
@@ -460,7 +440,6 @@ impl Link {
                 .map(|i| InterruptionView { at_unix: i.at_unix, reason: i.reason.clone() }),
             conflicts: svc.map(|s| s.conflicts.clone()).unwrap_or_default(),
             apply_errors: self.syncer.errors().to_vec(),
-            truncated_flows: mode == ForwardMode::Native && svc.is_some_and(|s| s.truncated_flows),
         }
     }
 }
@@ -531,24 +510,59 @@ impl Drop for ServiceOperation<'_> {
     }
 }
 
-pub(crate) fn desired_for(
-    model: &crate::model::Model,
+fn hosted_state(
+    applied: &BTreeMap<ProcessRuleId, tun::PlannedTunRule>,
+    model: &Model,
     status: &crate::runtime::RuntimeStatus,
     pid: u32,
-    mode: ForwardMode,
-    exit_unblock: bool,
-) -> DesiredState {
-    if exit_unblock {
-        DesiredState { rules: Vec::new(), routa_pid: pid }
+    unblock: bool,
+    ready: bool,
+) -> (DesiredState, HashMap<ProcessRuleId, Option<String>>) {
+    let reasons = model
+        .process_routing
+        .rules
+        .iter()
+        .filter(|r| r.user_enabled)
+        .map(|r| {
+            let reason = if model.process_routing.pause != crate::model::AppRoutingPause::Active {
+                Some("应用分流已暂停")
+            } else if !matches!(status.core, crate::core::process::CoreState::Running) {
+                Some("内核未运行")
+            } else if !ready {
+                Some("等待托管 TUN 就绪")
+            } else if r.interface.as_ref().is_some_and(|guid| {
+                !status.interfaces.iter().any(|nic| &nic.guid == guid && nic.is_usable())
+            }) {
+                Some("出站网卡不可用")
+            } else {
+                match applied.get(&r.id) {
+                    Some(p) if p.matches(r) => {
+                        if p.target == "REJECT" {
+                            Some("节点或出站网卡不可用")
+                        } else {
+                            None
+                        }
+                    }
+                    _ => Some(CONFIG_PENDING),
+                }
+            };
+            (r.id.clone(), reason.map(str::to_owned))
+        })
+        .collect();
+    let desired = if unblock || model.process_routing.pause == crate::model::AppRoutingPause::AllowDirect {
+        DesiredState {
+            rules: vec![],
+            routa_pid: pid,
+        }
     } else {
-        decide_with_mode(model, status, pid, mode)
-    }
+        decide::hosted_rules(model, pid, &reasons)
+    };
+    (desired, reasons)
 }
 
 /// 进程分流协调管家：取代原 `client.rs` 全局单例，由 Tauri `app.manage(Arc<ProcRouteManager>)` 托管。
 pub struct ProcRouteManager {
     backend: Arc<dyn PlatformBackend>,
-    forward_mode: Mutex<ForwardMode>,
     status: Mutex<ProcRouteStatus>,
     confirmed: Mutex<Option<DesiredState>>,
     commands: OnceLock<mpsc::Sender<Command>>,
@@ -562,10 +576,13 @@ pub struct ProcRouteManager {
 
 impl ProcRouteManager {
     pub fn new(backend: Arc<dyn PlatformBackend>) -> Self {
+        let mut status = ProcRouteStatus::initial();
+        if !backend.capabilities().supports_maintenance {
+            status.guard_state = GuardState::Unsupported;
+        }
         Self {
             backend,
-            forward_mode: Mutex::new(ForwardMode::Native),
-            status: Mutex::new(ProcRouteStatus::initial()),
+            status: Mutex::new(status),
             confirmed: Mutex::new(None),
             commands: OnceLock::new(),
             runtime_changed: Notify::new(),
@@ -579,21 +596,9 @@ impl ProcRouteManager {
         self.backend.capabilities()
     }
 
-    pub fn forward_mode(&self) -> ForwardMode {
-        *self.forward_mode.lock().unwrap_or_else(|e| e.into_inner())
-    }
-
-    pub fn set_forward_mode(&self, mode: ForwardMode) {
-        *self.forward_mode.lock().unwrap_or_else(|e| e.into_inner()) = mode;
-        self.runtime_changed();
-    }
-
-    /// 切换转发模式并等待平台后端确认新规则集（用于双向零空窗切换）。
-    /// 无后台服务的平台（如 macOS/Linux 初期）直接切换并返回 `Ok(())`。
-    pub async fn switch_mode(&self, rt: &Runtime, mode: ForwardMode) -> Result<(), String> {
-        self.set_forward_mode(mode);
+    pub async fn wait_for_current_rules(&self, rt:&Runtime) -> Result<(),String> {
         let caps = self.capabilities();
-        if !caps.has_native_forwarder && !caps.requires_helper_for_tun {
+        if !caps.requires_helper_for_tun {
             return Ok(());
         }
         // 同步任务尚未启动时（如测试环境）不阻塞
@@ -620,15 +625,38 @@ impl ProcRouteManager {
 
     /// The service acknowledged exactly the current targets, not a stale Proxy view.
     pub fn current_rules_confirmed(&self, rt: &Runtime) -> bool {
-        let desired = desired_for(
-            &rt.model(),
+        let model = rt.model();
+        let ready = rt.managed_tun_ready();
+        let unblock = self.exit_unblock.load(Ordering::SeqCst);
+        let applied = rt.applied_app_rules();
+        let (desired, _) = hosted_state(
+            &applied,
+            &model,
             &rt.status(),
             std::process::id(),
-            self.forward_mode(),
-            self.exit_unblock.load(Ordering::SeqCst),
+            unblock,
+            ready,
         );
+        let active = model
+            .process_routing
+            .rules
+            .iter()
+            .filter(|r| r.user_enabled && !r.processes.is_empty());
+        if !unblock && model.process_routing.pause == crate::model::AppRoutingPause::Active
+            && (applied.len() != active.clone().count()
+                || active
+                    .into_iter()
+                    .any(|r| !ready || !applied.get(&r.id).is_some_and(|p| p.matches(r))))
+        {
+            return false;
+        }
         self.is_running()
-            && self.confirmed.lock().unwrap_or_else(|e| e.into_inner()).as_ref() == Some(&desired)
+            && self
+                .confirmed
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .as_ref()
+                == Some(&desired)
     }
 
     /// 运行状态或模型变了：让同步任务立即重算并下发。
@@ -656,7 +684,7 @@ impl ProcRouteManager {
         self.operations.begin(&self.runtime_changed, self.commands.get())
     }
 
-    /// 尽力在当前会话里发送 Goodbye（服务据此按"Routa 正常退出"处理），最多等 1 秒。
+    /// 尽力在当前会话里发送 Goodbye（服务据此按"Routa 正常退出"处理），最多等 6 秒。
     /// 之后同步任务结束，不再下发任何状态。
     pub async fn goodbye(&self) -> GoodbyeOutcome {
         // 先置标志再看通道（spawn 的顺序相反）：要么同步任务收到 Goodbye，要么它根本不会启动。
@@ -735,7 +763,23 @@ impl ProcRouteManager {
         .map_err(|e| format!("分流清理没有完成：{e}"))?
     }
 
-    pub fn spawn(self: &Arc<Self>, rt: Arc<Runtime>, app: AppHandle) -> JoinHandle<()> {
+    /// 启动前只登记管理进程，首轮规则仍在内核启动后下发。
+    pub async fn startup_session(&self, rt: &Runtime) -> Option<Box<dyn BackendSession>> {
+        if self.exiting.load(Ordering::SeqCst) {
+            return None;
+        }
+        let mut session = self.backend.connect().await.ok()?;
+        session.attach(std::process::id()).await.ok()?;
+        rt.set_core_channel(session.core_channel());
+        Some(session)
+    }
+
+    pub fn spawn(
+        self: &Arc<Self>,
+        rt: Arc<Runtime>,
+        app: AppHandle,
+        initial: Option<Box<dyn BackendSession>>,
+    ) -> JoinHandle<()> {
         let (tx, rx) = mpsc::channel(8);
         if self.commands.set(tx).is_err() {
             eprintln!("procroute: sync task already running");
@@ -744,7 +788,7 @@ impl ProcRouteManager {
             // 退出流程已经说过（或跳过了）Goodbye：不能再下发状态。
             return tauri::async_runtime::spawn(async {});
         }
-        tauri::async_runtime::spawn(run(Arc::clone(self), rt, app, rx))
+        tauri::async_runtime::spawn(run(Arc::clone(self), rt, app, rx, initial))
     }
 }
 
@@ -787,15 +831,19 @@ async fn run(
     rt: Arc<Runtime>,
     app: AppHandle,
     mut commands: mpsc::Receiver<Command>,
+    initial: Option<Box<dyn BackendSession>>,
 ) {
     let pid = std::process::id();
     drop_missing_learned(&rt).await;
     let mut pkg_watcher = mgr.backend.watch_package_updates();
     let mut link = Link::default();
+    if let Some(session) = initial {
+        link.attach(Ok(session));
+        link.registered = true;
+    }
     let mut tun_rates = Rates::default();
     let mut tun_bps: HashMap<String, (u64, u64)> = HashMap::new();
     let mut tun_flows: Vec<Flow> = Vec::new();
-    let mut last_mode = mgr.forward_mode();
     let caps = mgr.capabilities();
     let mut tick = interval(TICK);
     tick.set_missed_tick_behavior(MissedTickBehavior::Delay);
@@ -818,6 +866,7 @@ async fn run(
                 Some(Command::Pause(done)) => {
                     // ack 发送时唯一管道会话已经释放；后续循环由维护标志阻止重连。
                     reconnect.was_paused = true;
+                    rt.set_core_channel(None);
                     link.pause_for_maintenance(&mgr.confirmed, done);
                     false
                 }
@@ -866,20 +915,15 @@ async fn run(
         )
         .await;
 
-        let mode = mgr.forward_mode();
-        if mode != last_mode {
-            tun_rates = Rates::default();
-            tun_bps.clear();
-            tun_flows.clear();
-            last_mode = mode;
-        }
-
         let (model, st) = (rt.model(), rt.status());
-        let tun_ready = mode == ForwardMode::Tun
-            && matches!(st.core, crate::core::process::CoreState::Running)
-            && rt.tun_adapter_ready();
+        let tun_ready = rt.managed_tun_ready();
         // 没有启用规则（或选择「本次退出解除阻断」）时下发空集合，服务据此撤掉已停用的规则。
-        let desired = desired_for(&model, &st, pid, mode, mgr.exit_unblock.load(Ordering::SeqCst));
+        let (desired,reasons) = hosted_state(&rt.applied_app_rules(),&model,&st,pid,mgr.exit_unblock.load(Ordering::SeqCst),tun_ready);
+        // After a hosted-core restart the service keeps the old blocks until this
+        // session sends rules computed from the configuration actually in effect.
+        if tun_ready && link.syncer.errors().is_empty() && link.svc.as_ref().is_some_and(|s| s.needs_guard_sync) {
+            link.syncer.attempted = None;
+        }
         if retry_done.is_some() {
             if link.connected() {
                 link.syncer.manual_retry = true;
@@ -888,10 +932,9 @@ async fn run(
                 link.syncer.errors = vec!["无法连接分流服务，请手动重试".into()];
             }
         }
-        let reasons = decide::reasons(&model, &st);
         if link.connected() && (link.syncer.manual_retry || link.syncer.attempted.as_ref() != Some(&desired)) {
             link.svc = None;
-            let pending = link.view_with_context(&desired, &reasons, &model, mode, caps, tun_ready, &tun_bps);
+            let pending = link.view_with_context(&desired, &reasons, &model, caps, tun_ready, &tun_bps);
             *mgr.status.lock().unwrap_or_else(|e| e.into_inner()) = pending.clone();
             let _ = app.emit("procroute-status", pending);
         }
@@ -899,15 +942,16 @@ async fn run(
         if !paused {
             link.sync(desired.clone(), poll).await;
         }
+        rt.set_core_channel(link.session.as_ref().filter(|_| link.registered).and_then(|s|s.core_channel()));
         if was_connected && !link.connected() {
             reconnect.next = Instant::now() + RECONNECT;
         }
-        if let Some(reported) = link.svc.as_ref().map(|s| s.learned.clone()) {
-            merge_learned(&rt, &reported).await;
-        }
-
-        // 左路 TUN 模式：每秒从 mihomo /connections 反哺单应用实时速率与新进程路径。
-        if mode == ForwardMode::Tun && poll {
+        // Only the active mihomo TUN has application traffic to attribute.
+        if !tun_ready || model.process_routing.pause != crate::model::AppRoutingPause::Active {
+            tun_rates = Rates::default();
+            tun_bps.clear();
+            tun_flows.clear();
+        } else if poll {
             if let Some(snap) = rt.connections_snapshot().await {
                 let flows = tun::conn_to_flows(&model, &snap.connections);
                 tun_bps = tun_rates.update(&flows, Instant::now());
@@ -915,14 +959,25 @@ async fn run(
                 let learned = tun::learn_from_connections(&model, &snap.connections);
                 merge_learned(&rt, &learned).await;
             } else {
+                tun_rates = Rates::default();
                 tun_bps.clear();
                 tun_flows.clear();
             }
         }
 
-        let view = link.view_with_context(&desired, &reasons, &model, mode, caps, tun_ready, &tun_bps);
+        let view = link.view_with_context(&desired, &reasons, &model, caps, tun_ready, &tun_bps);
+        let effective = link.svc.as_ref().is_some_and(|svc| {
+            desired.rules.iter().all(|spec| {
+                let action = match spec.action {
+                    routa_procsvc_proto::Action::Tun => "Tun",
+                    routa_procsvc_proto::Action::Block => "Block",
+                    _ => return false,
+                };
+                svc.rules.iter().any(|r| r.id == spec.id && r.action.as_deref() == Some(action))
+            })
+        });
         *mgr.confirmed.lock().unwrap_or_else(|e| e.into_inner()) =
-            (link.connected() && link.syncer.errors().is_empty() && link.syncer.last_sent.as_ref() == Some(&desired))
+            (link.connected() && effective && link.syncer.errors().is_empty() && link.syncer.last_sent.as_ref() == Some(&desired))
                 .then_some(desired.clone());
         let changed = {
             let mut cur = mgr.status.lock().unwrap_or_else(|e| e.into_inner());
@@ -945,10 +1000,7 @@ async fn run(
             };
             let _ = done.send(result);
         }
-        let active_flows = match mode {
-            ForwardMode::Native => &link.flows,
-            ForwardMode::Tun => &tun_flows,
-        };
+        let active_flows = &tun_flows;
         if emitted_flows.as_ref() != Some(active_flows) {
             if let Err(e) = app.emit("procroute-flows", active_flows) {
                 eprintln!("emit procroute-flows failed: {e}");
@@ -972,7 +1024,6 @@ mod tests {
     enum Op {
         Attach(u32),
         Apply(DesiredState, bool),
-        GetFlows,
         GetStatus,
         Goodbye,
         Cleanup,
@@ -981,7 +1032,6 @@ mod tests {
     struct FakeSession {
         ops: Arc<Mutex<Vec<Op>>>,
         apply_replies: Vec<Result<BackendApplyResult, String>>,
-        flow_replies: Vec<Result<Vec<Flow>, String>>,
         status_replies: Vec<Result<SvcStatus, String>>,
         attach_error: Option<String>,
         goodbye_reply: Result<bool, String>,
@@ -994,7 +1044,6 @@ mod tests {
                 Self {
                     ops: ops.clone(),
                     apply_replies,
-                    flow_replies: vec![],
                     status_replies: vec![],
                     attach_error: None,
                     goodbye_reply: Ok(true),
@@ -1022,18 +1071,13 @@ mod tests {
             self.apply_replies.remove(0)
         }
 
-        async fn get_flows(&mut self) -> Result<Vec<Flow>, String> {
-            self.ops.lock().unwrap().push(Op::GetFlows);
-            if self.flow_replies.is_empty() {
-                return Ok(vec![]);
-            }
-            self.flow_replies.remove(0)
-        }
-
         async fn get_status(&mut self) -> Result<SvcStatus, String> {
             self.ops.lock().unwrap().push(Op::GetStatus);
             if self.status_replies.is_empty() {
                 return Ok(SvcStatus {
+                    needs_guard_sync: false,
+                    core: Default::default(),
+                    tun_luid: None,
                     version: PROTO_VERSION,
                     owner_sid: "test".into(),
                     last_interruption: None,
@@ -1126,7 +1170,6 @@ mod tests {
         impl BackendSession for DropSession {
             async fn attach(&mut self, pid: u32) -> Result<(), String> { self.0.attach(pid).await }
             async fn apply(&mut self, s: DesiredState, r: bool) -> Result<BackendApplyResult, String> { self.0.apply(s, r).await }
-            async fn get_flows(&mut self) -> Result<Vec<Flow>, String> { self.0.get_flows().await }
             async fn get_status(&mut self) -> Result<SvcStatus, String> { self.0.get_status().await }
             async fn goodbye(&mut self) -> Result<bool, String> { self.0.goodbye().await }
             async fn cleanup_filters(&mut self) -> Result<Result<(), String>, String> { self.0.cleanup_filters().await }
@@ -1374,6 +1417,9 @@ mod tests {
         assert_eq!(link.view(&desired, &HashMap::new()).actions[&key].action, "Failed");
         link.syncer.last_sent = Some(desired.clone());
         link.svc = Some(SvcStatus {
+            needs_guard_sync: false,
+            core: Default::default(),
+            tun_luid: None,
             version: PROTO_VERSION,
             owner_sid: "test".into(),
             last_interruption: None,
@@ -1422,6 +1468,9 @@ mod tests {
         link.syncer.attempted = link.syncer.last_sent.clone();
         link.bps.insert("r1".into(), (10, 20));
         link.svc = Some(SvcStatus {
+            needs_guard_sync: false,
+            core: Default::default(),
+            tun_luid: None,
             version: PROTO_VERSION,
             owner_sid: "S-1-5-21-1".into(),
             last_interruption: Some(routa_procsvc_proto::Interruption { at_unix: 5, reason: "崩溃".into() }),
@@ -1441,7 +1490,7 @@ mod tests {
             RuleView { action: "Block".into(), reason: Some("内核崩溃".into()), up_bps: 10, down_bps: 20 }
         );
         assert_eq!(v.last_interruption, Some(InterruptionView { at_unix: 5, reason: "崩溃".into() }));
-        assert_eq!((v.conflicts, v.truncated_flows), (vec!["冲突".to_string()], true));
+        assert_eq!(v.conflicts, vec!["冲突".to_string()]);
     }
 
     #[test]
@@ -1463,6 +1512,9 @@ mod tests {
             reason: reason.map(Into::into),
         };
         link.svc = Some(SvcStatus {
+            needs_guard_sync: false,
+            core: Default::default(),
+            tun_luid: None,
             version: PROTO_VERSION,
             owner_sid: "test".into(),
             last_interruption: None,
@@ -1492,6 +1544,9 @@ mod tests {
         let st = crate::runtime::RuntimeStatus {
             core: crate::core::process::CoreState::Stopped,
             core_version: None,
+            tun_mode: crate::config_gen::TunMode::Off,
+            tun_app_count: 0,
+            tun_route_warning: None,
             last_apply: None,
             health: crate::model::health::Health { exits: HashMap::new(), listeners: HashMap::new() },
             delays: crate::stats::delay::DelayBook::default(),
@@ -1508,8 +1563,26 @@ mod tests {
             core_recovering: false,
             monitor: Default::default(),
         };
-        assert_eq!(desired_for(&model, &st, 42, ForwardMode::Native, false).rules.len(), 1);
-        assert!(desired_for(&model, &st, 42, ForwardMode::Native, true).rules.is_empty());
+        assert_eq!(hosted_state(&BTreeMap::new(), &model, &st, 42, false, false).0.rules.len(), 1);
+        assert!(hosted_state(&BTreeMap::new(), &model, &st, 42, true, false).0.rules.is_empty());
         assert!(model.process_routing.rules[0].user_enabled);
+
+        let mut st = st;
+        st.core = crate::core::process::CoreState::Running;
+        let applied = tun::tun_rules(&model, |_, alias| (alias.into(), 1)).planned;
+        let desired = |model: &Model, ready| hosted_state(&applied, model, &st, 42, false, ready).0;
+        assert_eq!(desired(&model, true).rules[0].action, routa_procsvc_proto::Action::Tun);
+        assert_eq!(desired(&model, false).rules[0].action, routa_procsvc_proto::Action::Block);
+        model.process_routing.pause = crate::model::AppRoutingPause::KeepBlocked;
+        assert_eq!(desired(&model, true).rules[0].action, routa_procsvc_proto::Action::Block);
+        assert_eq!(desired(&model, false).rules[0].action, routa_procsvc_proto::Action::Block);
+        model.process_routing.pause = crate::model::AppRoutingPause::AllowDirect;
+        assert!(desired(&model, true).rules.is_empty());
+        assert!(desired(&model, false).rules.is_empty());
+        model.process_routing.pause = crate::model::AppRoutingPause::Active;
+        model.process_routing.rules[0].interface = Some(crate::model::InterfaceGuid("different".into()));
+        assert_eq!(desired(&model, true).rules[0].action, routa_procsvc_proto::Action::Block);
+        model.process_routing.rules[0].on_fault = routa_procsvc_proto::FaultPolicy::Direct;
+        assert!(desired(&model, true).rules.is_empty());
     }
 }

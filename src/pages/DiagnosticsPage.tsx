@@ -10,7 +10,7 @@ import {
   useProcRouteRetry,
   useProcRouteStatus,
 } from "../api/procroute";
-import { visibleListeners } from "../lib/hidden";
+import { serviceLabel, tunLabel, guardLabel } from "../lib/routingStatus";
 import { resolveDefaultListenerId } from "../lib/overviewModel";
 import { getLastNonDiagRoute } from "../components/AppShell";
 import { PageFrame } from "../components/Primitives";
@@ -50,7 +50,7 @@ export function DiagnosticsPage() {
   const core = status?.core;
   const component = procStatus?.component;
   const connectionMode = desktop?.connection ?? null;
-  const listeners = useMemo(() => (model ? visibleListeners(model) : []), [model]);
+  const listeners = useMemo(() => (model?.listeners ?? []), [model]);
   const effectiveIds = useMemo(
     () => new Set(status?.effective_listeners ?? []),
     [status],
@@ -65,21 +65,7 @@ export function DiagnosticsPage() {
       ? "系统代理已开启"
       : connectionMode === "Tun"
         ? "TUN 虚拟网卡已开启"
-        : "未开启（仅本地端口）";
-
-  const componentLabel = !component
-    ? "检测中…"
-    : component === "Running"
-      ? "运行正常"
-      : component === "NotInstalled"
-        ? "未安装"
-        : component === "Stopped"
-          ? "已停止"
-          : component === "NeedsUpdate"
-            ? "版本不匹配，需更新"
-            : component === "OwnedByOtherUser"
-              ? "被其他 Windows 用户占用"
-              : `异常（${component.Error.message}）`;
+        : status?.tun_mode === "Auto" ? "应用分流正在使用 TUN" : "未开启（仅本地端口）";
 
   const componentBusy = installComp.isPending || retryComp.isPending;
   const coreBusy =
@@ -139,8 +125,19 @@ export function DiagnosticsPage() {
       tone: connectionMode ? "ok" : "neutral",
     },
     {
-      label: "应用与进程分流组件",
-      value: componentLabel,
+      label: "TUN 网卡", value: tunLabel(procStatus), tone: procStatus?.tun_ready ? "ok" : "neutral",
+    },
+    {
+      label: "系统级阻断", value: guardLabel(procStatus?.guard_state),
+      tone: typeof procStatus?.guard_state === "object" ? "warn" : procStatus?.guard_state === "Active" ? "ok" : "neutral",
+    },
+    {
+      label: "TUN 路由冲突", value: status?.tun_route_warning ?? (procStatus?.guard_state === "Unsupported" ? "本平台不支持" : status ? "未发现冲突" : "检测中…"),
+      tone: status?.tun_route_warning ? "warn" : "neutral",
+    },
+    {
+      label: "服务组件",
+      value: serviceLabel(component),
       tone:
         component === "Running"
           ? "ok"
@@ -148,7 +145,7 @@ export function DiagnosticsPage() {
             ? "err"
             : "warn",
       action:
-        component && component !== "Running" && component !== "OwnedByOtherUser" ? (
+        procStatus?.guard_state !== "Unsupported" && component && component !== "Running" && component !== "OwnedByOtherUser" ? (
           <Button
             size="small"
             theme="light"

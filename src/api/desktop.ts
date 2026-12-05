@@ -31,9 +31,6 @@ export const desktopApi = {
   closeConnection: (id: string) => invoke<void>("close_connection", { id }),
   closeAllConnections: () => invoke<void>("close_all_connections"),
   logs: () => invoke<string>("read_core_log"),
-  /** Starts an elevated copy (UAC) and exits; rejects with "已取消" if declined. */
-  relaunchAsAdmin: (connectTun: boolean) =>
-    invoke<void>("relaunch_as_admin", { connectTun }),
 };
 export function useDesktopState() {
   return useQuery({

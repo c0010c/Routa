@@ -15,7 +15,7 @@ pub fn same_path(a: &str, b: &str) -> bool {
 }
 
 /// 规则里的进程 `pattern` 是否命中完整映像路径 `exe`：`kind=Name` 时比较文件名，
-/// `kind=Path` 时比较整条路径。与 ProxyBridge 的匹配方式一致。
+/// `kind=Path` 时比较整条路径。
 pub fn matches_process(kind: ProcessKind, pattern: &str, exe: &str) -> bool {
     match kind {
         ProcessKind::Name => {
@@ -35,17 +35,6 @@ pub fn pattern_kind(pattern: &str) -> ProcessKind {
     } else {
         ProcessKind::Path
     }
-}
-
-/// 完整映像路径 `exe` 归哪条规则（`rules` 为 (规则 id, 进程写法)）：按完整路径命中的规则优先于
-/// 按进程名命中的（与 ProxyBridge 的匹配一致：路径规则更具体），同类里取 id 最小的，结果确定。
-pub fn rule_for_exe<'a>(rules: impl IntoIterator<Item = (&'a str, &'a str)>, exe: &str) -> Option<String> {
-    rules
-        .into_iter()
-        .map(|(id, pattern)| (id, pattern_kind(pattern), pattern))
-        .filter(|(_, kind, pattern)| matches_process(*kind, pattern, exe))
-        .min_by_key(|(id, kind, _)| (*kind != ProcessKind::Path, *id))
-        .map(|(id, _, _)| id.to_string())
 }
 
 /// 断开 `pattern` 的旧连接时，完整映像路径为 `exe` 的进程是否在内。`pattern` 是进程名时，
@@ -82,23 +71,6 @@ mod tests {
     fn same_path_variants() {
         assert!(same_path(r"C:\测试\Ä.exe", "c:/测试/ä.EXE "));
         assert!(!same_path(r"C:\a\b.exe", r"C:\a\b.exe.bak"));
-    }
-
-    #[test]
-    fn path_rule_wins_flow_attribution() {
-        let canary = r"C:\Canary\chrome.exe";
-        let stable = r"C:\Stable\chrome.exe";
-        // 不论顺序，Canary 的连接都归按路径的规则 b；其他 chrome.exe 归按进程名的规则 a。
-        for rules in [
-            vec![("a", "chrome.exe"), ("b", r"c:\canary\CHROME.exe")],
-            vec![("b", r"c:\canary\CHROME.exe"), ("a", "chrome.exe")],
-        ] {
-            assert_eq!(rule_for_exe(rules.clone(), canary).as_deref(), Some("b"));
-            assert_eq!(rule_for_exe(rules.clone(), stable).as_deref(), Some("a"));
-            assert_eq!(rule_for_exe(rules, r"C:\x\other.exe"), None);
-        }
-        // 同类多条命中时取 id 最小的。
-        assert_eq!(rule_for_exe([("z", "chrome.exe"), ("m", "CHROME.EXE")], stable).as_deref(), Some("m"));
     }
 
     #[test]
