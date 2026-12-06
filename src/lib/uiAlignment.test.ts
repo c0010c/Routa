@@ -8,7 +8,7 @@ describe("UI interaction alignment regressions", () => {
   it("offers 自动换端口 for port conflicts and warns on NotInstalled only when routing rules are enabled", () => {
     const baseModel = {
       subscriptions: [],
-      process_routing: { pause: "Active", exit_prompt: true, rules: [] },
+      process_routing: { exit_prompt: true, rules: [] },
     } as unknown as Model;
     const status = {
       core: "Running",
@@ -28,7 +28,7 @@ describe("UI interaction alignment regressions", () => {
       model: {
         ...baseModel,
         process_routing: {
-          pause: "Active", exit_prompt: true,
+          exit_prompt: true,
           rules: [{ id: "r1", user_enabled: true } as Model["process_routing"]["rules"][number]],
         },
       },
@@ -160,7 +160,7 @@ describe("UI interaction alignment regressions", () => {
       node_groups: [],
       exits: [],
       listeners: [],
-      process_routing: { pause: "Active", exit_prompt: true, rules: [] },
+      process_routing: { exit_prompt: true, rules: [] },
       settings: { node_monitor: { members: [] } },
     } as unknown as Model;
 

@@ -17,6 +17,16 @@ pub fn app_rule<'a>(pr: &'a ProcessRouting, app_id: &str) -> Option<&'a ProcessR
     pr.rules.iter().find(|r| r.app_id.as_deref() == Some(app_id))
 }
 
+/// 将应用配置里的进程字符串解析为 Name 或 Path 条目（兼容历史纯进程名配置）。
+pub(crate) fn entry_from_str(raw: &str) -> ProcessEntry {
+    let v = raw.trim();
+    if v.contains('\\') || v.contains('/') || v.contains(':') {
+        ProcessEntry::path(v)
+    } else {
+        ProcessEntry::name(v)
+    }
+}
+
 /// 条目是否指向进程名 `process`：进程名直接比，路径比文件名；不区分大小写。
 fn entry_matches(e: &ProcessEntry, process: &str) -> bool {
     let name = match e.kind {
@@ -26,8 +36,17 @@ fn entry_matches(e: &ProcessEntry, process: &str) -> bool {
     process.eq_ignore_ascii_case(name)
 }
 
+fn entry_conflicts_with(manual: &ProcessEntry, app_entry: &ProcessEntry) -> bool {
+    match app_entry.kind {
+        ProcessKind::Name => entry_matches(manual, &app_entry.value),
+        ProcessKind::Path => {
+            manual.kind == ProcessKind::Path && manual.value.eq_ignore_ascii_case(&app_entry.value)
+        }
+    }
+}
+
 fn entry_conflicts(e: &ProcessEntry, app: &CatalogApp) -> bool {
-    app.processes.iter().any(|p| entry_matches(e, p))
+    app_entries(app).iter().any(|p| entry_conflicts_with(e, p))
 }
 
 pub fn conflicts(pr: &ProcessRouting, app: &CatalogApp) -> Vec<AppConflict> {
@@ -48,7 +67,7 @@ pub fn conflicts(pr: &ProcessRouting, app: &CatalogApp) -> Vec<AppConflict> {
 }
 
 fn app_entries(app: &CatalogApp) -> Vec<ProcessEntry> {
-    app.processes.iter().map(|p| ProcessEntry::name(p.clone())).collect()
+    app.processes.iter().map(|p| entry_from_str(p)).collect()
 }
 
 /// 移除冲突条目（规则变空就删除），插入或更新应用规则（node、processes、on_fault、name、
@@ -105,7 +124,7 @@ pub fn sync_with_catalog(pr: &mut ProcessRouting, catalog: &Catalog) -> bool {
         };
         let free: Vec<ProcessEntry> = app_entries(app)
             .into_iter()
-            .filter(|p| !manual.iter().any(|e| entry_matches(e, &p.value)))
+            .filter(|p| !manual.iter().any(|e| entry_conflicts_with(e, p)))
             .collect();
         let entries = if free.is_empty() { r.processes.clone() } else { free };
         let on_fault = if matches!(r.target, Some(crate::model::RuleTarget::Direct)) {
@@ -328,5 +347,22 @@ mod tests {
         let a = app("chatgpt", &["ChatGPT.exe"]);
         enable(&mut p, &a, RuleTarget::Node(node("n")));
         assert!(!sync_with_catalog(&mut p, &cat(vec![a])));
+    }
+
+    #[test]
+    fn app_supports_path_process_entries_without_downgrade() {
+        let mut p = pr(vec![
+            rule("other_path", vec![ProcessEntry::path("D:\\Other\\tool.exe")]),
+            rule("same_path", vec![ProcessEntry::path("C:\\Tools\\tool.exe")]),
+        ]);
+        let a = app("tool", &["C:\\Tools\\tool.exe"]);
+        let c = conflicts(&p, &a);
+        assert_eq!(c.len(), 1);
+        assert_eq!(c[0].rule_id, ProcessRuleId("same_path".into()));
+        let removed = enable(&mut p, &a, RuleTarget::Node(node("n")));
+        assert_eq!(removed, vec![ProcessRuleId("same_path".into())]);
+        let r = app_rule(&p, "tool").unwrap();
+        assert_eq!(r.processes, vec![ProcessEntry::path("C:\\Tools\\tool.exe")]);
+        assert!(p.rules.iter().any(|r| r.id == ProcessRuleId("other_path".into())));
     }
 }

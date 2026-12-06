@@ -900,7 +900,7 @@ impl Inner {
                     match &out {
                         ApplyOutcome::Reloaded { .. } => {
                             st.tun_mode = plan.tun_mode.clone();
-                            st.tun_app_count = if plan.pause == crate::model::AppRoutingPause::Active { plan.tun_rules.len() } else { 0 };
+                            st.tun_app_count = plan.tun_rules.len();
                         }
                         ApplyOutcome::FailedClosed { .. } | ApplyOutcome::FailedCoreStopped { .. } => {
                             st.tun_mode = TunMode::Off;
@@ -1467,36 +1467,6 @@ impl Runtime {
         normalize(&mut m);
         validate(&m)?;
         Ok((self.inner.check_commit_apply(&mut eng, m).await?, r))
-    }
-
-    /// The saved pause choice and the per-rule switches have independent lifetimes.
-    pub async fn set_app_routing_pause(&self, pause: crate::model::AppRoutingPause) -> Result<(), String> {
-        let mut eng = self.inner.engine.lock().await;
-        if self.inner.is_shut_down() || !self.inner.persist_model {
-            return Err("当前无法保存应用分流状态".into());
-        }
-        let mut model = eng.model.clone();
-        model.process_routing.pause = pause;
-        if model.process_routing.requests_auto_tun() && !eng.model.process_routing.requests_auto_tun() {
-            self.inner.check_tun_admission()?;
-        }
-        let live = eng.core.as_ref().is_some_and(|run| run.service.is_some())
-            && model.process_routing.rules.iter().any(|r| r.user_enabled && !r.processes.is_empty());
-        if live {
-            self.inner.check_model(&mut eng, &model).await.map_err(crate::desktop::validation)?;
-        }
-        let saved = self.inner.store.save_model(&model);
-        let error = saved.as_ref().err().map(|e| format!("保存应用分流状态失败：{e}"));
-        self.inner.note_save(true, saved);
-        if let Some(error) = error { return Err(error); }
-        *self.inner.model.lock().unwrap() = model.clone();
-        eng.model = model;
-        self.inner.emit_status();
-        if live {
-            let outcome = self.inner.apply(&mut eng).await;
-            crate::desktop::result_ok(&outcome)?;
-        }
-        Ok(())
     }
 
     /// Validate and persist the edit. Reload when listeners, exits or active TUN

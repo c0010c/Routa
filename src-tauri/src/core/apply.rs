@@ -269,7 +269,7 @@ impl Applier {
     ) -> ApplyOutcome {
         let old_plan = self.last_plan.clone().unwrap_or_default();
         let affected = affected_listeners(&old_plan, &generated.plan);
-        let affected_tun = affected_tun_processes(&old_plan.tun_rules, &generated.plan.tun_rules, old_plan.pause != generated.plan.pause);
+        let affected_tun = affected_tun_processes(&old_plan.tun_rules, &generated.plan.tun_rules);
 
         match self.write_and_reload(&generated.yaml).await {
             Ok(()) => {

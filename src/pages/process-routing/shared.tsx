@@ -1,7 +1,8 @@
 import { isInterfaceUsable } from "../../lib/interfaces";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import {
   Button,
+  Card,
   Checkbox,
   Empty,
   Input,
@@ -9,10 +10,9 @@ import {
   Popover,
   Radio,
   RadioGroup,
-  Select,
   SideSheet,
   Spin,
-  Switch,
+  Table,
   Tag,
   Toast,
   Tooltip,
@@ -20,7 +20,6 @@ import {
 } from "@douyinfe/semi-ui-19";
 import {
   IconChevronDown,
-  IconDelete,
   IconFolder,
   IconInfoCircle,
   IconPlay,
@@ -45,7 +44,6 @@ import {
   useProcRouteInstall,
   useProcRouteRetry,
   useProcRouteStatus,
-  useRunningProcesses,
   useSaveProcessRuleConfirmed,
 } from "../../api/procroute";
 import {
@@ -57,8 +55,6 @@ import {
 } from "../../lib/format";
 import {
   chipLabel,
-  cleanEntry,
-  defaultKind,
   entryError,
   fileName,
   groupsOf,
@@ -72,10 +68,16 @@ import { NodePickerModal } from "../../components/NodePickerModal";
 import { ProcessRoutingAlerts } from "../../components/ProcessRoutingAlerts";
 import {
   getWindowBodyContainer,
-  InfoButton,
   InlineAlert,
+  modalFixedProps,
   PickerTrigger,
 } from "../../components/Primitives";
+import {
+  FormFieldLabel,
+  normalizeProcessInput,
+  ProcessEntriesField,
+  RoutingAdvancedSection,
+} from "../../components/RoutingFormParts";
 
 function middleEllipsis(text: string, maxLen = 40): string {
   if (text.length <= maxLen) return text;
@@ -156,7 +158,12 @@ export function useProcessRoutingModel() {
       const rNode = ruleNode(rule);
       const nodeValid =
         !rNode || !model || expandMembers(model, [rNode]).length > 0;
-      const nodeName = rule.target === "Direct" ? "直连" : model && rNode ? nodeLabel(model, rNode) : "未选择节点";
+      const nodeName =
+        rule.target === "Direct"
+          ? "直连"
+          : model && rNode
+            ? nodeLabel(model, rNode)
+            : "未选择节点";
       const nodeSource = rNode
         ? "subscription_id" in rNode
           ? (model?.subscriptions.find((s) => s.id === rNode.subscription_id)?.name ??
@@ -168,9 +175,13 @@ export function useProcessRoutingModel() {
       const delay = proxyName ? status?.delays[proxyName] : undefined;
       const delayPending = testDelays.waiting(proxyName, delay);
 
-      const nic = interfaces.find(i => i.guid === rule.interface);
-      const customIfaceName = rule.interface ? nic?.friendly_name ?? rule.interface_name ?? rule.interface : null;
-      const interfaceUnavailable = Boolean(status && rule.interface && (!nic || !isInterfaceUsable(nic)));
+      const nic = interfaces.find((i) => i.guid === rule.interface);
+      const customIfaceName = rule.interface
+        ? (nic?.friendly_name ?? rule.interface_name ?? rule.interface)
+        : null;
+      const interfaceUnavailable = Boolean(
+        status && rule.interface && (!nic || !isInterfaceUsable(nic)),
+      );
 
       const view = procStatus?.actions[rule.id];
       let guardTone: ProcessRuleVM["guardTone"] = "off";
@@ -180,13 +191,6 @@ export function useProcessRoutingModel() {
       if (!rule.user_enabled) {
         guardTone = "off";
         guardText = "未启用";
-      } else if (model && model.process_routing.pause && model.process_routing.pause !== "Active") {
-        guardReason = view?.reason ?? null;
-        guardText = "分流已暂停";
-        if (model.process_routing.pause === "KeepBlocked" && rule.on_fault === "Block") {
-          guardTone = view?.action === "Block" ? "block" : "warn";
-          guardText = view?.action === "Block" ? "已暂停 · 已阻断" : "已暂停 · 阻断待确认";
-        }
       } else if (!coreRunning || !compRunning) {
         if (rule.on_fault === "Block") {
           if (view?.action === "Block") {
@@ -202,7 +206,9 @@ export function useProcessRoutingModel() {
         } else {
           guardTone = typeof component === "object" && component !== null ? "err" : "warn";
           guardText =
-            component === "OwnedByOtherUser" ? "组件被占用 · 直连" : "组件未就绪 · 直连";
+            component === "OwnedByOtherUser"
+              ? "组件被占用 · 直连"
+              : "组件未就绪 · 直连";
         }
       } else if (!rule.target || !nodeValid) {
         guardTone = "err";
@@ -221,7 +227,11 @@ export function useProcessRoutingModel() {
           Unknown: { text: "状态未知", tone: "warn" },
         };
         const cfg = map[view.action] ?? { text: view.action, tone: "off" as const };
-        const directReady = rule.target === "Direct" && view.action === "Direct" && !view.reason && procStatus?.tun_ready;
+        const directReady =
+          rule.target === "Direct" &&
+          view.action === "Direct" &&
+          !view.reason &&
+          procStatus?.tun_ready;
         guardTone = directReady ? "ok" : cfg.tone;
         guardText = cfg.text;
       }
@@ -230,8 +240,11 @@ export function useProcessRoutingModel() {
         rule.user_enabled &&
         coreRunning &&
         compRunning &&
-        !!procStatus?.tun_ready && !interfaceUnavailable && nodeValid &&
-        (view?.action === "Proxy" || (rule.target === "Direct" && view?.action === "Direct" && !view.reason));
+        !!procStatus?.tun_ready &&
+        !interfaceUnavailable &&
+        nodeValid &&
+        (view?.action === "Proxy" ||
+          (rule.target === "Direct" && view?.action === "Direct" && !view.reason));
 
       const cardTone: ProcessRuleVM["cardTone"] = !rule.user_enabled
         ? "off"
@@ -333,7 +346,11 @@ export function ProcessDelayButton({
           ? "未运行"
           : vm.delay?.stale
             ? "待重测"
-            : vm.delay?.error ? "测速不可达" : vm.delay ? delayText(vm.delay) : "测速";
+            : vm.delay?.error
+              ? "测速不可达"
+              : vm.delay
+                ? delayText(vm.delay)
+                : "测速";
 
   const tone =
     vm.delayPending ||
@@ -347,31 +364,54 @@ export function ProcessDelayButton({
 
   const color =
     tone === "green"
-      ? "#0F8A43"
+      ? "var(--semi-color-success)"
       : tone === "amber"
-        ? "#B45309"
+        ? "var(--semi-color-warning)"
         : tone === "red"
-          ? "#C42B1C"
-          : "#5B677A";
+          ? "var(--semi-color-danger)"
+          : "var(--semi-color-text-2)";
 
   return (
     <>
-      {showDivider && <span className="pr-exit-divider" aria-hidden="true" />}
-      <button
-        type="button"
-        className="pr-delay-btn tabular-nums"
+      {showDivider && (
+        <span
+          aria-hidden="true"
+          style={{
+            width: 1,
+            height: 16,
+            background: "var(--semi-color-border)",
+            flexShrink: 0,
+            margin: "0 2px",
+          }}
+        />
+      )}
+      <Button
+        size="small"
+        theme="borderless"
+        type="tertiary"
+        className="tabular-nums"
         disabled={!canClick}
         aria-label={
-          canClick ? `重新测量 ${vm.label} 节点延迟，当前 ${text}` : `${vm.label} 延迟 ${text}`
+          canClick
+            ? `重新测量 ${vm.label} 节点延迟，当前 ${text}`
+            : `${vm.label} 延迟 ${text}`
         }
-        style={{ color }}
+        style={{
+          minWidth: 58,
+          height: 26,
+          padding: "0 6px",
+          fontSize: 12,
+          fontWeight: 600,
+          color,
+          flexShrink: 0,
+        }}
         onClick={(e) => {
           e.stopPropagation();
           if (canClick) onTest();
         }}
       >
         {vm.delayPending ? <Spin size="small" /> : text}
-      </button>
+      </Button>
     </>
   );
 }
@@ -385,31 +425,50 @@ export function HelpInfoPopover() {
       clickToHide
       position="bottomLeft"
       content={
-        <div className="pr-help-popover">
-          <div className="pr-help-title">进程分流行为说明</div>
-          <div className="pr-help-item">
-            <strong>TUN DNS：</strong>
-            {model?.settings.dns_mode === "System" ? "使用系统 DNS，本地 DNS 可看到应用查询的域名。"
+        <div
+          style={{
+            width: 318,
+            padding: "13px 15px",
+            display: "flex",
+            flexDirection: "column",
+            gap: 9,
+          }}
+        >
+          <Typography.Text strong size="normal">
+            进程分流行为说明
+          </Typography.Text>
+          <Typography.Text size="small" type="secondary" style={{ lineHeight: 1.55 }}>
+            <Typography.Text strong size="small">
+              TUN DNS：
+            </Typography.Text>
+            {model?.settings.dns_mode === "System"
+              ? "使用系统 DNS，本地 DNS 可看到应用查询的域名。"
               : "使用 Fake-IP。局域网、联网检测和时间同步域名返回真实地址。"}
-          </div>
-          <div className="pr-help-item">
-            <strong>换节点与连接重置：</strong>
+          </Typography.Text>
+          <Typography.Text size="small" type="secondary" style={{ lineHeight: 1.55 }}>
+            <Typography.Text strong size="small">
+              换节点与连接重置：
+            </Typography.Text>
             支持直接切换节点；若规则开启了「规则变化时断开旧连接」，已有 TCP 连接会断开并立即重连到新节点。
-          </div>
-          <div className="pr-help-item">
-            <strong>故障阻断保护：</strong>
+          </Typography.Text>
+          <Typography.Text size="small" type="secondary" style={{ lineHeight: 1.55 }}>
+            <Typography.Text strong size="small">
+              故障阻断保护：
+            </Typography.Text>
             启用后，Routa 会自动记录曾命中的程序路径；当 Routa 退出或组件异常时，系统防火墙将继续拦截这些路径防止裸连。
-          </div>
+          </Typography.Text>
         </div>
       }
     >
-      <button
-        type="button"
-        className="pr-help-btn"
-        aria-label="查看分流说明与连接行为"
-      >
-        <IconInfoCircle size="small" />
-      </button>
+      <span style={{ display: "inline-flex" }}>
+        <Button
+          size="small"
+          theme="borderless"
+          type="tertiary"
+          aria-label="查看分流说明与连接行为"
+          icon={<IconInfoCircle size="small" />}
+        />
+      </span>
     </Popover>
   );
 }
@@ -463,7 +522,8 @@ export function RoutingEngineAlerts() {
   const component = procStatus?.component;
   const coreBad = Boolean(core && core !== "Running");
   const compBad = Boolean(component && component !== "Running");
-  if (procStatus?.guard_state === "Unsupported") return <InlineAlert type="info" description="当前平台暂不支持应用分流。" />;
+  if (procStatus?.guard_state === "Unsupported")
+    return <InlineAlert type="info" description="当前平台暂不支持应用分流。" />;
   if (!coreBad && !compBad) {
     return <ProcessRoutingAlerts />;
   }
@@ -471,7 +531,8 @@ export function RoutingEngineAlerts() {
   if (coreBad && compBad && component) {
     const coreStarting = core === "Starting";
     const coreCrashed = typeof core === "object" && core !== null;
-    const compError = typeof component === "object" && component !== null && "Error" in component;
+    const compError =
+      typeof component === "object" && component !== null && "Error" in component;
     const compActionText =
       component === "NotInstalled"
         ? "安装组件"
@@ -487,9 +548,7 @@ export function RoutingEngineAlerts() {
     return (
       <InlineAlert
         type={coreCrashed || compError ? "danger" : "warning"}
-        description={
-          `mihomo 内核${coreStarting ? "正在启动" : coreCrashed ? "异常退出" : "未运行"}且服务组件未就绪，规则暂无法转发。`
-        }
+        description={`mihomo 内核${coreStarting ? "正在启动" : coreCrashed ? "异常退出" : "未运行"}且服务组件未就绪，规则暂无法转发。`}
         action={
           <>
             {!coreStarting && (
@@ -536,29 +595,38 @@ export function GuardStatusBadge({
   vm: ProcessRuleVM;
   showDot?: boolean;
 }) {
+  const tagColor =
+    vm.guardTone === "ok"
+      ? "green"
+      : vm.guardTone === "block"
+        ? "indigo"
+        : vm.guardTone === "warn"
+          ? "amber"
+          : vm.guardTone === "err"
+            ? "red"
+            : "grey";
+
   return (
-    <span className={`pr-guard-pill ${vm.guardTone}`}>
-      {showDot &&
-        (vm.guardTone === "block" ? (
-          <ShieldIcon size={11} />
-        ) : (
-          <span
-            className="pr-status-dot"
-            style={{
-              background:
-                vm.guardTone === "ok"
-                  ? "#12A150"
-                  : vm.guardTone === "warn"
-                    ? "#D97706"
-                    : vm.guardTone === "err"
-                      ? "#C42B1C"
-                      : "#94A3B8",
-            }}
-          />
-        ))}
-      <span>{vm.guardText}</span>
-      {vm.guardReason && <span style={{ opacity: 0.8 }}>· {vm.guardReason}</span>}
-    </span>
+    <Tag size="small" shape="circle" color={tagColor} style={{ flexShrink: 0 }}>
+      <span style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
+        {showDot &&
+          (vm.guardTone === "block" ? (
+            <ShieldIcon size={11} />
+          ) : (
+            <span
+              style={{
+                width: 6,
+                height: 6,
+                borderRadius: "50%",
+                background: "currentColor",
+                flexShrink: 0,
+              }}
+            />
+          ))}
+        <span>{vm.guardText}</span>
+        {vm.guardReason && <span style={{ opacity: 0.82 }}>· {vm.guardReason}</span>}
+      </span>
+    </Tag>
   );
 }
 
@@ -566,9 +634,35 @@ export function ProcessChip({ g }: { g: ProcessGroup }) {
   const scopeText = [...(g.hasName ? ["所有位置（按进程名）"] : []), ...g.paths].join("\n");
   return (
     <Tooltip content={scopeText}>
-      <span className={`pr-soft-tag ${g.paths.length > 0 ? "path" : ""}`}>
-        {g.paths.length > 0 && <IconFolder size="extra-small" />}
-        <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{chipLabel(g)}</span>
+      <span style={{ display: "inline-flex", maxWidth: 248 }}>
+        <Tag
+          size="small"
+          color={g.paths.length > 0 ? "blue" : "grey"}
+          style={{ maxWidth: 248 }}
+        >
+          <span
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 4,
+              maxWidth: "100%",
+              overflow: "hidden",
+            }}
+          >
+            {g.paths.length > 0 && (
+              <IconFolder size="extra-small" style={{ flexShrink: 0 }} />
+            )}
+            <span
+              style={{
+                overflow: "hidden",
+                textOverflow: "ellipsis",
+                whiteSpace: "nowrap",
+              }}
+            >
+              {chipLabel(g)}
+            </span>
+          </span>
+        </Tag>
       </span>
     </Tooltip>
   );
@@ -591,7 +685,16 @@ export function LearnedPathsPopover({
       clickToHide
       position="bottomLeft"
       content={
-        <div className="pr-learned-popover" onClick={(e) => e.stopPropagation()}>
+        <div
+          style={{
+            width: 368,
+            padding: "12px 14px",
+            display: "flex",
+            flexDirection: "column",
+            gap: 8,
+          }}
+          onClick={(e) => e.stopPropagation()}
+        >
           <div
             style={{
               display: "flex",
@@ -607,9 +710,32 @@ export function LearnedPathsPopover({
               故障阻断保护范围
             </Typography.Text>
           </div>
-          <div className="pr-learned-list">
+          <div
+            style={{
+              display: "flex",
+              flexDirection: "column",
+              gap: 6,
+              maxHeight: 210,
+              overflowY: "auto",
+            }}
+          >
             {paths.map((lp) => (
-              <div key={lp} className="pr-learned-row">
+              <div
+                key={lp}
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: 8,
+                  padding: "5px 8px",
+                  borderRadius: "var(--semi-border-radius-small)",
+                  background: "var(--semi-color-fill-0)",
+                  border: "1px solid var(--semi-color-border)",
+                  fontFamily: "Consolas, monospace",
+                  fontSize: 12,
+                  color: "var(--semi-color-text-0)",
+                }}
+              >
                 <Tooltip content={lp}>
                   <span
                     style={{
@@ -636,17 +762,24 @@ export function LearnedPathsPopover({
         </div>
       }
     >
-      <button
-        type="button"
-        className="pr-learned-trigger tabular-nums"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <span>已学习 {paths.length} 个路径</span>
-        <IconChevronDown size="extra-small" />
-      </button>
+      <span style={{ display: "inline-flex" }} onClick={(e) => e.stopPropagation()}>
+        <Button
+          size="small"
+          theme="outline"
+          type="tertiary"
+          className="tabular-nums"
+          icon={<IconChevronDown size="extra-small" />}
+          iconPosition="right"
+          style={{ height: 22, padding: "0 8px", fontSize: 12 }}
+        >
+          已学习 {paths.length} 个路径
+        </Button>
+      </span>
     </Popover>
   );
 }
+
+type FlowRow = Flow & { _rowKey: string };
 
 /** 固定布局连接观测表格，杜绝横向溢出 */
 export function RuleFlowsTable({
@@ -658,6 +791,140 @@ export function RuleFlowsTable({
   compact?: boolean;
   emptyDescription?: string;
 }) {
+  const rows = useMemo<FlowRow[]>(
+    () =>
+      flows.map((row, idx) => ({
+        ...row,
+        _rowKey: `${row.pid}-${row.host}-${row.port}-${row.udp}-${idx}`,
+      })),
+    [flows],
+  );
+
+  const columns = useMemo(
+    () => [
+      {
+        title: "进程",
+        dataIndex: "exe_path",
+        width: compact ? "17%" : "15%",
+        render: (_: unknown, row: FlowRow) => {
+          const exePath = row.exe_path ?? "未知进程";
+          const procName = fileName(exePath);
+          return (
+            <Tooltip content={exePath}>
+              <span
+                style={{
+                  display: "block",
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
+                  whiteSpace: "nowrap",
+                  fontWeight: 500,
+                  color: "var(--semi-color-text-0)",
+                }}
+              >
+                {procName}
+              </span>
+            </Tooltip>
+          );
+        },
+      },
+      {
+        title: "PID",
+        dataIndex: "pid",
+        width: compact ? "10%" : "9%",
+        align: "right" as const,
+        render: (_: unknown, row: FlowRow) => (
+          <Typography.Text type="secondary" size="small" className="tabular-nums">
+            {row.pid}
+          </Typography.Text>
+        ),
+      },
+      {
+        title: "目标地址",
+        dataIndex: "host",
+        width: compact ? "29%" : "32%",
+        render: (_: unknown, row: FlowRow) => {
+          const target = `${row.host}:${row.port}`;
+          return (
+            <Tooltip content={target}>
+              <span
+                style={{
+                  display: "block",
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
+                  whiteSpace: "nowrap",
+                  fontFamily: "Consolas, monospace",
+                  fontSize: 12,
+                  color: "var(--semi-color-text-0)",
+                }}
+              >
+                {target}
+              </span>
+            </Tooltip>
+          );
+        },
+      },
+      {
+        title: "协议",
+        dataIndex: "udp",
+        width: compact ? "9%" : "8%",
+        render: (_: unknown, row: FlowRow) => (
+          <Tag size="small" color="grey">
+            {row.udp ? "UDP" : "TCP"}
+          </Tag>
+        ),
+      },
+      {
+        title: "持续",
+        dataIndex: "age_ms",
+        width: "12%",
+        align: "right" as const,
+        render: (_: unknown, row: FlowRow) => (
+          <Typography.Text
+            type="secondary"
+            size="small"
+            className="tabular-nums"
+            style={{ whiteSpace: "nowrap" }}
+          >
+            {row.age_ms != null ? formatDuration(row.age_ms) : "—"}
+          </Typography.Text>
+        ),
+      },
+      {
+        title: "上传",
+        dataIndex: "sent",
+        width: compact ? "11.5%" : "12%",
+        align: "right" as const,
+        render: (_: unknown, row: FlowRow) => (
+          <Typography.Text
+            type="secondary"
+            size="small"
+            className="tabular-nums"
+            style={{ whiteSpace: "nowrap" }}
+          >
+            {formatBytes(row.sent)}
+          </Typography.Text>
+        ),
+      },
+      {
+        title: "下载",
+        dataIndex: "received",
+        width: compact ? "11.5%" : "12%",
+        align: "right" as const,
+        render: (_: unknown, row: FlowRow) => (
+          <Typography.Text
+            strong
+            size="small"
+            className="tabular-nums"
+            style={{ whiteSpace: "nowrap" }}
+          >
+            {formatBytes(row.received)}
+          </Typography.Text>
+        ),
+      },
+    ],
+    [compact],
+  );
+
   if (flows.length === 0) {
     return (
       <div
@@ -675,85 +942,14 @@ export function RuleFlowsTable({
   }
 
   return (
-    <table className={`pr-flows-table ${compact ? "compact" : ""}`}>
-      <thead>
-        <tr>
-          <th style={{ width: compact ? "17%" : "15%" }}>进程</th>
-          <th style={{ width: compact ? "10%" : "9%", textAlign: "right" }}>PID</th>
-          <th style={{ width: compact ? "29%" : "32%" }}>目标地址</th>
-          <th style={{ width: compact ? "9%" : "8%" }}>协议</th>
-          <th style={{ width: compact ? "12%" : "12%", textAlign: "right" }}>持续</th>
-          <th style={{ width: compact ? "11.5%" : "12%", textAlign: "right" }}>上传</th>
-          <th style={{ width: compact ? "11.5%" : "12%", textAlign: "right" }}>下载</th>
-        </tr>
-      </thead>
-      <tbody>
-        {flows.map((row, idx) => {
-          const target = `${row.host}:${row.port}`;
-          const exePath = row.exe_path ?? "未知进程";
-          const procName = fileName(exePath);
-          return (
-            <tr key={`${row.pid}-${row.host}-${row.port}-${row.udp}-${idx}`}>
-              <td>
-                <Tooltip content={exePath}>
-                  <span
-                    className="pr-flow-ellipsis"
-                    style={{ fontWeight: 500, color: "#0b1b33" }}
-                  >
-                    {procName}
-                  </span>
-                </Tooltip>
-              </td>
-              <td className="tabular-nums" style={{ textAlign: "right", color: "#4b5668" }}>
-                {row.pid}
-              </td>
-              <td>
-                <Tooltip content={target}>
-                  <span
-                    className="pr-flow-ellipsis"
-                    style={{ fontFamily: "Consolas, monospace", fontSize: 12, color: "#1e293b" }}
-                  >
-                    {target}
-                  </span>
-                </Tooltip>
-              </td>
-              <td>
-                <Tag
-                  size="small"
-                  color="white"
-                  style={{ background: "#f1f4f9", color: "#475569" }}
-                >
-                  {row.udp ? "UDP" : "TCP"}
-                </Tag>
-              </td>
-              <td
-                className="tabular-nums"
-                style={{ textAlign: "right", color: "#4b5668", whiteSpace: "nowrap" }}
-              >
-                {row.age_ms != null ? formatDuration(row.age_ms) : "—"}
-              </td>
-              <td
-                className="tabular-nums"
-                style={{ textAlign: "right", color: "#3b4656", whiteSpace: "nowrap" }}
-              >
-                {formatBytes(row.sent)}
-              </td>
-              <td
-                className="tabular-nums"
-                style={{
-                  textAlign: "right",
-                  color: "#0b1b33",
-                  fontWeight: 500,
-                  whiteSpace: "nowrap",
-                }}
-              >
-                {formatBytes(row.received)}
-              </td>
-            </tr>
-          );
-        })}
-      </tbody>
-    </table>
+    <Table
+      size="small"
+      pagination={false}
+      dataSource={rows}
+      rowKey="_rowKey"
+      columns={columns}
+      style={{ tableLayout: "fixed" }}
+    />
   );
 }
 
@@ -772,6 +968,9 @@ export function RuleFlowsSideSheet({
     if (protoFilter === "udp") return vm.flows.filter((f) => f.udp);
     return vm.flows;
   }, [vm, protoFilter]);
+
+  const tcpCount = vm ? vm.flows.filter((f) => !f.udp).length : 0;
+  const udpCount = vm ? vm.flows.filter((f) => f.udp).length : 0;
 
   return (
     <SideSheet
@@ -797,70 +996,60 @@ export function RuleFlowsSideSheet({
             minHeight: 0,
           }}
         >
-          <div
-            style={{
+          <Card
+            bordered
+            style={{ background: "var(--semi-color-fill-0)", flexShrink: 0 }}
+            bodyStyle={{
               padding: "10px 14px",
-              borderRadius: 10,
-              background: "#f8fafc",
-              border: "1px solid #e5e8ef",
               display: "flex",
               alignItems: "center",
               justifyContent: "space-between",
               gap: 12,
               flexWrap: "wrap",
-              flexShrink: 0,
             }}
           >
             <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
               <GuardStatusBadge vm={vm} />
-              <span style={{ fontSize: 12.5, fontWeight: 600, color: "#0b1b33" }}>
+              <Typography.Text strong size="small">
                 {vm.nodeName}
-              </span>
-              <span className="tabular-nums" style={{ fontSize: 12, color: "#647082" }}>
+              </Typography.Text>
+              <Typography.Text type="tertiary" size="small" className="tabular-nums">
                 {vm.isLive
                   ? `↓ ${formatRate(vm.downBps)} · ↑ ${formatRate(vm.upBps)}`
                   : "实时流量 —"}
-              </span>
+              </Typography.Text>
             </div>
 
-            <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-              {(["all", "tcp", "udp"] as const).map((k) => {
-                const active = protoFilter === k;
-                const count =
-                  k === "all"
-                    ? vm.flows.length
-                    : k === "tcp"
-                      ? vm.flows.filter((f) => !f.udp).length
-                      : vm.flows.filter((f) => f.udp).length;
-                const text = k === "all" ? "全部" : k.toUpperCase();
-                return (
-                  <button
-                    key={k}
-                    type="button"
-                    className={`pr-filter-chip ${active ? "active" : ""}`}
-                    style={{ height: 24, padding: "0 9px" }}
-                    onClick={() => setProtoFilter(k)}
-                  >
-                    <span>{text}</span>
-                    <span className="pr-filter-count tabular-nums">{count}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
+            <RadioGroup
+              type="button"
+              buttonSize="small"
+              value={protoFilter}
+              onChange={(e) => setProtoFilter(e.target.value as "all" | "tcp" | "udp")}
+            >
+              <Radio value="all">
+                <span className="tabular-nums">全部 {vm.flows.length}</span>
+              </Radio>
+              <Radio value="tcp">
+                <span className="tabular-nums">TCP {tcpCount}</span>
+              </Radio>
+              <Radio value="udp">
+                <span className="tabular-nums">UDP {udpCount}</span>
+              </Radio>
+            </RadioGroup>
+          </Card>
 
           <Typography.Text type="tertiary" size="small" style={{ flexShrink: 0 }}>
             显示 mihomo 当前记录的该规则进程连接。
           </Typography.Text>
 
           <div
-            className="routa-scroll-panel"
             style={{
               flex: 1,
               minHeight: 0,
-              border: "1px solid #eef1f6",
-              borderRadius: 10,
-              background: "#ffffff",
+              overflowY: "auto",
+              border: "1px solid var(--semi-color-border)",
+              borderRadius: "var(--semi-border-radius-medium)",
+              background: "var(--semi-color-bg-0)",
             }}
           >
             <RuleFlowsTable
@@ -878,333 +1067,7 @@ export function RuleFlowsSideSheet({
   );
 }
 
-function ProcessGroupChipPopover({
-  group,
-  entries,
-  runningPaths,
-  onAddEntry,
-  onChangeEntries,
-}: {
-  group: ProcessGroup;
-  entries: ProcessEntry[];
-  runningPaths: string[];
-  onAddEntry: (e: ProcessEntry) => string | null;
-  onChangeEntries: (next: ProcessEntry[]) => void;
-}) {
-  const [offlinePathInput, setOfflinePathInput] = useState("");
-  const [localErr, setLocalErr] = useState("");
-
-  const candidatePaths = Array.from(new Set([...group.paths, ...runningPaths]));
-
-  const commitPath = () => {
-    const p = cleanEntry(offlinePathInput);
-    if (!p) return;
-    const errMsg = onAddEntry({ kind: "Path", value: p });
-    if (errMsg) {
-      setLocalErr(errMsg);
-    } else {
-      setLocalErr("");
-      setOfflinePathInput("");
-    }
-  };
-
-  return (
-    <Popover
-      trigger="click"
-      position="bottomLeft"
-      onVisibleChange={(vis) => {
-        if (!vis) setLocalErr("");
-      }}
-      content={
-        <div
-          style={{ width: 344, padding: 12, display: "flex", flexDirection: "column", gap: 8 }}
-        >
-          <Typography.Text strong size="small">
-            {group.name} 匹配范围
-          </Typography.Text>
-          <Checkbox
-            checked={group.hasName}
-            disabled={group.hasName && group.paths.length === 0}
-            onChange={(e) => {
-              const checked = Boolean(e.target.checked);
-              if (checked) {
-                const errMsg = onAddEntry({ kind: "Name", value: group.name });
-                if (errMsg) setLocalErr(errMsg);
-                else setLocalErr("");
-              } else {
-                onChangeEntries(
-                  entries.filter(
-                    (x) =>
-                      !(x.kind === "Name" && fileName(x.value).toLowerCase() === group.key),
-                  ),
-                );
-              }
-            }}
-          >
-            所有位置（按进程名）
-          </Checkbox>
-          {candidatePaths.map((cp) => {
-            const active = group.paths.some((x) => x.toLowerCase() === cp.toLowerCase());
-            return (
-              <Checkbox
-                key={cp}
-                checked={active}
-                disabled={active && !group.hasName && group.paths.length === 1}
-                onChange={(e) => {
-                  if (e.target.checked) {
-                    const errMsg = onAddEntry({ kind: "Path", value: cp });
-                    if (errMsg) setLocalErr(errMsg);
-                    else setLocalErr("");
-                  } else {
-                    onChangeEntries(
-                      entries.filter(
-                        (x) => !(x.kind === "Path" && x.value.toLowerCase() === cp.toLowerCase()),
-                      ),
-                    );
-                  }
-                }}
-              >
-                <span
-                  style={{
-                    fontSize: 11.5,
-                    fontFamily: "Consolas, monospace",
-                    wordBreak: "break-all",
-                  }}
-                >
-                  {cp}
-                </span>
-              </Checkbox>
-            );
-          })}
-          <div style={{ display: "flex", gap: 6, paddingTop: 4 }}>
-            <Input
-              size="small"
-              placeholder={`粘贴 ${group.name} 完整路径…`}
-              value={offlinePathInput}
-              onChange={(v) => {
-                setOfflinePathInput(v);
-                setLocalErr("");
-              }}
-              onEnterPress={commitPath}
-            />
-            <Button size="small" onClick={commitPath}>
-              添加路径
-            </Button>
-          </div>
-          {localErr && (
-            <Typography.Text type="danger" size="small">
-              {localErr}
-            </Typography.Text>
-          )}
-          <div style={{ borderTop: "1px solid #eef1f6", paddingTop: 6 }}>
-            <Button
-              size="small"
-              type="danger"
-              theme="borderless"
-              icon={<IconDelete />}
-              onClick={() =>
-                onChangeEntries(
-                  entries.filter((x) => fileName(x.value).toLowerCase() !== group.key),
-                )
-              }
-            >
-              移除 {group.name}
-            </Button>
-          </div>
-        </div>
-      }
-    >
-      <span style={{ display: "inline-flex" }}>
-        <Tag
-          size="large"
-          closable
-          onClose={(_v, e) => {
-            e?.stopPropagation();
-            onChangeEntries(
-              entries.filter((x) => fileName(x.value).toLowerCase() !== group.key),
-            );
-          }}
-          style={{ cursor: "pointer", background: "#ffffff", border: "1px solid #dce2ec" }}
-        >
-          <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
-            {group.paths.length > 0 && <IconFolder size="small" style={{ color: "#0071E6" }} />}
-            {chipLabel(group)}
-            <IconChevronDown size="extra-small" style={{ color: "#8c96a6" }} />
-          </span>
-        </Tag>
-      </span>
-    </Popover>
-  );
-}
-
-export function ProcessEntriesEditor({
-  entries,
-  others,
-  hasError = false,
-  onClearError,
-  onChange,
-}: {
-  entries: ProcessEntry[];
-  others: ProcessRule[];
-  hasError?: boolean;
-  onClearError?: () => void;
-  onChange: (entries: ProcessEntry[]) => void;
-}) {
-  const { data: runningProcesses = [] } = useRunningProcesses();
-  const [inputVal, setInputVal] = useState("");
-  const [err, setErr] = useState("");
-  const groups = useMemo(() => groupsOf(entries), [entries]);
-
-  const dedupedRunning = useMemo(() => {
-    const map = new Map<string, (typeof runningProcesses)[number]>();
-    for (const p of runningProcesses) {
-      const k = p.exe_path.toLowerCase();
-      if (!map.has(k)) map.set(k, p);
-    }
-    return Array.from(map.values());
-  }, [runningProcesses]);
-
-  const validateAndAdd = (e: ProcessEntry): string | null => {
-    let v = e.value.trim();
-    if (e.kind === "Name" && !/\.exe$/i.test(v) && !/[\\/:]/.test(v)) {
-      v = `${v}.exe`;
-    }
-    const normalized: ProcessEntry = { kind: e.kind, value: v };
-    const msg = entryError(normalized, entries, others);
-    if (msg) return msg;
-    onClearError?.();
-    onChange([...entries, normalized]);
-    return null;
-  };
-
-  const addEntry = (e: ProcessEntry): boolean => {
-    const msg = validateAndAdd(e);
-    setErr(msg ?? "");
-    return msg === null;
-  };
-
-  const handleAddText = () => {
-    const clean = cleanEntry(inputVal);
-    if (!clean) return;
-    const kind = defaultKind(clean);
-    if (addEntry({ kind, value: kind === "Path" ? clean : fileName(clean) })) {
-      setInputVal("");
-    }
-  };
-
-  return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-      <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-          gap: 8,
-        }}
-      >
-        <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-          <Typography.Text strong size="small">
-            进程列表
-          </Typography.Text>
-          <InfoButton
-            label="查看进程匹配范围说明"
-            content={
-              "所有位置（按进程名）：同名程序装在哪里都会命中。\n指定位置（按路径）：只命中特定安装路径。\n输入纯程序名可自动补全 .exe。"
-            }
-          />
-        </div>
-
-        <Select
-          size="small"
-          filter
-          placeholder="+ 从运行中进程选择…"
-          style={{ width: 184 }}
-          value={undefined as string | undefined}
-          onChange={(val) => {
-            const p = dedupedRunning.find((x) => x.exe_path === String(val ?? ""));
-            if (!p) return;
-            const nameTaken = others.some((r) =>
-              r.processes.some(
-                (e) => e.kind === "Name" && e.value.toLowerCase() === p.name.toLowerCase(),
-              ),
-            );
-            addEntry({
-              kind: nameTaken ? "Path" : "Name",
-              value: nameTaken ? p.exe_path : p.name,
-            });
-          }}
-        >
-          {dedupedRunning.map((p) => (
-            <Select.Option key={p.exe_path} value={p.exe_path}>
-              {p.name}
-            </Select.Option>
-          ))}
-        </Select>
-      </div>
-
-      <div style={{ display: "flex", gap: 8 }}>
-        <Input
-          placeholder="输入程序名（如 python）或完整 .exe 路径，回车添加"
-          value={inputVal}
-          validateStatus={err ? "error" : "default"}
-          onChange={(v) => {
-            setInputVal(v);
-            setErr("");
-          }}
-          onEnterPress={handleAddText}
-          style={{ flex: 1 }}
-        />
-        <Button style={{ flexShrink: 0 }} onClick={handleAddText}>
-          添加
-        </Button>
-      </div>
-
-      {err && (
-        <Typography.Text type="danger" size="small" style={{ marginTop: -2 }}>
-          {err}
-        </Typography.Text>
-      )}
-
-      <div
-        style={{
-          minHeight: 46,
-          padding: 8,
-          borderRadius: 8,
-          background: hasError && groups.length === 0 ? "#fff7f7" : "#f8fafc",
-          border: `1px solid ${hasError && groups.length === 0 ? "#c42b1c" : "#e5e8ef"}`,
-          display: "flex",
-          flexWrap: "wrap",
-          gap: 6,
-          alignItems: "center",
-          transition: "border-color 140ms ease, background-color 140ms ease",
-        }}
-      >
-        {groups.length === 0 ? (
-          <Typography.Text type={hasError ? "danger" : "tertiary"} size="small">
-            {hasError
-              ? "请至少添加一个进程（可从运行中进程选择，或直接输入程序名）"
-              : "暂未添加任何进程（添加后点击标签可细调按名称/按路径匹配）"}
-          </Typography.Text>
-        ) : (
-          groups.map((g) => (
-            <ProcessGroupChipPopover
-              key={g.key}
-              group={g}
-              entries={entries}
-              runningPaths={dedupedRunning
-                .filter((p) => p.name.toLowerCase() === g.name.toLowerCase())
-                .map((p) => p.exe_path)}
-              onAddEntry={validateAndAdd}
-              onChangeEntries={onChange}
-            />
-          ))
-        )}
-      </div>
-    </div>
-  );
-}
-
-/** 固定高度的进程分流新建/编辑弹窗（符合 AGENTS.md 固定高度与零校验跳动规范） */
+/** 固定高度的进程分流新建/编辑弹窗（与 AppConfigModal 统一 560px 布局与共用组件） */
 export function ProcessRuleFormModal({
   rule,
   onClose,
@@ -1224,49 +1087,67 @@ export function ProcessRuleFormModal({
   );
   const interfaces = status?.interfaces ?? [];
 
+  const procRef = useRef<HTMLInputElement>(null);
   const [name, setName] = useState(rule?.name ?? "");
   const [processes, setProcesses] = useState<ProcessEntry[]>(rule?.processes ?? []);
-  const [direct, setDirect] = useState(rule?.target === "Direct");
+  const [procInput, setProcInput] = useState("");
   const [node, setNode] = useState<NodeRef | null>(ruleNode(rule));
-  const [iface, setIface] = useState<string | null>(rule?.interface ?? null);
+  const [iface, setIface] = useState<string>(rule?.interface ?? "");
   const [enabled, setEnabled] = useState(rule?.user_enabled ?? true);
   const [onFault, setOnFault] = useState<FaultPolicy>(rule?.on_fault ?? "Direct");
-  const [resetOnChange, setResetOnChange] = useState(rule?.reset_on_change ?? false);
+  const [resetOnChange, setResetOnChange] = useState(rule?.reset_on_change ?? true);
+  const [advancedOpen, setAdvancedOpen] = useState(false);
   const [pickingNode, setPickingNode] = useState(false);
   const [error, setError] = useState("");
-  const [procError, setProcError] = useState(false);
+  const [procError, setProcError] = useState<string | undefined>(undefined);
   const [nodeError, setNodeError] = useState(false);
 
   const autoPlaceholder = processes.length
     ? ruleLabel({ name: "", processes })
-    : "例如：AI 工具";
+    : "可选，留空自动命名";
 
   const submit = async () => {
-    if (!processes.length) {
-      setProcError(true);
+    // 提交前自动收口输入框里尚未按回车的进程文本，避免静默丢弃
+    let finalProcesses = processes;
+    if (procInput.trim()) {
+      const pending = normalizeProcessInput(procInput);
+      if (pending) {
+        const msg = entryError(pending, processes, others);
+        if (msg) {
+          setProcError(msg);
+          procRef.current?.focus();
+          return;
+        }
+        finalProcesses = [...processes, pending];
+        setProcesses(finalProcesses);
+        setProcInput("");
+      }
+    }
+
+    if (!finalProcesses.length) {
+      setProcError("请至少添加一个匹配进程");
       setNodeError(false);
-      setError("请至少添加一个匹配进程");
+      procRef.current?.focus();
       return;
     }
-    if (!direct && !node) {
-      setProcError(false);
+    if (!node) {
+      setProcError(undefined);
       setNodeError(true);
-      setError("请选择一个出口节点");
       return;
     }
-    setProcError(false);
+    setProcError(undefined);
     setNodeError(false);
     setError("");
 
     const nextRule: ProcessRule = {
       id: rule?.id ?? `rule-${Date.now()}`,
       name: name.trim(),
-      processes,
+      processes: finalProcesses,
       learned: rule?.learned ?? [],
-      target: direct ? "Direct" : node ? { Node: node } : null,
-      interface: iface,
+      target: { Node: node },
+      interface: iface || null,
       interface_name: interfaces.find((nic) => nic.guid === iface)?.mihomo_name ?? null,
-      on_fault: direct || !supportsBlock ? "Direct" : onFault,
+      on_fault: !supportsBlock ? "Direct" : onFault,
       reset_on_change: resetOnChange,
       user_enabled: enabled,
       app_id: null,
@@ -1288,12 +1169,11 @@ export function ProcessRuleFormModal({
   return (
     <>
       <Modal
+        {...modalFixedProps("lg")}
         visible
         title={rule ? "编辑分流规则" : "新建分流规则"}
         onCancel={saveRule.isPending ? undefined : onClose}
-        width={600}
-        className="routa-fixed-modal routa-modal-h-lg"
-        getPopupContainer={getWindowBodyContainer}
+        width={560}
         footer={
           <div
             style={{
@@ -1303,18 +1183,22 @@ export function ProcessRuleFormModal({
               gap: 12,
             }}
           >
-            <div style={{ minWidth: 0, textAlign: "left" }}>
-              {error && (
-                <span role="alert" style={{ fontSize: 12.5, color: "#c42b1c", fontWeight: 500 }}>
+            <div style={{ minWidth: 0, flex: 1, textAlign: "left" }}>
+              {error ? (
+                <Typography.Text type="danger" size="small" role="alert">
                   {error}
-                </span>
+                </Typography.Text>
+              ) : (
+                <Checkbox
+                  checked={enabled}
+                  onChange={(e) => setEnabled(Boolean(e.target.checked))}
+                >
+                  启用此规则
+                </Checkbox>
               )}
             </div>
             <div style={{ display: "flex", gap: 8, flexShrink: 0 }}>
-              <Button
-                disabled={saveRule.isPending}
-                onClick={onClose}
-              >
+              <Button disabled={saveRule.isPending} onClick={onClose}>
                 取消
               </Button>
               <Button
@@ -1330,128 +1214,68 @@ export function ProcessRuleFormModal({
           </div>
         }
       >
-        <div style={{ display: "flex", flexDirection: "column", gap: 15 }}>
-          <div>
-            <Typography.Text strong size="small" style={{ display: "block", marginBottom: 6 }}>
-              规则名称（可选）
-            </Typography.Text>
+        <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+          {/* 1. 匹配进程 */}
+          <div style={{ flexShrink: 0 }}>
+            <ProcessEntriesField
+              label="匹配进程"
+              entries={processes}
+              others={others}
+              inputVal={procInput}
+              onInputChange={setProcInput}
+              inputRef={procRef}
+              hasError={Boolean(procError)}
+              errorMessage={procError}
+              onClearError={() => setProcError(undefined)}
+              onChange={(next) => {
+                setProcesses(next);
+                if (next.length > 0 && procError) {
+                  setProcError(undefined);
+                }
+              }}
+            />
+          </div>
+
+          {/* 2. 出口节点 */}
+          <div style={{ display: "flex", flexDirection: "column", gap: 6, flexShrink: 0 }}>
+            <FormFieldLabel>出口节点</FormFieldLabel>
+            <PickerTrigger
+              label={model && node ? nodeLabel(model, node) : ""}
+              placeholder={nodeError ? "请选择出口节点" : "选择出口节点"}
+              hasValue={!!node}
+              error={nodeError}
+              ariaLabel="选择出口节点"
+              onClick={() => setPickingNode(true)}
+            />
+            {nodeError && (
+              <Typography.Text type="danger" size="small">
+                请选择出口节点
+              </Typography.Text>
+            )}
+          </div>
+
+          {/* 3. 规则名称 */}
+          <div style={{ display: "flex", flexDirection: "column", gap: 6, flexShrink: 0 }}>
+            <FormFieldLabel>规则名称</FormFieldLabel>
             <Input placeholder={autoPlaceholder} value={name} onChange={setName} />
           </div>
 
-          <ProcessEntriesEditor
-            entries={processes}
-            others={others}
-            hasError={procError}
-            onClearError={() => {
-              setProcError(false);
-              if (error === "请至少添加一个匹配进程") setError("");
-            }}
-            onChange={(next) => {
-              setProcesses(next);
-              if (next.length > 0 && procError) {
-                setProcError(false);
-                setError("");
-              }
-            }}
-          />
-
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
-            <div>
-              <Typography.Text strong size="small" style={{ display: "block", marginBottom: 6 }}>
-                分流目标
-              </Typography.Text>
-              <RadioGroup type="button" value={direct ? "direct" : "node"}
-                onChange={(e) => {
-                  setDirect(e.target.value === "direct");
-                  if (e.target.value === "direct") setOnFault("Direct");
-                  setNodeError(false);
-                  if (error === "请选择一个出口节点") setError("");
-                }}>
-                <Radio value="node">节点</Radio><Radio value="direct">直连</Radio>
-              </RadioGroup>
-              {!direct && <PickerTrigger
-                label={
-                  model && node
-                    ? nodeLabel(model, node)
-                    : nodeError
-                      ? "请选择出口节点"
-                      : "选择节点"
-                }
-                hasValue={!!node}
-                error={nodeError}
-                onClick={() => setPickingNode(true)}
-              />}
-            </div>
-            <div>
-              <Typography.Text strong size="small" style={{ display: "block", marginBottom: 6 }}>
-                出站网卡
-              </Typography.Text>
-              <Select
-                style={{ width: "100%" }}
-                value={iface ?? ""}
-                onChange={(v) => setIface(v ? String(v) : null)}
-                optionList={[
-                  { value: "", label: "系统默认网卡" },
-                  ...interfaces.map((i) => ({ value: i.guid, label: i.friendly_name })),
-                ]}
-              />
-            </div>
-          </div>
-
-          <div
-            style={{
-              display: "flex",
-              justifyContent: "space-between",
-              alignItems: "center",
-              padding: "10px 12px",
-              borderRadius: 8,
-              background: "#f8fafc",
-              border: "1px solid #e5e8ef",
-            }}
-          >
-            <span style={{ fontWeight: 500 }}>启用此规则</span>
-            <Switch checked={enabled} onChange={setEnabled} />
-          </div>
-
-          {!direct && supportsBlock && <div>
-            <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 8 }}>
-              <Typography.Text strong size="small">
-                Routa 或组件不可用时（故障策略）
-              </Typography.Text>
-              <InfoButton
-                label="查看故障策略说明"
-                content="选阻断后，当 Routa 退出或内核/服务组件故障时，系统防火墙会继续拦截已记录位置的联网，避免流量裸连泄露。"
-              />
-            </div>
-            <RadioGroup
-              type="button"
-              value={onFault}
-              onChange={(e) => setOnFault(e.target.value as FaultPolicy)}
-            >
-              <Radio value="Direct">直连（正常联网）</Radio>
-              <Radio value="Block">阻断（断网保护）</Radio>
-            </RadioGroup>
-          </div>}
-
-          <div
-            style={{
-              display: "flex",
-              justifyContent: "space-between",
-              alignItems: "center",
-              padding: "10px 12px",
-              borderRadius: 8,
-              background: "#f8fafc",
-              border: "1px solid #e5e8ef",
-            }}
-          >
-            <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-              <span>规则变化时断开旧连接</span>
-              <InfoButton
-                label="查看断开旧连接说明"
-                content="换节点、停用或删除规则时，断开匹配的已有连接，让程序按新规则重连。"
-              />
-            </div>
-            <Switch checked={resetOnChange} onChange={setResetOnChange} />
+          {/* 4. 高级选项（默认折叠，与添加应用完全一致） */}
+          <div style={{ flexShrink: 0 }}>
+            <RoutingAdvancedSection
+              supportsBlock={supportsBlock}
+              onFault={onFault}
+              onFaultChange={setOnFault}
+              resetOnChange={resetOnChange}
+              onResetOnChange={setResetOnChange}
+              resetLabel="规则变化时断开旧连接"
+              resetTip="换节点、停用或删除规则时，断开已有连接让程序按新规则重连。"
+              iface={iface}
+              onIfaceChange={setIface}
+              interfaces={interfaces}
+              open={advancedOpen}
+              onToggle={() => setAdvancedOpen((v) => !v)}
+            />
           </div>
         </div>
       </Modal>
@@ -1460,13 +1284,12 @@ export function ProcessRuleFormModal({
         <NodePickerModal
           visible
           nested
-          title="选择规则节点"
+          title="选择出口节点"
           value={node}
           onCancel={() => setPickingNode(false)}
           onPick={(n) => {
             setNode(n);
             setNodeError(false);
-            if (error === "请选择一个出口节点") setError("");
             setPickingNode(false);
           }}
         />

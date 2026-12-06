@@ -509,33 +509,23 @@ impl Default for ProcessRule {
     }
 }
 
-#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq, specta::Type)]
-pub enum AppRoutingPause {
-    #[default]
-    Active,
-    KeepBlocked,
-    AllowDirect,
-}
-
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, specta::Type)]
 #[serde(default)]
 pub struct ProcessRouting {
-    pub pause: AppRoutingPause,
     pub rules: Vec<ProcessRule>,
     /// 退出 Routa 时是否提示（默认提示）。
     pub exit_prompt: bool,
 }
 impl ProcessRouting {
     pub fn requests_auto_tun(&self) -> bool {
-        self.pause == AppRoutingPause::Active
-            && self.rules.iter().any(|r| r.user_enabled && !r.processes.is_empty())
+        self.rules.iter().any(|r| r.user_enabled && !r.processes.is_empty())
     }
 }
 
 
 impl Default for ProcessRouting {
     fn default() -> Self {
-        Self { pause: AppRoutingPause::Active, rules: vec![], exit_prompt: true }
+        Self { rules: vec![], exit_prompt: true }
     }
 }
 
@@ -715,7 +705,6 @@ mod tests {
             manual_nodes: vec![proxy_node, ts_node],
             node_groups: vec![group],
             process_routing: ProcessRouting {
-                pause: AppRoutingPause::Active,
                 exit_prompt: false,
                 rules: vec![ProcessRule {
                     name: "测试".into(),

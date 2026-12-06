@@ -71,14 +71,7 @@ pub fn app_outbound_name(id: &ProcessRuleId) -> String {
 }
 
 fn effective_rules(model: &Model) -> impl Iterator<Item = &ProcessRule> {
-    use crate::model::{AppRoutingPause, FaultPolicy};
-    model.process_routing.rules.iter().filter(|r| {
-        r.user_enabled && !r.processes.is_empty() && match model.process_routing.pause {
-            AppRoutingPause::Active => true,
-            AppRoutingPause::KeepBlocked => r.on_fault == FaultPolicy::Block,
-            AppRoutingPause::AllowDirect => false,
-        }
-    })
+    model.process_routing.rules.iter().filter(|r| r.user_enabled && !r.processes.is_empty())
 }
 
 /// 生成供 `config_gen::generate_for_capture` 使用的进程分流规则与别名组。
@@ -161,11 +154,10 @@ pub fn rules_signature(
 }
 
 /// 对比新旧 `EffectivePlan::tun_rules`，返回配置重载后需要断开存量连接的进程条目。
-/// 暂停或恢复时断开所有受影响进程的旧连接。普通编辑遵循规则的 `reset_on_change`。
+/// 遵循规则的 `reset_on_change`。
 pub fn affected_tun_processes(
     old: &BTreeMap<ProcessRuleId, PlannedTunRule>,
     new: &BTreeMap<ProcessRuleId, PlannedTunRule>,
-    pause_changed: bool,
 ) -> Vec<ProcessEntry> {
     let mut out = Vec::new();
     let mut seen: HashSet<(ProcessKind, String)> = HashSet::new();
@@ -186,7 +178,7 @@ pub fn affected_tun_processes(
                     || o.exit_fingerprint != n.exit_fingerprint
             }
         };
-        if changed && (pause_changed || n.reset_on_change) {
+        if changed && n.reset_on_change {
             push_entries(&n.processes);
             if let Some(o) = old.get(id) {
                 push_entries(&o.processes);
@@ -194,7 +186,7 @@ pub fn affected_tun_processes(
         }
     }
     for (id, o) in old {
-        if !new.contains_key(id) && (pause_changed || o.reset_on_change) {
+        if !new.contains_key(id) && o.reset_on_change {
             push_entries(&o.processes);
         }
     }
@@ -404,9 +396,9 @@ mod tests {
             .planned
         };
         let old = plan(1);
-        assert!(affected_tun_processes(&old, &old, false).is_empty());
+        assert!(affected_tun_processes(&old, &old).is_empty());
         let new = plan(2);
-        let affected = affected_tun_processes(&old, &new, false);
+        let affected = affected_tun_processes(&old, &new);
         assert_eq!(affected.len(), 2); // r1 & r2 changed; r3 is REJECT with fp=0
     }
 

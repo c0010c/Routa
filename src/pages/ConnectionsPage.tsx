@@ -3,6 +3,7 @@ import {
   Button,
   Card,
   Checkbox,
+  Divider,
   Empty,
   Input,
   Popover,
@@ -45,40 +46,66 @@ function ConnectionRow({
   onClose: () => void;
 }) {
   return (
-    <tr style={{ borderBottom: "1px solid #f1f4f9", fontSize: 13 }}>
+    <tr style={{ borderBottom: "1px solid var(--semi-color-border)", fontSize: 13 }}>
       <td style={{ padding: grouped ? "9px 14px 9px 32px" : "9px 14px", overflow: "hidden" }}>
         {!grouped && (
-          <div
-            className="routa-ellipsis"
-            style={{ fontWeight: 600, fontSize: 12, color: "#3b4656", marginBottom: 2 }}
+          <Typography.Text
+            strong
+            size="small"
+            ellipsis={{ showTooltip: false }}
+            style={{ display: "block", color: "var(--semi-color-text-1)", marginBottom: 2 }}
           >
             {appNameOf(row.process).name}
-          </div>
+          </Typography.Text>
         )}
-        <div title={row.target} className="routa-ellipsis" style={{ color: "#0B1B33" }}>
+        <Typography.Text
+          ellipsis={{ showTooltip: false }}
+          title={row.target}
+          style={{ display: "block", fontSize: 13 }}
+        >
           {row.target}
-        </div>
+        </Typography.Text>
       </td>
       <td style={{ padding: "9px 8px" }}>
-        <Tag size="small" color="white" style={{ background: "#f1f4f9", color: "#475569" }}>
+        <Tag size="small" color="grey">
           {row.protocol}
         </Tag>
       </td>
       <td style={{ padding: "9px 10px", overflow: "hidden" }}>
-        <div title={row.node} className="routa-ellipsis" style={{ fontSize: 12.5, color: "#0B1B33" }}>
+        <Typography.Text
+          ellipsis={{ showTooltip: false }}
+          title={row.node}
+          style={{ display: "block", fontSize: 12.5 }}
+        >
           {row.node}
-        </div>
-        <div title={row.listener} className="routa-ellipsis" style={{ fontSize: 11, color: "#647082" }}>
+        </Typography.Text>
+        <Typography.Text
+          type="tertiary"
+          size="small"
+          ellipsis={{ showTooltip: false }}
+          title={row.listener}
+          style={{ display: "block", fontSize: 11 }}
+        >
           {row.listener}
-        </div>
+        </Typography.Text>
       </td>
-      <td className="tabular-nums" style={{ padding: "9px 12px", textAlign: "right", whiteSpace: "nowrap" }}>
+      <td
+        className="tabular-nums"
+        style={{ padding: "9px 12px", textAlign: "right", whiteSpace: "nowrap" }}
+      >
         <div style={{ fontWeight: 500 }}>{formatRate(row.uploadRate ?? 0)}</div>
-        <div style={{ fontSize: 11, color: "#647082" }}>累计 {formatBytes(row.uploaded)}</div>
+        <Typography.Text type="tertiary" size="small" style={{ fontSize: 11 }}>
+          累计 {formatBytes(row.uploaded)}
+        </Typography.Text>
       </td>
-      <td className="tabular-nums" style={{ padding: "9px 12px", textAlign: "right", whiteSpace: "nowrap" }}>
+      <td
+        className="tabular-nums"
+        style={{ padding: "9px 12px", textAlign: "right", whiteSpace: "nowrap" }}
+      >
         <div style={{ fontWeight: 500 }}>{formatRate(row.downloadRate ?? 0)}</div>
-        <div style={{ fontSize: 11, color: "#647082" }}>累计 {formatBytes(row.downloaded)}</div>
+        <Typography.Text type="tertiary" size="small" style={{ fontSize: 11 }}>
+          累计 {formatBytes(row.downloaded)}
+        </Typography.Text>
       </td>
       <td style={{ padding: "9px 10px", textAlign: "right" }}>
         <Tooltip content="断开此连接">
@@ -86,8 +113,7 @@ function ConnectionRow({
             <Button
               size="small"
               theme="borderless"
-              type="tertiary"
-              className="routa-icon-danger-hit"
+              type="danger"
               aria-label={`断开 ${row.target}`}
               icon={<IconClose size="small" />}
               onClick={onClose}
@@ -132,12 +158,16 @@ function FragmentGroup({
             onToggle();
           }
         }}
-        style={{ background: "#f8fafc", borderBottom: "1px solid #eef1f6", cursor: "pointer" }}
+        style={{
+          background: "var(--semi-color-fill-0)",
+          borderBottom: "1px solid var(--semi-color-border)",
+          cursor: "pointer",
+        }}
       >
         <td colSpan={3} style={{ padding: "10px 14px" }}>
           <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
             {open ? <IconChevronDown size="small" /> : <IconChevronRight size="small" />}
-            <Typography.Text strong className="routa-ellipsis">
+            <Typography.Text strong ellipsis={{ showTooltip: false }}>
               {group.name}
             </Typography.Text>
             <Typography.Text type="tertiary" size="small" style={{ flexShrink: 0 }}>
@@ -145,13 +175,23 @@ function FragmentGroup({
             </Typography.Text>
           </div>
         </td>
-        <td className="tabular-nums" style={{ padding: "8px 12px", textAlign: "right", whiteSpace: "nowrap" }}>
+        <td
+          className="tabular-nums"
+          style={{ padding: "8px 12px", textAlign: "right", whiteSpace: "nowrap" }}
+        >
           <div style={{ fontSize: 13, fontWeight: 500 }}>{formatRate(sumUpRate)}</div>
-          <div style={{ fontSize: 11, color: "#647082" }}>累计 {formatBytes(sumUp)}</div>
+          <Typography.Text type="tertiary" size="small" style={{ fontSize: 11 }}>
+            累计 {formatBytes(sumUp)}
+          </Typography.Text>
         </td>
-        <td className="tabular-nums" style={{ padding: "8px 12px", textAlign: "right", whiteSpace: "nowrap" }}>
+        <td
+          className="tabular-nums"
+          style={{ padding: "8px 12px", textAlign: "right", whiteSpace: "nowrap" }}
+        >
           <div style={{ fontSize: 13, fontWeight: 500 }}>{formatRate(sumDownRate)}</div>
-          <div style={{ fontSize: 11, color: "#647082" }}>累计 {formatBytes(sumDown)}</div>
+          <Typography.Text type="tertiary" size="small" style={{ fontSize: 11 }}>
+            累计 {formatBytes(sumDown)}
+          </Typography.Text>
         </td>
         <td />
       </tr>
@@ -287,12 +327,12 @@ export function ConnectionsPage() {
   return (
     <PageFrame title="连接" scrollable={false}>
       <Card
+        bordered
         bodyStyle={{ padding: 0, display: "flex", flexDirection: "column", height: "100%" }}
         style={{
           flex: 1,
           minHeight: 0,
-          borderRadius: 10,
-          border: "1px solid #e5e8ef",
+          borderRadius: "var(--semi-border-radius-large)",
           overflow: "hidden",
           display: "flex",
           flexDirection: "column",
@@ -314,7 +354,7 @@ export function ConnectionsPage() {
         <div
           style={{
             padding: "12px 16px",
-            borderBottom: "1px solid #e5e8ef",
+            borderBottom: "1px solid var(--semi-color-border)",
             display: "flex",
             alignItems: "center",
             justifyContent: "space-between",
@@ -325,7 +365,7 @@ export function ConnectionsPage() {
         >
           <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
             <Typography.Text strong>当前连接</Typography.Text>
-            <Tag size="small" color="white" style={{ background: "#f1f4f9", color: "#475569" }} className="tabular-nums">
+            <Tag size="small" color="grey" className="tabular-nums">
               {filtered.length} 个连接
             </Tag>
           </div>
@@ -343,7 +383,7 @@ export function ConnectionsPage() {
               按应用分组
             </Checkbox>
 
-            <span style={{ width: 1, height: 18, background: "#e2e8f0", margin: "0 4px" }} aria-hidden="true" />
+            <Divider layout="vertical" style={{ height: 18, margin: "0 4px" }} />
 
             <Popover
               visible={confirmCloseAll}
@@ -352,13 +392,21 @@ export function ConnectionsPage() {
               position="bottomRight"
               getPopupContainer={getWindowBodyContainer}
               content={
-                <div style={{ width: 248, padding: 12, display: "flex", flexDirection: "column", gap: 10 }}>
-                  <div style={{ fontSize: 13, fontWeight: 600, color: "#0B1B33" }}>
+                <div
+                  style={{
+                    width: 248,
+                    padding: 12,
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: 10,
+                  }}
+                >
+                  <Typography.Text strong style={{ fontSize: 13 }}>
                     关闭全部 {rows.length} 个活动连接？
-                  </div>
-                  <div style={{ fontSize: 12, color: "#647082", lineHeight: 1.45 }}>
+                  </Typography.Text>
+                  <Typography.Text type="secondary" size="small" style={{ lineHeight: 1.45 }}>
                     正在传输的请求将被立即中断，相关应用可能会短暂重连。
-                  </div>
+                  </Typography.Text>
                   <div style={{ display: "flex", justifyContent: "flex-end", gap: 6 }}>
                     <Button size="small" onClick={() => setConfirmCloseAll(false)}>
                       取消
@@ -379,7 +427,12 @@ export function ConnectionsPage() {
               }
             >
               <span style={{ display: "inline-flex" }}>
-                <Button size="small" className="routa-btn-disconnect" disabled={!rows.length}>
+                <Button
+                  size="small"
+                  type="danger"
+                  theme="light"
+                  disabled={!rows.length}
+                >
                   全部关闭
                 </Button>
               </span>
@@ -387,9 +440,18 @@ export function ConnectionsPage() {
           </div>
         </div>
 
-        <div className="routa-scroll-panel" style={{ flex: 1, minHeight: 0, overflowX: "hidden" }}>
+        <div style={{ flex: 1, minHeight: 0, overflowY: "auto", overflowX: "hidden" }}>
           {filtered.length === 0 ? (
-            <div style={{ height: "100%", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 10 }}>
+            <div
+              style={{
+                height: "100%",
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: 10,
+              }}
+            >
               <Empty description={search ? "没有匹配的连接" : "当前没有活动连接"} />
               {search.trim() && (
                 <Button size="small" onClick={() => setSearch("")}>
@@ -399,8 +461,22 @@ export function ConnectionsPage() {
             </div>
           ) : (
             <table style={{ width: "100%", borderCollapse: "collapse", tableLayout: "fixed" }}>
-              <thead style={{ position: "sticky", top: 0, background: "#f8fafc", zIndex: 2 }}>
-                <tr style={{ borderBottom: "1px solid #e5e8ef", color: "#647082", fontSize: 12, textAlign: "left" }}>
+              <thead
+                style={{
+                  position: "sticky",
+                  top: 0,
+                  background: "var(--semi-color-fill-0)",
+                  zIndex: 2,
+                }}
+              >
+                <tr
+                  style={{
+                    borderBottom: "1px solid var(--semi-color-border)",
+                    color: "var(--semi-color-text-2)",
+                    fontSize: 12,
+                    textAlign: "left",
+                  }}
+                >
                   <th style={{ padding: "10px 14px", width: grouped ? "35%" : "32%" }}>
                     {grouped ? "应用 / 目标" : "应用 · 目标"}
                   </th>
@@ -415,7 +491,10 @@ export function ConnectionsPage() {
                         background: "transparent",
                         padding: 0,
                         font: "inherit",
-                        color: sortKey === "up" ? "#0066d6" : "#647082",
+                        color:
+                          sortKey === "up"
+                            ? "var(--semi-color-primary)"
+                            : "var(--semi-color-text-2)",
                         fontWeight: sortKey === "up" ? 700 : 600,
                         cursor: "pointer",
                         display: "inline-flex",
@@ -425,7 +504,11 @@ export function ConnectionsPage() {
                     >
                       <span>上传</span>
                       {sortKey === "up" ? (
-                        sortDesc ? <IconArrowDown size="extra-small" /> : <IconArrowUp size="extra-small" />
+                        sortDesc ? (
+                          <IconArrowDown size="extra-small" />
+                        ) : (
+                          <IconArrowUp size="extra-small" />
+                        )
                       ) : (
                         <span style={{ opacity: 0.45 }}>↕</span>
                       )}
@@ -440,7 +523,10 @@ export function ConnectionsPage() {
                         background: "transparent",
                         padding: 0,
                         font: "inherit",
-                        color: sortKey === "down" ? "#0066d6" : "#647082",
+                        color:
+                          sortKey === "down"
+                            ? "var(--semi-color-primary)"
+                            : "var(--semi-color-text-2)",
                         fontWeight: sortKey === "down" ? 700 : 600,
                         cursor: "pointer",
                         display: "inline-flex",
@@ -450,7 +536,11 @@ export function ConnectionsPage() {
                     >
                       <span>下载</span>
                       {sortKey === "down" ? (
-                        sortDesc ? <IconArrowDown size="extra-small" /> : <IconArrowUp size="extra-small" />
+                        sortDesc ? (
+                          <IconArrowDown size="extra-small" />
+                        ) : (
+                          <IconArrowUp size="extra-small" />
+                        )
                       ) : (
                         <span style={{ opacity: 0.45 }}>↕</span>
                       )}

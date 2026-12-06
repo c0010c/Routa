@@ -905,7 +905,7 @@ pub(crate) fn revert_to(before: ProcessRouting, after: ProcessRouting) -> impl F
 
 /// At startup, an enabled app needs the core even without auto connect.
 pub(crate) fn apps_need_core(model: &Model) -> bool {
-    model.process_routing.pause == crate::model::AppRoutingPause::Active && model.process_routing.rules.iter().any(|r| r.app_id.is_some() && r.user_enabled)
+    model.process_routing.rules.iter().any(|r| r.app_id.is_some() && r.user_enabled)
 }
 
 async fn ensure_core(rt: &Runtime) -> Result<(), String> {
@@ -978,9 +978,7 @@ impl Desktop {
         if !node_ok() {
             return Err("节点已失效，请重新选择".into());
         }
-        if rt.model().process_routing.pause == crate::model::AppRoutingPause::Active {
-            rt.check_tun_admission()?;
-        }
+        rt.check_tun_admission()?;
         // Outside the lock: a UAC prompt and the waits must not block the
         // proxy monitor or exit. Both are idempotent and touch no Desktop state.
         ensure_core(rt).await?;
@@ -1010,43 +1008,6 @@ impl Desktop {
         apply_confirmed(rt, pr, |p| app_rules::disable(p, app_id), "应用停用").await
     }
 
-    pub async fn change_app_routing_pause(
-        &self, rt: &Runtime, pr: &ProcRouteManager, paused: bool, allow_direct: Option<bool>,
-    ) -> Result<Vec<String>, String> {
-        use crate::model::AppRoutingPause;
-        let _guard = self.operation.lock().await;
-        let model = rt.model();
-        if paused && allow_direct.is_none() && model.process_routing.pause == AppRoutingPause::Active
-            && crate::tray::exit_needs_confirm(&model) {
-            return Ok(crate::tray::blocking_rule_names(&model));
-        }
-        let choice = if !paused {
-            AppRoutingPause::Active
-        } else if allow_direct.unwrap_or(model.process_routing.pause == AppRoutingPause::AllowDirect) {
-            AppRoutingPause::AllowDirect
-        } else {
-            AppRoutingPause::KeepBlocked
-        };
-        let result = rt.set_app_routing_pause(choice).await;
-        pr.runtime_changed();
-        result?;
-        let enabled = model.process_routing.rules.iter().any(|r| r.user_enabled && !r.processes.is_empty());
-        if !paused && enabled && pr.is_running() {
-            ensure_core(rt).await?;
-        }
-        if matches!(pr.status().component, ComponentState::NotInstalled) {
-            if !paused && enabled {
-                return Err("恢复选项已保存，请安装服务组件以启用应用分流".into());
-            }
-            if choice == AppRoutingPause::KeepBlocked && !crate::tray::blocking_rule_names(&rt.model()).is_empty() {
-                return Err("已保存暂停状态，尚未安装服务组件，无法提供系统级阻断".into());
-            }
-        } else {
-            pr.wait_for_current_rules(rt).await.map_err(|e| format!("选项已保存，守护状态尚未确认：{e}"))?;
-        }
-        Ok(Vec::new())
-    }
-
     /// Before "启动": ensure the core and component are running.
     /// The app's rule must already be enabled.
     pub async fn prepare_app(
@@ -1057,19 +1018,16 @@ impl Desktop {
     ) -> Result<(), String> {
         let app_enabled = || {
             let routing = rt.model().process_routing;
-            if routing.pause != crate::model::AppRoutingPause::Active {
-                return Err("应用分流已暂停，请先恢复分流".to_owned());
-            }
-            Ok(app_rules::app_rule(&routing, app_id).is_some_and(|r| r.user_enabled))
+            app_rules::app_rule(&routing, app_id).is_some_and(|r| r.user_enabled)
         };
-        if !app_enabled()? {
+        if !app_enabled() {
             return Err("请先选择节点".into());
         }
         // Outside the lock, as in `enable_app`.
         ensure_core(rt).await?;
         ensure_component(pr).await?;
         let _guard = self.operation.lock().await;
-        if !app_enabled()? {
+        if !app_enabled() {
             return Err("请先选择节点".into());
         }
         // A core or component that just came up: the service may still hold
@@ -1204,7 +1162,6 @@ mod tests {
     #[test]
     fn enable_reverts_whole_routing_on_failure() {
         let before = ProcessRouting {
-            pause: Default::default(),
             rules: vec![ProcessRule {
                 id: ProcessRuleId("manual".into()),
                 processes: vec![ProcessEntry::name("ChatGPT.exe"), ProcessEntry::name("notepad.exe")],

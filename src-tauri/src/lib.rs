@@ -180,7 +180,6 @@ fn specta_builder() -> Builder<tauri::Wry> {
             commands::remove_learned_process_path,
             commands::delete_process_rule,
             commands::set_exit_prompt,
-            commands::set_app_routing_pause,
             commands::quit_app,
             commands::disable_routing_and_quit,
             commands::procroute_status,

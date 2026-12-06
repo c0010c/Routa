@@ -24,6 +24,21 @@ export function defaultKind(raw: string): ProcessKind {
   return /[\\/:]/.test(raw) ? "Path" : "Name";
 }
 
+/** 将应用配置里的进程字符串解析为 ProcessEntry（兼容历史纯进程名与路径）。 */
+export function entryFromString(raw: string): ProcessEntry {
+  const v = raw.trim();
+  const kind = defaultKind(v);
+  return { kind, value: kind === "Path" ? v : fileName(v) };
+}
+
+/** 检测当前是否为 Windows 运行环境（用于在非 Windows 平台避免强制补全 .exe）。 */
+export function isWindowsPlatform(): boolean {
+  if (typeof navigator === "undefined") return true;
+  const ua = `${navigator.platform ?? ""} ${navigator.userAgent ?? ""}`.toLowerCase();
+  if (ua.includes("mac") || ua.includes("linux")) return false;
+  return true;
+}
+
 /** 一个程序（按文件名）在规则里的所有条目。 */
 export interface ProcessGroup {
   key: string;

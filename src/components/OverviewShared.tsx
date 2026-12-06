@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Button, Popover, Spin, Tooltip, Typography } from "@douyinfe/semi-ui-19";
+import { Button, Popover, Spin, Tag, Tooltip, Typography } from "@douyinfe/semi-ui-19";
 import {
   IconAlertTriangle,
   IconCheckCircleStroked,
@@ -34,26 +34,20 @@ export function ProblemsCapsule({
 
   if (problems.length === 0) {
     return (
-      <div
+      <Tag
+        size="large"
+        color="green"
+        shape="circle"
+        prefixIcon={<IconCheckCircleStroked size="small" />}
         style={{
-          height: 30,
+          height: 28,
           padding: "0 11px",
-          borderRadius: 999,
-          background: "#f0fdf4",
-          border: "1px solid #bbf7d0",
-          color: "#0F7B0F",
-          fontSize: 12,
           fontWeight: 500,
-          display: "inline-flex",
-          alignItems: "center",
-          gap: 6,
-          whiteSpace: "nowrap",
           flexShrink: 0,
         }}
       >
-        <IconCheckCircleStroked size="small" />
-        <span>{compact ? "运行健康" : "运行健康 · 无异常"}</span>
-      </div>
+        {compact ? "运行健康" : "运行健康 · 无异常"}
+      </Tag>
     );
   }
 
@@ -128,9 +122,16 @@ export function ProblemsCapsule({
                 key={p.id}
                 style={{
                   padding: "10px 12px",
-                  borderRadius: 8,
-                  background: p.severity === "error" ? "#fef2f2" : "#fffbeb",
-                  border: `1px solid ${p.severity === "error" ? "#fecaca" : "#fde68a"}`,
+                  borderRadius: "var(--semi-border-radius-medium)",
+                  background:
+                    p.severity === "error"
+                      ? "var(--semi-color-danger-light-default)"
+                      : "var(--semi-color-warning-light-default)",
+                  border: `1px solid ${
+                    p.severity === "error"
+                      ? "var(--semi-color-danger-light-active)"
+                      : "var(--semi-color-warning-light-active)"
+                  }`,
                   display: "flex",
                   alignItems: "flex-start",
                   justifyContent: "space-between",
@@ -138,26 +139,31 @@ export function ProblemsCapsule({
                 }}
               >
                 <div style={{ minWidth: 0, flex: 1 }}>
-                  <div
+                  <Typography.Text
+                    strong
                     style={{
+                      display: "block",
                       fontSize: 13,
-                      fontWeight: 600,
-                      color: p.severity === "error" ? "#991b1b" : "#92400e",
+                      color:
+                        p.severity === "error"
+                          ? "var(--semi-color-danger-active)"
+                          : "var(--semi-color-warning-active)",
                     }}
                   >
                     {p.title}
-                  </div>
-                  <div
+                  </Typography.Text>
+                  <Typography.Text
+                    type="secondary"
+                    size="small"
                     style={{
-                      fontSize: 12,
-                      color: "#4b5668",
+                      display: "block",
                       marginTop: 2,
                       lineHeight: 1.45,
                       wordBreak: "break-word",
                     }}
                   >
                     {p.detail}
-                  </div>
+                  </Typography.Text>
                 </div>
                 <Button
                   size="small"
@@ -175,35 +181,40 @@ export function ProblemsCapsule({
         </div>
       }
     >
-      <button
-        type="button"
-        style={{
-          height: 30,
-          padding: "0 10px 0 9px",
-          borderRadius: 999,
-          background: hasError ? "#fef2f2" : "#fffbeb",
-          border: `1px solid ${hasError ? "#fecaca" : "#fde68a"}`,
-          color: hasError ? "#b91c1c" : "#b45309",
-          fontSize: 12,
-          fontWeight: 600,
-          display: "inline-flex",
-          alignItems: "center",
-          gap: 6,
-          cursor: "pointer",
-          maxWidth: compact ? 200 : 300,
-          flexShrink: 0,
-        }}
-      >
-        <IconAlertTriangle size="small" style={{ flexShrink: 0 }} />
-        <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-          {problems.length === 1
-            ? compact
-              ? "1 项注意"
-              : `1 项注意 · ${primary.title}`
-            : `${problems.length} 项提醒`}
-        </span>
-        <IconChevronDown size="extra-small" style={{ flexShrink: 0, opacity: 0.7 }} />
-      </button>
+      <span style={{ display: "inline-flex", flexShrink: 0 }}>
+        <Button
+          size="small"
+          theme="light"
+          type={hasError ? "danger" : "warning"}
+          icon={<IconAlertTriangle size="small" />}
+          style={{
+            height: 28,
+            padding: "0 10px",
+            borderRadius: 999,
+            maxWidth: compact ? 200 : 300,
+            fontWeight: 600,
+          }}
+        >
+          <span
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 4,
+              minWidth: 0,
+              maxWidth: compact ? 150 : 250,
+            }}
+          >
+            <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+              {problems.length === 1
+                ? compact
+                  ? "1 项注意"
+                  : `1 项注意 · ${primary.title}`
+                : `${problems.length} 项提醒`}
+            </span>
+            <IconChevronDown size="extra-small" style={{ flexShrink: 0, opacity: 0.7 }} />
+          </span>
+        </Button>
+      </span>
     </Popover>
   );
 }
@@ -281,20 +292,20 @@ export function CoreActionGroup({
           getPopupContainer={getWindowBodyContainer}
           content={
             <div style={{ width: 284, padding: 12, display: "flex", flexDirection: "column", gap: 10 }}>
-              <div style={{ fontSize: 13, fontWeight: 600, color: "#0B1B33" }}>
+              <Typography.Text strong style={{ fontSize: 13 }}>
                 确认停止 mihomo 内核？
-              </div>
-              <div style={{ fontSize: 12, color: "#647082", lineHeight: 1.5 }}>
+              </Typography.Text>
+              <Typography.Text type="secondary" size="small" style={{ lineHeight: 1.5 }}>
                 停止后，系统接管、本地代理端口及应用分流规则将暂停转发。
-              </div>
+              </Typography.Text>
               {blockingCount > 0 && (
                 <div
                   style={{
                     padding: "7px 9px",
-                    borderRadius: 7,
-                    background: "#fffbeb",
-                    border: "1px solid #fde68a",
-                    color: "#92400e",
+                    borderRadius: "var(--semi-border-radius-small)",
+                    background: "var(--semi-color-warning-light-default)",
+                    border: "1px solid var(--semi-color-warning-light-active)",
+                    color: "var(--semi-color-warning-active)",
                     fontSize: 11.5,
                     lineHeight: 1.45,
                   }}
@@ -304,10 +315,7 @@ export function CoreActionGroup({
                 </div>
               )}
               <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
-                <Button
-                  size="small"
-                  onClick={() => setConfirmStop(false)}
-                >
+                <Button size="small" onClick={() => setConfirmStop(false)}>
                   取消
                 </Button>
                 <Button
@@ -329,8 +337,7 @@ export function CoreActionGroup({
             <Button
               size="small"
               theme="borderless"
-              type="tertiary"
-              className="routa-icon-danger"
+              type="danger"
               icon={<IconStop size="small" />}
             >
               停止
@@ -342,17 +349,47 @@ export function CoreActionGroup({
   );
 }
 
-export function AppRoutingIndicator({ autoTun, mode, count }: {
+export function AppRoutingIndicator({
+  autoTun,
+  mode,
+  count,
+}: {
   autoTun: DesktopState["auto_tun"];
   mode?: RuntimeStatus["tun_mode"];
   count: number;
 }) {
-  const label = mode === "Auto" && autoTun?.apps
-    ? `应用分流使用中 · ${autoTun.apps} 个应用`
-    : mode && typeof mode === "object" && count > 0 ? `含 ${count} 个应用分流` : null;
+  const label =
+    mode === "Auto" && autoTun?.apps
+      ? `应用分流 · ${autoTun.apps} ›`
+      : mode && typeof mode === "object" && count > 0
+        ? `含 ${count} 个应用分流 ›`
+        : null;
   if (!label) return null;
-  return <Link to="/apps" style={{ fontSize: 12, color: "#647082" }}>{label}</Link>;
+  return (
+    <Link
+      to="/apps"
+      aria-label={label}
+      style={{
+        display: "inline-flex",
+        textDecoration: "none",
+      }}
+    >
+      <Tag size="small" color="blue" type="light">
+        {label}
+      </Tag>
+    </Link>
+  );
 }
+
+const SEGMENT_BAR_STYLE = {
+  display: "inline-flex",
+  alignItems: "center",
+  gap: 2,
+  padding: 2,
+  borderRadius: "var(--semi-border-radius-medium)",
+  background: "var(--semi-color-fill-0)",
+  border: "1px solid var(--semi-color-border)",
+} as const;
 
 export function CaptureModeSegment({
   connectionMode,
@@ -376,60 +413,73 @@ export function CaptureModeSegment({
   ];
 
   return (
-    <div className="routa-capture-seg" role="group" aria-label="系统接管方式">
-      {items.filter(item => showTun || item.key !== "Tun").map((item) => {
-        const isSwitchingHere = switchingMode === item.key;
-        const active =
-          isSwitchingHere ||
-          (switchingMode == null &&
-            (item.key === "Off"
-              ? connectionMode === null
-              : connectionMode === item.key));
-        const disabled =
-          Boolean(switchingMode) || (item.key !== "Off" && !active && !!item.reason);
-        const btn = (
-          <button
-            key={item.key}
-            type="button"
-            disabled={disabled}
-            aria-pressed={active}
-            aria-busy={isSwitchingHere || undefined}
-            className={`routa-capture-seg-btn ${active ? "active" : ""} ${item.key === "Off" ? "off" : ""} ${isSwitchingHere ? "is-switching" : ""}`}
-            onClick={() => onSelect(item.key === "Off" ? null : item.key)}
-          >
-            <span className="routa-capture-seg-label">
-              <span className="routa-capture-seg-label-ghost" aria-hidden="true">{item.label}</span>
-              <span className={`routa-capture-seg-label-text ${isSwitchingHere ? "is-hidden" : ""}`}>
-                {item.label}
-              </span>
-            </span>
-            {isSwitchingHere && (
-              <span className="routa-capture-seg-spinner" aria-hidden="true">
-                <Spin size="small" />
-              </span>
-            )}
-          </button>
-        );
-        return item.reason ? (
-          <Tooltip key={item.key} content={item.reason}>
-            <span style={{ display: "inline-flex" }}>{btn}</span>
-          </Tooltip>
-        ) : (
-          btn
-        );
-      })}
+    <div role="group" aria-label="系统接管方式" style={SEGMENT_BAR_STYLE}>
+      {items
+        .filter((item) => showTun || item.key !== "Tun")
+        .map((item) => {
+          const isOff = item.key === "Off";
+          const isSwitchingHere = switchingMode === item.key;
+          const active =
+            isSwitchingHere ||
+            (switchingMode == null &&
+              (isOff ? connectionMode === null : connectionMode === item.key));
+          const disabled = Boolean(switchingMode) || (!isOff && !active && !!item.reason);
+          const btn = (
+            <Button
+              key={item.key}
+              size="small"
+              theme={active ? "solid" : "borderless"}
+              type={active ? (isOff ? "tertiary" : "primary") : "tertiary"}
+              disabled={disabled}
+              aria-pressed={active}
+              aria-busy={isSwitchingHere || undefined}
+              onClick={() => onSelect(item.key === "Off" ? null : item.key)}
+              style={{
+                height: 24,
+                padding: "0 10px",
+                fontSize: 12,
+                fontWeight: active ? 600 : 500,
+                position: "relative",
+              }}
+            >
+              <span style={{ opacity: isSwitchingHere ? 0 : 1 }}>{item.label}</span>
+              {isSwitchingHere && (
+                <span
+                  aria-hidden="true"
+                  style={{
+                    position: "absolute",
+                    inset: 0,
+                    display: "inline-flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                  }}
+                >
+                  <Spin size="small" />
+                </span>
+              )}
+            </Button>
+          );
+          return item.reason ? (
+            <Tooltip key={item.key} content={item.reason}>
+              <span style={{ display: "inline-flex" }}>{btn}</span>
+            </Tooltip>
+          ) : (
+            btn
+          );
+        })}
     </div>
   );
 }
 
-
 export function ProxyModeSegment({
   mode,
   switching,
+  dimmed = false,
   onSelect,
 }: {
   mode: ProxyMode;
   switching?: ProxyMode | null;
+  dimmed?: boolean;
   onSelect: (mode: ProxyMode) => void;
 }) {
   const items: { key: ProxyMode; label: string }[] = [
@@ -438,25 +488,37 @@ export function ProxyModeSegment({
     { key: "Direct", label: "直连" },
   ];
   return (
-    <div className="routa-capture-seg" role="group" aria-label="分流模式">
+    <div
+      role="group"
+      aria-label="分流模式"
+      style={{
+        ...SEGMENT_BAR_STYLE,
+        opacity: dimmed ? 0.6 : 1,
+        transition: "opacity 0.14s ease",
+      }}
+    >
       {items.map((item) => {
         const active = (switching ?? mode) === item.key;
         return (
-          <button
+          <Button
             key={item.key}
-            type="button"
+            size="small"
+            theme={active ? "light" : "borderless"}
+            type={active ? "primary" : "tertiary"}
             disabled={Boolean(switching)}
             aria-pressed={active}
-            className={`routa-capture-seg-btn ${active ? "active" : ""}`}
             onClick={() => {
               if (item.key !== mode) onSelect(item.key);
             }}
+            style={{
+              height: 24,
+              padding: "0 9px",
+              fontSize: 12,
+              fontWeight: active ? 600 : 500,
+            }}
           >
-            <span className="routa-capture-seg-label">
-              <span className="routa-capture-seg-label-ghost" aria-hidden="true">{item.label}</span>
-              <span className="routa-capture-seg-label-text">{item.label}</span>
-            </span>
-          </button>
+            {item.label}
+          </Button>
         );
       })}
     </div>

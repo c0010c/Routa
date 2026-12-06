@@ -356,14 +356,6 @@ async setExitPrompt(enabled: boolean) : Promise<Result<null, ValidationError[]>>
     else return { status: "error", error: e  as any };
 }
 },
-async setAppRoutingPause(paused: boolean, allowDirect: boolean | null) : Promise<Result<string[], string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("set_app_routing_pause", { paused, allowDirect }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
 /**
  * Exits right away (the shutdown runs in RunEvent::ExitRequested).
  */
@@ -667,7 +659,6 @@ export type AppConfigDraft = { id: string | null; name: string; launch_path: str
  */
 from_rule_id: ProcessRuleId | null; keep_enabled: boolean }
 export type AppConflict = { rule_id: ProcessRuleId; rule_name: string; process: string; removes_rule: boolean }
-export type AppRoutingPause = "Active" | "KeepBlocked" | "AllowDirect"
 export type AppView = { id: string; name: string; 
 /**
  * 本机已安装时为该应用自己的图标，否则为列表里的占位图。
@@ -946,7 +937,7 @@ export type ProcessEntry = { kind: ProcessKind; value: string }
  * 规则里 `exe_path` 的含义。
  */
 export type ProcessKind = "Name" | "Path"
-export type ProcessRouting = { pause: AppRoutingPause; rules: ProcessRule[]; 
+export type ProcessRouting = { rules: ProcessRule[]; 
 /**
  * 退出 Routa 时是否提示（默认提示）。
  */

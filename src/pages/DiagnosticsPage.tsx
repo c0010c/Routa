@@ -13,6 +13,7 @@ import {
 import { serviceLabel, tunLabel, guardLabel } from "../lib/routingStatus";
 import { resolveDefaultListenerId } from "../lib/overviewModel";
 import { getLastNonDiagRoute } from "../components/AppShell";
+import { CoreActionGroup } from "../components/OverviewShared";
 import { PageFrame } from "../components/Primitives";
 
 interface DiagRow {
@@ -68,41 +69,55 @@ export function DiagnosticsPage() {
         : status?.tun_mode === "Auto" ? "应用分流正在使用 TUN" : "未开启（仅本地端口）";
 
   const componentBusy = installComp.isPending || retryComp.isPending;
-  const coreBusy =
-    coreCtrl.start.isPending || coreCtrl.restart.isPending || coreCtrl.stop.isPending;
+  const corePendingAction: "start" | "stop" | "restart" | null = coreCtrl.start.isPending
+    ? "start"
+    : coreCtrl.stop.isPending
+      ? "stop"
+      : coreCtrl.restart.isPending
+        ? "restart"
+        : null;
+  const blockingCount = useMemo(
+    () =>
+      (model?.process_routing.rules ?? []).filter(
+        (r) => r.user_enabled && r.on_fault === "Block",
+      ).length,
+    [model],
+  );
+  const coreVersionLabel = status?.core_version
+    ? /^\d/.test(status.core_version)
+      ? `v${status.core_version}`
+      : status.core_version
+    : "v1.19.33";
+  const controllerPort = model?.settings.controller_port ?? 9090;
 
   const listenerEffective = Boolean(
     listener && core === "Running" && listener.user_enabled && effectiveIds.has(listener.id),
   );
 
+  const coreStateText =
+    core === "Running"
+      ? "运行正常"
+      : core === "Starting"
+        ? "启动中…"
+        : !core || core === "Stopped"
+          ? "已停止"
+          : "异常退出";
+
   const rows: DiagRow[] = [
     {
       label: "mihomo 内核",
-      value:
-        core === "Running"
-          ? "运行正常"
-          : core === "Starting"
-            ? "启动中…"
-            : !core || core === "Stopped"
-              ? "已停止"
-              : "异常退出",
+      value: `${coreStateText}（${coreVersionLabel} · :${controllerPort}）`,
       tone: core === "Running" ? "ok" : core === "Starting" ? "warn" : "err",
-      action:
-        core !== "Running" && core !== "Starting" ? (
-          <Button
-            size="small"
-            theme="light"
-            type="primary"
-            loading={coreBusy}
-            onClick={() =>
-              typeof core === "object" && core !== null
-                ? coreCtrl.restart.mutate()
-                : coreCtrl.start.mutate()
-            }
-          >
-            {typeof core === "object" && core !== null ? "重启内核" : "启动内核"}
-          </Button>
-        ) : undefined,
+      action: (
+        <CoreActionGroup
+          core={core}
+          pendingAction={corePendingAction}
+          blockingCount={blockingCount}
+          onStart={() => coreCtrl.start.mutate()}
+          onRestart={() => coreCtrl.restart.mutate()}
+          onStop={() => coreCtrl.stop.mutate()}
+        />
+      ),
     },
     {
       label: "默认接管入口",

@@ -12,7 +12,7 @@ use super::launch::LaunchOutcome;
 use super::rules::{self, AppConflict};
 use super::{detect, BuiltinAppOverride, CustomAppEntry, EffectiveApp, ManagedApps};
 use crate::desktop::Desktop;
-use crate::model::{AppRoutingPause, InterfaceGuid, Model, NodeRef, RuleTarget, ProcessEntry, ProcessRuleId};
+use crate::model::{InterfaceGuid, Model, NodeRef, RuleTarget, ProcessRuleId};
 use crate::runtime::Runtime;
 use crate::stats::delay::DelayResult;
 
@@ -234,12 +234,10 @@ pub async fn launch_app(
         .ok_or("未绑定启动程序或应用未安装")?;
     let routing = rt.model().process_routing;
     let rule = rules::app_rule(&routing, &app_id).filter(|r| r.user_enabled);
-    if routing.pause == AppRoutingPause::Active && rule.is_some() {
+    if rule.is_some() {
         dt.prepare_app(&rt, &pr, &app_id).await?;
     }
-    let allow_start = routing.pause != AppRoutingPause::KeepBlocked
-        || !rule.is_some_and(|r| r.on_fault == FaultPolicy::Block);
-    tauri::async_runtime::spawn_blocking(move || super::launch::focus_or_launch(&target, allow_start))
+    tauri::async_runtime::spawn_blocking(move || super::launch::focus_or_launch(&target))
         .await
         .map_err(|e| format!("启动失败：{e}"))?
 }
@@ -284,8 +282,9 @@ pub async fn save_app_config(
         return Err("请至少配置一个进程名".into());
     }
     for process in &processes {
-        if let Some(reason) = crate::model::validate::process_entry_problem(crate::model::ProcessKind::Name, process) {
-            return Err(format!("进程名「{process}」无效：{reason}"));
+        let entry = rules::entry_from_str(process);
+        if let Some(reason) = crate::model::validate::process_entry_problem(entry.kind, &entry.value) {
+            return Err(format!("进程「{process}」无效：{reason}"));
         }
     }
     let model = rt.model();
@@ -376,7 +375,7 @@ pub async fn save_app_config(
                 moved.user_enabled &= draft.keep_enabled;
                 moved.app_id = Some(target_id.clone());
                 moved.name = name.clone();
-                moved.processes = processes.iter().cloned().map(ProcessEntry::name).collect();
+                moved.processes = processes.iter().map(|s| rules::entry_from_str(s)).collect();
                 moved.target = draft.target.clone();
                 moved.on_fault = on_fault.clone();
                 moved.reset_on_change = reset_on_change;

@@ -1,14 +1,15 @@
-import { Dropdown, Spin, Tooltip } from "@douyinfe/semi-ui-19";
+import type { ReactNode } from "react";
+import { Badge, Button, Card, Tag, Tooltip, Typography } from "@douyinfe/semi-ui-19";
 import {
   IconAlertTriangle,
   IconChevronDown,
   IconChevronRight,
-  IconMore,
+  IconLink,
   IconPlay,
-  IconSetting,
 } from "@douyinfe/semi-icons";
 import { AppIcon } from "../../components/AppIcons";
-import { DelayChip, ProxySwitch, TONE_COLOR, type CardProps } from "./shared";
+import { ActionMenu, type ActionMenuItem } from "../../components/Primitives";
+import { DelayBadge, ProxySwitch, type CardProps } from "./shared";
 
 function BlockShieldIcon() {
   return (
@@ -42,7 +43,7 @@ function BlockShieldIcon() {
  * - on_fault === 'Block'：主启动按钮绝不裸连，按缺失状态引导「选节点并启动 / 开代理并启动」，
  *   正常态为「启动应用」，运行中为「切到前台」；极少数排障可在 ⋯ 菜单中使用「临时直连启动」。
  * - on_fault === 'Direct'：保持开关管分流、未开代理显示「直连启动」。
- * - 异常胶囊仅在绑定真实修复动作时渲染为按钮，否则为静态状态文本。
+ * - 异常胶囊仅在绑定真实修复动作时渲染为按钮，否则为静态状态标签。
  */
 export function CardGlow(p: CardProps) {
   const { app, status, busy, nodeText, nodeValid } = p;
@@ -73,175 +74,381 @@ export function CardGlow(p: CardProps) {
         ? "启动应用"
         : "直连启动";
 
+  const menuItems: ActionMenuItem[] = [
+    { label: "编辑配置", onClick: p.onEdit },
+    ...(canEscapeDirect && p.onDirectLaunch
+      ? [{ label: "临时直连启动", onClick: p.onDirectLaunch }]
+      : []),
+    ...(isBuiltin && app.customized && p.onReset
+      ? [{ label: "恢复默认", onClick: p.onReset }]
+      : []),
+    {
+      label: isBuiltin ? "隐藏应用" : "删除应用",
+      danger: !isBuiltin,
+      dividerBefore: true,
+      onClick: p.onRemoveOrHide,
+    },
+  ];
+
+  const isInvalidNode = hasNode && !nodeValid;
+  const targetDisplay = hasTarget ? (nodeValid ? nodeText : `${nodeText}（已失效）`) : "";
+
+  const metaParts: ReactNode[] = [];
+  if (status.tone === "ok" || status.tone === "pending") {
+    const dotColor =
+      status.tone === "ok" ? "var(--semi-color-success)" : "var(--semi-color-primary)";
+    metaParts.push(
+      <span
+        key="status"
+        style={{
+          display: "inline-flex",
+          alignItems: "center",
+          gap: 5,
+          fontSize: 12,
+          fontWeight: 500,
+          color: dotColor,
+        }}
+      >
+        <span
+          aria-hidden="true"
+          style={{
+            width: 6,
+            height: 6,
+            borderRadius: "50%",
+            background: dotColor,
+            flexShrink: 0,
+          }}
+        />
+        {status.label}
+      </span>,
+    );
+  }
+  if (app.running) {
+    metaParts.push(
+      <Typography.Text key="running" type="secondary" size="small">
+        运行中
+      </Typography.Text>,
+    );
+  }
+  if (metaParts.length === 0) {
+    metaParts.push(
+      <Typography.Text key="source" type="tertiary" size="small">
+        {app.source === "custom" ? "自定义应用" : app.customized ? "内置预置 · 已修改" : "内置预置"}
+      </Typography.Text>,
+    );
+  } else if (app.source === "custom") {
+    metaParts.push(
+      <Typography.Text key="source" type="tertiary" size="small">
+        自定义
+      </Typography.Text>,
+    );
+  } else if (app.customized) {
+    metaParts.push(
+      <Typography.Text key="customized" type="tertiary" size="small">
+        已修改
+      </Typography.Text>,
+    );
+  }
+
   return (
-    <div className={`v2-glow-card ${app.enabled ? "is-on" : "is-off"} tone-${status.tone}`}>
-      <div className="v2-glow-top">
-        <div className="v2-glow-head-left">
-          <div className="v2-glow-icon-wrap">
-            <AppIcon id={app.id} name={app.name} icon={app.icon} size={36} />
-            {app.running && !isIssue && <span className="v2-live-badge" title="正在运行" />}
+    <Card
+      bordered
+      shadows="hover"
+      style={{
+        height: "100%",
+        borderColor:
+          status.tone === "error"
+            ? "var(--semi-color-danger-light-active)"
+            : status.tone === "warn"
+              ? "var(--semi-color-warning-light-active)"
+              : status.tone === "ok"
+                ? "var(--semi-color-success-light-active)"
+                : undefined,
+      }}
+      bodyStyle={{
+        padding: 14,
+        height: "100%",
+        boxSizing: "border-box",
+        display: "flex",
+        flexDirection: "column",
+        gap: 12,
+      }}
+    >
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: 8,
+        }}
+      >
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 10,
+            minWidth: 0,
+            flex: 1,
+          }}
+        >
+          <div style={{ flexShrink: 0, display: "inline-flex" }}>
+            {app.running && !isIssue ? (
+              <Badge dot type="success">
+                <AppIcon id={app.id} name={app.name} icon={app.icon} size={36} />
+              </Badge>
+            ) : (
+              <AppIcon id={app.id} name={app.name} icon={app.icon} size={36} />
+            )}
           </div>
 
-          <div className="v2-glow-meta">
-            <div className="v2-glow-name-row">
-              <span className="v2-glow-name">{app.name}</span>
+          <div
+            style={{
+              display: "flex",
+              flexDirection: "column",
+              gap: 2,
+              minWidth: 0,
+              flex: 1,
+            }}
+          >
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 5,
+                minWidth: 0,
+              }}
+            >
+              <Typography.Text
+                strong
+                style={{
+                  fontSize: 14.5,
+                  lineHeight: 1.25,
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                {app.name}
+              </Typography.Text>
               {isBlockProtected && (
                 <Tooltip
                   content="已开启代理不可用时阻断联网，主按钮启动将确保先经由代理节点"
                   position="top"
                 >
-                  <span className="v2-block-shield" aria-label="已开启故障阻断保护">
+                  <span
+                    aria-label="已开启故障阻断保护"
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      color: app.enabled
+                        ? "var(--semi-color-primary)"
+                        : "var(--semi-color-text-2)",
+                      opacity: app.enabled ? 0.9 : 0.65,
+                      flexShrink: 0,
+                      cursor: "help",
+                    }}
+                  >
                     <BlockShieldIcon />
                   </span>
                 </Tooltip>
               )}
-              {app.source === "custom" ? (
-                <span className="v2-custom-tag">自定义</span>
-              ) : app.customized ? (
-                <span className="v2-custom-tag modified">已修改</span>
-              ) : null}
             </div>
-            <div className="v2-glow-sub">
+
+            <div style={{ minHeight: 20, display: "flex", alignItems: "center", minWidth: 0 }}>
               {isIssue ? (
                 status.action && status.actionLabel ? (
-                  <div
-                    style={{
-                      display: "inline-flex",
-                      alignItems: "center",
-                      gap: 6,
-                      maxWidth: "100%",
-                    }}
-                  >
-                    <Tooltip content={status.detail}>
-                      <button
-                        type="button"
-                        className={`v2-inline-alert ${status.tone}`}
+                  <Tooltip content={status.detail}>
+                    <span style={{ display: "inline-flex", maxWidth: "100%" }}>
+                      <Button
+                        size="small"
+                        theme="light"
+                        type={status.tone === "error" ? "danger" : "warning"}
+                        icon={<IconAlertTriangle size="extra-small" />}
                         onClick={() => p.onIssueAction(status.action!)}
+                        style={{
+                          height: 20,
+                          padding: "0 7px",
+                          fontSize: 11.5,
+                          maxWidth: "100%",
+                        }}
                       >
-                        <IconAlertTriangle size="extra-small" />
-                        <span>{status.actionLabel}</span>
+                        <span
+                          style={{
+                            overflow: "hidden",
+                            textOverflow: "ellipsis",
+                            whiteSpace: "nowrap",
+                          }}
+                        >
+                          {status.actionLabel}
+                        </span>
                         <IconChevronRight
                           size="extra-small"
-                          style={{ flexShrink: 0, opacity: 0.8 }}
+                          style={{ flexShrink: 0, marginLeft: 2 }}
                         />
-                      </button>
-                    </Tooltip>
-                  </div>
+                      </Button>
+                    </span>
+                  </Tooltip>
                 ) : (
                   <Tooltip content={status.detail}>
-                    <span className={`v2-inline-alert static ${status.tone}`}>
-                      <IconAlertTriangle size="extra-small" />
-                      <span>{status.short}</span>
+                    <span style={{ display: "inline-flex", maxWidth: "100%" }}>
+                      <Tag
+                        size="small"
+                        color={status.tone === "error" ? "red" : "amber"}
+                        type="light"
+                        prefixIcon={<IconAlertTriangle size="extra-small" />}
+                      >
+                        {status.short}
+                      </Tag>
                     </span>
                   </Tooltip>
                 )
               ) : (
-                <span className="v2-status-line">
-                  <span className="v2-dot" style={{ background: TONE_COLOR[status.tone] }} />
-                  <span>{status.label}</span>
-                  {hasLaunch && (
-                    <>
-                      <span className="v2-mid-dot">·</span>
-                      <span className="v2-run-text">{app.running ? "运行中" : "未运行"}</span>
-                    </>
-                  )}
-                </span>
+                <div
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 5,
+                    minWidth: 0,
+                    overflow: "hidden",
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  {metaParts.map((part, idx) => (
+                    <span
+                      key={idx}
+                      style={{ display: "inline-flex", alignItems: "center", gap: 5 }}
+                    >
+                      {idx > 0 && (
+                        <Typography.Text type="quaternary" size="small" aria-hidden="true">
+                          ·
+                        </Typography.Text>
+                      )}
+                      {part}
+                    </span>
+                  ))}
+                </div>
               )}
             </div>
           </div>
         </div>
 
-        <div className="v2-glow-top-actions">
-          <Dropdown
-            trigger="click"
-            clickToHide
-            position="bottomRight"
-            render={
-              <Dropdown.Menu>
-                <Dropdown.Item onClick={p.onEdit}>编辑配置</Dropdown.Item>
-                {canEscapeDirect && (
-                  <Dropdown.Item onClick={p.onDirectLaunch}>临时直连启动</Dropdown.Item>
-                )}
-                {isBuiltin && app.customized && p.onReset && (
-                  <Dropdown.Item onClick={p.onReset}>恢复默认</Dropdown.Item>
-                )}
-                <Dropdown.Divider />
-                <Dropdown.Item
-                  type={isBuiltin ? undefined : "danger"}
-                  onClick={p.onRemoveOrHide}
-                >
-                  {isBuiltin ? "隐藏应用" : "删除应用"}
-                </Dropdown.Item>
-              </Dropdown.Menu>
-            }
-          >
-            <button
-              type="button"
-              className="v2-card-more-btn"
-              aria-label={`${app.name} 更多操作`}
-              onClick={(e) => e.stopPropagation()}
-            >
-              <IconMore size="small" />
-            </button>
-          </Dropdown>
+        <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
+          <ActionMenu label={`${app.name} `} items={menuItems} size="small" />
           <ProxySwitch app={app} busy={busy} onToggle={p.onToggle} />
         </div>
       </div>
 
       <div
-        className={`v2-surface-pill ${!app.enabled ? "dim" : ""} ${hasNode && !nodeValid ? "err" : ""}`}
+        style={{
+          display: "flex",
+          alignItems: "center",
+          height: 34,
+          borderRadius: 6,
+          overflow: "hidden",
+          background: isInvalidNode
+            ? "var(--semi-color-danger-light-default)"
+            : "var(--semi-color-fill-0)",
+          border: isInvalidNode
+            ? `1px solid ${app.enabled ? "var(--semi-color-danger-light-active)" : "var(--semi-color-danger-light-hover)"}`
+            : "1px solid transparent",
+        }}
       >
-        <Tooltip content={hasTarget ? nodeText : "点击选择出口节点"} position="top">
-          <button
-            type="button"
-            className="v2-surface-pill-main"
-            disabled={busy}
-            onClick={p.onPickNode}
-          >
-            <span className={`v2-node-name ${!hasTarget ? "empty" : ""}`}>
-              {hasTarget ? (nodeValid ? nodeText : `${nodeText}（失效）`) : "选择出口节点"}
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <Tooltip content={hasTarget ? nodeText : "点击选择出口节点"} position="top">
+            <span style={{ display: "block", width: "100%" }}>
+              <Button
+                block
+                disabled={busy}
+                theme="borderless"
+                type={isInvalidNode ? "danger" : "tertiary"}
+                aria-label={targetDisplay || "选择出口节点"}
+                onClick={p.onPickNode}
+                icon={<IconChevronDown size="small" />}
+                iconPosition="right"
+                style={{
+                  height: 32,
+                  padding: "0 10px",
+                  justifyContent: "space-between",
+                  fontSize: 12.5,
+                  fontWeight: hasTarget ? 500 : 400,
+                  color: isInvalidNode
+                    ? "var(--semi-color-danger)"
+                    : hasTarget
+                      ? "var(--semi-color-text-0)"
+                      : "var(--semi-color-text-3)",
+                }}
+              >
+                <span
+                  style={{
+                    display: "block",
+                    maxWidth: "100%",
+                    overflow: "hidden",
+                    textOverflow: "ellipsis",
+                    whiteSpace: "nowrap",
+                    textAlign: "left",
+                  }}
+                >
+                  {hasTarget ? targetDisplay : "选择出口节点"}
+                </span>
+              </Button>
             </span>
-            <IconChevronDown size="small" className="v2-chev" />
-          </button>
-        </Tooltip>
+          </Tooltip>
+        </div>
         {hasNode && nodeValid && (
-          <DelayChip
-            app={app}
-            delay={p.delay}
-            pending={p.delayPending}
-            coreRunning={p.coreRunning}
-            onClick={p.onTestDelay}
-          />
+          <>
+            <span
+              aria-hidden="true"
+              style={{
+                width: 1,
+                height: 16,
+                background: "var(--semi-color-border)",
+                flexShrink: 0,
+              }}
+            />
+            <DelayBadge
+              app={app}
+              delay={p.delay}
+              pending={p.delayPending}
+              coreRunning={p.coreRunning}
+              embedded
+              onClick={p.onTestDelay}
+            />
+          </>
         )}
       </div>
 
       {hasLaunch ? (
-        <button
-          type="button"
+        <Button
+          block
+          loading={busy}
           disabled={busy}
-          className={`v2-glow-cta ${ctaMode}`}
+          theme={ctaMode === "idle" ? "light" : "outline"}
+          type={ctaMode === "idle" ? "primary" : "tertiary"}
+          icon={app.running ? <IconChevronRight size="small" /> : <IconPlay size="small" />}
+          iconPosition={app.running ? "right" : "left"}
           onClick={p.onLaunch}
+          style={{ marginTop: "auto" }}
         >
-          {busy ? (
-            <Spin size="small" />
-          ) : app.running ? (
-            <>
-              <span>{ctaLabel}</span>
-              <IconChevronRight size="small" />
-            </>
-          ) : (
-            <>
-              <IconPlay size="small" />
-              <span>{ctaLabel}</span>
-            </>
-          )}
-        </button>
+          {ctaLabel}
+        </Button>
       ) : (
-        <button type="button" className="v2-glow-cta unbound" onClick={p.onEdit}>
-          <IconSetting size="small" />
-          <span>绑定启动程序</span>
-        </button>
+        <Button
+          block
+          theme="borderless"
+          type="tertiary"
+          icon={<IconLink size="small" />}
+          onClick={p.onEdit}
+          style={{
+            marginTop: "auto",
+            border: "1px dashed var(--semi-color-border)",
+            color: "var(--semi-color-text-2)",
+            fontWeight: 400,
+          }}
+        >
+          绑定启动程序
+        </Button>
       )}
-    </div>
+    </Card>
   );
 }

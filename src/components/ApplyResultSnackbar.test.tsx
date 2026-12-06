@@ -84,4 +84,27 @@ describe("ApplyResultProvider", () => {
     expect(screen.queryByText("持久错误")).not.toBeInTheDocument();
     expect(screen.queryByText("超长提示")).not.toBeInTheDocument();
   });
+
+  it("recovers cleanly when the portal wrapper is detached and positions below titlebar", () => {
+    render(
+      <ApplyResultProvider>
+        <div id="routa-portal-root" />
+      </ApplyResultProvider>,
+    );
+    const noMotion = { motion: false } as Record<string, unknown>;
+    act(() => {
+      Toast.info({ content: "第一次提示", ...noMotion });
+    });
+    const firstWrapper = document.querySelector(".semi-toast-wrapper") as HTMLElement | null;
+    expect(firstWrapper).not.toBeNull();
+    expect(firstWrapper?.style.top).toBe("52px");
+
+    // 模拟热更新或容器重挂载导致旧 wrapper 被移出 DOM
+    firstWrapper?.remove();
+
+    act(() => {
+      Toast.info({ content: "恢复后的提示", ...noMotion });
+    });
+    expect(screen.getByText("恢复后的提示")).toBeInTheDocument();
+  });
 });

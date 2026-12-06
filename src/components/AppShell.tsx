@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Tooltip, Typography } from "@douyinfe/semi-ui-19";
+import { cloneElement, Fragment, useEffect, useRef, useState, type ReactNode } from "react";
+import { Badge, Button, Divider, Layout, Nav, Tooltip, Typography } from "@douyinfe/semi-ui-19";
 import {
   IconActivity,
   IconBolt,
@@ -28,26 +28,31 @@ const NAV_GROUPS: NavGroupDef[] = [
   {
     label: "常用",
     items: [
-      { path: "/", label: "首页", icon: <IconHome /> },
-      { path: "/listeners", label: "代理", icon: <IconActivity /> },
-      { path: "/apps", label: "应用", icon: <IconBolt /> },
-      { path: "/process-routing", label: "进程分流", icon: <IconBranch /> },
+      { path: "/", label: "首页", icon: <IconHome size="large" /> },
+      { path: "/apps", label: "应用", icon: <IconBolt size="large" /> },
+      { path: "/process-routing", label: "进程分流", icon: <IconBranch size="large" /> },
+      { path: "/listeners", label: "代理", icon: <IconActivity size="large" /> },
     ],
   },
   {
     label: "资源",
     items: [
-      { path: "/subscriptions", label: "订阅", icon: <IconGlobe /> },
-      { path: "/nodes", label: "节点", icon: <IconServer /> },
+      { path: "/subscriptions", label: "订阅", icon: <IconGlobe size="large" /> },
+      { path: "/nodes", label: "节点", icon: <IconServer size="large" /> },
     ],
   },
   {
     label: "观测",
     items: [
-      { path: "/connections", label: "连接", icon: <IconLink /> },
-      { path: "/logs", label: "日志", icon: <IconTerminal /> },
+      { path: "/connections", label: "连接", icon: <IconLink size="large" /> },
+      { path: "/logs", label: "日志", icon: <IconTerminal size="large" /> },
     ],
   },
+];
+
+const ALL_NAV_PATHS = [
+  ...NAV_GROUPS.flatMap((g) => g.items.map((i) => i.path)),
+  "/settings",
 ];
 
 let lastNonDiagRoute = "/settings";
@@ -150,219 +155,163 @@ export function AppShell({ children }: { children: ReactNode }) {
   }, []);
 
   const collapsed = userCollapsed !== null ? userCollapsed : isNarrow;
-  const siderWidth = collapsed ? 56 : 196;
 
   const activePathname = pathname === "/diagnostics" ? lastNonDiagPath.current : pathname;
+  const selectedKey = ALL_NAV_PATHS.find((p) => isPathActive(p, activePathname)) ?? "/";
 
   return (
-    <div className="routa-window-host">
-      <div className="routa-window-shell">
+    <div
+      style={{ width: "100vw", height: "100vh", display: "flex", overflow: "hidden" }}
+    >
+      <div
+        style={{
+          width: "100%",
+          height: "100%",
+          display: "flex",
+          flexDirection: "column",
+          overflow: "hidden",
+        }}
+      >
         <WindowTitleBar />
 
-        <div id="routa-window-body" className="routa-window-body">
-          <aside
-            className="routa-sider"
-            style={{ width: siderWidth, minWidth: siderWidth, maxWidth: siderWidth }}
-          >
-            <nav
-              aria-label="主导航"
-              style={{
-                flex: 1,
-                minHeight: 0,
-                padding: collapsed ? "10px 8px 8px" : "8px 10px 8px",
-                display: "flex",
-                flexDirection: "column",
-                overflowY: "auto",
-              }}
-            >
-              {NAV_GROUPS.map((group, gIdx) => (
-                <div
-                  key={group.label}
-                  style={{ display: "flex", flexDirection: "column", gap: 2 }}
+        <div
+          id="routa-window-body"
+          style={{ position: "relative", flex: 1, minHeight: 0, display: "flex", overflow: "hidden" }}
+        >
+          <Layout hasSider style={{ flex: 1, minWidth: 0, minHeight: 0, overflow: "hidden" }}>
+            <Layout.Sider style={{ height: "100%" }}>
+              <nav aria-label="主导航" style={{ position: "relative", height: "100%" }}>
+                <Nav
+                  style={{
+                    height: "100%",
+                    ...(collapsed ? {} : { width: 200 }),
+                  }}
+                  bodyStyle={{
+                    flex: 1,
+                    maxHeight: "calc(100vh - 160px)",
+                  }}
+                  selectedKeys={[selectedKey]}
+                  isCollapsed={collapsed}
+                  onCollapseChange={(next) => setUserCollapsed(next)}
+                  onSelect={({ itemKey }) => navigate(String(itemKey))}
+                  renderWrapper={({ itemElement, props }) =>
+                    cloneElement(itemElement, {
+                      "aria-current": props.itemKey === selectedKey ? "page" : undefined,
+                    })
+                  }
                 >
-                  {collapsed ? (
-                    gIdx > 0 && <div className="routa-nav-group-divider" />
-                  ) : (
-                    <div
-                      className="routa-nav-group-label"
-                      style={{ paddingTop: gIdx === 0 ? 4 : 12 }}
-                    >
-                      {group.label}
-                    </div>
-                  )}
-
-                  {group.items.map((item) => {
-                    const active = isPathActive(item.path, activePathname);
-                    const showCoreDot = item.path === "/" && coreDown;
-                    const dotTitle = coreFailed ? "内核运行异常" : "内核已停止";
-                    const btn = (
-                      <button
-                        key={item.path}
-                        type="button"
-                        aria-label={showCoreDot ? `${item.label}（${dotTitle}）` : item.label}
-                        aria-current={active ? "page" : undefined}
-                        className={`routa-nav-item ${collapsed ? "collapsed" : ""} ${active ? "active" : ""}`}
-                        onClick={() => navigate(item.path)}
-                      >
-                        <span
+                  {NAV_GROUPS.map((group, gIdx) => (
+                    <Fragment key={group.label}>
+                      {collapsed ? (
+                        gIdx > 0 && (
+                          <li role="separator" style={{ listStyle: "none", padding: "0 8px" }}>
+                            <Divider margin={6} />
+                          </li>
+                        )
+                      ) : (
+                        <li
+                          role="presentation"
                           style={{
-                            position: "relative",
-                            display: "inline-flex",
-                            fontSize: 16,
-                            flexShrink: 0,
+                            listStyle: "none",
+                            padding: gIdx === 0 ? "2px 12px 6px" : "10px 12px 6px",
                           }}
                         >
-                          {item.icon}
-                          {collapsed && showCoreDot && (
-                            <span
-                              title={dotTitle}
-                              style={{
-                                position: "absolute",
-                                top: -2,
-                                right: -3,
-                                width: 6,
-                                height: 6,
-                                borderRadius: "50%",
-                                background: coreFailed ? "#DC2626" : "#D97706",
-                                boxShadow: "0 0 0 1.5px #ffffff",
-                              }}
-                            />
-                          )}
-                        </span>
-                        {!collapsed && (
-                          <span style={{ flex: 1, textAlign: "left" }}>{item.label}</span>
-                        )}
-                        {!collapsed && showCoreDot && (
-                          <span
-                            title={dotTitle}
-                            style={{
-                              width: 6,
-                              height: 6,
-                              borderRadius: "50%",
-                              background: coreFailed ? "#DC2626" : "#D97706",
-                              flexShrink: 0,
-                            }}
+                          <Typography.Text type="tertiary" size="small" strong>
+                            {group.label}
+                          </Typography.Text>
+                        </li>
+                      )}
+
+                      {group.items.map((item) => {
+                        const showCoreDot = item.path === "/" && coreDown;
+                        const dotTitle = coreFailed ? "内核运行异常" : "内核已停止";
+                        const iconNode = showCoreDot ? (
+                          <span title={dotTitle} style={{ display: "inline-flex" }}>
+                            <Badge dot type={coreFailed ? "danger" : "warning"}>
+                              {item.icon}
+                            </Badge>
+                          </span>
+                        ) : (
+                          item.icon
+                        );
+
+                        return (
+                          <Nav.Item
+                            key={item.path}
+                            itemKey={item.path}
+                            text={item.label}
+                            icon={iconNode}
                           />
-                        )}
-                      </button>
-                    );
-                    return collapsed ? (
-                      <Tooltip
-                        key={item.path}
-                        content={showCoreDot ? `${item.label} · ${dotTitle}` : item.label}
-                        position="right"
-                        spacing={12}
-                        showArrow={false}
-                        mouseEnterDelay={140}
-                        mouseLeaveDelay={0}
-                        className="routa-sider-tooltip"
-                      >
-                        {btn}
-                      </Tooltip>
-                    ) : (
-                      btn
-                    );
-                  })}
-                </div>
-              ))}
+                        );
+                      })}
+                    </Fragment>
+                  ))}
 
-              <div style={{ marginTop: "auto", paddingTop: 10 }}>
-                {(() => {
-                  const active = isPathActive("/settings", activePathname);
-                  const btn = (
-                    <button
-                      type="button"
-                      aria-label="设置"
-                      aria-current={active ? "page" : undefined}
-                      className={`routa-nav-item ${collapsed ? "collapsed" : ""} ${active ? "active" : ""}`}
-                      onClick={() => navigate("/settings")}
-                    >
-                      <span style={{ display: "inline-flex", fontSize: 16, flexShrink: 0 }}>
-                        <IconSetting />
-                      </span>
-                      {!collapsed && <span>设置</span>}
-                    </button>
-                  );
-                  return collapsed ? (
-                    <Tooltip
-                      content="设置"
-                      position="right"
-                      spacing={12}
-                      showArrow={false}
-                      mouseEnterDelay={140}
-                      mouseLeaveDelay={0}
-                      className="routa-sider-tooltip"
-                    >
-                      {btn}
-                    </Tooltip>
-                  ) : (
-                    btn
-                  );
-                })()}
-              </div>
-            </nav>
+                  <Nav.Footer style={{ width: "100%", padding: "4px 0 0", marginTop: "auto" }}>
+                    <ul role="menu" className="semi-navigation-list" style={{ width: "100%" }}>
+                      <Nav.Item
+                        itemKey="/settings"
+                        text="设置"
+                        icon={<IconSetting size="large" />}
+                      />
+                    </ul>
+                  </Nav.Footer>
 
-            <div
-              style={{
-                position: "relative",
-                padding: collapsed ? "8px 6px 10px" : "10px 12px 12px 14px",
-                borderTop: "1px solid #f1f4f9",
-                display: "flex",
-                flexDirection: collapsed ? "column" : "row",
-                alignItems: "center",
-                justifyContent: "space-between",
-                gap: 6,
-              }}
-            >
-              {!collapsed && (
-                <Typography.Text type="tertiary" size="small" className="tabular-nums">
-                  v{pkg.version}
-                </Typography.Text>
-              )}
-
-              <div style={{ display: "inline-flex", alignItems: "center", gap: 3 }}>
-                <Tooltip
-                  key={collapsed ? "expand" : "collapse"}
-                  content={collapsed ? "展开侧边栏" : "收起侧边栏"}
-                  position="right"
-                  spacing={10}
-                  showArrow={false}
-                  mouseEnterDelay={160}
-                  mouseLeaveDelay={0}
-                  className="routa-sider-tooltip"
-                >
-                  <button
-                    type="button"
-                    className="nd-icon-btn"
-                    aria-label={collapsed ? "展开侧边栏" : "收起侧边栏"}
-                    style={{ width: 28, height: 28 }}
-                    onClick={(e) => {
-                      e.currentTarget.blur();
-                      setUserCollapsed(!collapsed);
+                  <Nav.Footer
+                    style={{
+                      width: "100%",
+                      padding: collapsed ? "8px 0 10px" : "8px 8px 10px 12px",
+                      marginTop: 4,
+                      borderTop: "1px solid var(--semi-color-border)",
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: collapsed ? "center" : "space-between",
                     }}
                   >
-                    <IconSidebar />
-                  </button>
-                </Tooltip>
-              </div>
-            </div>
-          </aside>
+                    {!collapsed && (
+                      <Typography.Text type="tertiary" size="small" className="tabular-nums">
+                        v{pkg.version}
+                      </Typography.Text>
+                    )}
+                    <Tooltip
+                      content={collapsed ? "展开侧边栏" : "收起侧边栏"}
+                      position="right"
+                    >
+                      <span style={{ display: "inline-flex" }}>
+                        <Button
+                          size="small"
+                          theme="borderless"
+                          type="tertiary"
+                          aria-label={collapsed ? "展开侧边栏" : "收起侧边栏"}
+                          icon={<IconSidebar />}
+                          onClick={(e) => {
+                            e.currentTarget.blur();
+                            setUserCollapsed(!collapsed);
+                          }}
+                        />
+                      </span>
+                    </Tooltip>
+                  </Nav.Footer>
+                </Nav>
+              </nav>
+            </Layout.Sider>
 
-          <main
-            className="routa-main"
-            style={{
-              flex: 1,
-              minWidth: 0,
-              minHeight: 0,
-              padding: isNarrow || isShort ? "14px 18px" : "20px 26px",
-              background: "#f4f6f9",
-              display: "flex",
-              flexDirection: "column",
-              overflow: "hidden",
-            }}
-          >
-            {children}
-          </main>
+            <Layout.Content
+              tagName="main"
+              style={{
+                flex: 1,
+                minWidth: 0,
+                minHeight: 0,
+                padding: isNarrow || isShort ? "14px 18px" : "20px 26px",
+                background: "#f4f6f9",
+                display: "flex",
+                flexDirection: "column",
+                overflow: "hidden",
+              }}
+            >
+              {children}
+            </Layout.Content>
+          </Layout>
           <div id="routa-portal-root" className="routa-portal-root" />
         </div>
       </div>

@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { Button, Modal, Typography } from "@douyinfe/semi-ui-19";
-import { getWindowBodyContainer, InlineAlert } from "./Primitives";
+import { InlineAlert, modalFixedProps } from "./Primitives";
 
 export function ConfirmDeleteModal({
   visible,
@@ -27,12 +27,11 @@ export function ConfirmDeleteModal({
 }) {
   return (
     <Modal
+      {...modalFixedProps("delete")}
       visible={visible}
       title={title}
       onCancel={loading ? undefined : onCancel}
       width={440}
-      className="routa-fixed-modal routa-modal-h-delete"
-      getPopupContainer={getWindowBodyContainer}
       footer={
         <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
           <Button disabled={loading} onClick={onCancel}>

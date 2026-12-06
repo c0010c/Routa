@@ -47,13 +47,13 @@ describe("App", () => {
     render(<App />);
     const nav = await screen.findByRole("navigation", { name: "主导航" });
     const labels = within(nav)
-      .getAllByRole("button")
+      .getAllByRole("menuitem")
       .map((b) => b.textContent);
     expect(labels).toEqual([
       "首页",
-      "代理",
       "应用",
       "进程分流",
+      "代理",
       "订阅",
       "节点",
       "连接",
@@ -72,10 +72,10 @@ describe("App", () => {
   it("marks only the current page as aria-current=page", async () => {
     window.location.hash = "#/";
     render(<App />);
-    const buttons = within(
+    const items = within(
       await screen.findByRole("navigation", { name: "主导航" }),
-    ).getAllByRole("button");
-    const selected = buttons
+    ).getAllByRole("menuitem");
+    const selected = items
       .filter((b) => b.getAttribute("aria-current") === "page")
       .map((b) => b.textContent);
     expect(selected).toEqual(["首页"]);

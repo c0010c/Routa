@@ -12,10 +12,12 @@ import type { ExitMember, NodeRef } from "../bindings";
 import { useModel, useStatus, useTestDelays } from "../api/client";
 import { expandMembers, nodeKey } from "../lib/refs";
 import { subscriptionProblem } from "../lib/subscriptions";
-import { getWindowBodyContainer } from "./Primitives";
+import { modalFixedProps } from "./Primitives";
 import {
   buildRawNodeSections,
   matchesSearch,
+  NODE_CARD_GRID_STYLE,
+  NODE_SECTION_BOX_STYLE,
   NodeFilterChips,
   NodeGlowCard,
   NodeSectionHeader,
@@ -24,7 +26,6 @@ import {
   useNodeInventory,
   type NodeVM,
 } from "../pages/nodes/shared";
-import "../pages/nodes/nodes.css";
 
 export function NodePickerModal({
   visible,
@@ -303,15 +304,20 @@ export function NodePickerModal({
         onKeyDown={(e) => handleCardKeyDown(e, n.ref)}
         actions={
           isSelected || isCurrent ? (
-            <span className={`nd-picked-badge ${isCurrent && !isSelected ? "current-only" : ""}`}>
-              <IconCheckCircleStroked size="extra-small" />
-              <span>{isCurrent ? "当前" : "已选"}</span>
-            </span>
+            <Tag
+              size="small"
+              color={isSelected ? "blue" : "grey"}
+              prefixIcon={<IconCheckCircleStroked size="extra-small" />}
+            >
+              {isCurrent ? "当前" : "已选"}
+            </Tag>
           ) : undefined
         }
       />
     );
   };
+
+  const fixedModal = modalFixedProps("lg", { flexBody: true });
 
   return (
     <Modal
@@ -319,8 +325,13 @@ export function NodePickerModal({
       title={title}
       onCancel={onCancel}
       width={920}
-      className={`routa-fixed-modal routa-modal-h-lg routa-modal-body-flex routa-node-picker-modal ${nested ? "routa-nested-modal" : ""}`}
-      getPopupContainer={getWindowBodyContainer}
+      {...fixedModal}
+      zIndex={nested ? 1050 : undefined}
+      bodyStyle={{
+        ...fixedModal.bodyStyle,
+        gap: 10,
+        padding: "14px 20px 16px",
+      }}
       footer={
         <div
           style={{
@@ -344,8 +355,16 @@ export function NodePickerModal({
         </div>
       }
     >
-      <div className="nd-picker-root">
-        <div className="nd-picker-toolbar">
+      <div
+        style={{
+          display: "flex",
+          flexDirection: "column",
+          height: "100%",
+          minHeight: 0,
+          gap: 10,
+        }}
+      >
+        <div style={{ display: "flex", flexDirection: "column", gap: 8, flexShrink: 0 }}>
           <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
             <Input
               ref={searchRef}
@@ -407,7 +426,16 @@ export function NodePickerModal({
           </div>
 
           {allRawSections.length > 0 && (
-            <div className="nd-filter-row">
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: 10,
+                minHeight: 28,
+                flexWrap: "wrap",
+              }}
+            >
               <NodeFilterChips
                 effectiveFilter={effectiveFilter}
                 hasSearch={hasSearch}
@@ -435,7 +463,15 @@ export function NodePickerModal({
           )}
         </div>
 
-        <div ref={scrollRef} className="nd-picker-scroll">
+        <div
+          ref={scrollRef}
+          style={{
+            flex: 1,
+            minHeight: 0,
+            overflowY: "auto",
+            paddingRight: 4,
+          }}
+        >
           {sections.length === 0 ? (
             <div
               style={{
@@ -465,15 +501,19 @@ export function NodePickerModal({
           ) : (
             <div ref={listRef} role="listbox" aria-label="候选节点列表">
               {isSingleSection ? (
-                <section className="nd-a-section" role="group" aria-label={sections[0].name}>
-                  <div className="nd-a-grid">
+                <section
+                  style={NODE_SECTION_BOX_STYLE}
+                  role="group"
+                  aria-label={sections[0].name}
+                >
+                  <div style={NODE_CARD_GRID_STYLE}>
                     {sections[0].nodes.map((n) =>
                       renderCard(n, sections[0].id, sections[0].kind === "custom"),
                     )}
                   </div>
                 </section>
               ) : (
-                <div className="nd-a-sections">
+                <div style={{ display: "flex", flexDirection: "column", gap: 12, paddingBottom: 8 }}>
                   {sections.map((sec) => {
                     const secProxies = testableProxies(sec.nodes);
                     const secPending = secProxies.some((p) =>
@@ -482,7 +522,7 @@ export function NodePickerModal({
                     return (
                       <section
                         key={sec.id}
-                        className="nd-a-section"
+                        style={NODE_SECTION_BOX_STYLE}
                         role="group"
                         aria-label={sec.name}
                       >
@@ -496,7 +536,7 @@ export function NodePickerModal({
                         />
 
                         {sec.open && (
-                          <div className="nd-a-grid">
+                          <div style={NODE_CARD_GRID_STYLE}>
                             {sec.nodes.map((n) => renderCard(n, sec.id, sec.kind === "custom"))}
                           </div>
                         )}

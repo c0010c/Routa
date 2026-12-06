@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Button, Popover, Spin, Tag, Tooltip, Typography } from "@douyinfe/semi-ui-19";
+import { Button, Divider, Layout, Popover, Spin, Tag, Tooltip, Typography } from "@douyinfe/semi-ui-19";
 import { IconArrowUp } from "@douyinfe/semi-icons";
 import { isTauri } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -9,6 +9,11 @@ import { useDesktopState } from "../api/desktop";
 import { commands } from "../bindings";
 import { errorMessage } from "../api/client";
 import { useApplyResult } from "./ApplyResultSnackbar";
+
+function isMacOS(): boolean {
+  if (typeof navigator === "undefined") return false;
+  return /Mac|iPod|iPhone|iPad/i.test(navigator.platform || navigator.userAgent);
+}
 
 function GitHubIcon() {
   return (
@@ -64,10 +69,9 @@ function TitleBarUpdatePill() {
 
   if (state.kind === "Checking") {
     return (
-      <span className="routa-titlebar-update-pill" style={{ cursor: "default" }}>
-        <Spin size="small" />
-        <span>检查更新中…</span>
-      </span>
+      <Tag size="large" shape="circle" color="blue" prefixIcon={<Spin size="small" />}>
+        检查更新中…
+      </Tag>
     );
   }
 
@@ -77,22 +81,20 @@ function TitleBarUpdatePill() {
         ? Math.min(100, Math.round((state.received / state.total) * 100))
         : null;
     return (
-      <span className="routa-titlebar-update-pill" style={{ cursor: "default" }}>
-        <Spin size="small" />
+      <Tag size="large" shape="circle" color="blue" prefixIcon={<Spin size="small" />}>
         <span className="tabular-nums">
           下载 v{state.version}
           {pct !== null ? ` (${pct}%)` : ""}
         </span>
-      </span>
+      </Tag>
     );
   }
 
   if (installing) {
     return (
-      <span className="routa-titlebar-update-pill" style={{ cursor: "default" }}>
-        <Spin size="small" />
-        <span>正在升级 v{state.version}…</span>
-      </span>
+      <Tag size="large" shape="circle" color="blue" prefixIcon={<Spin size="small" />}>
+        正在升级 v{state.version}…
+      </Tag>
     );
   }
 
@@ -139,7 +141,7 @@ function TitleBarUpdatePill() {
               style={{
                 margin: 0,
                 paddingLeft: 16,
-                color: "#4b5668",
+                color: "var(--semi-color-text-1)",
                 fontSize: 12.5,
                 lineHeight: 1.65,
                 display: "flex",
@@ -174,22 +176,25 @@ function TitleBarUpdatePill() {
         </div>
       }
     >
-      <button
-        type="button"
-        className={`routa-titlebar-update-pill ${viewed ? "viewed" : ""}`}
-        aria-label={`发现新版本 v${state.version}，点击查看详情并升级`}
-        onClick={(e) => {
-          e.stopPropagation();
-          setOpen((v) => !v);
-          setViewedVersion(state.version);
-        }}
-      >
-        <span className="routa-update-dot" />
-        {!viewed && <IconArrowUp size="extra-small" />}
-        <span className="tabular-nums">
-          {viewed ? `v${state.version}` : `升级到 v${state.version}`}
-        </span>
-      </button>
+      <span style={{ display: "inline-flex" }}>
+        <Button
+          size="small"
+          theme="light"
+          type={viewed ? "tertiary" : "primary"}
+          icon={!viewed ? <IconArrowUp size="small" /> : undefined}
+          aria-label={`发现新版本 v${state.version}，点击查看详情并升级`}
+          style={{ borderRadius: 999 }}
+          onClick={(e) => {
+            e.stopPropagation();
+            setOpen((v) => !v);
+            setViewedVersion(state.version);
+          }}
+        >
+          <span className="tabular-nums">
+            {viewed ? `v${state.version}` : `升级到 v${state.version}`}
+          </span>
+        </Button>
+      </span>
     </Popover>
   );
 }
@@ -198,7 +203,9 @@ export function WindowTitleBar() {
   const { data: desktop } = useDesktopState();
   const { showError } = useApplyResult();
   const [maximized, setMaximized] = useState(false);
+  const [closeHover, setCloseHover] = useState(false);
   const closeToTray = desktop?.preferences.close_to_tray ?? true;
+  const mac = isMacOS();
 
   useEffect(() => {
     if (!isTauri()) return;
@@ -251,103 +258,122 @@ export function WindowTitleBar() {
     });
   };
 
+  const windowControls = (
+    <div style={{ display: "flex", alignItems: "stretch", height: "100%" }}>
+      <Tooltip content="最小化" position="bottom">
+        <span style={{ display: "inline-flex", height: "100%" }}>
+          <Button
+            theme="borderless"
+            type="tertiary"
+            aria-label="最小化"
+            icon={<MinimizeIcon />}
+            onClick={handleMinimize}
+            style={{ width: 46, height: "100%", borderRadius: 0 }}
+          />
+        </span>
+      </Tooltip>
+
+      <Tooltip content={maximized ? "向下还原窗口" : "最大化"} position="bottom">
+        <span style={{ display: "inline-flex", height: "100%" }}>
+          <Button
+            theme="borderless"
+            type="tertiary"
+            aria-label={maximized ? "向下还原窗口" : "最大化"}
+            icon={<MaximizeIcon maximized={maximized} />}
+            onClick={handleToggleMaximize}
+            style={{ width: 46, height: "100%", borderRadius: 0 }}
+          />
+        </span>
+      </Tooltip>
+
+      <Tooltip
+        content={closeToTray ? "关闭（最小化到托盘）" : "关闭并退出"}
+        position={mac ? "bottomLeft" : "bottomRight"}
+      >
+        <span
+          style={{ display: "inline-flex", height: "100%" }}
+          onMouseEnter={() => setCloseHover(true)}
+          onMouseLeave={() => setCloseHover(false)}
+        >
+          <Button
+            theme={closeHover ? "solid" : "borderless"}
+            type={closeHover ? "danger" : "tertiary"}
+            aria-label="关闭"
+            icon={<CloseIcon />}
+            onClick={handleClose}
+            style={{ width: 46, height: "100%", borderRadius: 0 }}
+          />
+        </span>
+      </Tooltip>
+    </div>
+  );
+
   return (
-    <header
-      className="routa-titlebar"
+    <Layout.Header
+      tagName="header"
       aria-label="窗口标题栏"
-      data-tauri-drag-region
-      onMouseDown={(e) => {
-        if (!isTauri() || e.button !== 0) return;
-        if (!e.currentTarget.contains(e.target as Node)) return;
-        if ((e.target as HTMLElement).closest("button, a, input, [role='button']")) return;
-        if (e.detail === 2) return;
-        void getCurrentWindow().startDragging().catch(() => {});
-      }}
-      onDoubleClick={(e) => {
-        if (!e.currentTarget.contains(e.target as Node)) return;
-        if ((e.target as HTMLElement).closest("button, a, input, [role='button']")) return;
-        handleToggleMaximize();
+      style={{
+        height: 40,
+        flexShrink: 0,
+        background: "var(--semi-color-bg-1)",
+        borderBottom: "1px solid var(--semi-color-border)",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "space-between",
+        userSelect: "none",
+        zIndex: 20,
       }}
     >
       <div
         data-tauri-drag-region
+        onMouseDown={(e) => {
+          if (!isTauri() || e.button !== 0) return;
+          if ((e.target as HTMLElement).closest("button, a, input, [role='button']")) return;
+          if (e.detail === 2) return;
+          void getCurrentWindow().startDragging().catch(() => {});
+        }}
+        onDoubleClick={(e) => {
+          if ((e.target as HTMLElement).closest("button, a, input, [role='button']")) return;
+          handleToggleMaximize();
+        }}
         style={{
           display: "flex",
           alignItems: "center",
           gap: 10,
-          paddingLeft: 16,
+          paddingLeft: mac ? 0 : 16,
+          flex: 1,
           minWidth: 0,
           height: "100%",
         }}
       >
+        {mac && windowControls}
         <BrandLockup height={21} />
       </div>
 
       <div style={{ display: "flex", alignItems: "center", height: "100%" }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 6, paddingRight: 10 }}>
-          <div style={{ width: 1, height: 14, background: "#e5e8ef", margin: "0 2px" }} />
+        <div style={{ display: "flex", alignItems: "center", gap: 6, paddingRight: mac ? 12 : 8 }}>
           <TitleBarUpdatePill />
           <Tooltip content="GitHub 仓库 · github.com/c0010c/Routa" position="bottom">
-            <button
-              type="button"
-              aria-label="打开 Routa GitHub 仓库"
-              className="routa-titlebar-icon-btn"
-              style={{ border: "none", background: "transparent", cursor: "pointer" }}
-              onClick={handleOpenGitHub}
-            >
-              <GitHubIcon />
-            </button>
+            <span style={{ display: "inline-flex" }}>
+              <Button
+                size="small"
+                theme="borderless"
+                type="tertiary"
+                aria-label="打开 Routa GitHub 仓库"
+                icon={<GitHubIcon />}
+                onClick={handleOpenGitHub}
+              />
+            </span>
           </Tooltip>
         </div>
 
-        <div
-          style={{
-            width: 1,
-            height: 16,
-            background: "#e5e8ef",
-            marginRight: 2,
-            flexShrink: 0,
-          }}
-        />
-
-        <div style={{ display: "flex", alignItems: "stretch", height: "100%" }}>
-          <Tooltip content="最小化" position="bottom">
-            <button
-              type="button"
-              aria-label="最小化"
-              className="routa-win-btn"
-              onClick={handleMinimize}
-            >
-              <MinimizeIcon />
-            </button>
-          </Tooltip>
-
-          <Tooltip content={maximized ? "向下还原窗口" : "最大化"} position="bottom">
-            <button
-              type="button"
-              aria-label={maximized ? "向下还原窗口" : "最大化"}
-              className="routa-win-btn"
-              onClick={handleToggleMaximize}
-            >
-              <MaximizeIcon maximized={maximized} />
-            </button>
-          </Tooltip>
-
-          <Tooltip
-            content={closeToTray ? "关闭（最小化到托盘）" : "关闭并退出"}
-            position="bottomRight"
-          >
-            <button
-              type="button"
-              aria-label="关闭"
-              className="routa-win-btn close"
-              onClick={handleClose}
-            >
-              <CloseIcon />
-            </button>
-          </Tooltip>
-        </div>
+        {!mac && (
+          <>
+            <Divider layout="vertical" margin={2} style={{ height: 16 }} />
+            {windowControls}
+          </>
+        )}
       </div>
-    </header>
+    </Layout.Header>
   );
 }

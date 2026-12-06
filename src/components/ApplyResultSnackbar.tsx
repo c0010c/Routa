@@ -65,7 +65,7 @@ const EXTRA_TOAST_OPTS: Record<string, unknown> =
 
 semiGlobal.config.createRoot = createRoot;
 
-let toastPatched = false;
+const ROUTA_TOAST_PATCHED = Symbol.for("routa.toast.patched");
 const activeToastIds: string[] = [];
 
 function removeActiveToastId(id: string) {
@@ -81,14 +81,23 @@ function clampToastDuration(duration: unknown): number {
 }
 
 function patchRoutaToast() {
-  if (toastPatched) return;
-  toastPatched = true;
+  const toastObj = Toast as unknown as Record<symbol, boolean>;
+  if (toastObj[ROUTA_TOAST_PATCHED]) return;
+  toastObj[ROUTA_TOAST_PATCHED] = true;
 
   const origCreate = Toast.create.bind(Toast);
   const origClose = Toast.close.bind(Toast);
   const origDestroyAll = Toast.destroyAll.bind(Toast);
 
   Toast.create = ((opts) => {
+    // 若容器（如 #routa-portal-root）在热更新或重挂载后被替换，Semi 内部的 wrapperId 会悬空，
+    // 配置 top/bottom 等定位时会因 querySelector 返回 null 报错导致后续 Toast 全部不可见。
+    const wrapperId = Toast.getWrapperId?.();
+    if (wrapperId && !document.getElementById(wrapperId)) {
+      activeToastIds.length = 0;
+      origDestroyAll();
+    }
+
     const rawOpts = typeof opts === "string" ? { content: opts } : { ...opts };
     const origOnClose = rawOpts.onClose;
     let createdId = rawOpts.id;
@@ -128,6 +137,7 @@ export function configureRoutaToast() {
   patchRoutaToast();
   Toast.config({
     getPopupContainer: getWindowBodyContainer,
+    top: 52,
     duration: 1.8,
   });
 }

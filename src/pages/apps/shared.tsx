@@ -1,9 +1,17 @@
 import { useState } from "react";
-import { Button, Checkbox, Modal, Spin, Switch, Tooltip, Typography } from "@douyinfe/semi-ui-19";
+import {
+  Button,
+  Card,
+  Checkbox,
+  Modal,
+  Spin,
+  Switch,
+  Tooltip,
+  Typography,
+} from "@douyinfe/semi-ui-19";
 import { IconExternalOpen, IconRefresh } from "@douyinfe/semi-icons";
 import type {
   AppConflict,
-  AppRoutingPause,
   AppView,
   ComponentState,
   CoreState,
@@ -12,7 +20,7 @@ import type {
   RuleView,
 } from "../../bindings";
 import { AppIcon } from "../../components/AppIcons";
-import { getWindowBodyContainer } from "../../components/Primitives";
+import { InlineAlert, modalFixedProps } from "../../components/Primitives";
 import { delayText, delayTone } from "../../lib/format";
 import { expandMembers } from "../../lib/refs";
 
@@ -28,14 +36,6 @@ export interface AppStatus {
   actionLabel?: string;
 }
 
-export const TONE_COLOR: Record<Tone, string> = {
-  ok: "#12A150",
-  off: "#64748B",
-  warn: "#D97706",
-  error: "#DC2626",
-  pending: "#5B677A",
-};
-
 export function isAppNodeValid(model: Model | undefined, app: AppView): boolean {
   if (!app.node) return true;
   if (!model) return true;
@@ -47,16 +47,9 @@ export function deriveStatus(
   ruleActions: Partial<Record<string, RuleView>> | undefined,
   core: CoreState | undefined,
   component: ComponentState | undefined,
-  pause: AppRoutingPause = "Active",
 ): AppStatus {
   if (!app.enabled) {
     return { tone: "off", label: "未启用", detail: "分流已关闭，流量使用默认出口", short: "未启用" };
-  }
-  if (pause !== "Active") {
-    const protect = pause === "KeepBlocked" && app.on_fault === "Block";
-    const action = app.rule_id ? ruleActions?.[app.rule_id]?.action : undefined;
-    const detail = protect ? (action === "Block" ? "故障阻断已生效" : "等待确认故障阻断") : "流量使用当前默认出口";
-    return { tone: protect && action !== "Block" ? "warn" : "off", label: "已暂停", detail, short: "已暂停" };
   }
   if (core !== "Running") {
     const canStart = core !== "Starting";
@@ -137,17 +130,19 @@ export interface CardProps {
   onRemoveOrHide: () => void;
 }
 
-export function DelayChip({
+export function DelayBadge({
   app,
   delay,
   pending,
   coreRunning,
+  embedded = false,
   onClick,
 }: {
   app: AppView;
   delay?: DelayResult;
   pending: boolean;
   coreRunning: boolean;
+  embedded?: boolean;
   onClick: () => void;
 }) {
   const canClick = !pending && coreRunning;
@@ -164,42 +159,51 @@ export function DelayChip({
     pending || !coreRunning || !delay || delay.stale ? "muted" : delayTone(delay.ms);
   const color =
     tone === "green"
-      ? "#0F8A43"
+      ? "var(--semi-color-success)"
       : tone === "amber"
-        ? "#B45309"
+        ? "var(--semi-color-warning)"
         : tone === "red"
-          ? "#C42B1C"
-          : "#5B677A";
+          ? "var(--semi-color-danger)"
+          : "var(--semi-color-text-2)";
 
   return (
-    <button
-      type="button"
-      className="v2-delay-btn tabular-nums"
+    <Button
+      size="small"
+      theme={embedded ? "borderless" : "light"}
+      type="tertiary"
+      className="tabular-nums"
       disabled={!canClick}
       aria-label={canClick ? `重新测量 ${app.name} 延迟，当前 ${text}` : `${app.name} 延迟 ${text}`}
-      style={{ color }}
+      style={{
+        color,
+        fontWeight: 600,
+        fontSize: 12,
+        padding: embedded ? "0 10px" : "0 8px",
+        height: embedded ? 32 : undefined,
+        flexShrink: 0,
+      }}
       onClick={(e) => {
         e.stopPropagation();
         if (canClick) onClick();
       }}
     >
       {pending ? <Spin size="small" /> : text}
-    </button>
+    </Button>
   );
 }
+
+export const DelayChip = DelayBadge;
 
 export function ProxySwitch({
   app,
   busy,
-  hasIssue = false,
   onToggle,
-}: Pick<CardProps, "app" | "busy" | "onToggle"> & { hasIssue?: boolean }) {
+}: Pick<CardProps, "app" | "busy" | "onToggle">) {
   return (
     <Tooltip content={app.enabled ? "关闭应用分流" : "开启应用分流"}>
       <span style={{ display: "inline-flex" }} onClick={(e) => e.stopPropagation()}>
         <Switch
           size="small"
-          className={hasIssue ? "routa-switch-pending" : undefined}
           checked={app.enabled}
           disabled={busy}
           aria-label={`${app.name} 分流开关`}
@@ -219,25 +223,43 @@ export function UninstalledSection({
 }) {
   if (!apps.length) return null;
   return (
-    <div className="v2-uninstalled">
-      <div className="v2-uninstalled-head">
-        <span>未安装的预置应用</span>
-        <span className="v2-uninstalled-sub">点击前往官网下载，安装后自动识别</span>
+    <div style={{ display: "flex", flexDirection: "column", gap: 10, paddingTop: 4 }}>
+      <div style={{ display: "flex", alignItems: "baseline", gap: 8, flexWrap: "wrap" }}>
+        <Typography.Text strong style={{ fontSize: 13 }}>
+          未安装的预置应用
+        </Typography.Text>
+        <Typography.Text type="tertiary" size="small">
+          点击前往官网下载，安装后自动识别
+        </Typography.Text>
       </div>
-      <div className="v2-uninstalled-row">
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 10 }}>
         {apps.map((app) => (
-          <button
+          <Card
             key={app.id}
-            type="button"
-            className="v2-uninstalled-item"
-            onClick={() => onDownload(app)}
+            bordered
+            shadows="hover"
+            bodyStyle={{ padding: 0 }}
           >
-            <span className="v2-uninstalled-icon">
-              <AppIcon id={app.id} name={app.name} icon={app.icon} size={24} />
-            </span>
-            <span className="v2-uninstalled-name">{app.name}</span>
-            <IconExternalOpen size="small" className="v2-uninstalled-arrow" />
-          </button>
+            <Button
+              theme="borderless"
+              type="tertiary"
+              onClick={() => onDownload(app)}
+              style={{
+                height: 42,
+                padding: "0 12px 0 10px",
+                color: "var(--semi-color-text-0)",
+                fontWeight: 500,
+              }}
+            >
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 10 }}>
+                <span style={{ display: "inline-flex", opacity: 0.85 }}>
+                  <AppIcon id={app.id} name={app.name} icon={app.icon} size={24} />
+                </span>
+                <span>{app.name}</span>
+                <IconExternalOpen size="small" style={{ color: "var(--semi-color-text-2)" }} />
+              </span>
+            </Button>
+          </Card>
         ))}
       </div>
     </div>
@@ -253,25 +275,43 @@ export function HiddenSection({
 }) {
   if (!apps.length) return null;
   return (
-    <div className="v2-uninstalled">
-      <div className="v2-uninstalled-head">
-        <span>已隐藏的内置应用</span>
-        <span className="v2-uninstalled-sub">点击恢复显示</span>
+    <div style={{ display: "flex", flexDirection: "column", gap: 10, paddingTop: 4 }}>
+      <div style={{ display: "flex", alignItems: "baseline", gap: 8, flexWrap: "wrap" }}>
+        <Typography.Text strong style={{ fontSize: 13 }}>
+          已隐藏的内置应用
+        </Typography.Text>
+        <Typography.Text type="tertiary" size="small">
+          点击恢复显示
+        </Typography.Text>
       </div>
-      <div className="v2-uninstalled-row">
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 10 }}>
         {apps.map((app) => (
-          <button
+          <Card
             key={app.id}
-            type="button"
-            className="v2-uninstalled-item"
-            onClick={() => onRestore(app)}
+            bordered
+            shadows="hover"
+            bodyStyle={{ padding: 0 }}
           >
-            <span className="v2-uninstalled-icon">
-              <AppIcon id={app.id} name={app.name} icon={app.icon} size={22} />
-            </span>
-            <span className="v2-uninstalled-name">{app.name}</span>
-            <IconRefresh size="small" className="v2-uninstalled-arrow" />
-          </button>
+            <Button
+              theme="borderless"
+              type="tertiary"
+              onClick={() => onRestore(app)}
+              style={{
+                height: 42,
+                padding: "0 12px 0 10px",
+                color: "var(--semi-color-text-0)",
+                fontWeight: 500,
+              }}
+            >
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 10 }}>
+                <span style={{ display: "inline-flex", opacity: 0.85 }}>
+                  <AppIcon id={app.id} name={app.name} icon={app.icon} size={22} />
+                </span>
+                <span>{app.name}</span>
+                <IconRefresh size="small" style={{ color: "var(--semi-color-text-2)" }} />
+              </span>
+            </Button>
+          </Card>
         ))}
       </div>
     </div>
@@ -320,13 +360,10 @@ export function UnifiedActionModal({
       title={title}
       onCancel={onCancel}
       width={460}
-      className="routa-fixed-modal routa-modal-h-delete"
-      getPopupContainer={getWindowBodyContainer}
+      {...modalFixedProps("delete")}
       footer={
         <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
-          <Button onClick={onCancel}>
-            取消
-          </Button>
+          <Button onClick={onCancel}>取消</Button>
           <Button theme="solid" type="primary" onClick={() => onConfirm(dontAsk)}>
             {confirmText}
           </Button>
@@ -335,28 +372,26 @@ export function UnifiedActionModal({
     >
       <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
         {conflicts.map((c) => (
-          <div
+          <InlineAlert
             key={`${c.rule_id}:${c.process}`}
-            style={{
-              padding: 12,
-              borderRadius: 8,
-              background: "#fffbeb",
-              border: "1px solid #fde68a",
-            }}
-          >
-            <div style={{ fontWeight: 600, fontSize: 13.5, color: "#0B1B33" }}>
-              规则「{c.rule_name}」里的 {c.process} 也在分流。
-            </div>
-            <Typography.Text
-              type="secondary"
-              size="small"
-              style={{ marginTop: 4, display: "block" }}
-            >
-              {c.removes_rule
-                ? "确认后会删除该手动规则，由应用统一管理。"
-                : "确认后会把它从该规则中移除，规则里的其他进程不受影响。"}
-            </Typography.Text>
-          </div>
+            type="warning"
+            description={
+              <div>
+                <Typography.Text strong style={{ display: "block", fontSize: 13.5 }}>
+                  规则「{c.rule_name}」里的 {c.process} 也在分流。
+                </Typography.Text>
+                <Typography.Text
+                  type="secondary"
+                  size="small"
+                  style={{ marginTop: 4, display: "block" }}
+                >
+                  {c.removes_rule
+                    ? "确认后会删除该手动规则，由应用统一管理。"
+                    : "确认后会把它从该规则中移除，规则里的其他进程不受影响。"}
+                </Typography.Text>
+              </div>
+            }
+          />
         ))}
 
         {showDisconnect && (

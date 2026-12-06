@@ -115,40 +115,6 @@ fn automatic_tun_tracks_enabled_rules_and_resolved_interfaces() {
 }
 
 #[test]
-fn pause_preserves_user_tun_and_separates_guarded_rules_from_default_traffic() {
-    let mut m = fixture(r"C:\Apps\client.exe", "client.exe", [10001, 10002]);
-    let exit = Exit { name: "user-default".into(), ..Default::default() };
-    let id = exit.id.clone();
-    m.exits.push(exit);
-    m.process_routing.rules[1].on_fault = FaultPolicy::Block;
-    let original = m.process_routing.rules.clone();
-    for pause in [AppRoutingPause::KeepBlocked, AppRoutingPause::AllowDirect, AppRoutingPause::Active] {
-        m.process_routing.pause = pause;
-        let health = evaluate(&m, &[]);
-        let input = GenInput { model: &m, nics: &[], health: &health, secret: "test", fetch_listeners: &[] };
-        let auto = generate_for_capture(&input, TunMode::effective(&m, None, true));
-        let auto_yaml: Value = serde_yaml_ng::from_str(&auto.yaml).unwrap();
-        assert_eq!(auto_yaml.get("tun").is_some(), pause == AppRoutingPause::Active);
-        let user = generate_for_capture(&input, TunMode::User(id.clone()));
-        assert_eq!(user.plan.tun_mode, TunMode::User(id.clone()));
-        let yaml: Value = serde_yaml_ng::from_str(&user.yaml).unwrap();
-        assert_eq!(yaml["tun"]["enable"].as_bool(), Some(true));
-        assert_eq!(yaml["rules"].as_sequence().unwrap().last(), Some(&s("MATCH,__routa_tun__")));
-        match pause {
-            AppRoutingPause::KeepBlocked => {
-                assert_eq!(user.plan.tun_rules.len(), 1);
-                assert_eq!(user.plan.tun_rules[&original[1].id].target, "REJECT");
-                assert!(yaml["proxy-groups"].as_sequence().unwrap().iter()
-                    .any(|g| g["name"] == "__app_path" && g["proxies"][0] == "REJECT"));
-            }
-            AppRoutingPause::AllowDirect => assert!(user.plan.tun_rules.is_empty()),
-            AppRoutingPause::Active => assert_eq!(user.plan.tun_rules.len(), 2),
-        }
-    }
-    assert_eq!(m.process_routing.rules, original);
-}
-
-#[test]
 fn shared_tailscale_instance_never_ignores_the_rules_selected_interface() {
     let mut model = fixture(r"C:\Apps\client.exe", "client.exe", [10001, 10002]);
     let nic = NetInterface {

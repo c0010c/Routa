@@ -1,6 +1,19 @@
-import { AppRoutingPauseButton } from "../../components/AppRoutingPause";
+import { ProcessRoutingStatusPill } from "../../components/ProcessRoutingAlerts";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Button, Empty, Input, Popover, Switch, Toast, Tooltip, Typography } from "@douyinfe/semi-ui-19";
+import {
+  Button,
+  Card,
+  Empty,
+  Input,
+  Popover,
+  Radio,
+  RadioGroup,
+  Switch,
+  Tag,
+  Toast,
+  Tooltip,
+  Typography,
+} from "@douyinfe/semi-ui-19";
 import {
   IconArrowDown,
   IconArrowUp,
@@ -17,7 +30,7 @@ import { desktopApi, useDesktopMutation } from "../../api/desktop";
 import { useRemoveLearnedPath } from "../../api/procroute";
 import { formatRate } from "../../lib/format";
 import { chipLabel } from "../../lib/processRule";
-import { ActionMenu, PageFrame } from "../../components/Primitives";
+import { ActionMenu, PageFrame, PickerTrigger } from "../../components/Primitives";
 import { useApplyResult } from "../../components/ApplyResultSnackbar";
 import {
   GuardStatusBadge,
@@ -25,7 +38,6 @@ import {
   LearnedPathsPopover,
   ProcessChip,
   ProcessDelayButton,
-  RoutingEngineAlerts,
   ShieldIcon,
   useProcessRoutingModel,
   type ProcessRuleVM,
@@ -72,8 +84,24 @@ function OverflowProcessesPopover({
       clickToHide
       position="bottomLeft"
       content={
-        <div className="pr-overflow-popover" onClick={(e) => e.stopPropagation()}>
-          <div className="pr-overflow-popover-head">
+        <div
+          style={{
+            width: 340,
+            padding: "12px 14px",
+            display: "flex",
+            flexDirection: "column",
+            gap: 8,
+          }}
+          onClick={(e) => e.stopPropagation()}
+        >
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 8,
+            }}
+          >
             <Typography.Text strong size="small">
               {ruleLabel} · 全部进程（{allGroups.length}）
             </Typography.Text>
@@ -81,18 +109,76 @@ function OverflowProcessesPopover({
               已折叠 {hiddenCount} 项
             </Typography.Text>
           </div>
-          <div className="pr-overflow-popover-list">
+          <div
+            style={{
+              display: "flex",
+              flexDirection: "column",
+              gap: 6,
+              maxHeight: 240,
+              overflowY: "auto",
+            }}
+          >
             {allGroups.map((g) => {
-              const scopeLines = [...(g.hasName ? ["所有位置（按进程名）"] : []), ...g.paths];
+              const scopeLines = [
+                ...(g.hasName ? ["所有位置（按进程名）"] : []),
+                ...g.paths,
+              ];
               return (
-                <div key={g.key} className="pr-overflow-popover-row">
-                  <span className={`pr-soft-tag ${g.paths.length > 0 ? "path" : ""}`}>
-                    {g.paths.length > 0 && <IconFolder size="extra-small" />}
-                    <span>{chipLabel(g)}</span>
-                  </span>
-                  <span className="pr-overflow-popover-scope" title={scopeLines.join("\n")}>
+                <div
+                  key={g.key}
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: 10,
+                    padding: "4px 6px",
+                    borderRadius: "var(--semi-border-radius-small)",
+                    background: "var(--semi-color-fill-0)",
+                    border: "1px solid var(--semi-color-border)",
+                  }}
+                >
+                  <Tag
+                    size="small"
+                    color={g.paths.length > 0 ? "blue" : "grey"}
+                    style={{ flexShrink: 0, maxWidth: 168 }}
+                  >
+                    <span
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: 4,
+                        maxWidth: "100%",
+                        overflow: "hidden",
+                      }}
+                    >
+                      {g.paths.length > 0 && (
+                        <IconFolder size="extra-small" style={{ flexShrink: 0 }} />
+                      )}
+                      <span
+                        style={{
+                          overflow: "hidden",
+                          textOverflow: "ellipsis",
+                          whiteSpace: "nowrap",
+                        }}
+                      >
+                        {chipLabel(g)}
+                      </span>
+                    </span>
+                  </Tag>
+                  <Typography.Text
+                    type="tertiary"
+                    size="small"
+                    title={scopeLines.join("\n")}
+                    style={{
+                      overflow: "hidden",
+                      textOverflow: "ellipsis",
+                      whiteSpace: "nowrap",
+                      minWidth: 0,
+                      textAlign: "right",
+                    }}
+                  >
                     {g.paths.length > 0 ? g.paths[0] : "按进程名匹配"}
-                  </span>
+                  </Typography.Text>
                 </div>
               );
             })}
@@ -100,14 +186,18 @@ function OverflowProcessesPopover({
         </div>
       }
     >
-      <button
-        type="button"
-        className="pr-overflow-trigger tabular-nums"
-        aria-label={`还有 ${hiddenCount} 个进程，点击查看全部 ${allGroups.length} 个进程`}
-        onClick={(e) => e.stopPropagation()}
-      >
-        +{hiddenCount}
-      </button>
+      <span style={{ display: "inline-flex", flexShrink: 0 }} onClick={(e) => e.stopPropagation()}>
+        <Button
+          size="small"
+          theme="light"
+          type="tertiary"
+          className="tabular-nums"
+          aria-label={`还有 ${hiddenCount} 个进程，点击查看全部 ${allGroups.length} 个进程`}
+          style={{ height: 22, padding: "0 8px", fontSize: 12, fontWeight: 600 }}
+        >
+          +{hiddenCount}
+        </Button>
+      </span>
     </Popover>
   );
 }
@@ -146,9 +236,13 @@ function SingleLineProcessChips({
       if (containerWidth <= 0) return;
 
       const chipEls = measure.querySelectorAll<HTMLElement>("[data-m-chip]");
-      const chipWidths = Array.from(chipEls).map((el) => Math.ceil(el.getBoundingClientRect().width));
+      const chipWidths = Array.from(chipEls).map((el) =>
+        Math.ceil(el.getBoundingClientRect().width),
+      );
       const overflowEl = measure.querySelector<HTMLElement>("[data-m-overflow]");
-      const overflowW = overflowEl ? Math.ceil(overflowEl.getBoundingClientRect().width) : 34;
+      const overflowW = overflowEl
+        ? Math.ceil(overflowEl.getBoundingClientRect().width)
+        : 34;
       const learnedEl = measure.querySelector<HTMLElement>("[data-m-learned]");
       const learnedW = learnedEl ? Math.ceil(learnedEl.getBoundingClientRect().width) : 0;
 
@@ -193,30 +287,85 @@ function SingleLineProcessChips({
   const hiddenCount = Math.max(0, groups.length - visibleCount);
 
   return (
-    <div ref={containerRef} className="pr-a-procs pr-procs-fixed">
-      <div ref={measureRef} className="pr-procs-measure" aria-hidden="true">
+    <div
+      ref={containerRef}
+      style={{
+        position: "relative",
+        flex: "1 1 220px",
+        minWidth: 160,
+        height: 24,
+        overflow: "hidden",
+        display: "flex",
+        alignItems: "center",
+      }}
+    >
+      <div
+        ref={measureRef}
+        aria-hidden="true"
+        style={{
+          position: "absolute",
+          top: 0,
+          left: 0,
+          display: "flex",
+          flexWrap: "nowrap",
+          alignItems: "center",
+          gap: 6,
+          visibility: "hidden",
+          pointerEvents: "none",
+          height: 0,
+          overflow: "hidden",
+          whiteSpace: "nowrap",
+        }}
+      >
         {groups.map((g) => (
-          <span
-            key={g.key}
-            data-m-chip
-            className={`pr-soft-tag ${g.paths.length > 0 ? "path" : ""}`}
-          >
-            {g.paths.length > 0 && <IconFolder size="extra-small" />}
-            <span>{chipLabel(g)}</span>
+          <span key={g.key} data-m-chip style={{ display: "inline-flex", maxWidth: 248 }}>
+            <Tag size="small" color={g.paths.length > 0 ? "blue" : "grey"} style={{ maxWidth: 248 }}>
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                {g.paths.length > 0 && <IconFolder size="extra-small" />}
+                <span>{chipLabel(g)}</span>
+              </span>
+            </Tag>
           </span>
         ))}
-        <span data-m-overflow className="pr-overflow-trigger tabular-nums">
-          +{Math.max(9, groups.length)}
+        <span data-m-overflow style={{ display: "inline-flex" }}>
+          <Button
+            size="small"
+            theme="light"
+            type="tertiary"
+            className="tabular-nums"
+            style={{ height: 22, padding: "0 8px", fontSize: 12, fontWeight: 600 }}
+          >
+            +{Math.max(9, groups.length)}
+          </Button>
         </span>
         {hasLearned && (
-          <span data-m-learned className="pr-learned-trigger tabular-nums">
-            <span>已学习 {rule.learned.length} 个路径</span>
-            <IconChevronDown size="extra-small" />
+          <span data-m-learned style={{ display: "inline-flex" }}>
+            <Button
+              size="small"
+              theme="outline"
+              type="tertiary"
+              className="tabular-nums"
+              icon={<IconChevronDown size="extra-small" />}
+              iconPosition="right"
+              style={{ height: 22, padding: "0 8px", fontSize: 12 }}
+            >
+              已学习 {rule.learned.length} 个路径
+            </Button>
           </span>
         )}
       </div>
 
-      <div className="pr-procs-visible">
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          flexWrap: "nowrap",
+          gap: 6,
+          minWidth: 0,
+          width: "100%",
+          overflow: "hidden",
+        }}
+      >
         {groups.slice(0, visibleCount).map((g) => (
           <ProcessChip key={g.key} g={g} />
         ))}
@@ -304,7 +453,8 @@ export function SchemePipeline({
       return searchMatched.filter(
         (x) => x.rule.user_enabled && x.rule.on_fault === "Block",
       );
-    if (filterTab === "disabled") return searchMatched.filter((x) => !x.rule.user_enabled);
+    if (filterTab === "disabled")
+      return searchMatched.filter((x) => !x.rule.user_enabled);
     return searchMatched;
   }, [searchMatched, filterTab]);
 
@@ -316,201 +466,349 @@ export function SchemePipeline({
   const renderCard = (vm: ProcessRuleVM) => {
     const { rule } = vm;
     const dotColor = !rule.user_enabled
-      ? "#94A3B8"
+      ? "var(--semi-color-text-3)"
       : vm.guardTone === "ok"
-        ? "#12A150"
+        ? "var(--semi-color-success)"
         : vm.guardTone === "block"
-          ? "#4F46E5"
+          ? "var(--semi-color-primary)"
           : vm.guardTone === "err"
-            ? "#C42B1C"
-            : "#D97706";
+            ? "var(--semi-color-danger)"
+            : "var(--semi-color-warning)";
 
-    const exitMainBtn = (
-      <button
-        type="button"
-        className={`pr-exit-main ${!rule.target ? "empty" : ""} ${rule.target && !vm.nodeValid ? "err" : ""}`}
-        aria-label={`切换规则 ${vm.label} 的节点`}
-        onClick={() => onPickNode(rule)}
-      >
-        <span className="pr-exit-name">{vm.nodeName}{!vm.nodeValid ? "（节点失效）" : ""}</span>
-        <IconChevronDown size="small" style={{ color: "#647082", flexShrink: 0 }} />
-      </button>
+    const nodeHasError = Boolean(!rule.target || !vm.nodeValid);
+    const pickerEl = (
+      <span style={{ flex: 1, minWidth: 0, display: "flex" }}>
+        <PickerTrigger
+          label={`${vm.nodeName}${!vm.nodeValid ? "（节点失效）" : ""}`}
+          placeholder="未选择节点"
+          hasValue={!!rule.target}
+          error={nodeHasError}
+          ariaLabel={`切换规则 ${vm.label} 的节点`}
+          onClick={() => onPickNode(rule)}
+          style={{
+            background: nodeHasError ? undefined : "transparent",
+          }}
+        />
+      </span>
     );
 
-    const exitPill = (
+    const exitControl = (
       <div
-        className={`pr-exit-pill ${!rule.user_enabled ? "dim" : ""} ${!rule.target || !vm.nodeValid ? "err" : ""}`}
+        style={{
+          display: "flex",
+          alignItems: "center",
+          gap: 2,
+          width: 284,
+          maxWidth: "100%",
+          flexShrink: 0,
+          paddingRight: rule.target !== "Direct" ? 4 : 0,
+          borderRadius: "var(--semi-border-radius-small)",
+          background: nodeHasError
+            ? "var(--semi-color-danger-light-default)"
+            : "var(--semi-color-fill-0)",
+          opacity: rule.user_enabled ? 1 : 0.68,
+        }}
       >
         {vm.nodeSource ? (
-          <Tooltip content={`来源：${vm.nodeSource}`}>{exitMainBtn}</Tooltip>
+          <Tooltip content={`来源：${vm.nodeSource}`}>{pickerEl}</Tooltip>
         ) : (
-          exitMainBtn
+          pickerEl
         )}
-
-        {rule.target !== "Direct" && <ProcessDelayButton
-          vm={vm}
-          coreRunning={coreRunning}
-          showDivider
-          onTest={() => vm.proxyName && testDelays.mutate([vm.proxyName])}
-        />}
+        {rule.target !== "Direct" && (
+          <ProcessDelayButton
+            vm={vm}
+            coreRunning={coreRunning}
+            showDivider
+            onTest={() => vm.proxyName && testDelays.mutate([vm.proxyName])}
+          />
+        )}
       </div>
     );
 
+    const borderColor =
+      vm.cardTone === "err"
+        ? "var(--semi-color-danger-light-active)"
+        : vm.cardTone === "warn"
+          ? "var(--semi-color-warning-light-active)"
+          : undefined;
+
     return (
-      <article
+      <Card
         key={rule.id}
-        className={`pr-a-card tone-${vm.cardTone} ${!rule.user_enabled ? "is-off" : ""}`}
+        bordered
+        shadows="hover"
+        style={{
+          borderColor,
+          opacity: rule.user_enabled ? 1 : 0.82,
+        }}
+        bodyStyle={{
+          padding: "12px 18px",
+          display: "flex",
+          flexDirection: "column",
+          gap: 10,
+        }}
       >
-        <div className="pr-a-head">
-          <div className="pr-a-id">
-            <span className="pr-status-dot" style={{ background: dotColor }} />
-            <span className="pr-a-name" title={vm.label}>
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 12,
+            minHeight: 28,
+          }}
+        >
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 8,
+              minWidth: 0,
+              flex: 1,
+              overflow: "hidden",
+            }}
+          >
+            <span
+              style={{
+                width: 7,
+                height: 7,
+                borderRadius: "50%",
+                background: dotColor,
+                flexShrink: 0,
+              }}
+            />
+            <Typography.Text
+              strong
+              title={vm.label}
+              style={{
+                fontSize: 15,
+                overflow: "hidden",
+                textOverflow: "ellipsis",
+                whiteSpace: "nowrap",
+                minWidth: 0,
+              }}
+            >
               {vm.label}
-            </span>
+            </Typography.Text>
             <GuardStatusBadge vm={vm} showDot={false} />
             {rule.on_fault === "Block" && (
-              <span className="pr-fault-badge block">
-                <ShieldIcon size={12} />
-                <span>故障阻断</span>
-              </span>
+              <Tag size="small" shape="circle" color="indigo" style={{ flexShrink: 0 }}>
+                <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                  <ShieldIcon size={12} />
+                  <span>故障阻断</span>
+                </span>
+              </Tag>
             )}
             {vm.customIfaceName && (
-              <span className="pr-soft-tag pr-iface-tag" style={{ fontSize: 11.5 }}>
-                网卡 · {vm.customIfaceName}{vm.interfaceUnavailable ? "（不可用）" : ""}
-              </span>
+              <Tag
+                size="small"
+                color={vm.interfaceUnavailable ? "amber" : "grey"}
+                style={{ flexShrink: 0, maxWidth: 160 }}
+              >
+                <span
+                  style={{
+                    overflow: "hidden",
+                    textOverflow: "ellipsis",
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  网卡 · {vm.customIfaceName}
+                  {vm.interfaceUnavailable ? "（不可用）" : ""}
+                </span>
+              </Tag>
             )}
           </div>
 
-          <div className="pr-a-controls">
-            <span className="pr-more-fade">
-              <ActionMenu
-                label={vm.label}
-                items={[
-                  { label: "编辑规则", onClick: () => onEditRule(rule) },
-                  { label: "转为应用", onClick: () => onConvertToApp(rule) },
-                  {
-                    label: "删除规则",
-                    danger: true,
-                    dividerBefore: true,
-                    onClick: () => onDeleteRule(rule),
-                  },
-                ]}
-              />
-            </span>
+          <div style={{ display: "flex", alignItems: "center", gap: 8, flexShrink: 0 }}>
+            <ActionMenu
+              label={vm.label}
+              items={[
+                { label: "编辑规则", onClick: () => onEditRule(rule) },
+                { label: "转为应用", onClick: () => onConvertToApp(rule) },
+                {
+                  label: "删除规则",
+                  danger: true,
+                  dividerBefore: true,
+                  onClick: () => onDeleteRule(rule),
+                },
+              ]}
+            />
             <Switch
               size="small"
               aria-label={`启用规则 ${vm.label}`}
               checked={rule.user_enabled}
+              loading={togglingId === rule.id}
               disabled={togglingId === rule.id}
               onChange={(checked) => void handleToggleRule(rule.id, checked)}
             />
           </div>
         </div>
 
-        <div className="pr-a-body">
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 12,
+            flexWrap: "wrap",
+            minHeight: 34,
+          }}
+        >
           <SingleLineProcessChips
             vm={vm}
             onRemoveLearnedPath={(id, lp) => {
               void removeLearnedPath
                 .mutateAsync(id, lp)
                 .then(() => {
-                  Toast.info({ content: "已移除记录路径", duration: 1.6, showClose: false });
+                  Toast.info({
+                    content: "已移除记录路径",
+                    duration: 1.6,
+                    showClose: false,
+                  });
                 })
                 .catch(() => {});
             }}
           />
 
-          <div className={`pr-a-pipe-arrow ${vm.isLive ? "live" : ""}`} aria-hidden="true">
+          <div
+            aria-hidden="true"
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              justifyContent: "center",
+              color: vm.isLive
+                ? "var(--semi-color-primary)"
+                : "var(--semi-color-text-3)",
+              flexShrink: 0,
+            }}
+          >
             <PipeArrowIcon />
           </div>
 
-          <div className="pr-a-node-col">{exitPill}</div>
+          {exitControl}
 
-          <div className="pr-a-telemetry">
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "flex-end",
+              gap: 10,
+              minWidth: 164,
+              marginLeft: "auto",
+              flexShrink: 0,
+            }}
+          >
             {rule.user_enabled && (
-              <div className="pr-a-rates tabular-nums">
+              <div
+                className="tabular-nums"
+                style={{
+                  display: "flex",
+                  flexDirection: "column",
+                  alignItems: "flex-end",
+                  fontSize: 12,
+                  lineHeight: 1.35,
+                  minWidth: 80,
+                }}
+              >
                 {vm.isLive ? (
                   <>
-                    <span
-                      style={{
-                        display: "inline-flex",
-                        alignItems: "center",
-                        gap: 3,
-                        color: "#0b1b33",
-                        fontWeight: 600,
-                      }}
+                    <Typography.Text
+                      strong
+                      size="small"
+                      style={{ display: "inline-flex", alignItems: "center", gap: 3 }}
                     >
-                      <IconArrowDown size="extra-small" style={{ color: "#0071E6" }} />
+                      <IconArrowDown
+                        size="extra-small"
+                        style={{ color: "var(--semi-color-primary)" }}
+                      />
                       {formatRate(vm.downBps)}
-                    </span>
-                    <span
+                    </Typography.Text>
+                    <Typography.Text
+                      type="tertiary"
+                      size="small"
                       style={{
                         display: "inline-flex",
                         alignItems: "center",
                         gap: 3,
                         fontSize: 11.5,
-                        color: "#647082",
                       }}
                     >
                       <IconArrowUp size="extra-small" />
                       {formatRate(vm.upBps)}
-                    </span>
+                    </Typography.Text>
                   </>
                 ) : (
-                  <span style={{ color: "#94A3B8" }}>—</span>
+                  <Typography.Text type="tertiary" size="small">
+                    —
+                  </Typography.Text>
                 )}
               </div>
             )}
 
             {!rule.user_enabled ? (
-              <span className="pr-flow-static">已停用</span>
+              <Typography.Text
+                type="tertiary"
+                size="small"
+                style={{ minWidth: 76, textAlign: "right", padding: "0 4px" }}
+              >
+                已停用
+              </Typography.Text>
             ) : vm.isLive && vm.flows.length > 0 ? (
-              <button
-                type="button"
-                className="pr-flow-btn has-flows tabular-nums"
+              <Button
+                size="small"
+                theme="light"
+                type="primary"
+                className="tabular-nums"
+                icon={<IconChevronRight size="extra-small" />}
+                iconPosition="right"
+                style={{ minWidth: 76 }}
                 onClick={() => onViewFlows(rule.id)}
               >
-                <span>{vm.flows.length} 个连接</span>
-                <IconChevronRight size="extra-small" />
-              </button>
+                {vm.flows.length} 个连接
+              </Button>
             ) : !vm.isLive && vm.flows.length > 0 ? (
-              <button
-                type="button"
-                className="pr-flow-quiet tabular-nums"
+              <Button
+                size="small"
+                theme="borderless"
+                type="tertiary"
+                className="tabular-nums"
+                icon={<IconChevronRight size="extra-small" />}
+                iconPosition="right"
+                style={{ minWidth: 76 }}
                 onClick={() => onViewFlows(rule.id)}
               >
-                <span>历史 {vm.flows.length} 连接</span>
-                <IconChevronRight size="extra-small" />
-              </button>
+                历史 {vm.flows.length} 连接
+              </Button>
             ) : (
-              <button
-                type="button"
-                className="pr-flow-quiet tabular-nums"
+              <Button
+                size="small"
+                theme="borderless"
+                type="tertiary"
+                className="tabular-nums"
+                style={{ minWidth: 76 }}
                 onClick={() => onViewFlows(rule.id)}
               >
-                <span>暂无连接</span>
-              </button>
+                暂无连接
+              </Button>
             )}
           </div>
         </div>
-      </article>
+      </Card>
     );
   };
 
   return (
     <PageFrame
       title={
-        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
           <Typography.Title heading={3} style={{ margin: 0, lineHeight: 1.25 }}>
             进程分流
           </Typography.Title>
           <HelpInfoPopover />
+          <ProcessRoutingStatusPill />
         </div>
       }
       subtitle={subtitle}
       extra={
         <>
-          <AppRoutingPauseButton />
           <Button
             icon={<IconRefresh />}
             loading={anyPending}
@@ -525,9 +823,15 @@ export function SchemePipeline({
         </>
       }
       toolbar={
-        <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-          <RoutingEngineAlerts />
-          <div className="pr-toolbar-row">
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 10,
+            flexWrap: "wrap",
+          }}
+        >
             <Input
               prefix={<IconSearch />}
               placeholder="搜索规则、进程或出口节点"
@@ -536,34 +840,43 @@ export function SchemePipeline({
               showClear
               style={{ width: 270 }}
             />
-            <div className="pr-filter-bar" role="group" aria-label="按规则状态筛选">
-              {(
-                [
-                  { id: "all", label: "全部", count: counts.all },
-                  { id: "enabled", label: "已启用", count: counts.enabled },
-                  { id: "block", label: "阻断保护", count: counts.block },
-                  { id: "disabled", label: "已停用", count: counts.disabled },
-                ] as const
-              ).map((t) => (
-                <button
-                  key={t.id}
-                  type="button"
-                  aria-pressed={filterTab === t.id}
-                  className={`pr-filter-chip ${filterTab === t.id ? "active" : ""} ${t.count === 0 ? "is-zero" : ""}`}
-                  onClick={() => setFilterTab(t.id)}
-                >
-                  <span>{t.label}</span>
-                  <span className="pr-filter-count tabular-nums">{t.count}</span>
-                </button>
-              ))}
-            </div>
+            <RadioGroup
+              type="button"
+              value={filterTab}
+              aria-label="按规则状态筛选"
+              onChange={(e) => setFilterTab(e.target.value as FilterTab)}
+            >
+              <Radio value="all">
+                <span className="tabular-nums">全部 {counts.all}</span>
+              </Radio>
+              <Radio value="enabled">
+                <span className="tabular-nums">已启用 {counts.enabled}</span>
+              </Radio>
+              <Radio value="block">
+                <span className="tabular-nums">阻断保护 {counts.block}</span>
+              </Radio>
+              <Radio value="disabled">
+                <span className="tabular-nums">已停用 {counts.disabled}</span>
+              </Radio>
+            </RadioGroup>
           </div>
-        </div>
       }
     >
       {shown.length === 0 ? (
-        <div className="pr-empty-box">
-          <Empty description={items.length === 0 ? "还没有进程分流规则" : "没有匹配的规则"} />
+        <Card
+          bordered
+          bodyStyle={{
+            minHeight: 280,
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: 12,
+          }}
+        >
+          <Empty
+            description={items.length === 0 ? "还没有进程分流规则" : "没有匹配的规则"}
+          />
           {items.length === 0 ? (
             <Button size="small" theme="solid" type="primary" onClick={onNewRule}>
               新建第一条规则
@@ -579,9 +892,11 @@ export function SchemePipeline({
               清空筛选条件
             </Button>
           )}
-        </div>
+        </Card>
       ) : (
-        <div className="pr-a-stack">{shown.map(renderCard)}</div>
+        <div style={{ display: "flex", flexDirection: "column", gap: 11, paddingBottom: 16 }}>
+          {shown.map(renderCard)}
+        </div>
       )}
     </PageFrame>
   );

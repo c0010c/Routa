@@ -142,8 +142,6 @@ pub enum ExitSwitchTarget {
 /// refreshes do not rebuild the OS menu.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TrayMenuView {
-    pub routing_paused: bool,
-    pub enabled_rules: usize,
     pub status_label: String,
     pub capture_mode: Option<CaptureMode>,
     pub default_port: Option<u16>,
@@ -332,8 +330,6 @@ pub fn build_menu_view(
     let core_running = matches!(status.core, CoreState::Running);
 
     TrayMenuView {
-        routing_paused: model.process_routing.pause != crate::model::AppRoutingPause::Active,
-        enabled_rules: model.process_routing.rules.iter().filter(|r| r.user_enabled).count(),
         status_label,
         capture_mode,
         default_port: listener.map(|l| l.port),
@@ -378,7 +374,7 @@ pub fn blocking_rule_names(m: &Model) -> Vec<String> {
 
 /// Quitting would leave some programs offline and the user still wants to be asked.
 pub fn exit_needs_confirm(m: &Model) -> bool {
-    m.process_routing.pause != crate::model::AppRoutingPause::AllowDirect && m.process_routing.exit_prompt && blocking_rules(m).next().is_some()
+    m.process_routing.exit_prompt && blocking_rules(m).next().is_some()
 }
 
 /// What "停用所有规则并退出" does after the disable was saved.
@@ -538,11 +534,6 @@ fn build_menu(app: &AppHandle, view: &TrayMenuView) -> tauri::Result<Menu<tauri:
         view.capture_mode.is_none(),
         None::<&str>,
     )?)?;
-    #[cfg(windows)]
-    menu.append(&CheckMenuItem::with_id(
-        app, "pause-app-routing", format!("暂停全部应用分流 · {}", view.enabled_rules),
-        view.routing_paused || view.enabled_rules > 0, view.routing_paused, None::<&str>,
-    )?)?;
     menu.append(&PredefinedMenuItem::separator(app)?)?;
 
     // Group 3: switch default exit submenu + delay test
@@ -589,30 +580,6 @@ fn refresh_menu(app: &AppHandle) {
         Ok(()) => *shown = Some(view),
         Err(e) => eprintln!("set tray menu failed: {e}"),
     }
-}
-
-fn toggle_app_routing(app: &AppHandle) {
-    let app = app.clone();
-    tauri::async_runtime::spawn(async move {
-        let rt = app.state::<Arc<Runtime>>();
-        let pr = app.state::<Arc<ProcRouteManager>>();
-        let paused = rt.model().process_routing.pause == crate::model::AppRoutingPause::Active;
-        let desktop = app.state::<Arc<Desktop>>();
-        match desktop.change_app_routing_pause(&rt, &pr, paused, None).await {
-            Ok(names) if !names.is_empty() => {
-                show_main_window(&app);
-                let _ = app.emit("confirm-routing-pause", names);
-            }
-            Err(message) => {
-                show_main_window(&app);
-                let _ = app.emit("routing-pause-error", message);
-            }
-            _ => {}
-        }
-        // Native check items toggle on click even if the confirmation was cancelled.
-        *SHOWN_MENU.lock().unwrap_or_else(|e| e.into_inner()) = None;
-        refresh_menu(&app);
-    });
 }
 
 fn switch_capture(app: &AppHandle, mode: Option<CaptureMode>) {
@@ -714,8 +681,6 @@ pub fn show_main_window(app: &AppHandle) {
 
 pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     let view = current_menu_view(app).unwrap_or_else(|| TrayMenuView {
-        routing_paused: false,
-        enabled_rules: 0,
         status_label: "启动中 · 准备本地代理".into(),
         capture_mode: None,
         default_port: None,
@@ -736,7 +701,6 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
         .on_menu_event(|app, event| match event.id.as_ref() {
             "open" => show_main_window(app),
             "capture-system" => switch_capture(app, Some(CaptureMode::System)),
-            "pause-app-routing" => toggle_app_routing(app),
             "capture-tun" => switch_capture(app, Some(CaptureMode::Tun)),
             "capture-off" => switch_capture(app, None),
             "test-delays" => trigger_delay_test(app),
@@ -1062,7 +1026,7 @@ mod tests {
     }
 
     #[test]
-    fn tray_keeps_user_intent_separate_from_auto_tun_and_pause() {
+    fn tray_keeps_user_intent_separate_from_auto_tun() {
         let mut model = Model::default();
         model.process_routing.rules.push(crate::model::ProcessRule { user_enabled: true, ..Default::default() });
         let mut status = running();
@@ -1070,14 +1034,9 @@ mod tests {
         let mut desktop = sample_desktop(None, None);
         let auto = build_menu_view(&model, &status, &pr(), Some(&desktop));
         assert_eq!(auto.capture_mode, None);
-        assert_eq!(auto.enabled_rules, 1);
-        assert!(!auto.routing_paused);
         desktop.requested = Some(CaptureMode::Tun);
-        model.process_routing.pause = crate::model::AppRoutingPause::KeepBlocked;
         let pending = build_menu_view(&model, &status, &pr(), Some(&desktop));
         assert_eq!(pending.capture_mode, Some(CaptureMode::Tun));
-        assert!(pending.routing_paused);
-        assert_eq!(pending.enabled_rules, 1);
     }
 
     #[test]

@@ -1,12 +1,17 @@
-import { Spin } from "@douyinfe/semi-ui-19";
+import { Spin, Tag, Typography } from "@douyinfe/semi-ui-19";
 import type { DelayResult } from "../bindings";
 import { delayText, delayTone } from "../lib/format";
 
-const COLOR_MAP = {
-  green: "#0F7B0F",
-  amber: "#B45309",
-  red: "#C42B1C",
-  muted: "#647082",
+const TAG_COLOR_MAP = {
+  green: "green",
+  amber: "amber",
+  red: "red",
+} as const;
+
+const TEXT_TYPE_MAP = {
+  green: "success",
+  amber: "warning",
+  red: "danger",
 } as const;
 
 export function DelayBadge({
@@ -40,64 +45,91 @@ export function DelayBadge({
           : result
             ? delayText(result)
             : emptyText;
-  const color =
-    pending || !running || disabled || result?.stale || !result
-      ? COLOR_MAP.muted
-      : COLOR_MAP[delayTone(result.ms)];
 
+  const tone = numeric ? delayTone(result!.ms) : null;
   const canClick = Boolean(onClick && !pending && running && !disabled);
 
+  const handleActivate = () => {
+    if (canClick) onClick?.();
+  };
+
+  if (capsule) {
+    return (
+      <span
+        role={canClick ? "button" : undefined}
+        tabIndex={canClick ? 0 : undefined}
+        aria-label={canClick ? `重新测量 ${target ?? ""} 延迟，当前 ${text}` : undefined}
+        onClick={
+          canClick
+            ? (e) => {
+                e.stopPropagation();
+                handleActivate();
+              }
+            : undefined
+        }
+        onKeyDown={
+          canClick
+            ? (e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  handleActivate();
+                }
+              }
+            : undefined
+        }
+        style={{ display: "inline-flex", cursor: canClick ? "pointer" : "default" }}
+      >
+        <Tag
+          size="small"
+          shape="circle"
+          color={tone ? TAG_COLOR_MAP[tone] : "grey"}
+          prefixIcon={pending ? <Spin size="small" /> : undefined}
+        >
+          <span className="tabular-nums">{text}</span>
+        </Tag>
+      </span>
+    );
+  }
+
   return (
-    <span
+    <Typography.Text
+      size="small"
+      strong={numeric}
+      type={tone ? TEXT_TYPE_MAP[tone] : "tertiary"}
+      className="tabular-nums"
+      role={canClick ? "button" : undefined}
+      tabIndex={canClick ? 0 : undefined}
+      aria-label={canClick ? `重新测量 ${target ?? ""} 延迟，当前 ${text}` : undefined}
       onClick={
         canClick
           ? (e) => {
               e.stopPropagation();
-              onClick?.();
+              handleActivate();
             }
           : undefined
       }
-      role={canClick ? "button" : undefined}
-      tabIndex={canClick ? 0 : undefined}
-      aria-label={canClick ? `重新测量 ${target ?? ""} 延迟，当前 ${text}` : undefined}
       onKeyDown={
         canClick
           ? (e) => {
               if (e.key === "Enter" || e.key === " ") {
                 e.preventDefault();
                 e.stopPropagation();
-                onClick?.();
+                handleActivate();
               }
             }
           : undefined
       }
-      className="tabular-nums"
       style={{
         display: "inline-flex",
         alignItems: "center",
         gap: 4,
-        fontSize: capsule ? 12 : numeric ? 13.5 : 12,
-        fontWeight: numeric ? 600 : 500,
-        color,
         cursor: canClick ? "pointer" : "default",
-        padding: capsule ? "2px 9px" : canClick ? "2px 6px" : 0,
-        borderRadius: capsule ? 999 : 6,
-        background: capsule
-          ? numeric
-            ? delayTone(result!.ms) === "green"
-              ? "rgba(15, 123, 15, 0.08)"
-              : delayTone(result!.ms) === "amber"
-                ? "rgba(180, 83, 9, 0.09)"
-                : "rgba(196, 43, 28, 0.09)"
-            : "#f1f4f9"
-          : "transparent",
-        border: capsule ? "1px solid rgba(11, 27, 51, 0.07)" : "none",
         whiteSpace: "nowrap",
-        transition: "background-color 120ms ease",
       }}
     >
       {pending && <Spin size="small" />}
       {text}
-    </span>
+    </Typography.Text>
   );
 }

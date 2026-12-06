@@ -51,9 +51,9 @@ function RawLogBlock({ raw }: { raw: string }) {
       style={{
         margin: "0 16px 12px",
         padding: "9px 12px 10px",
-        background: "#f8fafc",
-        borderRadius: 8,
-        border: "1px solid #e5e8ef",
+        background: "var(--semi-color-fill-0)",
+        borderRadius: "var(--semi-border-radius-medium)",
+        border: "1px solid var(--semi-color-border)",
       }}
     >
       <div
@@ -67,37 +67,27 @@ function RawLogBlock({ raw }: { raw: string }) {
         <Typography.Text type="tertiary" size="small">
           原始日志
         </Typography.Text>
-        <button
-          type="button"
+        <Button
+          size="small"
+          theme="outline"
+          type="tertiary"
+          icon={<IconCopy size="extra-small" />}
           onClick={(e) => {
             e.stopPropagation();
             navigator.clipboard?.writeText(raw).catch(() => {});
             Toast.success({ content: "已复制原始日志", duration: 1.4, showClose: false });
           }}
-          style={{
-            display: "inline-flex",
-            alignItems: "center",
-            gap: 4,
-            height: 22,
-            padding: "0 7px",
-            borderRadius: 5,
-            border: "1px solid #dce2ec",
-            background: "#ffffff",
-            color: "#475569",
-            fontSize: 11.5,
-            cursor: "pointer",
-          }}
+          style={{ height: 22, padding: "0 7px", fontSize: 11.5 }}
         >
-          <IconCopy size="extra-small" />
-          <span>复制</span>
-        </button>
+          复制
+        </Button>
       </div>
       <pre
         style={{
           margin: 0,
           fontSize: 12,
           lineHeight: 1.65,
-          color: "#3b4656",
+          color: "var(--semi-color-text-1)",
           whiteSpace: "pre-wrap",
           overflowWrap: "anywhere",
           fontFamily: "Consolas, monospace",
@@ -169,12 +159,12 @@ export function LogsPage() {
       )}
 
       <Card
+        bordered
         bodyStyle={{ padding: 0, display: "flex", flexDirection: "column", height: "100%" }}
         style={{
           flex: 1,
           minHeight: 0,
-          borderRadius: 10,
-          border: "1px solid #e5e8ef",
+          borderRadius: "var(--semi-border-radius-large)",
           overflow: "hidden",
           display: "flex",
           flexDirection: "column",
@@ -183,7 +173,7 @@ export function LogsPage() {
         <div
           style={{
             padding: "12px 16px",
-            borderBottom: "1px solid #e5e8ef",
+            borderBottom: "1px solid var(--semi-color-border)",
             display: "flex",
             alignItems: "center",
             justifyContent: "space-between",
@@ -228,7 +218,7 @@ export function LogsPage() {
         <div
           style={{
             padding: "10px 16px",
-            borderBottom: "1px solid #eef1f6",
+            borderBottom: "1px solid var(--semi-color-border)",
             display: "flex",
             gap: 10,
             alignItems: "center",
@@ -259,8 +249,7 @@ export function LogsPage() {
         </div>
 
         <div
-          className="routa-scroll-panel"
-          style={{ flex: 1, minHeight: 0 }}
+          style={{ flex: 1, minHeight: 0, overflowY: "auto" }}
           onScroll={(e) => {
             if (!paused && e.currentTarget.scrollTop > 24) pauseNow();
           }}
@@ -276,7 +265,9 @@ export function LogsPage() {
                 gap: 10,
               }}
             >
-              <Empty description={query || levelFilter !== "all" ? "没有匹配的日志" : "暂无内核日志"} />
+              <Empty
+                description={query || levelFilter !== "all" ? "没有匹配的日志" : "暂无内核日志"}
+              />
               {(query.trim() || levelFilter !== "all") && (
                 <Button
                   size="small"
@@ -295,11 +286,13 @@ export function LogsPage() {
               const tag = LEVEL_TAG[entry.level];
               const timeLabel = logTime(entry.timestamp);
               const firstLine = entry.message.split("\n")[0] ?? entry.message;
-              const routeMatch = firstLine.match(/^(.*?)\s+(?:match\s+\S+\s+using|using|via)\s+(.+)$/i);
+              const routeMatch = firstLine.match(
+                /^(.*?)\s+(?:match\s+\S+\s+using|using|via)\s+(.+)$/i,
+              );
               const mainMessage = routeMatch ? routeMatch[1] : firstLine;
               const matchedExit = routeMatch ? routeMatch[2] : null;
               return (
-                <div key={entry.id} style={{ borderBottom: "1px solid #f1f4f9" }}>
+                <div key={entry.id} style={{ borderBottom: "1px solid var(--semi-color-border)" }}>
                   <div
                     role="button"
                     tabIndex={0}
@@ -327,36 +320,29 @@ export function LogsPage() {
                       {tag.label}
                     </Tag>
                     <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
-                      <span
-                        className="routa-ellipsis"
-                        style={{ fontSize: 13, flex: 1, minWidth: 0, color: "#0B1B33" }}
+                      <Typography.Text
+                        ellipsis={{ showTooltip: false }}
+                        style={{ fontSize: 13, flex: 1, minWidth: 0 }}
                       >
                         {mainMessage}
-                      </span>
+                      </Typography.Text>
                       {matchedExit && (
                         <Tooltip content={matchedExit} position="left">
-                          <span
-                            style={{
-                              flexShrink: 0,
-                              maxWidth: 230,
-                              overflow: "hidden",
-                              textOverflow: "ellipsis",
-                              whiteSpace: "nowrap",
-                              fontSize: 11.5,
-                              fontWeight: 500,
-                              color: "#3b4656",
-                              background: "#f1f5f9",
-                              border: "1px solid #e2e8f0",
-                              borderRadius: 6,
-                              padding: "1px 7px",
-                            }}
-                          >
-                            → {matchedExit}
+                          <span style={{ display: "inline-flex", flexShrink: 0, maxWidth: 230 }}>
+                            <Tag size="small" color="grey" style={{ maxWidth: 230 }}>
+                              <Typography.Text
+                                size="small"
+                                ellipsis={{ showTooltip: false }}
+                                style={{ maxWidth: 210, color: "inherit" }}
+                              >
+                                → {matchedExit}
+                              </Typography.Text>
+                            </Tag>
                           </span>
                         </Tooltip>
                       )}
                     </div>
-                    <span style={{ color: "#8c96a6", display: "inline-flex" }}>
+                    <span style={{ color: "var(--semi-color-text-2)", display: "inline-flex" }}>
                       {open ? <IconChevronDown size="small" /> : <IconChevronRight size="small" />}
                     </span>
                   </div>

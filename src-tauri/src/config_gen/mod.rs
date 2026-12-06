@@ -45,7 +45,6 @@ pub struct PlannedListener {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct EffectivePlan {
     pub tun_mode: TunMode,
-    pub pause: AppRoutingPause,
     /// Keyed by listener name; user listeners only, never `__fetch__`.
     pub listeners: BTreeMap<String, PlannedListener>,
     /// Active process rules applied under TUN mode, for reload diff connection cutting.
@@ -819,7 +818,7 @@ pub fn generate(input: &GenInput) -> Generated {
     if !sub_rules.is_empty() { root["sub-rules"] = Value::Mapping(sub_rules); }
     Generated {
         yaml: serde_yaml_ng::to_string(&root).expect("routing config"),
-        plan: EffectivePlan { tun_mode: TunMode::Off, pause: model.process_routing.pause, listeners: plan, tun_rules: BTreeMap::new() },
+        plan: EffectivePlan { tun_mode: TunMode::Off, listeners: plan, tun_rules: BTreeMap::new() },
         selects,
     }
 }
@@ -883,10 +882,6 @@ pub fn generate_for_capture(input: &GenInput, mode: TunMode) -> Generated {
         ])
     };
     let tun_plan = crate::procroute::tun::tun_rules(input.model, |rule, alias| {
-        if input.model.process_routing.pause == AppRoutingPause::KeepBlocked {
-            root["proxy-groups"].as_sequence_mut().unwrap().push(group(alias, "REJECT"));
-            return ("REJECT".into(), 0);
-        }
         let iface = match &rule.interface {
             None => Some(None),
             Some(guid) => input.nics.iter().find(|nic| &nic.guid == guid)

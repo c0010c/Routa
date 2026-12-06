@@ -3,7 +3,7 @@ import { Button, Collapse, Input, Modal, Select, Toast, Typography } from "@douy
 import { IconArrowDown, IconArrowUp, IconDelete, IconPlus } from "@douyinfe/semi-icons";
 import type { Listener, PortRule, RuleAction } from "../bindings";
 import { errorMessage, isValidationError, useSaveListener, validationText } from "../api/client";
-import { getWindowBodyContainer, InlineAlert, scrollExpandedIntoView } from "./Primitives";
+import { InlineAlert, modalFixedProps, scrollExpandedIntoView } from "./Primitives";
 
 export function isValidCidr(v: string): boolean {
   const m = v.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})\/(\d{1,2})$/);
@@ -161,8 +161,7 @@ export function ListenerRoutingEditor({
               <Button
                 size="small"
                 theme="borderless"
-                type="tertiary"
-                className="routa-icon-danger"
+                type="danger"
                 aria-label="移除规则"
                 icon={<IconDelete size="small" />}
                 onClick={() => updateRules(rules.filter((_, j) => j !== i))}
@@ -254,11 +253,10 @@ export function ListenerRulesModal({
 
   return (
     <Modal
+      {...modalFixedProps("lg")}
       visible
       title="系统代理 · 分流规则"
       width={580}
-      className="routa-fixed-modal routa-modal-h-lg"
-      getPopupContainer={getWindowBodyContainer}
       onCancel={save.isPending ? undefined : onClose}
       footer={
         <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>

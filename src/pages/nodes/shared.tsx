@@ -9,15 +9,17 @@ import {
 } from "react";
 import {
   Button,
+  Card,
   Checkbox,
   Collapse,
+  Divider,
   Dropdown,
   Input,
   Modal,
   Radio,
   RadioGroup,
   Select,
-  Spin,
+  Space,
   Steps,
   Switch,
   Tag,
@@ -71,8 +73,8 @@ import {
   splitHostPort,
 } from "../../lib/vlessReality";
 import {
-  getWindowBodyContainer,
   InlineAlert,
+  modalFixedProps,
   scrollExpandedIntoView,
 } from "../../components/Primitives";
 import { useApplyResult } from "../../components/ApplyResultSnackbar";
@@ -459,6 +461,20 @@ export function matchesSearch(
     .includes(q);
 }
 
+export const NODE_CARD_GRID_STYLE = {
+  padding: 12,
+  display: "grid",
+  gridTemplateColumns: "repeat(auto-fill, minmax(220px, 1fr))",
+  gap: 10,
+} as const;
+
+export const NODE_SECTION_BOX_STYLE = {
+  backgroundColor: "var(--semi-color-bg-0)",
+  border: "1px solid var(--semi-color-border)",
+  borderRadius: "var(--semi-border-radius-large)",
+  overflow: "hidden",
+} as const;
+
 export function NodeDelayButton({
   node,
   running,
@@ -479,30 +495,35 @@ export function NodeDelayButton({
     if (!onTailscaleSetup) {
       const label = node.tsLoginState === "Failed" ? "授权异常" : "未登录";
       return (
-        <span className="nd-ts-local-label" aria-label={`${node.name} ${label}`}>
-          {label}
+        <span style={{ display: "inline-flex", flexShrink: 0 }} onClick={(e) => e.stopPropagation()}>
+          <Tag size="small" color="grey" aria-label={`${node.name} ${label}`}>
+            {label}
+          </Tag>
         </span>
       );
     }
     return (
-      <button
-        type="button"
-        className="nd-ts-login-btn"
-        aria-label={`前往完成 ${node.name} 登录授权`}
-        onClick={(e) => {
-          e.stopPropagation();
-          onTailscaleSetup();
-        }}
-      >
-        去登录
-      </button>
+      <span style={{ display: "inline-flex", flexShrink: 0 }} onClick={(e) => e.stopPropagation()}>
+        <Button
+          size="small"
+          theme="light"
+          type="primary"
+          aria-label={`前往完成 ${node.name} 登录授权`}
+          style={{ height: 22, padding: "0 8px", fontSize: 12 }}
+          onClick={onTailscaleSetup}
+        >
+          去登录
+        </Button>
+      </span>
     );
   }
 
   if (node.tsLocalOnly) {
     return (
-      <span className="nd-ts-local-label" aria-label={`${node.name} 仅内网访问`}>
-        仅内网
+      <span style={{ display: "inline-flex", flexShrink: 0 }} onClick={(e) => e.stopPropagation()}>
+        <Tag size="small" color="grey" aria-label={`${node.name} 仅内网访问`}>
+          仅内网
+        </Tag>
       </span>
     );
   }
@@ -522,34 +543,57 @@ export function NodeDelayButton({
   const tone = pending || !running || !d || d.stale ? "muted" : delayTone(d.ms);
   const color =
     tone === "green"
-      ? "#0F7B0F"
+      ? "var(--semi-color-success)"
       : tone === "amber"
-        ? "#B45309"
+        ? "var(--semi-color-warning)"
         : tone === "red"
-          ? "#C42B1C"
-          : "#647082";
+          ? "var(--semi-color-danger)"
+          : "var(--semi-color-text-2)";
+  const pillBg =
+    variant === "pill"
+      ? tone === "green"
+        ? "var(--semi-color-success-light-default)"
+        : tone === "amber"
+          ? "var(--semi-color-warning-light-default)"
+          : tone === "red"
+            ? "var(--semi-color-danger-light-default)"
+            : "var(--semi-color-fill-0)"
+      : undefined;
   const canClick = running && !pending && node.canTestDelay;
 
   return (
-    <button
-      type="button"
-      disabled={!running || !node.canTestDelay}
-      aria-disabled={!canClick}
-      className={`nd-delay-btn tabular-nums ${variant === "pill" ? `pill tone-${tone}` : ""} ${numeric ? "numeric" : ""}`}
-      style={{ color }}
-      aria-label={
-        canClick ? `重新测量 ${node.name} 延迟，当前 ${text}` : `${node.name} 延迟 ${text}`
-      }
-      onClick={(e) => {
-        e.stopPropagation();
-        if (canClick) onTest();
-      }}
-    >
-      {pending && <Spin size="small" />}
-      <span>{text}</span>
-    </button>
+    <span style={{ display: "inline-flex", flexShrink: 0 }} onClick={(e) => e.stopPropagation()}>
+      <Button
+        size="small"
+        theme={variant === "pill" ? "light" : "borderless"}
+        type="tertiary"
+        loading={pending}
+        disabled={!running || !node.canTestDelay}
+        aria-disabled={!canClick}
+        className="tabular-nums"
+        style={{
+          height: variant === "pill" ? 26 : 24,
+          padding: variant === "pill" ? "0 10px" : "0 6px",
+          borderRadius: variant === "pill" ? 999 : "var(--semi-border-radius-small)",
+          backgroundColor: pillBg,
+          color,
+          fontSize: numeric ? 13 : 12,
+          fontWeight: numeric ? 600 : 500,
+        }}
+        aria-label={
+          canClick ? `重新测量 ${node.name} 延迟，当前 ${text}` : `${node.name} 延迟 ${text}`
+        }
+        onClick={() => {
+          if (canClick) onTest();
+        }}
+      >
+        {text}
+      </Button>
+    </span>
   );
 }
+
+export const DelayBadge = NodeDelayButton;
 
 export function NodeMonitorBadge({
   node,
@@ -563,16 +607,25 @@ export function NodeMonitorBadge({
     const fails = Math.max(1, node.monitorFails);
     return (
       <Tooltip content={`不可用 · 连续失败 ${fails} 次`}>
-        <span className="nd-monitored-alert">
-          <IconAlertTriangle size="extra-small" />
-          <span>不可用</span>
+        <span style={{ display: "inline-flex", flexShrink: 0, cursor: "help" }}>
+          <Tag size="small" color="red" prefixIcon={<IconAlertTriangle size="extra-small" />}>
+            不可用
+          </Tag>
         </span>
       </Tooltip>
     );
   }
   return (
     <Tooltip content="已加入节点监测">
-      <span className="nd-monitored-mark">
+      <span
+        style={{
+          display: "inline-flex",
+          alignItems: "center",
+          color: "var(--semi-color-primary)",
+          flexShrink: 0,
+          cursor: "help",
+        }}
+      >
         <IconActivity size={size} />
       </span>
     </Tooltip>
@@ -643,79 +696,83 @@ export function NodeFilterChips({
   sourcePills: { id: string; name: string; matched: NodeVM[] }[];
   onSelect: (id: string) => void;
 }) {
-  return (
-    <div className="nd-filter-bar" role="tablist" aria-label="按自定义分组与订阅筛选">
-      <button
-        type="button"
+  const renderChip = (
+    id: string,
+    label: string,
+    count: number,
+    opts?: { title?: string; icon?: ReactNode },
+  ) => {
+    const active = effectiveFilter === id;
+    const muted = hasSearch && count === 0 && !active;
+    return (
+      <Button
+        key={id}
+        size="small"
         role="tab"
-        aria-selected={effectiveFilter === "all"}
-        className={`nd-filter-chip ${effectiveFilter === "all" ? "active" : ""} ${hasSearch && allCount === 0 ? "is-zero" : ""}`}
-        onClick={() => onSelect("all")}
+        title={opts?.title}
+        aria-selected={active}
+        theme={active ? "solid" : "light"}
+        type={active ? "primary" : "tertiary"}
+        onClick={() => onSelect(id)}
+        style={{
+          borderRadius: 999,
+          opacity: muted ? 0.45 : 1,
+        }}
       >
-        <span>全部</span>
-        <span className="nd-filter-count tabular-nums">{allCount}</span>
-      </button>
+        <span style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
+          {opts?.icon}
+          <span>{label}</span>
+          <span className="tabular-nums" style={{ fontSize: 11, opacity: 0.8 }}>
+            {count}
+          </span>
+        </span>
+      </Button>
+    );
+  };
 
-      {customPills.map((sec) => {
-        const count = sec.matched.length;
-        return (
-          <button
-            key={sec.id}
-            type="button"
-            role="tab"
-            title={`自建分组（引用节点）：${sec.name}`}
-            aria-selected={effectiveFilter === sec.id}
-            className={`nd-filter-chip ${effectiveFilter === sec.id ? "active" : ""} ${hasSearch && count === 0 ? "is-zero" : ""}`}
-            onClick={() => onSelect(sec.id)}
-          >
-            <svg
-              width="12"
-              height="12"
-              viewBox="0 0 16 16"
-              fill="none"
-              aria-hidden="true"
-              style={{ flexShrink: 0, opacity: 0.78 }}
-            >
-              <path
-                d="M8 2L1.8 5.2 8 8.4l6.2-3.2L8 2Z"
-                stroke="currentColor"
-                strokeWidth="1.4"
-                strokeLinejoin="round"
-              />
-              <path
-                d="M2.2 8.2L8 11.2l5.8-3M2.2 11.2L8 14.2l5.8-3"
-                stroke="currentColor"
-                strokeWidth="1.4"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-            </svg>
-            <span>{sec.name}</span>
-            <span className="nd-filter-count tabular-nums">{count}</span>
-          </button>
-        );
-      })}
+  const groupIcon = (
+    <svg
+      width="12"
+      height="12"
+      viewBox="0 0 16 16"
+      fill="none"
+      aria-hidden="true"
+      style={{ flexShrink: 0, opacity: 0.82 }}
+    >
+      <path
+        d="M8 2L1.8 5.2 8 8.4l6.2-3.2L8 2Z"
+        stroke="currentColor"
+        strokeWidth="1.4"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M2.2 8.2L8 11.2l5.8-3M2.2 11.2L8 14.2l5.8-3"
+        stroke="currentColor"
+        strokeWidth="1.4"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
 
-      {customPills.length > 0 && sourcePills.length > 0 && (
-        <span className="nd-filter-sep" aria-hidden="true" />
-      )}
+  return (
+    <div role="tablist" aria-label="按自定义分组与订阅筛选">
+      <Space wrap spacing={6} align="center">
+        {renderChip("all", "全部", allCount)}
 
-      {sourcePills.map((sec) => {
-        const count = sec.matched.length;
-        return (
-          <button
-            key={sec.id}
-            type="button"
-            role="tab"
-            aria-selected={effectiveFilter === sec.id}
-            className={`nd-filter-chip ${effectiveFilter === sec.id ? "active" : ""} ${hasSearch && count === 0 ? "is-zero" : ""}`}
-            onClick={() => onSelect(sec.id)}
-          >
-            <span>{sec.name}</span>
-            <span className="nd-filter-count tabular-nums">{count}</span>
-          </button>
-        );
-      })}
+        {customPills.map((sec) =>
+          renderChip(sec.id, sec.name, sec.matched.length, {
+            title: `自建分组（引用节点）：${sec.name}`,
+            icon: groupIcon,
+          }),
+        )}
+
+        {customPills.length > 0 && sourcePills.length > 0 && (
+          <Divider layout="vertical" margin="2px" style={{ height: 14 }} />
+        )}
+
+        {sourcePills.map((sec) => renderChip(sec.id, sec.name, sec.matched.length))}
+      </Space>
     </div>
   );
 }
@@ -740,54 +797,99 @@ export function NodeSectionHeader({
   const { data: status } = useStatus();
   const accent =
     section.kind === "custom"
-      ? "#0071E6"
+      ? "var(--semi-color-primary)"
       : section.kind === "sub"
-        ? "#10A37F"
-        : "#64748B";
+        ? "var(--semi-color-success)"
+        : "var(--semi-color-text-2)";
   const secProxies = testableProxies(section.nodes);
   const subFailed = Boolean(section.sub && subscriptionProblem(section.sub, status));
 
   return (
-    <div className={`nd-a-sec-head ${open ? "open" : ""}`}>
-      <button
-        type="button"
+    <div
+      style={{
+        minHeight: 40,
+        padding: "4px 10px",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "space-between",
+        gap: 8,
+        backgroundColor: "var(--semi-color-fill-0)",
+        borderBottom: open ? "1px solid var(--semi-color-border)" : "none",
+      }}
+    >
+      <Button
+        theme="borderless"
+        type="tertiary"
+        size="small"
         aria-expanded={open}
-        className="nd-a-sec-trigger"
         onClick={onToggle}
+        style={{
+          flex: 1,
+          minWidth: 0,
+          justifyContent: "flex-start",
+          padding: "0 6px",
+          height: 30,
+        }}
       >
-        {open ? (
-          <IconChevronDown size="small" style={{ color: "#647082" }} />
-        ) : (
-          <IconChevronRight size="small" style={{ color: "#647082" }} />
-        )}
-        <span className="nd-a-sec-accent" style={{ background: accent }} />
-        <span className="nd-a-sec-title">{section.name}</span>
-        <span className="nd-a-sec-meta tabular-nums">
-          <span>· {section.nodes.length}</span>
+        <span
+          style={{
+            display: "inline-flex",
+            alignItems: "center",
+            gap: 7,
+            minWidth: 0,
+            maxWidth: "100%",
+          }}
+        >
+          {open ? (
+            <IconChevronDown size="small" style={{ color: "var(--semi-color-text-2)", flexShrink: 0 }} />
+          ) : (
+            <IconChevronRight size="small" style={{ color: "var(--semi-color-text-2)", flexShrink: 0 }} />
+          )}
+          <span
+            style={{
+              width: 3,
+              height: 14,
+              borderRadius: 3,
+              backgroundColor: accent,
+              flexShrink: 0,
+            }}
+          />
+          <Typography.Text
+            strong
+            ellipsis={{ showTooltip: false }}
+            style={{ minWidth: 0 }}
+          >
+            {section.name}
+          </Typography.Text>
+          <Tag size="small" color="grey" className="tabular-nums" style={{ flexShrink: 0 }}>
+            {section.nodes.length}
+          </Tag>
           {section.failCount > 0 && (
-            <Tag size="small" color="red">
+            <Tag size="small" color="red" style={{ flexShrink: 0 }}>
               {section.failCount} 异常
             </Tag>
           )}
           {subFailed && (
-            <Tag size="small" color="amber">
+            <Tag size="small" color="amber" style={{ flexShrink: 0 }}>
               同步失败
             </Tag>
           )}
         </span>
-      </button>
+      </Button>
 
-      <div className="nd-a-sec-tools">
-        <button
-          type="button"
-          className="nd-sec-ping"
+      <div style={{ display: "flex", alignItems: "center", gap: 4, flexShrink: 0 }}>
+        <Button
+          size="small"
+          theme="borderless"
+          type="tertiary"
+          icon={<IconRefresh size="extra-small" />}
+          loading={secPending}
           aria-label={`测量 ${section.name} 延迟`}
-          disabled={!coreRunning || secPending || secProxies.length === 0}
+          disabled={!coreRunning || secProxies.length === 0}
           onClick={() => onTestGroup(secProxies)}
         >
-          <IconRefresh size="extra-small" />
-          <span>{secPending ? "测速中" : "测本组"}</span>
-        </button>
+          {secPending ? "测速中" : "测本组"}
+        </Button>
 
         {extraTool !== undefined && (
           <span
@@ -843,62 +945,120 @@ export function NodeGlowCard({
 }) {
   const isTs = node.sourceKind === "tailscale";
   const tsMeta = tsStateMeta(node.tsLoginState);
-  const cardTone = node.isIssue
-    ? "tone-err"
-    : isTs
-      ? "tone-ts"
-      : node.monitored
-        ? "tone-monitored"
-        : "";
 
   return (
-    <article
+    <div
       role={role}
       aria-selected={ariaSelected}
       tabIndex={tabIndex}
       data-node-key={node.key}
-      className={`nd-a-card ${cardTone} ${selectable ? "selectable" : ""} ${selected ? "selected" : ""}`}
-      style={
-        highlighted
-          ? {
-              boxShadow: "0 0 0 2px #0071e6, 0 4px 16px rgba(0, 113, 230, 0.22)",
-              borderColor: "#0071e6",
-            }
-          : undefined
-      }
       onClick={onClick}
       onKeyDown={onKeyDown}
       onContextMenu={onContextMenu}
+      style={{
+        borderRadius: "var(--semi-border-radius-medium)",
+        cursor: selectable ? "pointer" : undefined,
+        userSelect: selectable ? "none" : undefined,
+        outlineOffset: 2,
+      }}
     >
-      <div className="nd-a-card-top">
-        <span className="nd-a-card-name" title={node.name}>
-          {node.name}
-        </span>
+      <Card
+        bordered
+        shadows="hover"
+        style={{
+          height: "100%",
+          borderColor:
+            highlighted || selected
+              ? "var(--semi-color-primary)"
+              : node.isIssue
+                ? "var(--semi-color-danger-light-active)"
+                : undefined,
+          backgroundColor: selected
+            ? "var(--semi-color-primary-light-default)"
+            : "var(--semi-color-bg-0)",
+          boxShadow: highlighted ? "0 0 0 2px var(--semi-color-primary)" : undefined,
+        }}
+        bodyStyle={{
+          padding: "10px 12px",
+          display: "flex",
+          flexDirection: "column",
+          justifyContent: "space-between",
+          gap: 6,
+        }}
+      >
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 8,
+            minWidth: 0,
+          }}
+        >
+          <Typography.Text
+            strong
+            ellipsis={{ showTooltip: true }}
+            style={{
+              flex: 1,
+              minWidth: 0,
+              color: selected ? "var(--semi-color-primary)" : "var(--semi-color-text-0)",
+            }}
+          >
+            {node.name}
+          </Typography.Text>
 
-        <NodeDelayButton
-          node={node}
-          running={coreRunning}
-          onTest={onTestDelay}
-          onTailscaleSetup={onTailscaleSetup}
-        />
-      </div>
-
-      <div className="nd-a-card-bottom">
-        <div className="nd-a-card-tags">
-          <span className={`nd-proto-chip ${isTs ? "ts" : ""}`}>{node.protocol}</span>
-          {isTs ? (
-            <span className={`nd-ts-pill ${tsMeta.cls}`}>{tsMeta.text}</span>
-          ) : showSource ? (
-            <span className="nd-source-muted" title={node.sourceName}>
-              {node.sourceName}
-            </span>
-          ) : null}
-          <NodeMonitorBadge node={node} size="extra-small" />
+          <NodeDelayButton
+            node={node}
+            running={coreRunning}
+            onTest={onTestDelay}
+            onTailscaleSetup={onTailscaleSetup}
+          />
         </div>
 
-        {actions && <div className="nd-a-card-actions">{actions}</div>}
-      </div>
-    </article>
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 6,
+            minWidth: 0,
+          }}
+        >
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 6,
+              minWidth: 0,
+              flex: 1,
+            }}
+          >
+            <Tag size="small" color={isTs ? "indigo" : "grey"} style={{ flexShrink: 0 }}>
+              {node.protocol}
+            </Tag>
+            {isTs ? (
+              <Tag size="small" color={tsMeta.color} style={{ flexShrink: 0 }}>
+                {tsMeta.text}
+              </Tag>
+            ) : showSource ? (
+              <Typography.Text
+                type="tertiary"
+                size="small"
+                ellipsis={{ showTooltip: true }}
+                style={{ minWidth: 0 }}
+              >
+                {node.sourceName}
+              </Typography.Text>
+            ) : null}
+            <NodeMonitorBadge node={node} size="extra-small" />
+          </div>
+
+          {actions && (
+            <div style={{ display: "flex", alignItems: "center", flexShrink: 0 }}>{actions}</div>
+          )}
+        </div>
+      </Card>
+    </div>
   );
 }
 
@@ -1305,8 +1465,7 @@ export function ManualNodeModal({
       }
       onCancel={saveManual.isPending ? undefined : onClose}
       width={580}
-      className="routa-fixed-modal routa-modal-h-lg"
-      getPopupContainer={getWindowBodyContainer}
+      {...modalFixedProps("lg")}
       footer={
         <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
           <Button
@@ -1709,8 +1868,7 @@ export function NodeGroupModal({
       title={isEdit ? "编辑分组" : "新建分组"}
       onCancel={saveGroup.isPending ? undefined : onClose}
       width={480}
-      className="routa-fixed-modal routa-modal-h-sm"
-      getPopupContainer={getWindowBodyContainer}
+      {...modalFixedProps("sm")}
       footer={
         <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
           <Button
@@ -2000,8 +2158,7 @@ export function TailscaleModal({
       }
       onCancel={saveManual.isPending || authBusy ? undefined : () => void handleCancelModal()}
       width={560}
-      className="routa-fixed-modal routa-modal-h-md"
-      getPopupContainer={getWindowBodyContainer}
+      {...modalFixedProps("md")}
       footer={
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
           <div>
@@ -2093,9 +2250,9 @@ export function TailscaleModal({
               justifyContent: "space-between",
               gap: 10,
               padding: "10px 12px",
-              borderRadius: 9,
-              background: "#f8fafc",
-              border: "1px solid #e5e8ef",
+              borderRadius: "var(--semi-border-radius-medium)",
+              backgroundColor: "var(--semi-color-fill-0)",
+              border: "1px solid var(--semi-color-border)",
             }}
           >
             <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
@@ -2204,7 +2361,7 @@ export function TailscaleModal({
                       }}
                     >
                       <span>高级选项</span>
-                      <span style={{ fontSize: 12, fontWeight: 400, color: "#647082" }}>
+                      <span style={{ fontSize: 12, fontWeight: 400, color: "var(--semi-color-text-2)" }}>
                         {tsAdvSummary}
                       </span>
                     </div>
@@ -2247,9 +2404,9 @@ export function TailscaleModal({
               flexDirection: "column",
               gap: 12,
               padding: 16,
-              borderRadius: 10,
-              background: "#f8fafc",
-              border: "1px solid #e5e8ef",
+              borderRadius: "var(--semi-border-radius-medium)",
+              backgroundColor: "var(--semi-color-fill-0)",
+              border: "1px solid var(--semi-color-border)",
             }}
           >
             <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
@@ -2263,7 +2420,7 @@ export function TailscaleModal({
             {loginMethod === "browser" && loginUrl && (
               <Typography.Text size="small" style={{ wordBreak: "break-all" }}>
                 授权地址：
-                <span style={{ fontFamily: "Consolas, monospace", color: "#0071E6" }}>
+                <span style={{ fontFamily: "Consolas, monospace", color: "var(--semi-color-primary)" }}>
                   {loginUrl}
                 </span>
               </Typography.Text>
@@ -2294,7 +2451,7 @@ export function TailscaleModal({
                     <span
                       style={{
                         fontFamily: "Consolas, monospace",
-                        color: "#647082",
+                        color: "var(--semi-color-text-2)",
                         fontSize: 12,
                       }}
                     >
@@ -2439,8 +2596,7 @@ export function BatchYamlModal({ onClose }: { onClose: () => void }) {
       }
       onCancel={busy ? undefined : onClose}
       width={560}
-      className="routa-fixed-modal routa-modal-h-md"
-      getPopupContainer={getWindowBodyContainer}
+      {...modalFixedProps("md")}
       footer={
         <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
           <Button disabled={busy} onClick={onClose}>
@@ -2484,9 +2640,9 @@ export function BatchYamlModal({ onClose }: { onClose: () => void }) {
           <div
             style={{
               padding: 12,
-              borderRadius: 8,
-              background: "#f8fafc",
-              border: "1px solid #e5e8ef",
+              borderRadius: "var(--semi-border-radius-medium)",
+              backgroundColor: "var(--semi-color-fill-0)",
+              border: "1px solid var(--semi-color-border)",
             }}
           >
             <Typography.Text strong size="small" style={{ display: "block", marginBottom: 6 }}>
@@ -2499,7 +2655,10 @@ export function BatchYamlModal({ onClose }: { onClose: () => void }) {
               const pServer = String(rawObj.server ?? "");
               const pPort = rawObj.port != null ? `:${rawObj.port}` : "";
               return (
-                <div key={i} style={{ fontSize: 13, color: "#3b4656", padding: "2px 0" }}>
+                <div
+                  key={i}
+                  style={{ fontSize: 13, color: "var(--semi-color-text-1)", padding: "2px 0" }}
+                >
                   {pName} · {pType} ({pServer}
                   {pPort})
                 </div>

@@ -24,7 +24,6 @@ import {
   SubscriptionFormModal,
 } from "./subscriptions/shared";
 import { SchemeGlowCards } from "./subscriptions/SchemeGlowCards";
-import "./subscriptions/subscriptions.css";
 
 export function SubscriptionsPage() {
   const navigate = useNavigate();

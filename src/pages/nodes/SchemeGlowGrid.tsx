@@ -7,7 +7,7 @@ import {
   useState,
 } from "react";
 import { createPortal } from "react-dom";
-import { Button, Empty, Input, Tag, Toast, Tooltip, Typography } from "@douyinfe/semi-ui-19";
+import { Button, Divider, Empty, Input, Tag, Toast, Tooltip, Typography } from "@douyinfe/semi-ui-19";
 import {
   IconArrowLeft,
   IconDeleteStroked,
@@ -32,6 +32,8 @@ import {
   AddNodeMenu,
   buildRawNodeSections,
   matchesSearch,
+  NODE_CARD_GRID_STYLE,
+  NODE_SECTION_BOX_STYLE,
   NodeFilterChips,
   NodeGlowCard,
   NodeSectionHeader,
@@ -74,7 +76,9 @@ function NodeContextMenu({
       top: Math.max(8, Math.min(relY, maxTop)),
     });
     if (autoFocus) {
-      const firstBtn = menu.querySelector<HTMLButtonElement>("button.nd-ctx-item:not(:disabled)");
+      const firstBtn = menu.querySelector<HTMLButtonElement>(
+        'button[role="menuitem"]:not(:disabled)',
+      );
       firstBtn?.focus();
     }
   }, [host, x, y, autoFocus]);
@@ -95,7 +99,7 @@ function NodeContextMenu({
       const menu = menuRef.current;
       if (!menu) return;
       const btns = Array.from(
-        menu.querySelectorAll<HTMLButtonElement>("button.nd-ctx-item:not(:disabled)"),
+        menu.querySelectorAll<HTMLButtonElement>('button[role="menuitem"]:not(:disabled)'),
       );
       if (!btns.length) return;
       e.preventDefault();
@@ -128,25 +132,46 @@ function NodeContextMenu({
     <div
       ref={menuRef}
       role="menu"
-      className="nd-ctx-menu"
-      style={{ left: pos.left, top: pos.top }}
+      style={{
+        position: "absolute",
+        left: pos.left,
+        top: pos.top,
+        zIndex: 1050,
+        minWidth: 152,
+        padding: 4,
+        borderRadius: "var(--semi-border-radius-medium)",
+        backgroundColor: "var(--semi-color-bg-2)",
+        border: "1px solid var(--semi-color-border)",
+        boxShadow: "var(--semi-shadow-elevated)",
+        display: "flex",
+        flexDirection: "column",
+        pointerEvents: "auto",
+      }}
       onContextMenu={(e) => e.preventDefault()}
     >
       {items.map((item, idx) => (
         <div key={item.label + idx}>
-          {item.dividerBefore && <div className="nd-ctx-divider" role="separator" />}
-          <button
-            type="button"
+          {item.dividerBefore && <Divider margin="4px" />}
+          <Button
+            block
+            size="small"
+            theme="borderless"
+            type={item.danger ? "danger" : "tertiary"}
             role="menuitem"
             disabled={item.disabled}
-            className={`nd-ctx-item ${item.danger ? "danger" : ""}`}
+            style={{
+              justifyContent: "flex-start",
+              fontWeight: 400,
+              height: 32,
+              padding: "0 12px",
+            }}
             onClick={() => {
               onClose();
               item.onClick();
             }}
           >
             {item.label}
-          </button>
+          </Button>
         </div>
       ))}
     </div>,
@@ -404,11 +429,7 @@ export function SchemeGlowGrid({
           setCtxMenu({ x: rect.right - 24, y: rect.bottom - 6, autoFocus: true, node: n });
         }
       }}
-      actions={
-        <span className="nd-more-fade">
-          <ActionMenu label={n.name} items={buildNodeMenuItems(n)} />
-        </span>
-      }
+      actions={<ActionMenu label={n.name} items={buildNodeMenuItems(n)} />}
     />
   );
 
@@ -494,7 +515,16 @@ export function SchemeGlowGrid({
           </div>
 
           {allRawSections.length > 0 && (
-            <div className="nd-filter-row">
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: 10,
+                minHeight: 28,
+                flexWrap: "wrap",
+              }}
+            >
               <div
                 style={{
                   display: "inline-flex",
@@ -543,7 +573,7 @@ export function SchemeGlowGrid({
                         <Button
                           size="small"
                           theme="borderless"
-                          className="routa-icon-danger"
+                          type="danger"
                           aria-label={`删除分组 ${activeSingleSec.group.name}`}
                           icon={<IconDeleteStroked size="extra-small" />}
                           onClick={() =>
@@ -600,22 +630,22 @@ export function SchemeGlowGrid({
           ) : null}
         </div>
       ) : isSingleSection ? (
-        <section className="nd-a-section">
-          <div className="nd-a-grid">
+        <section style={NODE_SECTION_BOX_STYLE}>
+          <div style={NODE_CARD_GRID_STYLE}>
             {sections[0].nodes.map((n) =>
               renderNodeCard(n, sections[0].id, sections[0].kind === "custom"),
             )}
           </div>
         </section>
       ) : (
-        <div className="nd-a-sections">
+        <div style={{ display: "flex", flexDirection: "column", gap: 12, paddingBottom: 8 }}>
           {sections.map((sec) => {
             const secProxies = testableProxies(sec.nodes);
             const secPending = secProxies.some((p) =>
               testDelays.waiting(p, status?.delays[p]),
             );
             return (
-              <section key={sec.id} className="nd-a-section">
+              <section key={sec.id} style={NODE_SECTION_BOX_STYLE}>
                 <NodeSectionHeader
                   section={sec}
                   open={sec.open}
@@ -645,7 +675,7 @@ export function SchemeGlowGrid({
                 />
 
                 {sec.open && (
-                  <div className="nd-a-grid">
+                  <div style={NODE_CARD_GRID_STYLE}>
                     {sec.nodes.map((n) =>
                       renderNodeCard(n, sec.id, sec.kind === "custom"),
                     )}

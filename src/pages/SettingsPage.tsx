@@ -74,7 +74,7 @@ export function SettingsRow({
               gap: 6,
               fontSize: 14,
               fontWeight: 500,
-              color: "#0B1B33",
+              color: "var(--semi-color-text-0)",
             }}
           >
             <span>{label}</span>
@@ -117,14 +117,15 @@ export function SettingsSection({
   return (
     <section style={{ display: "flex", flexDirection: "column", gap: 8 }}>
       <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-        <Typography.Text strong size="small" style={{ color: "#647082" }}>
+        <Typography.Text strong type="tertiary" size="small">
           {title}
         </Typography.Text>
         {action}
       </div>
       <Card
+        bordered
         bodyStyle={{ padding: 0 }}
-        style={{ borderRadius: 10, border: "1px solid #e5e8ef", overflow: "hidden" }}
+        style={{ borderRadius: "var(--semi-border-radius-large)", overflow: "hidden" }}
       >
         {rows.map((row, idx) => (
           <Fragment key={idx}>
@@ -250,8 +251,8 @@ function NodeMonitorSection({
           <div
             style={{
               padding: "12px 18px",
-              borderTop: "1px solid #e5e8ef",
-              background: "#f8fafc",
+              borderTop: "1px solid var(--semi-color-border)",
+              background: "var(--semi-color-fill-0)",
               display: "flex",
               flexDirection: "column",
               gap: 10,
@@ -721,9 +722,10 @@ export function SettingsPage() {
       scrollable={false}
       toolbar={
         <Tabs
+          type="line"
           activeKey={activeTab}
           onChange={(k) => setSearchParams({ tab: k })}
-          className="routa-tabs"
+          contentStyle={{ display: "none" }}
         >
           <Tabs.TabPane tab="常规" itemKey="general" />
           <Tabs.TabPane tab="网络与内核" itemKey="network" />
@@ -733,8 +735,7 @@ export function SettingsPage() {
       }
     >
       <div
-        className="routa-scroll-panel"
-        style={{ flex: 1, minHeight: 0, paddingRight: 4, paddingBottom: 12 }}
+        style={{ flex: 1, minHeight: 0, overflowY: "auto", paddingRight: 4, paddingBottom: 12 }}
       >
         {activeTab === "general" && (
           <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
@@ -1056,11 +1057,11 @@ export function SettingsPage() {
               {[
                 <SettingsRow
                   key="exit-prompt"
-                  label="暂停或退出时提示"
-                  hint="暂停分流或退出 Routa 时，询问是否为本次操作解除阻断"
+                  label="退出时提示"
+                  hint="退出 Routa 时，询问是否为本次退出解除阻断"
                 >
                   <Switch
-                    aria-label="暂停或退出时提示"
+                    aria-label="退出时提示"
                     checked={model?.process_routing.exit_prompt ?? true}
                     onChange={(v) => setExitPrompt.mutate(v)}
                   />
@@ -1090,7 +1091,8 @@ export function SettingsPage() {
                   description="解除系统防火墙中所有 Routa 阻断规则，被保护程序将立即恢复直接联网。"
                 >
                   <Button
-                    className="routa-btn-warn"
+                    type="warning"
+                    theme="light"
                     loading={cleanupRules.isPending}
                     onClick={() => setConfirmAction("cleanup")}
                   >
@@ -1103,7 +1105,8 @@ export function SettingsPage() {
                   description="停止并删除分流服务，需要管理员授权。"
                 >
                   <Button
-                    className="routa-btn-disconnect"
+                    type="danger"
+                    theme="light"
                     loading={uninstallComp.isPending}
                     disabled={procStatus?.component === "NotInstalled"}
                     onClick={() => setConfirmAction("uninstall")}

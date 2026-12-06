@@ -16,7 +16,6 @@ import {
   type NodeModalCallbacks,
 } from "./nodes/shared";
 import { SchemeGlowGrid } from "./nodes/SchemeGlowGrid";
-import "./nodes/nodes.css";
 
 export function NodesPage() {
   const navigate = useNavigate();
@@ -108,7 +107,15 @@ export function NodesPage() {
   };
 
   return (
-    <div className="nd-page-host">
+    <div
+      style={{
+        position: "relative",
+        height: "100%",
+        minHeight: 0,
+        display: "flex",
+        flexDirection: "column",
+      }}
+    >
       <SchemeGlowGrid
         {...callbacks}
         subFilter={subParam}

@@ -106,21 +106,18 @@ fn focus_window(pids: &std::collections::HashSet<u32>) -> bool {
 }
 
 #[cfg(windows)]
-pub fn focus_or_launch(t: &LaunchTarget, allow_start: bool) -> Result<LaunchOutcome, String> {
+pub fn focus_or_launch(t: &LaunchTarget) -> Result<LaunchOutcome, String> {
     let processes = crate::procroute::processes::process_identities();
     let pids: std::collections::HashSet<_> = t.matching_pids(&processes).collect();
     let outcome = decide_focus(!pids.is_empty() && focus_window(&pids));
     if outcome == LaunchOutcome::Launched {
-        if !allow_start {
-            return Err("应用分流已暂停，恢复分流后可按此规则启动".into());
-        }
         launch(t)?;
     }
     Ok(outcome)
 }
 
 #[cfg(not(windows))]
-pub fn focus_or_launch(_t: &LaunchTarget, _allow_start: bool) -> Result<LaunchOutcome, String> {
+pub fn focus_or_launch(_t: &LaunchTarget) -> Result<LaunchOutcome, String> {
     Err("仅支持 Windows".into())
 }
 

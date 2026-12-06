@@ -1,5 +1,5 @@
 import type { CSSProperties, ReactNode } from "react";
-import { Banner, Dropdown, Tooltip, Typography } from "@douyinfe/semi-ui-19";
+import { Banner, Button, Dropdown, Tooltip, Typography } from "@douyinfe/semi-ui-19";
 import { IconChevronDown, IconInfoCircle, IconMore } from "@douyinfe/semi-icons";
 
 /** Returns the dedicated overlay portal root inside the window body below the 40px titlebar. */
@@ -11,15 +11,59 @@ export function getWindowBodyContainer(): HTMLElement {
   );
 }
 
+const MODAL_HEIGHT_MAP = {
+  delete: 320,
+  sm: 420,
+  md: 500,
+  lg: 620,
+} as const;
+
+export type ModalHeightTier = keyof typeof MODAL_HEIGHT_MAP;
+
+/**
+ * Native Semi Modal props enforcing fixed height, fixed header/footer,
+ * internal body scrolling, and small-screen max-height clamping (AGENTS.md).
+ */
+export function modalFixedProps(
+  tier: ModalHeightTier,
+  opts?: { flexBody?: boolean },
+): {
+  centered: true;
+  getPopupContainer: () => HTMLElement;
+  style: CSSProperties;
+  bodyStyle: CSSProperties;
+} {
+  const px = MODAL_HEIGHT_MAP[tier];
+  return {
+    centered: true,
+    getPopupContainer: getWindowBodyContainer,
+    style: {
+      height: `min(${px}px, calc(100vh - 72px))`,
+      maxHeight: "calc(100vh - 72px)",
+    },
+    bodyStyle: opts?.flexBody
+      ? {
+          overflow: "hidden",
+          display: "flex",
+          flexDirection: "column",
+          minHeight: 0,
+        }
+      : {
+          overflowY: "auto",
+          minHeight: 0,
+        },
+  };
+}
+
 /** Smoothly scrolls an expanded collapsible block into view inside a fixed-height modal. */
 export function scrollExpandedIntoView(el: HTMLElement | null, delayMs = 265) {
   if (!el) return;
   window.setTimeout(() => {
-    el.scrollIntoView({ behavior: "smooth", block: "end" });
+    el.scrollIntoView?.({ behavior: "smooth", block: "end" });
   }, delayMs);
 }
 
-/** Keyboard-accessible ⓘ tooltip trigger. */
+/** Keyboard-accessible ⓘ tooltip trigger using Semi native Button. */
 export function InfoButton({
   content,
   label = "查看说明",
@@ -31,14 +75,16 @@ export function InfoButton({
 }) {
   return (
     <Tooltip content={content} position={position}>
-      <button
-        type="button"
-        className="routa-info-btn"
-        aria-label={label}
-        onClick={(e) => e.stopPropagation()}
-      >
-        <IconInfoCircle size="small" />
-      </button>
+      <span style={{ display: "inline-flex" }} onClick={(e) => e.stopPropagation()}>
+        <Button
+          size="small"
+          theme="borderless"
+          type="tertiary"
+          aria-label={label}
+          icon={<IconInfoCircle size="small" />}
+          style={{ width: 22, height: 22, padding: 0 }}
+        />
+      </span>
     </Tooltip>
   );
 }
@@ -68,8 +114,17 @@ export function PageFrame({
 }) {
   return (
     <div
-      className="routa-page-frame"
-      style={{ maxWidth, width: "100%", minWidth: 0, margin: "0 auto" }}
+      style={{
+        height: "100%",
+        display: "flex",
+        flexDirection: "column",
+        minHeight: 0,
+        gap: 14,
+        maxWidth,
+        width: "100%",
+        minWidth: 0,
+        margin: "0 auto",
+      }}
     >
       <div
         style={{
@@ -108,11 +163,11 @@ export function PageFrame({
       {toolbar && <div style={{ flexShrink: 0 }}>{toolbar}</div>}
 
       <div
-        className={scrollable ? "routa-scroll-panel" : undefined}
         style={{
           flex: 1,
           minHeight: 0,
           minWidth: 0,
+          overflowY: scrollable ? "auto" : undefined,
           display: scrollable ? "block" : "flex",
           flexDirection: scrollable ? undefined : "column",
           paddingRight: scrollable ? 4 : 0,
@@ -174,7 +229,7 @@ export interface ActionMenuItem {
   onClick: () => void;
 }
 
-/** Dropdown menu with native button trigger. */
+/** Dropdown menu with Semi native Button trigger. */
 export function ActionMenu({
   label,
   items,
@@ -184,7 +239,6 @@ export function ActionMenu({
   items: ActionMenuItem[];
   size?: "small" | "default";
 }) {
-  const dim = size === "small" ? 28 : 32;
   return (
     <Dropdown
       trigger="click"
@@ -207,20 +261,20 @@ export function ActionMenu({
         </Dropdown.Menu>
       }
     >
-      <button
-        type="button"
-        className="nd-icon-btn"
-        aria-label={`${label}更多操作`}
-        style={{ width: dim, height: dim }}
-        onClick={(e) => e.stopPropagation()}
-      >
-        <IconMore size="small" />
-      </button>
+      <span style={{ display: "inline-flex" }} onClick={(e) => e.stopPropagation()}>
+        <Button
+          size={size}
+          theme="borderless"
+          type="tertiary"
+          aria-label={`${label}更多操作`}
+          icon={<IconMore size="small" />}
+        />
+      </span>
     </Dropdown>
   );
 }
 
-/** Native full-width selector trigger avoiding Semi Button center-alignment squeeze. */
+/** Full-width selector trigger built on Semi native Button matching Semi Select aesthetics. */
 export function PickerTrigger({
   label,
   placeholder = "选择节点",
@@ -241,19 +295,38 @@ export function PickerTrigger({
   style?: CSSProperties;
 }) {
   return (
-    <button
-      type="button"
+    <Button
+      block
       disabled={disabled}
+      theme={error ? "outline" : "light"}
+      type={error ? "danger" : "tertiary"}
       aria-label={ariaLabel ?? label}
       onClick={onClick}
-      className={`routa-picker-trigger ${!hasValue ? "placeholder" : ""} ${error ? "error" : ""}`}
-      style={style}
+      icon={<IconChevronDown size="small" />}
+      iconPosition="right"
+      style={{
+        justifyContent: "space-between",
+        fontWeight: hasValue ? 500 : 400,
+        color: error
+          ? "var(--semi-color-danger)"
+          : hasValue
+            ? "var(--semi-color-text-0)"
+            : "var(--semi-color-text-2)",
+        ...style,
+      }}
     >
-      <span className="routa-picker-trigger-label">{hasValue ? label : placeholder}</span>
-      <IconChevronDown
-        size="small"
-        style={{ color: error ? "#c42b1c" : "#8c96a6", flexShrink: 0 }}
-      />
-    </button>
+      <span
+        style={{
+          display: "block",
+          maxWidth: "100%",
+          overflow: "hidden",
+          textOverflow: "ellipsis",
+          whiteSpace: "nowrap",
+          textAlign: "left",
+        }}
+      >
+        {hasValue ? label : placeholder}
+      </span>
+    </Button>
   );
 }

@@ -2519,7 +2519,7 @@ async fn an_occupied_listener_port_does_not_block_user_tun() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn dns_and_pause_reload_user_tun_without_restarting_or_rewriting_rules() {
+async fn dns_change_reloads_user_tun_without_restarting_or_rewriting_rules() {
     let mut model = model_with_node();
     let mut rule = node_rule(r"C:\Apps\game.exe");
     rule.on_fault = FaultPolicy::Block;
@@ -2532,21 +2532,11 @@ async fn dns_and_pause_reload_user_tun_without_restarting_or_rewriting_rules() {
     settings.dns_mode = DnsMode::System;
     h.rt.save_settings(settings, |_| Ok(())).await.unwrap();
     assert!(last_reload(&h.api).contains("redir-host"));
-    for choice in [AppRoutingPause::KeepBlocked, AppRoutingPause::AllowDirect, AppRoutingPause::Active] {
-        h.rt.set_app_routing_pause(choice).await.unwrap();
-        let saved = Store::open(h.data.clone()).unwrap().load_model().unwrap();
-        assert_eq!(saved.settings.dns_mode, DnsMode::System);
-        assert_eq!(saved.process_routing.pause, choice);
-        assert_eq!(saved.process_routing.rules, vec![rule.clone()]);
-        if choice == AppRoutingPause::KeepBlocked {
-            for policy in [FaultPolicy::Direct, FaultPolicy::Block] {
-                h.rt.mutate_process_routing(|r| r.rules[0].on_fault = policy.clone()).await.unwrap();
-                assert_eq!(last_reload(&h.api).contains("PROCESS-PATH,"), policy == FaultPolicy::Block);
-            }
-        }
-        assert!(last_reload(&h.api).contains("RoutaTun"));
-        assert_eq!(h.launcher.count(), starts);
-    }
+    assert!(last_reload(&h.api).contains("RoutaTun"));
+    let saved = Store::open(h.data.clone()).unwrap().load_model().unwrap();
+    assert_eq!(saved.settings.dns_mode, DnsMode::System);
+    assert_eq!(saved.process_routing.rules, vec![rule]);
+    assert_eq!(h.launcher.count(), starts);
 }
 
 #[tokio::test(start_paused = true)]
@@ -2575,10 +2565,6 @@ async fn route_conflicts_gate_new_tuns_and_only_warn_for_active_tuns() {
     h.rt.set_tun_exit(None).await.unwrap();
     assert_eq!(h.rt.status().tun_mode, TunMode::Off);
 
-    h.rt.set_app_routing_pause(AppRoutingPause::KeepBlocked).await.unwrap();
-    h.rt.mutate_process_routing(|r| r.rules.push(rule)).await.unwrap();
-    assert!(h.rt.set_app_routing_pause(AppRoutingPause::Active).await.is_err());
-    assert_eq!(h.rt.model().process_routing.pause, AppRoutingPause::KeepBlocked);
     *h.nics.route_warning.lock().unwrap() = None;
     tokio::time::sleep(Duration::from_secs(6)).await;
     assert!(h.rt.status().tun_route_warning.is_none());

@@ -179,7 +179,10 @@ function renderAppsPage(qc?: QueryClient) {
 }
 
 describe("AppsPage Scheme B launch semantics", () => {
-  beforeAll(() => { HTMLElement.prototype.scrollIntoView ??= vi.fn(); });
+  beforeAll(() => {
+    HTMLElement.prototype.scrollIntoView ??= vi.fn();
+    Range.prototype.getBoundingClientRect ??= () => new DOMRect(0, 0, 0, 0);
+  });
 
   beforeEach(() => {
     vi.clearAllMocks();
@@ -211,20 +214,24 @@ describe("AppsPage Scheme B launch semantics", () => {
     expect(commands.testAppDelay).not.toHaveBeenCalled();
   });
 
-  it("edits a protected application to direct and saves its target and policy together", async () => {
+  it("edits an application fault policy and path process entries cleanly", async () => {
     vi.mocked(commands.appsList).mockResolvedValue([makeApp({ target: { Node: VALID_NODE }, node: VALID_NODE })]);
     vi.mocked(commands.saveAppConfig).mockResolvedValue({ status: "ok", data: "claude" });
     renderAppsPage();
     fireEvent.click(await screen.findByRole("button", { name: "Claude 更多操作" }));
     fireEvent.click(await screen.findByText("编辑配置"));
     const dialog = await screen.findByRole("dialog");
+    const procInput = within(dialog).getByPlaceholderText("输入进程名或完整路径，回车添加");
+    fireEvent.change(procInput, { target: { value: "C:\\Apps\\helper.exe" } });
     fireEvent.click(within(dialog).getByText("高级选项"));
-    expect(within(dialog).getByText("阻断联网（推荐）")).toBeInTheDocument();
-    fireEvent.click(within(dialog).getByRole("radio", { name: "直连" }));
-    expect(within(dialog).queryByText("阻断联网（推荐）")).toBeNull();
+    expect(within(dialog).getByText("阻断联网")).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByText("回退直连"));
     fireEvent.click(within(dialog).getByRole("button", { name: "保存配置" }));
     await waitFor(() => expect(commands.saveAppConfig).toHaveBeenCalledWith(expect.objectContaining({
-      id: "claude", target: "Direct", on_fault: "Direct",
+      id: "claude",
+      target: { Node: VALID_NODE },
+      on_fault: "Direct",
+      processes: ["claude.exe", "C:\\Apps\\helper.exe"],
     })));
     expect(commands.enableApp).not.toHaveBeenCalled();
   });
@@ -238,7 +245,7 @@ describe("AppsPage Scheme B launch semantics", () => {
     fireEvent.click(await screen.findByText("编辑配置"));
     const dialog = await screen.findByRole("dialog");
     fireEvent.click(within(dialog).getByText("高级选项"));
-    expect(within(dialog).queryByText("阻断联网（推荐）")).toBeNull();
+    expect(within(dialog).queryByText("阻断联网")).toBeNull();
     fireEvent.click(within(dialog).getByRole("button", { name: "保存配置" }));
     await waitFor(() => expect(commands.saveAppConfig).toHaveBeenCalledWith(expect.objectContaining({
       target: { Node: VALID_NODE }, on_fault: "Direct",
@@ -414,7 +421,8 @@ describe("AppsPage Scheme B launch semantics", () => {
     fireEvent.click(await screen.findByRole("button", { name: /开代理并启动/ }));
 
     const dialog = await screen.findByRole("dialog");
-    expect(dialog.closest(".routa-modal-h-delete")).toBeInTheDocument();
+    expect(dialog).toBeVisible();
+    expect(dialog.closest(".semi-modal") ?? dialog).toHaveStyle({ height: "320px" });
     expect(within(dialog).getByText("代理未就绪 · Claude")).toBeInTheDocument();
     const fixBtn = within(dialog).getByRole("button", { name: "启动内核并启动应用" });
     expect(commands.launchApp).not.toHaveBeenCalled();

@@ -1,6 +1,5 @@
-import { AppRoutingPauseButton } from "../components/AppRoutingPause";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Button, Empty, Modal, Toast, Typography } from "@douyinfe/semi-ui-19";
+import { Button, Card, Empty, Modal, Toast, Typography } from "@douyinfe/semi-ui-19";
 import { IconPlus, IconRefresh } from "@douyinfe/semi-icons";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
@@ -31,8 +30,8 @@ import {
 import { expandMembers, nodeKey, nodeLabel, proxyNameOf } from "../lib/refs";
 import { ConfirmDeleteModal } from "../components/ConfirmModal";
 import { NodePickerModal } from "../components/NodePickerModal";
-import { ProcessRoutingAlerts } from "../components/ProcessRoutingAlerts";
-import { getWindowBodyContainer, InlineAlert, PageFrame } from "../components/Primitives";
+import { ProcessRoutingStatusPill } from "../components/ProcessRoutingAlerts";
+import { InlineAlert, modalFixedProps, PageFrame } from "../components/Primitives";
 import { useApplyResult } from "../components/ApplyResultSnackbar";
 import { AppConfigModal } from "./apps/AppConfigModal";
 import {
@@ -44,7 +43,6 @@ import {
   type CardProps,
 } from "./apps/shared";
 import { CardGlow } from "./apps/variants";
-import "./apps/app-cards.css";
 
 export { UnifiedActionModal };
 
@@ -105,8 +103,7 @@ function LaunchBlockedModal({
       title={`代理未就绪 · ${app.name}`}
       onCancel={onCancel}
       width={460}
-      className="routa-fixed-modal routa-modal-h-delete"
-      getPopupContainer={getWindowBodyContainer}
+      {...modalFixedProps("delete")}
       footer={
         <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
           <Button onClick={onCancel}>
@@ -239,10 +236,10 @@ export function AppsPage() {
       new Map(
         visibleInstalled.map((a) => [
           a.id,
-          deriveStatus(a, procroute?.actions, status?.core, procroute?.component, model?.process_routing.pause),
+          deriveStatus(a, procroute?.actions, status?.core, procroute?.component),
         ]),
       ),
-    [visibleInstalled, procroute?.actions, status?.core, procroute?.component, model?.process_routing.pause],
+    [visibleInstalled, procroute?.actions, status?.core, procroute?.component],
   );
 
   const routed = visibleInstalled.filter((a) => statuses.get(a.id)?.tone === "ok").length;
@@ -340,8 +337,6 @@ export function AppsPage() {
       await qc.invalidateQueries({ queryKey: ["apps"] });
       if (outcome === "Focused") {
         Toast.info({ content: `已将 ${app.name} 窗口置于前台`, duration: 1.6, showClose: false });
-      } else if (model?.process_routing.pause && model.process_routing.pause !== "Active") {
-        Toast.info({ content: `已启动 ${app.name}（应用分流已暂停）`, duration: 1.8, showClose: false });
       } else if (app.enabled && app.target !== "Direct") {
         Toast.success({ content: `已通过代理启动 ${app.name}`, duration: 1.8, showClose: false });
       } else {
@@ -557,12 +552,7 @@ export function AppsPage() {
    * - on_fault === 'Block'：主按钮绝不裸连，依次校验有效节点 → 代理服务就绪 → 开启代理/移交冲突 → 启动应用。
    */
   const handleLaunch = (app: AppView) => {
-    const pause = model?.process_routing.pause ?? "Active";
-    if (!app.running && app.on_fault === "Block" && pause === "KeepBlocked") {
-      showError("应用分流已暂停。恢复分流后可按此规则启动。");
-      return;
-    }
-    if (app.running || app.on_fault !== "Block" || pause === "AllowDirect") {
+    if (app.running || app.on_fault !== "Block") {
       void doLaunchOnly(app);
       return;
     }
@@ -728,11 +718,17 @@ export function AppsPage() {
 
   return (
     <PageFrame
-      title="应用"
+      title={
+        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+          <Typography.Title heading={3} style={{ margin: 0, lineHeight: 1.25 }}>
+            应用
+          </Typography.Title>
+          <ProcessRoutingStatusPill />
+        </div>
+      }
       subtitle={subtitle}
       extra={
         <>
-          <AppRoutingPauseButton />
           <Button
             icon={<IconRefresh />}
             loading={pendingDelayIds.size > 0}
@@ -753,23 +749,19 @@ export function AppsPage() {
       }
     >
       <div style={{ display: "flex", flexDirection: "column", gap: 22, paddingBottom: 24 }}>
-        <ProcessRoutingAlerts />
 
         {visibleInstalled.length === 0 ? (
-          <div
-            style={{
-              padding: "48px 20px",
-              background: "#ffffff",
-              borderRadius: 14,
-              border: "1px solid #e4e9f2",
-            }}
-          >
+          <Card bordered bodyStyle={{ padding: "48px 20px" }}>
             <Empty description="暂未检测到已安装的应用，可点击右上角「添加应用」手动配置" />
-          </div>
+          </Card>
         ) : (
           <div
-            className="v2-grid"
-            style={{ gridTemplateColumns: "repeat(auto-fill, minmax(244px, 1fr))" }}
+            style={{
+              display: "grid",
+              gap: 12,
+              alignItems: "stretch",
+              gridTemplateColumns: "repeat(auto-fill, minmax(252px, 1fr))",
+            }}
           >
             {visibleInstalled.map((app) => {
               const nodeText = app.target === "Direct" ? "直连" : model && app.node ? nodeLabel(model, app.node) : "";
@@ -916,8 +908,7 @@ export function AppsPage() {
           visible
           title={`恢复默认 · ${resettingApp.name}`}
           width={420}
-          className="routa-fixed-modal"
-          getPopupContainer={getWindowBodyContainer}
+          {...modalFixedProps("delete")}
           onCancel={resettingBusy ? undefined : () => setResettingApp(null)}
           footer={
             <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>

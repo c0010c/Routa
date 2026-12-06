@@ -389,8 +389,6 @@ impl Link {
             }
             let why = reasons.get(&r.id).cloned().flatten();
             let (action, reason) = match why {
-                _ if model.process_routing.pause != crate::model::AppRoutingPause::Active =>
-                    ("Direct", Some("应用分流已暂停，使用默认出口".into())),
                 None if tun_ready && matches!(r.target, Some(crate::model::RuleTarget::Direct)) => ("Direct", None),
                 None if tun_ready => ("Proxy", None),
                 None => ("Pending", Some("等待 TUN 就绪".into())),
@@ -524,9 +522,7 @@ fn hosted_state(
         .iter()
         .filter(|r| r.user_enabled)
         .map(|r| {
-            let reason = if model.process_routing.pause != crate::model::AppRoutingPause::Active {
-                Some("应用分流已暂停")
-            } else if !matches!(status.core, crate::core::process::CoreState::Running) {
+            let reason = if !matches!(status.core, crate::core::process::CoreState::Running) {
                 Some("内核未运行")
             } else if !ready {
                 Some("等待托管 TUN 就绪")
@@ -549,7 +545,7 @@ fn hosted_state(
             (r.id.clone(), reason.map(str::to_owned))
         })
         .collect();
-    let desired = if unblock || model.process_routing.pause == crate::model::AppRoutingPause::AllowDirect {
+    let desired = if unblock {
         DesiredState {
             rules: vec![],
             routa_pid: pid,
@@ -642,7 +638,7 @@ impl ProcRouteManager {
             .rules
             .iter()
             .filter(|r| r.user_enabled && !r.processes.is_empty());
-        if !unblock && model.process_routing.pause == crate::model::AppRoutingPause::Active
+        if !unblock
             && (applied.len() != active.clone().count()
                 || active
                     .into_iter()
@@ -947,7 +943,7 @@ async fn run(
             reconnect.next = Instant::now() + RECONNECT;
         }
         // Only the active mihomo TUN has application traffic to attribute.
-        if !tun_ready || model.process_routing.pause != crate::model::AppRoutingPause::Active {
+        if !tun_ready {
             tun_rates = Rates::default();
             tun_bps.clear();
             tun_flows.clear();
@@ -1573,13 +1569,6 @@ mod tests {
         let desired = |model: &Model, ready| hosted_state(&applied, model, &st, 42, false, ready).0;
         assert_eq!(desired(&model, true).rules[0].action, routa_procsvc_proto::Action::Tun);
         assert_eq!(desired(&model, false).rules[0].action, routa_procsvc_proto::Action::Block);
-        model.process_routing.pause = crate::model::AppRoutingPause::KeepBlocked;
-        assert_eq!(desired(&model, true).rules[0].action, routa_procsvc_proto::Action::Block);
-        assert_eq!(desired(&model, false).rules[0].action, routa_procsvc_proto::Action::Block);
-        model.process_routing.pause = crate::model::AppRoutingPause::AllowDirect;
-        assert!(desired(&model, true).rules.is_empty());
-        assert!(desired(&model, false).rules.is_empty());
-        model.process_routing.pause = crate::model::AppRoutingPause::Active;
         model.process_routing.rules[0].interface = Some(crate::model::InterfaceGuid("different".into()));
         assert_eq!(desired(&model, true).rules[0].action, routa_procsvc_proto::Action::Block);
         model.process_routing.rules[0].on_fault = routa_procsvc_proto::FaultPolicy::Direct;

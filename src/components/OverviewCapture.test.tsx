@@ -12,7 +12,7 @@ it("keeps automatic TUN separate from the capture switch and opens the apps page
   </Routes></MemoryRouter>);
   expect(screen.getByRole("button", { name: "关闭" })).toHaveAttribute("aria-pressed", "true");
   expect(screen.getByRole("button", { name: "TUN" })).toHaveAttribute("aria-pressed", "false");
-  fireEvent.click(screen.getByRole("link", { name: "应用分流使用中 · 2 个应用" }));
+  fireEvent.click(screen.getByRole("link", { name: "应用分流 · 2 ›" }));
   expect(screen.getByRole("heading", { name: "应用规则列表" })).toBeInTheDocument();
 });
 
@@ -21,7 +21,7 @@ it("shows the number of user TUN routes and removes the label when paused", () =
     <AppRoutingIndicator autoTun={null} mode={{ User: "exit" }} count={count} />
   </MemoryRouter>;
   const view = render(ui(1));
-  expect(screen.getByRole("link", { name: "含 1 个应用分流" })).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "含 1 个应用分流 ›" })).toBeInTheDocument();
   view.rerender(ui(0));
   expect(screen.queryByRole("link")).toBeNull();
 });
@@ -50,6 +50,6 @@ it("CaptureModeSegment overlays a spinner without replacing the label while swit
   expect(tunBtn).toHaveAttribute("aria-pressed", "true");
   expect(tunBtn).toHaveAttribute("aria-busy", "true");
   expect(tunBtn).toBeDisabled();
-  expect(tunBtn.querySelector(".routa-capture-seg-spinner")).not.toBeNull();
+  expect(tunBtn.querySelector(".semi-spin")).not.toBeNull();
   expect(screen.queryByText("开启中…")).toBeNull();
 });

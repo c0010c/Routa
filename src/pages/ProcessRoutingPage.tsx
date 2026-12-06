@@ -17,7 +17,6 @@ import {
   useProcessRoutingModel,
 } from "./process-routing/shared";
 import { SchemePipeline } from "./process-routing/SchemePipeline";
-import "./process-routing/process-routing.css";
 
 export function ProcessRoutingPage() {
   const navigate = useNavigate();
@@ -63,7 +62,15 @@ export function ProcessRoutingPage() {
   };
 
   return (
-    <div className="pr-page-host">
+    <div
+      style={{
+        position: "relative",
+        height: "100%",
+        minHeight: 0,
+        display: "flex",
+        flexDirection: "column",
+      }}
+    >
       <SchemePipeline {...callbacks} />
 
       {editing !== null && (

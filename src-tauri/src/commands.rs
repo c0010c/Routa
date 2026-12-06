@@ -778,12 +778,6 @@ pub async fn delete_process_rule(rt: Rt<'_>, id: ProcessRuleId) -> Result<Option
 
 #[tauri::command]
 #[specta::specta]
-pub async fn set_app_routing_pause(dt: State<'_, Arc<crate::desktop::Desktop>>, rt: Rt<'_>, pr: Pr<'_>, paused: bool, allow_direct: Option<bool>) -> Result<Vec<String>, String> {
-    dt.change_app_routing_pause(&rt, &pr, paused, allow_direct).await
-}
-
-#[tauri::command]
-#[specta::specta]
 pub async fn set_exit_prompt(rt: Rt<'_>, enabled: bool) -> Result<(), Vec<ValidationError>> {
     rt.mutate_process_routing(|p| p.exit_prompt = enabled).await.map(|_| ())
 }

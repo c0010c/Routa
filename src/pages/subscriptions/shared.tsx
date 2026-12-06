@@ -2,9 +2,11 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Button,
   Collapse,
+  Divider,
   Input,
   Modal,
   Popover,
+  Progress,
   Select,
   Toast,
   Typography,
@@ -30,6 +32,7 @@ import {
 import {
   getWindowBodyContainer,
   InlineAlert,
+  modalFixedProps,
   scrollExpandedIntoView,
 } from "../../components/Primitives";
 import { useApplyResult } from "../../components/ApplyResultSnackbar";
@@ -94,9 +97,9 @@ export function formatIntervalLabel(mins: number | null): string {
 }
 
 export function toneColor(tone: "blue" | "amber" | "red"): string {
-  if (tone === "red") return "#C42B1C";
-  if (tone === "amber") return "#D97706";
-  return "#0071E6";
+  if (tone === "red") return "var(--semi-color-danger)";
+  if (tone === "amber") return "var(--semi-color-warning)";
+  return "var(--semi-color-primary)";
 }
 
 export function deriveSubscriptionVM(
@@ -197,21 +200,14 @@ export function QuotaBar({
   slim?: boolean;
 }) {
   return (
-    <div
-      className={`sub-progress-track ${slim ? "slim" : ""}`}
-      role="progressbar"
-      aria-valuenow={pct}
-      aria-valuemin={0}
-      aria-valuemax={100}
-    >
-      <div
-        className="sub-progress-fill"
-        style={{
-          width: `${Math.max(2, pct)}%`,
-          background: toneColor(tone),
-        }}
-      />
-    </div>
+    <Progress
+      percent={pct}
+      stroke={toneColor(tone)}
+      size={slim ? "small" : "default"}
+      showInfo={false}
+      aria-label="流量使用率"
+      style={{ margin: 0 }}
+    />
   );
 }
 
@@ -223,81 +219,111 @@ export function SubscriptionInfoPopover({
   vm: SubscriptionVM;
   position?: "bottomLeft" | "bottomRight" | "bottom";
 }) {
+  const rows: { k: string; v: string }[] = [
+    {
+      k: "最近同步",
+      v: `${vm.exactUpdated}${vm.sub.last_updated ? `（${vm.relativeUpdated}）` : ""}`,
+    },
+    { k: "更新计划", v: vm.intervalLabel },
+    ...(vm.sub.update_interval_mins ? [{ k: "下次更新", v: vm.nextAtText }] : []),
+    { k: "备用代理", v: vm.fallbackLabel ?? "未设置（直连）" },
+    ...(vm.hasQuota
+      ? [
+          {
+            k: "上行 / 下行",
+            v: `${formatBytes(vm.uploadBytes ?? 0)} / ${formatBytes(vm.downloadBytes ?? 0)}`,
+          },
+          {
+            k: "到期日期",
+            v: `${vm.expireDateText ?? "未提供"}${vm.daysLabel ? `（${vm.daysLabel}）` : ""}`,
+          },
+        ]
+      : []),
+    ...(vm.skippedTailscale > 0
+      ? [{ k: "节点过滤", v: `已跳过 ${vm.skippedTailscale} 个 Tailscale` }]
+      : []),
+  ];
+
   return (
     <Popover
       trigger="click"
       clickToHide
       position={position}
-      getPopupContainer={() => document.body}
+      getPopupContainer={getWindowBodyContainer}
       content={
-        <div className="sub-popover-body" onClick={(e) => e.stopPropagation()}>
-          <div className="sub-popover-head">
-            <span className="sub-popover-title">{vm.sub.name}</span>
-            <span className="sub-popover-host">{vm.host}</span>
+        <div
+          style={{
+            width: 276,
+            padding: "12px 14px",
+            display: "flex",
+            flexDirection: "column",
+            gap: 8,
+          }}
+          onClick={(e) => e.stopPropagation()}
+        >
+          <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+            <Typography.Text strong>{vm.sub.name}</Typography.Text>
+            <Typography.Text type="tertiary" size="small" style={{ wordBreak: "break-all" }}>
+              {vm.host}
+            </Typography.Text>
           </div>
 
-          <div className="sub-popover-kv tabular-nums">
-            <span className="sub-popover-k">最近同步</span>
-            <span className="sub-popover-v">
-              {vm.exactUpdated}
-              {vm.sub.last_updated ? `（${vm.relativeUpdated}）` : ""}
-            </span>
+          <Divider margin={0} />
 
-            <span className="sub-popover-k">更新计划</span>
-            <span className="sub-popover-v">{vm.intervalLabel}</span>
-
-            {vm.sub.update_interval_mins && (
-              <>
-                <span className="sub-popover-k">下次更新</span>
-                <span className="sub-popover-v">{vm.nextAtText}</span>
-              </>
-            )}
-
-            <span className="sub-popover-k">备用代理</span>
-            <span className="sub-popover-v">{vm.fallbackLabel ?? "未设置（直连）"}</span>
-
-            {vm.hasQuota && (
-              <>
-                <span className="sub-popover-k">上行 / 下行</span>
-                <span className="sub-popover-v">
-                  {formatBytes(vm.uploadBytes ?? 0)} / {formatBytes(vm.downloadBytes ?? 0)}
-                </span>
-
-                <span className="sub-popover-k">到期日期</span>
-                <span className="sub-popover-v">
-                  {vm.expireDateText ?? "未提供"}
-                  {vm.daysLabel ? `（${vm.daysLabel}）` : ""}
-                </span>
-              </>
-            )}
-
-            {vm.skippedTailscale > 0 && (
-              <>
-                <span className="sub-popover-k">节点过滤</span>
-                <span className="sub-popover-v">
-                  已跳过 {vm.skippedTailscale} 个 Tailscale
-                </span>
-              </>
-            )}
+          <div
+            className="tabular-nums"
+            style={{
+              display: "grid",
+              gridTemplateColumns: "auto 1fr",
+              columnGap: 12,
+              rowGap: 6,
+              alignItems: "baseline",
+            }}
+          >
+            {rows.map((row) => (
+              <div key={row.k} style={{ display: "contents" }}>
+                <Typography.Text type="tertiary" size="small" style={{ whiteSpace: "nowrap" }}>
+                  {row.k}
+                </Typography.Text>
+                <Typography.Text
+                  size="small"
+                  ellipsis={{ showTooltip: true }}
+                  style={{ textAlign: "right", fontWeight: 500, minWidth: 0 }}
+                >
+                  {row.v}
+                </Typography.Text>
+              </div>
+            ))}
           </div>
 
           {!vm.hasQuota && (
-            <div className="sub-popover-note">
-              套餐余量与到期时间由订阅服务提供，Routa 不使用本地流量进行估算。
+            <div
+              style={{
+                padding: "6px 8px",
+                borderRadius: "var(--semi-border-radius-small)",
+                backgroundColor: "var(--semi-color-fill-0)",
+                border: "1px solid var(--semi-color-border)",
+              }}
+            >
+              <Typography.Text type="tertiary" size="small" style={{ lineHeight: 1.45 }}>
+                套餐余量与到期时间由订阅服务提供，Routa 不使用本地流量进行估算。
+              </Typography.Text>
             </div>
           )}
         </div>
       }
     >
-      <button
-        type="button"
-        className="sub-info-btn"
-        aria-label={`查看 ${vm.sub.name} 详细信息`}
-        title="查看详细参数与同步信息"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <IconInfoCircle size="small" />
-      </button>
+      <span style={{ display: "inline-flex" }} onClick={(e) => e.stopPropagation()}>
+        <Button
+          size="small"
+          theme="borderless"
+          type="tertiary"
+          aria-label={`查看 ${vm.sub.name} 详细信息`}
+          title="查看详细参数与同步信息"
+          icon={<IconInfoCircle size="small" />}
+          style={{ width: 24, height: 24, padding: 0 }}
+        />
+      </span>
     </Popover>
   );
 }
@@ -468,8 +494,7 @@ export function SubscriptionFormModal({
       }
       onCancel={busy ? undefined : onClose}
       width={560}
-      className="routa-fixed-modal routa-modal-h-sm"
-      getPopupContainer={getWindowBodyContainer}
+      {...modalFixedProps("sm")}
       footer={
         preview ? (
           <div
@@ -515,9 +540,9 @@ export function SubscriptionFormModal({
           >
             <div style={{ minWidth: 0, flex: 1, textAlign: "left" }}>
               {submitErr && (
-                <span role="alert" style={{ fontSize: 12.5, color: "#c42b1c", fontWeight: 500 }}>
+                <Typography.Text role="alert" type="danger" size="small" strong>
                   {submitErr}
-                </span>
+                </Typography.Text>
               )}
             </div>
             <div style={{ display: "flex", gap: 8, flexShrink: 0 }}>
@@ -544,9 +569,9 @@ export function SubscriptionFormModal({
           <div
             style={{
               padding: 14,
-              borderRadius: 10,
-              background: "#f8fafc",
-              border: "1px solid #e5e8ef",
+              borderRadius: "var(--semi-border-radius-medium)",
+              backgroundColor: "var(--semi-color-fill-0)",
+              border: "1px solid var(--semi-color-border)",
             }}
           >
             <Typography.Text strong style={{ fontSize: 15 }}>
@@ -592,8 +617,8 @@ export function SubscriptionFormModal({
 
           <div
             style={{
-              border: "1px solid #e5e8ef",
-              borderRadius: 8,
+              border: "1px solid var(--semi-color-border)",
+              borderRadius: "var(--semi-border-radius-medium)",
               overflowY: "auto",
               maxHeight: 168,
             }}
@@ -605,7 +630,7 @@ export function SubscriptionFormModal({
                   display: "flex",
                   justifyContent: "space-between",
                   padding: "8px 12px",
-                  borderTop: i > 0 ? "1px solid #f1f4f9" : "none",
+                  borderTop: i > 0 ? "1px solid var(--semi-color-border)" : "none",
                   fontSize: 13,
                 }}
               >
@@ -681,7 +706,7 @@ export function SubscriptionFormModal({
                     }}
                   >
                     <span>高级选项</span>
-                    <span style={{ fontSize: 12, fontWeight: 400, color: "#647082" }}>
+                    <span style={{ fontSize: 12, fontWeight: 400, color: "var(--semi-color-text-2)" }}>
                       {advSummary}
                     </span>
                   </div>

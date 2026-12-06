@@ -1,7 +1,9 @@
 import { useMemo, useRef, useState } from "react";
 import {
   Button,
+  Card,
   Collapse,
+  Divider,
   Dropdown,
   Empty,
   Input,
@@ -9,7 +11,9 @@ import {
   Radio,
   RadioGroup,
   Select,
+  Space,
   Switch,
+  Tag,
   Toast,
   Tooltip,
   Typography,
@@ -50,14 +54,15 @@ import {
   useTraffic,
   validationText,
 } from "../api/client";
-import { delayText, delayTone, formatBytes, formatRate } from "../lib/format";
+import { formatBytes, formatRate } from "../lib/format";
 import { proposePort, TYPE_LABEL } from "../lib/overviewModel";
 import { expandMembers, memberKey, nodeKey, nodeLabel, proxyNameOf } from "../lib/refs";
 import { ConfirmDeleteModal } from "../components/ConfirmModal";
+import { DelayBadge } from "../components/DelayBadge";
 import { NodePickerModal } from "../components/NodePickerModal";
 import {
-  getWindowBodyContainer,
   InlineAlert,
+  modalFixedProps,
   PageFrame,
   PickerTrigger,
   scrollExpandedIntoView,
@@ -185,8 +190,8 @@ export function ListenerFormModal({
   const { data: status } = useStatus();
   const saveProxy = useSaveProxy({ errorFeedback: "local" });
 
-  const listeners = useMemo(() => (model?.listeners ?? []), [model]);
-  const exits = useMemo(() => (model?.exits ?? []), [model]);
+  const listeners = useMemo(() => model?.listeners ?? [], [model]);
+  const exits = useMemo(() => model?.exits ?? [], [model]);
   const isEdit = listeners.some((x) => x.id === listener.id);
   const existingExit: Exit = exits.find((e) => e.id === listener.exit) ?? {
     id: `proxy-${listener.id}`,
@@ -338,7 +343,9 @@ export function ListenerFormModal({
     try {
       await saveProxy.mutateAsync(nextListener, nextExit);
       Toast.success({
-        content: isEdit ? `已更新代理「${nextListener.name}」` : `已新增代理「${nextListener.name}」`,
+        content: isEdit
+          ? `已更新代理「${nextListener.name}」`
+          : `已新增代理「${nextListener.name}」`,
         duration: 1.6,
         showClose: false,
       });
@@ -357,7 +364,8 @@ export function ListenerFormModal({
     [model, members],
   );
   const singleNodeLabel = singleNode && model ? nodeLabel(model, singleNode) : "选择节点";
-  const groupNodeLabel = selectedInGroup && model ? nodeLabel(model, selectedInGroup) : "选择节点";
+  const groupNodeLabel =
+    selectedInGroup && model ? nodeLabel(model, selectedInGroup) : "选择节点";
   const advSummary = `${allowLan ? "0.0.0.0 局域网" : "仅本机"} · ${authEnabled ? "账号认证" : "无认证"}`;
 
   return (
@@ -367,14 +375,10 @@ export function ListenerFormModal({
         title={isEdit ? "编辑代理" : "新增代理"}
         onCancel={saveProxy.isPending ? undefined : onClose}
         width={580}
-        className="routa-fixed-modal routa-modal-h-lg"
-        getPopupContainer={getWindowBodyContainer}
+        {...modalFixedProps("lg")}
         footer={
           <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
-            <Button
-              disabled={saveProxy.isPending}
-              onClick={onClose}
-            >
+            <Button disabled={saveProxy.isPending} onClick={onClose}>
               取消
             </Button>
             <Button
@@ -406,7 +410,11 @@ export function ListenerFormModal({
               }}
             />
             {nameErr && (
-              <Typography.Text type="danger" size="small" style={{ display: "block", marginTop: 4 }}>
+              <Typography.Text
+                type="danger"
+                size="small"
+                style={{ display: "block", marginTop: 4 }}
+              >
                 {nameErr}
               </Typography.Text>
             )}
@@ -428,7 +436,11 @@ export function ListenerFormModal({
                 }}
               />
               {portErr && (
-                <Typography.Text type="danger" size="small" style={{ display: "block", marginTop: 4 }}>
+                <Typography.Text
+                  type="danger"
+                  size="small"
+                  style={{ display: "block", marginTop: 4 }}
+                >
                   {portErr}
                 </Typography.Text>
               )}
@@ -472,9 +484,9 @@ export function ListenerFormModal({
                 flexDirection: "column",
                 gap: 12,
                 padding: 12,
-                borderRadius: 8,
-                background: "#f8fafc",
-                border: "1px solid #e5e8ef",
+                borderRadius: "var(--semi-border-radius-medium)",
+                background: "var(--semi-color-fill-0)",
+                border: "1px solid var(--semi-color-border)",
               }}
             >
               <div>
@@ -497,7 +509,11 @@ export function ListenerFormModal({
 
               {destKind === "Node" ? (
                 <div>
-                  <Typography.Text strong size="small" style={{ display: "block", marginBottom: 6 }}>
+                  <Typography.Text
+                    strong
+                    size="small"
+                    style={{ display: "block", marginBottom: 6 }}
+                  >
                     目标节点
                   </Typography.Text>
                   <PickerTrigger
@@ -507,7 +523,11 @@ export function ListenerFormModal({
                     onClick={() => setPickingSingle(true)}
                   />
                   {destErr && (
-                    <Typography.Text type="danger" size="small" style={{ display: "block", marginTop: 4 }}>
+                    <Typography.Text
+                      type="danger"
+                      size="small"
+                      style={{ display: "block", marginTop: 4 }}
+                    >
                       {destErr}
                     </Typography.Text>
                   )}
@@ -515,7 +535,11 @@ export function ListenerFormModal({
               ) : (
                 <>
                   <div>
-                    <Typography.Text strong size="small" style={{ display: "block", marginBottom: 6 }}>
+                    <Typography.Text
+                      strong
+                      size="small"
+                      style={{ display: "block", marginBottom: 6 }}
+                    >
                       策略
                     </Typography.Text>
                     <Select
@@ -531,7 +555,11 @@ export function ListenerFormModal({
                     />
                   </div>
                   <div>
-                    <Typography.Text strong size="small" style={{ display: "block", marginBottom: 6 }}>
+                    <Typography.Text
+                      strong
+                      size="small"
+                      style={{ display: "block", marginBottom: 6 }}
+                    >
                       策略成员
                     </Typography.Text>
                     <MemberMultiSelect
@@ -541,14 +569,22 @@ export function ListenerFormModal({
                       onChange={handleMembersChange}
                     />
                     {destErr && (
-                      <Typography.Text type="danger" size="small" style={{ display: "block", marginTop: 4 }}>
+                      <Typography.Text
+                        type="danger"
+                        size="small"
+                        style={{ display: "block", marginTop: 4 }}
+                      >
                         {destErr}
                       </Typography.Text>
                     )}
                   </div>
                   {strategy === "Select" && (
                     <div>
-                      <Typography.Text strong size="small" style={{ display: "block", marginBottom: 6 }}>
+                      <Typography.Text
+                        strong
+                        size="small"
+                        style={{ display: "block", marginBottom: 6 }}
+                      >
                         当前选中节点
                       </Typography.Text>
                       <PickerTrigger
@@ -592,19 +628,31 @@ export function ListenerFormModal({
                     }}
                   >
                     <span>高级选项</span>
-                    <span style={{ fontSize: 12, fontWeight: 400, color: "#647082" }}>
+                    <Typography.Text type="tertiary" size="small" style={{ fontWeight: 400 }}>
                       {advSummary}
-                    </span>
+                    </Typography.Text>
                   </div>
                 }
                 itemKey="advanced"
               >
                 <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                  <div
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                    }}
+                  >
                     <span>启用代理</span>
                     <Switch checked={userEnabled} onChange={setUserEnabled} />
                   </div>
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                  <div
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                    }}
+                  >
                     <span>允许局域网设备连接（0.0.0.0）</span>
                     <Switch checked={allowLan} onChange={setAllowLan} />
                   </div>
@@ -625,7 +673,13 @@ export function ListenerFormModal({
                       ]}
                     />
                   </div>
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                  <div
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                    }}
+                  >
                     <span>启用账号密码认证</span>
                     <Switch checked={authEnabled} onChange={setAuthEnabled} />
                   </div>
@@ -708,77 +762,29 @@ interface ListenerVM {
 function EndpointChip({ endpoint, protoLabel }: { endpoint: string; protoLabel: string }) {
   return (
     <Tooltip content="点击复制本地监听地址">
-      <button
-        type="button"
-        className="lr-endpoint-chip tabular-nums"
-        onClick={(e) => {
-          e.stopPropagation();
-          navigator.clipboard?.writeText(endpoint).catch(() => {});
-          Toast.success({ content: `已复制地址 ${endpoint}`, duration: 1.5, showClose: false });
-        }}
-      >
-        <span>{endpoint}</span>
-        <span className="lr-endpoint-proto">{protoLabel}</span>
-        <IconCopy size="extra-small" className="lr-endpoint-copy" />
-      </button>
+      <span style={{ display: "inline-flex" }} onClick={(e) => e.stopPropagation()}>
+        <Button
+          size="small"
+          theme="light"
+          type="tertiary"
+          className="tabular-nums"
+          icon={<IconCopy size="extra-small" />}
+          iconPosition="right"
+          style={{ height: 24, padding: "0 8px", fontSize: 12 }}
+          onClick={() => {
+            navigator.clipboard?.writeText(endpoint).catch(() => {});
+            Toast.success({ content: `已复制地址 ${endpoint}`, duration: 1.5, showClose: false });
+          }}
+        >
+          <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+            <span>{endpoint}</span>
+            <Typography.Text type="tertiary" size="small" style={{ fontSize: 11 }}>
+              {protoLabel}
+            </Typography.Text>
+          </span>
+        </Button>
+      </span>
     </Tooltip>
-  );
-}
-
-function DelayInline({
-  vm,
-  coreRunning,
-  onTest,
-}: {
-  vm: ListenerVM;
-  coreRunning: boolean;
-  onTest: () => void;
-}) {
-  const canClick = Boolean(
-    vm.proxyKey && vm.listener.user_enabled && coreRunning && !vm.delayPending,
-  );
-  const text = vm.delayPending
-    ? "测速中"
-    : !vm.listener.user_enabled
-      ? "—"
-      : !coreRunning
-        ? "未运行"
-        : vm.delay?.stale
-          ? "待重测"
-          : vm.delay
-            ? delayText(vm.delay)
-            : "测速";
-  const tone =
-    vm.delayPending || !vm.listener.user_enabled || !coreRunning || !vm.delay || vm.delay.stale
-      ? "muted"
-      : delayTone(vm.delay.ms);
-  const color =
-    tone === "green"
-      ? "#0F8A43"
-      : tone === "amber"
-        ? "#B45309"
-        : tone === "red"
-          ? "#C42B1C"
-          : "#5B677A";
-
-  return (
-    <button
-      type="button"
-      className="lr-delay-btn tabular-nums"
-      disabled={!canClick}
-      aria-label={
-        canClick
-          ? `重新测量 ${vm.listener.name} 延迟，当前 ${text}`
-          : `${vm.listener.name} 延迟 ${text}`
-      }
-      style={{ color }}
-      onClick={(e) => {
-        e.stopPropagation();
-        if (canClick) onTest();
-      }}
-    >
-      {text}
-    </button>
   );
 }
 
@@ -795,25 +801,55 @@ function ExitPill({
 }) {
   const dim = !vm.listener.user_enabled;
   return (
-    <div className={`lr-exit-pill ${dim ? "dim" : ""} ${!vm.nodeValid ? "err" : ""}`}>
+    <Space spacing={6} align="center">
       {vm.target && vm.switchable ? (
-        <button type="button" className="lr-exit-main" onClick={onPick}>
-          <span className="lr-exit-name" title={vm.nodeName}>
+        <Button
+          size="small"
+          theme={vm.nodeValid ? "light" : "outline"}
+          type={vm.nodeValid ? "tertiary" : "danger"}
+          icon={<IconChevronDown size="small" />}
+          iconPosition="right"
+          onClick={onPick}
+          style={{ maxWidth: 260, fontWeight: 500 }}
+        >
+          <Typography.Text
+            size="small"
+            ellipsis={{ showTooltip: false }}
+            title={vm.nodeName}
+            style={{
+              maxWidth: 210,
+              color: !vm.nodeValid
+                ? "var(--semi-color-danger)"
+                : dim
+                  ? "var(--semi-color-text-2)"
+                  : "var(--semi-color-text-0)",
+            }}
+          >
             {vm.nodeName}
-          </span>
-          <IconChevronDown size="small" className="lr-chev" />
-        </button>
+          </Typography.Text>
+        </Button>
       ) : (
-        <span className="lr-exit-static">
-          <span className="lr-exit-name" title={vm.nodeName}>
+        <Tag size="large" color={vm.nodeValid ? "grey" : "red"} style={{ maxWidth: 240 }}>
+          <Typography.Text
+            size="small"
+            ellipsis={{ showTooltip: false }}
+            title={vm.nodeName}
+            style={{ maxWidth: 216, color: "inherit" }}
+          >
             {vm.nodeName}
-          </span>
-        </span>
+          </Typography.Text>
+        </Tag>
       )}
       {vm.proxyKey && vm.listener.user_enabled && (
-        <DelayInline vm={vm} coreRunning={coreRunning} onTest={onTest} />
+        <DelayBadge
+          result={vm.delay}
+          pending={vm.delayPending}
+          running={coreRunning}
+          target={vm.listener.name}
+          onClick={vm.proxyKey ? onTest : undefined}
+        />
       )}
-    </div>
+    </Space>
   );
 }
 
@@ -841,14 +877,15 @@ function ListenerActionsMenu({
         </Dropdown.Menu>
       }
     >
-      <button
-        type="button"
-        className="lr-more-btn"
-        aria-label={`${vm.listener.name} 更多操作`}
-        onClick={(e) => e.stopPropagation()}
-      >
-        <IconMore size="small" />
-      </button>
+      <span style={{ display: "inline-flex" }} onClick={(e) => e.stopPropagation()}>
+        <Button
+          size="small"
+          theme="borderless"
+          type="tertiary"
+          aria-label={`${vm.listener.name} 更多操作`}
+          icon={<IconMore size="small" />}
+        />
+      </span>
     </Dropdown>
   );
 }
@@ -868,10 +905,28 @@ export function ListenersPage() {
   const [editing, setEditing] = useState<Listener | null>(null);
   const [deleting, setDeleting] = useState<Listener | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
-  const [choosingExit, setChoosingExit] = useState<{ listener: Listener; exit: Exit } | null>(null);
+  const [choosingExit, setChoosingExit] = useState<{ listener: Listener; exit: Exit } | null>(
+    null,
+  );
+  const [optimisticEnabled, setOptimisticEnabled] = useState<Record<string, boolean>>({});
+
+  const toggleListener = (listener: Listener, checked: boolean) => {
+    setOptimisticEnabled((prev) => ({ ...prev, [listener.id]: checked }));
+    void saveListener
+      .mutateAsync({ ...listener, user_enabled: checked })
+      .catch(() => {})
+      .finally(() => {
+        setOptimisticEnabled((prev) => {
+          if (!(listener.id in prev)) return prev;
+          const next = { ...prev };
+          delete next[listener.id];
+          return next;
+        });
+      });
+  };
 
   const listeners = useMemo(() => (model?.listeners ?? []).filter((l) => !l.managed), [model]);
-  const exits = useMemo(() => (model?.exits ?? []), [model]);
+  const exits = useMemo(() => model?.exits ?? [], [model]);
   const failedIds = useMemo(
     () => new Set((status?.failed_listeners ?? []).map((f) => f.id)),
     [status],
@@ -1056,39 +1111,72 @@ export function ListenersPage() {
           )}
         </div>
       ) : (
-        <div className="lr-stack">
+        <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
           {items.map((vm) => {
             const { listener } = vm;
-            const enabled = listener.user_enabled;
+            const enabled = optimisticEnabled[listener.id] ?? listener.user_enabled;
             const dotColor = vm.exitInvalid
-              ? "#C42B1C"
+              ? "var(--semi-color-danger)"
               : !enabled
-              ? "#94A3B8"
-              : vm.isActive
-                ? "#12A150"
-                : "#D97706";
+                ? "var(--semi-color-text-3)"
+                : vm.isActive || (optimisticEnabled[listener.id] === true && coreRunning)
+                  ? "var(--semi-color-success)"
+                  : "var(--semi-color-warning)";
             const extras = [vm.strategy, vm.sourceName, vm.customIfaceName].filter(Boolean);
 
             return (
-              <div
+              <Card
                 key={listener.id}
-                className={`lr-pipe-card ${!enabled ? "is-off" : ""}`}
+                bordered
+                style={{
+                  borderRadius: "var(--semi-border-radius-large)",
+                  opacity: enabled ? 1 : 0.76,
+                  transition: "opacity 220ms ease",
+                }}
+                bodyStyle={{
+                  padding: "14px 18px",
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: 12,
+                }}
               >
-                <div className="lr-pipe-head">
-                  <div className="lr-pipe-id">
-                    <span className="lr-status-dot" style={{ background: dotColor }} />
-                    <span className="lr-name">{listener.name}</span>
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: 12,
+                    flexWrap: "wrap",
+                  }}
+                >
+                  <Space spacing={8} align="center" wrap>
+                    <span
+                      style={{
+                        width: 8,
+                        height: 8,
+                        borderRadius: "50%",
+                        background: dotColor,
+                        transition: "background-color 220ms ease",
+                        flexShrink: 0,
+                      }}
+                    />
+                    <Typography.Text strong style={{ fontSize: 14 }}>
+                      {listener.name}
+                    </Typography.Text>
                     {vm.exitInvalid && (
-                      <span className="lr-soft-tag" style={{ color: "#C42B1C", background: "#FEE2E2" }}>
+                      <Tag size="small" color="red">
                         出口已失效，未启用
-                      </span>
+                      </Tag>
                     )}
-                    {listener.routing && <span className="lr-soft-tag">规则分流</span>}
+                    {listener.routing && (
+                      <Tag size="small" color="grey">
+                        规则分流
+                      </Tag>
+                    )}
                     <EndpointChip endpoint={vm.endpoint} protoLabel={vm.protoLabel} />
-                  </div>
+                  </Space>
 
-                  <div className="lr-head-controls">
-                    {!enabled && <span className="lr-off-hint">已停用</span>}
+                  <Space spacing={8} align="center">
                     <ListenerActionsMenu
                       vm={vm}
                       onEdit={() => setEditing(listener)}
@@ -1101,44 +1189,74 @@ export function ListenersPage() {
                       size="small"
                       aria-label={`启用 ${listener.name}`}
                       checked={enabled}
-                      onChange={(checked) =>
-                        saveListener.mutate({ ...listener, user_enabled: checked })
-                      }
+                      onChange={(checked) => toggleListener(listener, checked)}
                     />
-                  </div>
+                  </Space>
                 </div>
 
-                <div className="lr-pipe-body">
-                  <div className="lr-pipe-exit">
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: 12,
+                    flexWrap: "wrap",
+                  }}
+                >
+                  <Space spacing={8} align="center" wrap>
                     <ExitPill
                       vm={vm}
                       coreRunning={coreRunning}
-                      onPick={() =>
-                        vm.target && setChoosingExit({ listener, exit: vm.target })
-                      }
+                      onPick={() => vm.target && setChoosingExit({ listener, exit: vm.target })}
                       onTest={() => vm.proxyKey && testDelays.mutate([vm.proxyKey])}
                     />
                     {extras.length > 0 && (
-                      <span className="lr-meta-sub">{extras.join(" · ")}</span>
+                      <Typography.Text type="tertiary" size="small">
+                        {extras.join(" · ")}
+                      </Typography.Text>
                     )}
-                  </div>
+                  </Space>
 
-                  <div className="lr-telemetry tabular-nums">
-                    <span className="lr-rate-item" title="上传速率">
-                      <IconArrowUp size="extra-small" className="lr-arrow-up" />
-                      {vm.isActive ? formatRate(vm.upRate) : "—"}
-                    </span>
-                    <span className="lr-rate-item" title="下载速率">
-                      <IconArrowDown size="extra-small" className="lr-arrow-down" />
-                      {vm.isActive ? formatRate(vm.downRate) : "—"}
-                    </span>
-                    <span className="lr-sep" />
-                    <span className="lr-total-item" title="累计流量">
+                  <Space spacing={10} align="center" className="tabular-nums">
+                    <Typography.Text
+                      size="small"
+                      type={vm.isActive ? "secondary" : "tertiary"}
+                      title="上传速率"
+                      style={{ display: "inline-flex", alignItems: "center", gap: 3 }}
+                    >
+                      <IconArrowUp
+                        size="extra-small"
+                        style={{
+                          color: vm.isActive
+                            ? "var(--semi-color-success)"
+                            : "var(--semi-color-text-3)",
+                        }}
+                      />
+                      <span>{vm.isActive ? formatRate(vm.upRate) : "—"}</span>
+                    </Typography.Text>
+                    <Typography.Text
+                      size="small"
+                      type={vm.isActive ? "secondary" : "tertiary"}
+                      title="下载速率"
+                      style={{ display: "inline-flex", alignItems: "center", gap: 3 }}
+                    >
+                      <IconArrowDown
+                        size="extra-small"
+                        style={{
+                          color: vm.isActive
+                            ? "var(--semi-color-primary)"
+                            : "var(--semi-color-text-3)",
+                        }}
+                      />
+                      <span>{vm.isActive ? formatRate(vm.downRate) : "—"}</span>
+                    </Typography.Text>
+                    <Divider layout="vertical" style={{ height: 12 }} />
+                    <Typography.Text size="small" type="tertiary" title="累计流量">
                       {formatBytes(vm.totalBytes)}
-                    </span>
-                  </div>
+                    </Typography.Text>
+                  </Space>
                 </div>
-              </div>
+              </Card>
             );
           })}
         </div>
