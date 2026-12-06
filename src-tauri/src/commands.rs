@@ -32,9 +32,16 @@ fn upsert<T>(items: &mut Vec<T>, item: T, same: impl Fn(&T) -> bool) {
 pub mod ops {
     use super::*;
 
-    pub async fn save_listener(rt: &Runtime, l: Listener) -> CmdResult {
+    pub async fn save_listener(rt: &Runtime, mut l: Listener) -> CmdResult {
         rt.mutate(|m| {
             let id = l.id.clone();
+            // The managed system entry is created by the app; a caller only edits its rules.
+            l.managed = None;
+            if let Some(old) = m.listeners.iter().find(|x| x.id == id && x.managed.is_some()) {
+                let mut kept = old.clone();
+                kept.routing = l.routing.take();
+                l = kept;
+            }
             upsert(&mut m.listeners, l, |x| x.id == id)
         })
         .await
@@ -43,6 +50,10 @@ pub mod ops {
     /// Listener and its private outbound commit together, with one validation/reload.
     pub async fn save_proxy(rt: &Runtime, mut l: Listener, mut target: Exit) -> CmdResult {
         rt.mutate(|m| {
+            if m.listeners.iter().any(|x| x.id == l.id && x.managed.is_some()) {
+                return;
+            }
+            l.managed = None;
             target.id = ExitId(format!("proxy-{}", l.id.0));
             target.name = format!("代理-{}", l.id.0);
             l.exit = Some(target.id.clone());
@@ -62,6 +73,9 @@ pub mod ops {
 
     pub async fn delete_listener(rt: &Runtime, id: ListenerId) -> CmdResult {
         rt.mutate(|m| {
+            if m.listeners.iter().any(|l| l.id == id && l.managed.is_some()) {
+                return;
+            }
             let eid = m.listeners.iter().find(|l| l.id == id).and_then(|l| l.exit.clone());
             m.listeners.retain(|l| l.id != id);
             for sub in &mut m.subscriptions { if sub.fallback_listener.as_ref() == Some(&id) { sub.fallback_listener = None; sub.fallback_exit = None; } }

@@ -15,6 +15,10 @@ use std::{
     time::Duration,
 };
 
+/// Display name and first candidate port of the system proxy entry.
+pub const SYSTEM_PROXY_NAME: &str = "系统代理";
+pub const DEFAULT_SYSTEM_PORT: u16 = 7881;
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 pub enum CaptureMode {
     #[default]
@@ -51,7 +55,6 @@ impl Default for TaskbarStatusPrefs {
 pub struct UiPreferences {
     pub listener_id: Option<ListenerId>,
     pub exit_id: Option<ExitId>,
-    pub system_listener_id: Option<ListenerId>,
     #[serde(deserialize_with = "read_capture_preference")]
     pub capture_mode: CaptureMode,
     pub auto_connect: bool,
@@ -75,7 +78,6 @@ pub struct DesktopState {
     pub auto_tun: Option<AutoTun>,
     pub tun_block_reason: Option<String>,
     pub core_service_available: bool,
-    pub system_listener_id: Option<ListenerId>,
     pub taskbar_status_supported: bool,
 }
 fn taskbar_status_supported() -> bool {
@@ -96,11 +98,9 @@ pub struct Desktop {
     file: PathBuf,
     prefs: Mutex<UiPreferences>,
     active: Mutex<Option<CaptureMode>>,
-    active_system_listener: Mutex<Option<ListenerId>>,
     error: Mutex<Option<String>>,
     pub(crate) operation: tokio::sync::Mutex<()>,
     proxy: SystemProxy,
-    fresh: bool,
 }
 pub(crate) fn result_ok(outcome: &ApplyOutcome) -> Result<(), String> {
     match outcome {
@@ -154,7 +154,6 @@ impl Desktop {
     }
     pub fn open(dir: PathBuf) -> Result<Self, String> {
         let file = dir.join("ui-preferences.json");
-        let fresh = !dir.join("state.json").exists() && !file.exists();
         let raw = read_json::<serde_json::Value>(&file).map_err(|e| format!("读取界面设置失败：{e}"))?;
         let loaded = if let Some(mut raw) = raw {
             let cleaned = raw.as_object_mut().and_then(|p| p.remove("legacy_rule_ids")).is_some();
@@ -177,11 +176,9 @@ impl Desktop {
             file,
             prefs: Mutex::new(prefs),
             active: Mutex::new(None),
-            active_system_listener: Mutex::new(None),
             error: Mutex::new(None),
             operation: tokio::sync::Mutex::new(()),
             proxy,
-            fresh,
         })
     }
     fn prefs(&self) -> UiPreferences {
@@ -194,10 +191,111 @@ impl Desktop {
     }
     pub async fn initialize(&self, rt: &Runtime) -> Result<(), String> {
         let _guard = self.operation.lock().await;
-        if self.fresh && self.prefs().listener_id.is_none() && rt.model().listeners.is_empty() {
-            self.bind_inner(rt, None).await?;
+        self.ensure_managed(rt).await
+    }
+    /// The system proxy / TUN entry always exists exactly once, owned by the app.
+    async fn ensure_managed(&self, rt: &Runtime) -> Result<(), String> {
+        let m = rt.model();
+        let mut p = self.prefs();
+        if let Some(existing) = m.listeners.iter().find(|l| l.managed.is_some()) {
+            if p.listener_id.as_ref() != Some(&existing.id) || p.exit_id.is_none() {
+                p.listener_id = Some(existing.id.clone());
+                if p.exit_id.is_none() {
+                    p.exit_id = Some(ExitId::new());
+                }
+                self.persist(p)?;
+            }
+            return Ok(());
         }
+        let port = (DEFAULT_SYSTEM_PORT..=u16::MAX)
+            .find(|port| *port != m.settings.controller_port && !m.listeners.iter().any(|l| l.port == *port))
+            .ok_or("没有可用的系统代理端口")?;
+        let mut name = SYSTEM_PROXY_NAME.to_string();
+        for i in 2.. {
+            if !m.listeners.iter().any(|l| l.name == name) {
+                break;
+            }
+            name = format!("{SYSTEM_PROXY_NAME} {i}");
+        }
+        let mut listener = Listener::new_default(name, port);
+        listener.listen = "127.0.0.1".into();
+        listener.managed = Some(ManagedListener::default());
+        p.listener_id = Some(listener.id.clone());
+        // Keep an existing exit that nothing else uses (a user TUN exit); never share one.
+        let reusable = p.exit_id.clone().filter(|id| {
+            m.exits.iter().any(|e| &e.id == id) && !m.listeners.iter().any(|l| l.exit.as_ref() == Some(id))
+        });
+        p.exit_id = Some(reusable.unwrap_or_else(ExitId::new));
+        // Reserve identifiers durably before creating model objects.
+        self.persist(p)?;
+        rt.mutate(|m| m.listeners.push(listener)).await.map_err(validation)?;
         Ok(())
+    }
+    /// Changes the system proxy port; it must not collide with any other listener.
+    pub async fn set_system_port(&self, rt: &Runtime, port: u16) -> Result<DesktopState, String> {
+        let _guard = self.operation.lock().await;
+        self.ensure_managed(rt).await?;
+        if port == 0 {
+            return Err("端口需在 1–65535 之间".into());
+        }
+        let before = rt.model();
+        let old = before.listeners.iter().find(|l| l.managed.is_some()).cloned().ok_or("系统代理入口不存在")?;
+        if old.port == port {
+            return Ok(self.state(rt));
+        }
+        let outcome = rt
+            .mutate(|m| {
+                if let Some(l) = m.listeners.iter_mut().find(|l| l.managed.is_some()) {
+                    l.port = port;
+                }
+            })
+            .await
+            .map_err(validation)?;
+        if !matches!(outcome, ApplyOutcome::NotRunning { .. }) {
+            if let Err(error) = result_ok(&outcome) {
+                let _ = rt
+                    .mutate(|m| {
+                        if let Some(l) = m.listeners.iter_mut().find(|l| l.managed.is_some()) {
+                            l.port = old.port;
+                        }
+                    })
+                    .await;
+                return Err(error);
+            }
+        }
+        if *self.active.lock().unwrap() == Some(CaptureMode::System) {
+            self.proxy.enable(port)?;
+        }
+        Ok(self.state(rt))
+    }
+    /// Rule / global / direct for the system proxy and TUN.
+    pub async fn set_system_mode(&self, rt: &Runtime, mode: ProxyMode) -> Result<DesktopState, String> {
+        let _guard = self.operation.lock().await;
+        self.ensure_managed(rt).await?;
+        let before = rt.model();
+        let old = before
+            .listeners
+            .iter()
+            .find(|l| l.managed.is_some())
+            .and_then(|l| l.managed.as_ref())
+            .map(|m| m.mode)
+            .ok_or("系统代理入口不存在")?;
+        if old == mode {
+            return Ok(self.state(rt));
+        }
+        let set = |m: &mut Model, mode: ProxyMode| {
+            if let Some(managed) = m.listeners.iter_mut().find_map(|l| l.managed.as_mut()) {
+                managed.mode = mode;
+            }
+        };
+        let outcome = rt.mutate(|m| set(m, mode)).await.map_err(validation)?;
+        if !matches!(outcome, ApplyOutcome::NotRunning { .. }) {
+            if let Err(error) = result_ok(&outcome) {
+                let _ = rt.mutate(|m| set(m, old)).await;
+                return Err(error);
+            }
+        }
+        Ok(self.state(rt))
     }
     pub fn state(&self, rt: &Runtime) -> DesktopState {
         let prefs = self.prefs();
@@ -207,15 +305,14 @@ impl Desktop {
         let running = matches!(status.core, crate::core::process::CoreState::Running);
         let service = rt.core_service_available();
         let tun_ready = status.tun_mode != TunMode::Off && running && rt.tun_adapter_ready();
-        let system_listener_id = self.active_system_listener.lock().unwrap().clone();
-        let effective = system_listener_id
+        let effective = prefs
+            .listener_id
             .as_ref()
-            .or(prefs.listener_id.as_ref())
             .is_some_and(|id| status.effective_listeners.contains(id));
         let valid = running
             && match requested {
                 Some(CaptureMode::System) => {
-                    let id = system_listener_id.as_ref().or(prefs.listener_id.as_ref());
+                    let id = prefs.listener_id.as_ref();
                     effective && rt.model()
                         .listeners
                         .iter()
@@ -243,7 +340,6 @@ impl Desktop {
                 None
             },
             core_service_available: service,
-            system_listener_id,
             taskbar_status_supported: taskbar_status_supported(),
         }
     }
@@ -267,8 +363,7 @@ impl Desktop {
     /// health checks `state` runs.
     pub fn active_capture(&self) -> Option<(CaptureMode, ListenerId)> {
         let mode = (*self.active.lock().unwrap())?;
-        let override_id = self.active_system_listener.lock().unwrap().clone();
-        Some((mode, override_id.or(self.prefs().listener_id)?))
+        Some((mode, self.prefs().listener_id?))
     }
     pub async fn disable_taskbar_status(&self) -> Result<UiPreferences, String> {
         let _guard = self.operation.lock().await;
@@ -276,52 +371,9 @@ impl Desktop {
         p.taskbar_status.enabled = false;
         self.persist(p)
     }
-    pub async fn bind(&self, rt: &Runtime, id: Option<ListenerId>) -> Result<UiPreferences, String> {
-        let _guard = self.operation.lock().await;
-        if self.active.lock().unwrap().is_some() {
-            return Err("请先关闭当前代理，再更改默认监听器".into());
-        }
-        self.bind_inner(rt, id).await
-    }
-    async fn bind_inner(&self, rt: &Runtime, id: Option<ListenerId>) -> Result<UiPreferences, String> {
-        let m = rt.model();
-        let mut p = self.prefs();
-        let listener = if let Some(id) = id {
-            m.listeners
-                .iter()
-                .find(|l| l.id == id)
-                .cloned()
-                .ok_or("所选监听器已不存在")?
-        } else {
-            if m.listeners.iter().any(|l| l.port == 7881) || m.settings.controller_port == 7881 {
-                return Err("端口 7881 已被配置占用，请选择已有监听器".into());
-            }
-            let mut name = "默认监听器".to_string();
-            for i in 2.. {
-                if !m.listeners.iter().any(|l| l.name == name) {
-                    break;
-                }
-                name = format!("默认监听器 {i}");
-            }
-            let mut l = Listener::new_default(name, 7881);
-            l.listen = "127.0.0.1".into();
-            l
-        };
-        if listener.listener_type == ListenerType::Http || listener.auth.is_some() {
-            return Err("默认监听器需要使用无认证的混合或 SOCKS5 端口".into());
-        }
-        p.listener_id = Some(listener.id.clone());
-        p.exit_id = Some(ExitId::new());
-        p.system_listener_id = (listener.listener_type == ListenerType::Mixed).then(|| listener.id.clone());
-        // Reserve identifiers durably before creating model objects.
-        let saved = self.persist(p)?;
-        if !m.listeners.iter().any(|l| l.id == listener.id) {
-            rt.mutate(|m| m.listeners.push(listener)).await.map_err(validation)?;
-        }
-        Ok(saved)
-    }
     pub async fn select_node(&self, rt: &Runtime, node: NodeRef) -> Result<(), String> {
         let _guard = self.operation.lock().await;
+        self.ensure_managed(rt).await?;
         let p = self.prefs();
         let before = rt.model();
         if crate::model::resolve::resolve(&before, &node).is_none() {
@@ -395,7 +447,6 @@ impl Desktop {
             rt.set_tun_exit(None).await?;
         }
         *self.active.lock().unwrap() = None;
-        *self.active_system_listener.lock().unwrap() = None;
         Ok(())
     }
     async fn enable_capture(
@@ -403,11 +454,10 @@ impl Desktop {
         rt: &Runtime,
         pr: &ProcRouteManager,
         mode: CaptureMode,
-        listener_override: Option<&ListenerId>,
     ) -> Result<(), String> {
         let p = self.prefs();
         let model = rt.model();
-        let listener = listener_override.or(p.listener_id.as_ref())
+        let listener = p.listener_id.as_ref()
             .and_then(|id| model.listeners.iter().find(|l| &l.id == id));
         if mode == CaptureMode::Tun && pr.capabilities().requires_helper_for_tun && (!pr.is_running() || !rt.has_managed_core()) {
             return Err("开启 TUN 需要服务组件处于运行状态，请先安装或启动组件".into());
@@ -461,22 +511,13 @@ impl Desktop {
         pr: &Arc<ProcRouteManager>,
         mode: Option<CaptureMode>,
     ) -> Result<DesktopState, String> {
-        self.connect_for(rt, pr, mode, None).await
-    }
-    pub async fn system_for_listener(
-        &self,
-        rt: &Runtime,
-        pr: &Arc<ProcRouteManager>,
-        id: ListenerId,
-    ) -> Result<DesktopState, String> {
-        self.connect_for(rt, pr, Some(CaptureMode::System), Some(id)).await
+        self.connect_for(rt, pr, mode).await
     }
     async fn connect_for(
         &self,
         rt: &Runtime,
         pr: &Arc<ProcRouteManager>,
         mode: Option<CaptureMode>,
-        listener_override: Option<ListenerId>,
     ) -> Result<DesktopState, String> {
         // 在拿 operation 锁前做 TUN 准入检查：UAC 安装/等待不阻塞监控或退出。
         if mode == Some(CaptureMode::Tun) {
@@ -493,23 +534,21 @@ impl Desktop {
             }
         }
         let _guard = self.operation.lock().await;
+        self.ensure_managed(rt).await?;
         let previous = *self.active.lock().unwrap();
-        let previous_listener = self.active_system_listener.lock().unwrap().clone();
         if mode == previous
             && mode.is_some()
-            && listener_override == previous_listener
             && self.state(rt).connection == mode
         {
             return Ok(self.state(rt));
         }
         self.disable_capture(rt, Some(pr)).await?;
         if let Some(mode) = mode {
-            if let Err(error) = self.enable_capture(rt, pr, mode, listener_override.as_ref()).await {
+            if let Err(error) = self.enable_capture(rt, pr, mode).await {
                 *self.error.lock().unwrap() = Some(error.clone());
                 if let Some(old) = previous {
-                    if self.enable_capture(rt, pr, old, previous_listener.as_ref()).await.is_ok() {
+                    if self.enable_capture(rt, pr, old).await.is_ok() {
                         *self.active.lock().unwrap() = Some(old);
-                        *self.active_system_listener.lock().unwrap() = previous_listener;
                     }
                 }
                 return Err(error);
@@ -517,11 +556,6 @@ impl Desktop {
             *self.active.lock().unwrap() = Some(mode);
             let mut p = self.prefs();
             p.capture_mode = mode;
-            *self.active_system_listener.lock().unwrap() = listener_override.clone();
-            if let Some(id) = listener_override {
-                p.system_listener_id = Some(id.clone());
-                p.listener_id = Some(id);
-            }
             if let Err(e) = self.persist(p) {
                 let _ = self.disable_capture(rt, Some(pr)).await;
                 return Err(e);
@@ -546,12 +580,7 @@ impl Desktop {
                     if matches!(state.core, crate::core::process::CoreState::Starting) {
                         continue;
                     }
-                    let id = self
-                        .active_system_listener
-                        .lock()
-                        .unwrap()
-                        .clone()
-                        .or(self.prefs().listener_id);
+                    let id = self.prefs().listener_id;
                     let model = rt.model();
                     let target = model.listeners.iter().find(|l| {
                         Some(&l.id) == id.as_ref()
@@ -572,7 +601,6 @@ impl Desktop {
                         let result = self.proxy.release();
                         if result.is_ok() {
                             *self.active.lock().unwrap() = None;
-                            *self.active_system_listener.lock().unwrap() = None;
                         }
                         result
                     };
@@ -601,8 +629,19 @@ pub async fn save_ui_preferences(dt: Dt<'_>, input: UiPreferences) -> Result<UiP
 }
 #[tauri::command]
 #[specta::specta]
-pub async fn bind_default_listener(dt: Dt<'_>, rt: Rt<'_>, id: Option<ListenerId>) -> Result<UiPreferences, String> {
-    dt.bind(&rt, id).await
+pub async fn set_system_proxy_port(dt: Dt<'_>, rt: Rt<'_>, port: u16) -> Result<DesktopState, String> {
+    dt.set_system_port(&rt, port).await
+}
+#[tauri::command]
+#[specta::specta]
+pub async fn select_system_node(dt: Dt<'_>, rt: Rt<'_>, node: NodeRef) -> Result<DesktopState, String> {
+    dt.select_node(&rt, node).await?;
+    Ok(dt.state(&rt))
+}
+#[tauri::command]
+#[specta::specta]
+pub async fn set_system_proxy_mode(dt: Dt<'_>, rt: Rt<'_>, mode: ProxyMode) -> Result<DesktopState, String> {
+    dt.set_system_mode(&rt, mode).await
 }
 #[tauri::command]
 #[specta::specta]
@@ -613,16 +652,6 @@ pub async fn set_desktop_connection(
     mode: Option<CaptureMode>,
 ) -> Result<DesktopState, String> {
     dt.connect(&rt, &pr, mode).await
-}
-#[tauri::command]
-#[specta::specta]
-pub async fn set_system_proxy_listener(
-    dt: Dt<'_>,
-    rt: Rt<'_>,
-    pr: Pr<'_>,
-    id: ListenerId,
-) -> Result<DesktopState, String> {
-    dt.system_for_listener(&rt, &pr, id).await
 }
 #[tauri::command]
 #[specta::specta]
@@ -1300,27 +1329,58 @@ mod tests {
         assert_eq!(raw["mode"], "Simple");
     }
     #[tokio::test]
-    async fn bind_keeps_system_listener_preference_in_sync_with_default_listener() {
+    async fn managed_entry_is_created_once_and_follows_port_and_mode() {
         let td = tempfile::tempdir().unwrap();
         let rt = crate::commands::tests::runtime(&td);
         let dt = Desktop::open(td.path().into()).unwrap();
-        rt.mutate(|m| {
-            let mut mixed = Listener::new_default("混合代理".into(), 7890);
-            mixed.id = ListenerId("lis-mixed".into());
-            let mut socks = Listener::new_default("SOCKS代理".into(), 7891);
-            socks.id = ListenerId("lis-socks".into());
-            socks.listener_type = ListenerType::Socks;
-            m.listeners = vec![mixed, socks];
-        })
-        .await
-        .unwrap();
+        rt.mutate(|m| m.listeners.push(Listener::new_default("用户代理".into(), 7881)))
+            .await
+            .unwrap();
+        dt.initialize(&rt).await.unwrap();
+        dt.initialize(&rt).await.unwrap();
+        let model = rt.model();
+        let managed: Vec<_> = model.listeners.iter().filter(|l| l.managed.is_some()).collect();
+        assert_eq!(managed.len(), 1);
+        assert_eq!(managed[0].name, SYSTEM_PROXY_NAME);
+        assert_eq!(managed[0].port, 7882, "the first free port after the user's listener");
+        assert_eq!(dt.prefs().listener_id, Some(managed[0].id.clone()));
 
-        let p1 = dt.bind(&rt, Some(ListenerId("lis-mixed".into()))).await.unwrap();
-        assert_eq!(p1.listener_id, Some(ListenerId("lis-mixed".into())));
-        assert_eq!(p1.system_listener_id, Some(ListenerId("lis-mixed".into())));
+        let state = dt.set_system_port(&rt, 7895).await.unwrap();
+        assert_eq!(state.preferences.listener_id, Some(managed[0].id.clone()));
+        assert_eq!(rt.model().listeners.iter().find(|l| l.managed.is_some()).unwrap().port, 7895);
+        let err = dt.set_system_port(&rt, 7881).await.unwrap_err();
+        assert!(err.contains("用户代理"), "{err}");
+        assert_eq!(rt.model().listeners.iter().find(|l| l.managed.is_some()).unwrap().port, 7895);
 
-        let p2 = dt.bind(&rt, Some(ListenerId("lis-socks".into()))).await.unwrap();
-        assert_eq!(p2.listener_id, Some(ListenerId("lis-socks".into())));
-        assert_eq!(p2.system_listener_id, None);
+        dt.set_system_mode(&rt, ProxyMode::Direct).await.unwrap();
+        let mode = |rt: &Runtime| rt.model().listeners.iter().find_map(|l| l.managed.as_ref()).unwrap().mode;
+        assert_eq!(mode(&rt), ProxyMode::Direct);
+        dt.set_system_mode(&rt, ProxyMode::Global).await.unwrap();
+        assert_eq!(mode(&rt), ProxyMode::Global);
+    }
+    #[tokio::test]
+    async fn managed_entry_cannot_be_deleted_or_redefined_by_callers() {
+        let td = tempfile::tempdir().unwrap();
+        let rt = crate::commands::tests::runtime(&td);
+        let dt = Desktop::open(td.path().into()).unwrap();
+        dt.initialize(&rt).await.unwrap();
+        let managed = rt.model().listeners.iter().find(|l| l.managed.is_some()).cloned().unwrap();
+        crate::commands::ops::delete_listener(&rt, managed.id.clone()).await.unwrap();
+        assert!(rt.model().listeners.iter().any(|l| l.id == managed.id));
+        let mut edited = managed.clone();
+        edited.name = "改名".into();
+        edited.port = 9999;
+        edited.managed = None;
+        edited.routing = Some(ListenerRouting { rules: vec![], unmatched: RuleAction::Reject });
+        crate::commands::ops::save_listener(&rt, edited).await.unwrap();
+        let after = rt.model().listeners.iter().find(|l| l.id == managed.id).cloned().unwrap();
+        assert_eq!(after.name, managed.name);
+        assert_eq!(after.port, managed.port);
+        assert!(after.managed.is_some());
+        assert_eq!(after.routing.unwrap().unmatched, RuleAction::Reject);
+        let mut fake = Listener::new_default("伪造".into(), 9001);
+        fake.managed = Some(ManagedListener::default());
+        crate::commands::ops::save_listener(&rt, fake).await.unwrap();
+        assert_eq!(rt.model().listeners.iter().filter(|l| l.managed.is_some()).count(), 1);
     }
 }

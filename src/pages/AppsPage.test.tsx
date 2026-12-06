@@ -81,7 +81,6 @@ const BASE_DESKTOP: DesktopState = {
   preferences: {
     listener_id: null,
     exit_id: null,
-    system_listener_id: null,
     capture_mode: "System",
     auto_connect: false,
     close_to_tray: true,
@@ -94,7 +93,6 @@ const BASE_DESKTOP: DesktopState = {
   core_service_available: false,
   auto_tun: null,
   tun_block_reason: null,
-  system_listener_id: null,
   taskbar_status_supported: true,
 };
 

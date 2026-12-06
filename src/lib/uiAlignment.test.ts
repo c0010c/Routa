@@ -124,43 +124,33 @@ describe("UI interaction alignment regressions", () => {
     expect(summary.exit?.id).toBe("exit");
   });
 
-  it("resolves defaultListenerId from active System override only while System proxy is active", () => {
-    const basePrefs = {
-      listener_id: "lis-tun",
-      system_listener_id: "lis-stale-sys",
-    } as DesktopState["preferences"];
+  it("resolves defaultListenerId from preferences.listener_id only", () => {
+    const prefs = { listener_id: "lis-sys" } as DesktopState["preferences"];
+    expect(resolveDefaultListenerId({ preferences: prefs })).toBe("lis-sys");
+    expect(resolveDefaultListenerId({ preferences: { ...prefs, listener_id: null } })).toBeNull();
+    expect(resolveDefaultListenerId(undefined)).toBeNull();
+  });
 
-    expect(
-      resolveDefaultListenerId({
-        connection: null,
-        system_listener_id: null,
-        preferences: basePrefs,
-      }),
-    ).toBe("lis-tun");
-
-    expect(
-      resolveDefaultListenerId({
-        connection: "Tun",
-        system_listener_id: null,
-        preferences: basePrefs,
-      }),
-    ).toBe("lis-tun");
-
-    expect(
-      resolveDefaultListenerId({
-        connection: "System",
-        system_listener_id: "lis-live-sys",
-        preferences: basePrefs,
-      }),
-    ).toBe("lis-live-sys");
-
-    expect(
-      resolveDefaultListenerId({
-        connection: null,
-        system_listener_id: null,
-        preferences: { ...basePrefs, listener_id: null },
-      }),
-    ).toBe("lis-stale-sys");
+  it("shows Direct mode as 直连 and disables node switching", () => {
+    const mk = (mode: "Rule" | "Global" | "Direct") =>
+      ({
+        listeners: [
+          { id: "sys", name: "系统代理", port: 7881, listener_type: "Mixed", user_enabled: true, exit: "e1", managed: { mode } },
+          { id: "u1", name: "用户", port: 7882, listener_type: "Mixed", user_enabled: true, exit: "e1", managed: null },
+        ],
+        exits: [{ id: "e1", name: "出口", kind: { Node: { node: { name: "HK" } } } }],
+        subscriptions: [],
+        manual_nodes: [],
+        node_groups: [],
+      }) as unknown as Model;
+    const status = { core: "Running", tun_mode: "Off", delays: {}, effective_listeners: ["sys", "u1"] } as unknown as RuntimeStatus;
+    const direct = resolveOverviewSummary({ model: mk("Direct"), status, defaultListenerId: "sys" });
+    expect(direct.nodeLabel).toBe("直连");
+    expect(direct.sourceLabel).toBe("所有流量不经过代理");
+    expect(direct.switchable).toBe(false);
+    expect(direct.effectiveCount).toBe(1);
+    expect(resolveOverviewSummary({ model: mk("Rule"), status, defaultListenerId: "sys" }).modeLabel).toBe("按规则分流");
+    expect(resolveOverviewSummary({ model: mk("Global"), status, defaultListenerId: "sys" }).modeLabel).toBe("全部流量走此节点");
   });
 
   it("freezes sortDelays throughout an active batch probe even when untested nodes stream in", () => {

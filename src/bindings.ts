@@ -443,14 +443,6 @@ async saveUiPreferences(input: UiPreferences) : Promise<Result<UiPreferences, st
     else return { status: "error", error: e  as any };
 }
 },
-async bindDefaultListener(id: ListenerId | null) : Promise<Result<UiPreferences, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("bind_default_listener", { id }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
 async setDesktopConnection(mode: CaptureMode | null) : Promise<Result<DesktopState, string>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("set_desktop_connection", { mode }) };
@@ -459,9 +451,25 @@ async setDesktopConnection(mode: CaptureMode | null) : Promise<Result<DesktopSta
     else return { status: "error", error: e  as any };
 }
 },
-async setSystemProxyListener(id: ListenerId) : Promise<Result<DesktopState, string>> {
+async setSystemProxyPort(port: number) : Promise<Result<DesktopState, string>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("set_system_proxy_listener", { id }) };
+    return { status: "ok", data: await TAURI_INVOKE("set_system_proxy_port", { port }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async setSystemProxyMode(mode: ProxyMode) : Promise<Result<DesktopState, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("set_system_proxy_mode", { mode }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async selectSystemNode(node: NodeRef) : Promise<Result<DesktopState, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("select_system_node", { node }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -754,7 +762,7 @@ error?: DelayError | null;
  * The measured path/test settings changed after this result was produced.
  */
 stale?: boolean }
-export type DesktopState = { preferences: UiPreferences; connection: CaptureMode | null; requested: CaptureMode | null; error: string | null; auto_tun: AutoTun | null; tun_block_reason: string | null; core_service_available: boolean; system_listener_id: ListenerId | null; taskbar_status_supported: boolean }
+export type DesktopState = { preferences: UiPreferences; connection: CaptureMode | null; requested: CaptureMode | null; error: string | null; auto_tun: AutoTun | null; tun_block_reason: string | null; core_service_available: boolean; taskbar_status_supported: boolean }
 export type DnsMode = "FakeIp" | "System"
 export type Exit = { id: ExitId; name: string; kind: ExitKind; interface: InterfaceGuid | null }
 export type ExitHealth = { status: ExitStatus; effective_members: NodeRef[]; missing_members: ExitMember[]; 
@@ -819,7 +827,11 @@ export type InterfaceGuid = string
 export type InterruptionView = { at_unix: number; reason: string }
 export type JsonValue = null | boolean | number | string | JsonValue[] | Partial<{ [key in string]: JsonValue }>
 export type LaunchOutcome = "Launched" | "Focused"
-export type Listener = { id: ListenerId; name: string; listener_type: ListenerType; listen: string; port: number; auth: Auth | null; exit: ExitId | null; user_enabled: boolean; routing?: ListenerRouting | null }
+export type Listener = { id: ListenerId; name: string; listener_type: ListenerType; listen: string; port: number; auth: Auth | null; exit: ExitId | null; user_enabled: boolean; routing?: ListenerRouting | null; 
+/**
+ * System-owned entry (the system proxy / TUN port). Never listed on the proxy page.
+ */
+managed?: ManagedListener | null }
 export type ListenerId = string
 /**
  * Per-port routing; None preserves legacy uniform forwarding.
@@ -827,6 +839,7 @@ export type ListenerId = string
 export type ListenerRouting = { rules: PortRule[]; unmatched: RuleAction }
 export type ListenerStatus = "Active" | "DisabledByUser" | "NoExit" | { ExitBroken: { exit_status: ExitStatus } }
 export type ListenerType = "Mixed" | "Http" | "Socks"
+export type ManagedListener = { mode: ProxyMode }
 /**
  * 手动添加的节点。组成员关系存在节点上（`groups`）。
  */
@@ -969,6 +982,22 @@ export type ProcessRuleId = string
  */
 export type ProjectLink = "Website" | "GitHub"
 /**
+ * How the system proxy and TUN forward traffic.
+ */
+export type ProxyMode = 
+/**
+ * Use the managed listener's own rules; without rules this behaves like `Global`.
+ */
+"Rule" | 
+/**
+ * Everything goes through the listener's exit.
+ */
+"Global" | 
+/**
+ * Everything goes direct; the saved exit and rules are kept.
+ */
+"Direct"
+/**
  * Bytes per second.
  */
 export type Rate = { up: number; down: number }
@@ -1101,7 +1130,7 @@ export type TrafficTotals = { total: Bytes; per_listener: Partial<{ [key in List
  * Effective mode of the TUN in the generated core configuration.
  */
 export type TunMode = "Off" | "Auto" | { User: ExitId }
-export type UiPreferences = { listener_id: ListenerId | null; exit_id: ExitId | null; system_listener_id: ListenerId | null; capture_mode: CaptureMode; auto_connect: boolean; close_to_tray: boolean; taskbar_status: TaskbarStatusPrefs; 
+export type UiPreferences = { listener_id: ListenerId | null; exit_id: ExitId | null; capture_mode: CaptureMode; auto_connect: boolean; close_to_tray: boolean; taskbar_status: TaskbarStatusPrefs; 
 /**
  * The apps page no longer asks before resetting an app's connections.
  */

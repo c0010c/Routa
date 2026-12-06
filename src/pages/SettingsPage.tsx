@@ -5,6 +5,7 @@ import {
   Card,
   Divider,
   Input,
+  InputNumber,
   Select,
   Switch,
   Tabs,
@@ -36,6 +37,7 @@ import { failureText } from "../lib/monitor";
 import { expandMembers, nodeKey } from "../lib/refs";
 import { ConfirmDeleteModal } from "../components/ConfirmModal";
 import { InfoButton, InlineAlert, PageFrame } from "../components/Primitives";
+import { ListenerRulesModal } from "../components/ListenerRoutingEditor";
 import { useApplyResult } from "../components/ApplyResultSnackbar";
 import pkg from "../../package.json";
 
@@ -569,15 +571,22 @@ export function SettingsPage() {
   const [urlDraft, setUrlDraft] = useState("");
   const [urlErr, setUrlErr] = useState("");
   const [portErr, setPortErr] = useState("");
+  const [sysPortDraft, setSysPortDraft] = useState<number | string>("");
+  const [editingSysRules, setEditingSysRules] = useState(false);
   const [confirmAction, setConfirmAction] = useState<"cleanup" | "uninstall" | null>(null);
 
   const settings = model?.settings;
   const prefs = desktop?.preferences;
   const listeners = useMemo(() => (model?.listeners ?? []), [model]);
+  const managed = useMemo(() => listeners.find((l) => l.managed) ?? null, [listeners]);
   const activeListeners = useMemo(
     () => listeners.filter((l) => l.user_enabled),
     [listeners],
   );
+
+  useEffect(() => {
+    if (managed) setSysPortDraft(managed.port);
+  }, [managed?.port]);
 
   useEffect(() => {
     if (settings) {
@@ -636,6 +645,27 @@ export function SettingsPage() {
           Toast.success({ content: "测速 URL 已更新", duration: 1.5, showClose: false });
         }
       });
+    }
+  };
+
+  const commitSysPort = async () => {
+    if (!managed) return;
+    const p = Number(sysPortDraft);
+    if (sysPortDraft === "" || p === managed.port) {
+      setSysPortDraft(managed.port);
+      return;
+    }
+    if (!Number.isInteger(p) || p < 1 || p > 65535) {
+      showError("端口必须在 1–65535 之间");
+      setSysPortDraft(managed.port);
+      return;
+    }
+    try {
+      await desktopMut.mutateAsync(() => desktopApi.setProxyPort(p));
+      Toast.success({ content: "系统代理端口已更新", duration: 1.6, showClose: false });
+    } catch (e) {
+      showError(errorMessage(e));
+      setSysPortDraft(managed.port);
     }
   };
 
@@ -708,6 +738,39 @@ export function SettingsPage() {
       >
         {activeTab === "general" && (
           <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
+            <SettingsSection title="系统代理">
+              {[
+                <SettingsRow
+                  key="sys-port"
+                  label="系统代理端口"
+                  hint="系统代理和 TUN 使用的本地混合端口（HTTP + SOCKS5），不会出现在「代理」页"
+                >
+                  <InputNumber
+                    aria-label="系统代理端口"
+                    style={{ width: 130 }}
+                    min={1}
+                    max={65535}
+                    hideButtons
+                    disabled={!managed}
+                    value={sysPortDraft}
+                    onChange={(v) => setSysPortDraft(v)}
+                    onBlur={() => void commitSysPort()}
+                    onEnterPress={() => void commitSysPort()}
+                  />
+                </SettingsRow>,
+                <SettingsRow key="sys-rules" label="分流规则" hint="仅在「规则」模式下生效">
+                  <div style={{ display: "inline-flex", alignItems: "center", gap: 10 }}>
+                    <span style={{ fontSize: 12.5, color: "#647082" }}>
+                      {managed?.routing?.rules.length ?? 0} 条规则
+                    </span>
+                    <Button size="small" disabled={!managed} onClick={() => setEditingSysRules(true)}>
+                      编辑规则
+                    </Button>
+                  </div>
+                </SettingsRow>,
+              ]}
+            </SettingsSection>
+
             <SettingsSection title="启动与窗口">
               {[
                 <SettingsRow
@@ -1124,6 +1187,10 @@ export function SettingsPage() {
           }}
           onCancel={() => setConfirmAction(null)}
         />
+      )}
+
+      {editingSysRules && managed && (
+        <ListenerRulesModal listener={managed} onClose={() => setEditingSysRules(false)} />
       )}
 
       {confirmAction === "uninstall" && (

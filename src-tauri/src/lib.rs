@@ -191,9 +191,10 @@ fn specta_builder() -> Builder<tauri::Wry> {
             commands::list_running_processes,
             desktop::desktop_state,
             desktop::save_ui_preferences,
-            desktop::bind_default_listener,
             desktop::set_desktop_connection,
-            desktop::set_system_proxy_listener,
+            desktop::set_system_proxy_port,
+            desktop::set_system_proxy_mode,
+            desktop::select_system_node,
             desktop::change_process_node,
             desktop::set_process_rule_enabled,
             desktop::save_process_rule_confirmed,
@@ -325,15 +326,7 @@ pub fn run() {
                 desktop.clone().spawn_monitor(rt.clone());
                 let preferences = desktop.state(&rt).preferences;
                 if preferences.auto_connect {
-                    let result = if preferences.capture_mode == desktop::CaptureMode::System {
-                        if let Some(id) = preferences.system_listener_id {
-                            desktop.system_for_listener(&rt, &procroute, id).await
-                        } else {
-                            desktop.connect(&rt, &procroute, Some(preferences.capture_mode)).await
-                        }
-                    } else {
-                        desktop.connect(&rt, &procroute, Some(preferences.capture_mode)).await
-                    };
+                    let result = desktop.connect(&rt, &procroute, Some(preferences.capture_mode)).await;
                     if let Err(e) = result {
                         eprintln!("auto connect: {e}");
                     }

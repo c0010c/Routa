@@ -216,13 +216,7 @@ fn format_delay_suffix(delay: Option<&DelayResult>) -> String {
 }
 
 fn resolve_default_listener<'a>(model: &'a Model, desktop: Option<&DesktopState>) -> Option<&'a Listener> {
-    let preferred: Option<&ListenerId> = desktop.and_then(|d| {
-        if d.connection == Some(CaptureMode::System) && d.system_listener_id.is_some() {
-            d.system_listener_id.as_ref()
-        } else {
-            d.preferences.listener_id.as_ref().or(d.preferences.system_listener_id.as_ref())
-        }
-    });
+    let preferred: Option<&ListenerId> = desktop.and_then(|d| d.preferences.listener_id.as_ref());
     if let Some(id) = preferred {
         if let Some(found) = model.listeners.iter().find(|l| &l.id == id) {
             return Some(found);
@@ -971,7 +965,6 @@ mod tests {
             core_service_available: false,
             auto_tun: None,
             tun_block_reason: None,
-            system_listener_id: None,
             taskbar_status_supported: false,
         }
     }

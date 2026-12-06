@@ -19,8 +19,6 @@ import {
   IconArrowUp,
   IconChevronDown,
   IconCopy,
-  IconDelete,
-  IconGlobe,
   IconMore,
   IconPlus,
   IconSearch,
@@ -52,7 +50,6 @@ import {
   useTraffic,
   validationText,
 } from "../api/client";
-import { desktopApi, useDesktopMutation, useDesktopState } from "../api/desktop";
 import { delayText, delayTone, formatBytes, formatRate } from "../lib/format";
 import { proposePort, TYPE_LABEL } from "../lib/overviewModel";
 import { expandMembers, memberKey, nodeKey, nodeLabel, proxyNameOf } from "../lib/refs";
@@ -65,6 +62,7 @@ import {
   PickerTrigger,
   scrollExpandedIntoView,
 } from "../components/Primitives";
+import { ListenerRoutingEditor, validateRules } from "../components/ListenerRoutingEditor";
 import { useApplyResult } from "../components/ApplyResultSnackbar";
 
 const STRATEGY_LABEL = {
@@ -86,14 +84,6 @@ export function newListener(existing: Listener[]): Listener {
     user_enabled: true,
     routing: null,
   };
-}
-
-function isValidCidr(v: string): boolean {
-  const m = v.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})\/(\d{1,2})$/);
-  if (!m) return false;
-  const octets = m.slice(1, 5).map(Number);
-  const prefix = Number(m[5]);
-  return octets.every((o) => o >= 0 && o <= 255) && prefix >= 0 && prefix <= 32;
 }
 
 function MemberMultiSelect({
@@ -246,8 +236,6 @@ export function ListenerFormModal({
 
   const [rules, setRules] = useState<PortRule[]>(listener.routing?.rules ?? []);
   const [unmatched, setUnmatched] = useState<RuleAction>(listener.routing?.unmatched ?? "Proxy");
-  const [probeInput, setProbeInput] = useState("");
-  const [probeResult, setProbeResult] = useState("");
   const [pickingSingle, setPickingSingle] = useState(false);
   const [pickingGroupNode, setPickingGroupNode] = useState(false);
   const [error, setError] = useState("");
@@ -257,21 +245,7 @@ export function ListenerFormModal({
 
   const nameInputRef = useRef<HTMLInputElement>(null);
   const portInputRef = useRef<HTMLInputElement>(null);
-  const verifyCollapseRef = useRef<HTMLDivElement>(null);
   const advCollapseRef = useRef<HTMLDivElement>(null);
-
-  const updateRules = (next: PortRule[]) => {
-    setRules(next);
-    setProbeResult("");
-  };
-
-  const moveRule = (index: number, delta: -1 | 1) => {
-    const target = index + delta;
-    if (target < 0 || target >= rules.length) return;
-    const copy = [...rules];
-    [copy[index], copy[target]] = [copy[target], copy[index]];
-    updateRules(copy);
-  };
 
   const handleMembersChange = (nextMembers: ExitMember[]) => {
     setMembers(nextMembers);
@@ -282,29 +256,6 @@ export function ListenerFormModal({
         setSelectedInGroup(null);
       }
     }
-  };
-
-  const verifyRule = () => {
-    const input = probeInput.trim().toLowerCase();
-    if (!input) return;
-    const match = rules.find((r) => {
-      const v = r.value.trim().toLowerCase();
-      if (!v) return false;
-      if (r.matcher === "Domain") return input === v;
-      if (r.matcher === "DomainSuffix") return input === v || input.endsWith(`.${v}`);
-      if (!isValidCidr(v)) return false;
-      const [ip, prefix] = v.split("/");
-      const num = (s: string) => s.split(".").reduce((a, b) => (a * 256 + Number(b)) >>> 0, 0);
-      const bits = Number(prefix);
-      return (
-        /^\d+\.\d+\.\d+\.\d+$/.test(input) &&
-        (bits === 0 || num(input) >>> (32 - bits) === num(ip) >>> (32 - bits))
-      );
-    });
-    const actText = { Proxy: "代理", Direct: "直连", Reject: "阻断" };
-    setProbeResult(
-      `${match ? `匹配 ${match.value}` : "未匹配规则"} → ${actText[match?.action ?? unmatched]}`,
-    );
   };
 
   const submit = async () => {
@@ -326,24 +277,19 @@ export function ListenerFormModal({
       portInputRef.current?.focus();
       return;
     }
-    if (listeners.some((x) => x.id !== listener.id && x.port === p)) {
-      setPortErr(`端口 ${p} 已被其他代理占用`);
+    const conflict = listeners.find((x) => x.id !== listener.id && x.port === p);
+    if (conflict) {
+      setPortErr(conflict.managed ? `端口 ${p} 已被系统代理占用` : `端口 ${p} 已被其他代理占用`);
       portInputRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
       portInputRef.current?.focus();
       return;
     }
 
     if (mode === "rules") {
-      for (let i = 0; i < rules.length; i++) {
-        const v = rules[i].value.trim();
-        if (!v) {
-          setError(`第 ${i + 1} 条规则的匹配内容不能为空`);
-          return;
-        }
-        if (rules[i].matcher === "Ipv4Cidr" && !isValidCidr(v)) {
-          setError(`第 ${i + 1} 条规则「${v}」不是有效的 IPv4 CIDR（例如 192.168.0.0/16）`);
-          return;
-        }
+      const ruleErr = validateRules(rules);
+      if (ruleErr) {
+        setError(ruleErr);
+        return;
       }
     }
 
@@ -618,149 +564,12 @@ export function ListenerFormModal({
           )}
 
           {mode === "rules" && (
-            <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                <Typography.Text strong size="small">
-                  按顺序匹配规则
-                </Typography.Text>
-                <Button
-                  size="small"
-                  icon={<IconPlus />}
-                  onClick={() =>
-                    updateRules([
-                      ...rules,
-                      { matcher: "DomainSuffix", value: "", action: "Proxy" },
-                    ])
-                  }
-                >
-                  添加规则
-                </Button>
-              </div>
-
-              {rules.map((r, i) => (
-                <div
-                  key={i}
-                  style={{
-                    display: "grid",
-                    gridTemplateColumns: "116px minmax(0, 1fr) 86px 26px 26px 28px",
-                    gap: 6,
-                    alignItems: "center",
-                  }}
-                >
-                  <Select
-                    value={r.matcher}
-                    onChange={(v) =>
-                      updateRules(
-                        rules.map((x, j) =>
-                          j === i ? { ...x, matcher: v as PortRule["matcher"] } : x,
-                        ),
-                      )
-                    }
-                    optionList={[
-                      { value: "Domain", label: "完整域名" },
-                      { value: "DomainSuffix", label: "域名后缀" },
-                      { value: "Ipv4Cidr", label: "IPv4 CIDR" },
-                    ]}
-                  />
-                  <Input
-                    placeholder="example.com 或 192.168.0.0/16"
-                    value={r.value}
-                    onChange={(v) =>
-                      updateRules(rules.map((x, j) => (j === i ? { ...x, value: v.trim() } : x)))
-                    }
-                  />
-                  <Select
-                    value={r.action}
-                    onChange={(v) =>
-                      updateRules(
-                        rules.map((x, j) => (j === i ? { ...x, action: v as RuleAction } : x)),
-                      )
-                    }
-                    optionList={[
-                      { value: "Proxy", label: "代理" },
-                      { value: "Direct", label: "直连" },
-                      { value: "Reject", label: "阻断" },
-                    ]}
-                  />
-                  <Button
-                    size="small"
-                    theme="borderless"
-                    type="tertiary"
-                    aria-label="上移规则"
-                    disabled={i === 0}
-                    icon={<IconArrowUp size="small" />}
-                    onClick={() => moveRule(i, -1)}
-                  />
-                  <Button
-                    size="small"
-                    theme="borderless"
-                    type="tertiary"
-                    aria-label="下移规则"
-                    disabled={i === rules.length - 1}
-                    icon={<IconArrowDown size="small" />}
-                    onClick={() => moveRule(i, 1)}
-                  />
-                  <Button
-                    size="small"
-                    theme="borderless"
-                    type="tertiary"
-                    className="routa-icon-danger"
-                    aria-label="移除规则"
-                    icon={<IconDelete size="small" />}
-                    onClick={() => updateRules(rules.filter((_, j) => j !== i))}
-                  />
-                </div>
-              ))}
-
-              <div>
-                <Typography.Text type="secondary" size="small" style={{ display: "block", marginBottom: 4 }}>
-                  未匹配去向
-                </Typography.Text>
-                <Select
-                  style={{ width: 160 }}
-                  value={unmatched}
-                  onChange={(v) => {
-                    setUnmatched(v as RuleAction);
-                    setProbeResult("");
-                  }}
-                  optionList={[
-                    { value: "Proxy", label: "代理" },
-                    { value: "Direct", label: "直连" },
-                    { value: "Reject", label: "阻断" },
-                  ]}
-                />
-              </div>
-
-              <div ref={verifyCollapseRef}>
-                <Collapse
-                  onChange={(keys) => {
-                    if (Array.isArray(keys) ? keys.length > 0 : Boolean(keys)) {
-                      scrollExpandedIntoView(verifyCollapseRef.current);
-                    }
-                  }}
-                >
-                  <Collapse.Panel header="验证规则" itemKey="verify">
-                    <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-                      <Input
-                        placeholder="输入域名或 IPv4 地址后回车，例如 api.openai.com"
-                        value={probeInput}
-                        onChange={setProbeInput}
-                        onEnterPress={verifyRule}
-                        style={{ flex: 1 }}
-                      />
-                      <Button onClick={verifyRule}>
-                        验证
-                      </Button>
-                    </div>
-                    {probeResult && (
-                      <Typography.Text strong style={{ display: "block", marginTop: 8, color: "#0071E6" }}>
-                        {probeResult}
-                      </Typography.Text>
-                    )}
-                  </Collapse.Panel>
-                </Collapse>
-              </div>
-            </div>
+            <ListenerRoutingEditor
+              rules={rules}
+              unmatched={unmatched}
+              onRulesChange={setRules}
+              onUnmatchedChange={setUnmatched}
+            />
           )}
 
           <div ref={advCollapseRef}>
@@ -887,8 +696,7 @@ interface ListenerVM {
   customIfaceName: string | null;
   isActive: boolean;
   isPortFailed: boolean;
-  isSystemActive: boolean;
-  canBeSystem: boolean;
+  exitInvalid: boolean;
   proxyKey: string | null;
   delay?: DelayResult;
   delayPending: boolean;
@@ -1011,23 +819,13 @@ function ExitPill({
 
 function ListenerActionsMenu({
   vm,
-  coreRunning,
-  onToggleSystem,
   onEdit,
   onDelete,
 }: {
   vm: ListenerVM;
-  coreRunning: boolean;
-  onToggleSystem: () => void;
   onEdit: () => void;
   onDelete: () => void;
 }) {
-  const sysDisabled =
-    !vm.listener.user_enabled ||
-    !vm.target ||
-    !coreRunning ||
-    Boolean(vm.listener.auth) ||
-    vm.isPortFailed;
   return (
     <Dropdown
       trigger="click"
@@ -1035,11 +833,6 @@ function ListenerActionsMenu({
       position="bottomRight"
       render={
         <Dropdown.Menu>
-          {vm.canBeSystem && (
-            <Dropdown.Item disabled={sysDisabled && !vm.isSystemActive} onClick={onToggleSystem}>
-              {vm.isSystemActive ? "取消系统代理" : "设为系统代理"}
-            </Dropdown.Item>
-          )}
           <Dropdown.Item onClick={onEdit}>编辑代理</Dropdown.Item>
           <Dropdown.Divider />
           <Dropdown.Item type="danger" onClick={onDelete}>
@@ -1063,14 +856,12 @@ function ListenerActionsMenu({
 export function ListenersPage() {
   const { data: model } = useModel();
   const { data: status } = useStatus();
-  const { data: desktop } = useDesktopState();
   const traffic = useTraffic();
   const saveListener = useSaveListener();
   const deleteListener = useDeleteListener({ errorFeedback: "local" });
   const saveExit = useSaveExit();
   const selectGroupMember = useSelectGroupMember();
   const testDelays = useTestDelays();
-  const desktopMut = useDesktopMutation((fn: () => Promise<unknown>) => fn());
   const { showError } = useApplyResult();
 
   const [search, setSearch] = useState("");
@@ -1079,7 +870,7 @@ export function ListenersPage() {
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [choosingExit, setChoosingExit] = useState<{ listener: Listener; exit: Exit } | null>(null);
 
-  const listeners = useMemo(() => (model?.listeners ?? []), [model]);
+  const listeners = useMemo(() => (model?.listeners ?? []).filter((l) => !l.managed), [model]);
   const exits = useMemo(() => (model?.exits ?? []), [model]);
   const failedIds = useMemo(
     () => new Set((status?.failed_listeners ?? []).map((f) => f.id)),
@@ -1090,8 +881,6 @@ export function ListenersPage() {
     [status],
   );
   const coreRunning = status?.core === "Running";
-  const systemListenerId =
-    desktop?.connection === "System" ? desktop.system_listener_id : null;
 
   const allItems = useMemo<ListenerVM[]>(() => {
     return listeners.map((listener) => {
@@ -1133,8 +922,8 @@ export function ListenersPage() {
         : null;
 
       const isPortFailed = failedIds.has(listener.id);
-      const isActive = coreRunning && effectiveIds.has(listener.id) && !isPortFailed;
-      const isSystemActive = systemListenerId === listener.id;
+      const exitInvalid = !target;
+      const isActive = coreRunning && effectiveIds.has(listener.id) && !isPortFailed && !exitInvalid;
       const rate = traffic?.per_listener_rate[listener.id] ?? { up: 0, down: 0 };
       const bytes = traffic?.totals.per_listener[listener.id] ?? { up: 0, down: 0 };
 
@@ -1162,8 +951,7 @@ export function ListenersPage() {
         customIfaceName,
         isActive,
         isPortFailed,
-        isSystemActive,
-        canBeSystem: listener.listener_type === "Mixed",
+        exitInvalid,
         proxyKey,
         delay,
         delayPending,
@@ -1180,7 +968,6 @@ export function ListenersPage() {
     failedIds,
     effectiveIds,
     coreRunning,
-    systemListenerId,
     traffic,
     testDelays,
   ]);
@@ -1196,24 +983,7 @@ export function ListenersPage() {
   }, [allItems, search]);
 
   const runningCount = allItems.filter((x) => x.isActive).length;
-  const sysItem = allItems.find((x) => x.isSystemActive);
-  const subtitle = sysItem
-    ? `${runningCount} / ${listeners.length} 运行中 · 系统代理：${sysItem.listener.name}`
-    : `${runningCount} / ${listeners.length} 运行中`;
-
-  const handleSetSystemProxy = async (l: Listener, enable: boolean) => {
-    try {
-      if (enable) {
-        await desktopMut.mutateAsync(() => desktopApi.systemListener(l.id));
-        Toast.success({ content: `已将「${l.name}」设为系统代理`, duration: 1.6, showClose: false });
-      } else {
-        await desktopMut.mutateAsync(() => desktopApi.connect(null));
-        Toast.info({ content: "已关闭系统代理", duration: 1.6, showClose: false });
-      }
-    } catch (e) {
-      showError(errorMessage(e));
-    }
-  };
+  const subtitle = `${runningCount} / ${listeners.length} 运行中`;
 
   const handlePickNode = async (node: NodeRef) => {
     if (!choosingExit) return;
@@ -1250,7 +1020,7 @@ export function ListenersPage() {
           theme="solid"
           type="primary"
           icon={<IconPlus />}
-          onClick={() => setEditing(newListener(listeners))}
+          onClick={() => setEditing(newListener(model?.listeners ?? []))}
         >
           新增代理
         </Button>
@@ -1290,7 +1060,9 @@ export function ListenersPage() {
           {items.map((vm) => {
             const { listener } = vm;
             const enabled = listener.user_enabled;
-            const dotColor = !enabled
+            const dotColor = vm.exitInvalid
+              ? "#C42B1C"
+              : !enabled
               ? "#94A3B8"
               : vm.isActive
                 ? "#12A150"
@@ -1300,16 +1072,15 @@ export function ListenersPage() {
             return (
               <div
                 key={listener.id}
-                className={`lr-pipe-card ${vm.isSystemActive ? "is-sys" : ""} ${!enabled ? "is-off" : ""}`}
+                className={`lr-pipe-card ${!enabled ? "is-off" : ""}`}
               >
                 <div className="lr-pipe-head">
                   <div className="lr-pipe-id">
                     <span className="lr-status-dot" style={{ background: dotColor }} />
                     <span className="lr-name">{listener.name}</span>
-                    {vm.isSystemActive && (
-                      <span className="lr-sys-badge">
-                        <IconGlobe size="extra-small" />
-                        <span>系统代理</span>
+                    {vm.exitInvalid && (
+                      <span className="lr-soft-tag" style={{ color: "#C42B1C", background: "#FEE2E2" }}>
+                        出口已失效，未启用
                       </span>
                     )}
                     {listener.routing && <span className="lr-soft-tag">规则分流</span>}
@@ -1320,10 +1091,6 @@ export function ListenersPage() {
                     {!enabled && <span className="lr-off-hint">已停用</span>}
                     <ListenerActionsMenu
                       vm={vm}
-                      coreRunning={coreRunning}
-                      onToggleSystem={() =>
-                        void handleSetSystemProxy(listener, !vm.isSystemActive)
-                      }
                       onEdit={() => setEditing(listener)}
                       onDelete={() => {
                         setDeleteError(null);
@@ -1407,11 +1174,6 @@ export function ListenersPage() {
         visible={deleting !== null}
         title="删除代理"
         text={`确定删除代理「${deleting?.name ?? ""}」吗？引用它的订阅备用连接将取消；进程分流引用需先解除。`}
-        warningNote={
-          deleting && systemListenerId === deleting.id
-            ? "该代理当前正在作为系统代理使用，删除后系统代理将关闭。"
-            : undefined
-        }
         errorText={deleteError}
         loading={deleteListener.isPending}
         onCancel={() => {

@@ -9,21 +9,16 @@ import type {
   Listener,
   Model,
   NodeRef,
+  ProxyMode,
   RuntimeStatus,
 } from "../bindings";
 import { applyOutcomeMessages } from "./format";
 import { expandMembers, nodeLabel, nodeMissing, proxyNameOf } from "./refs";
 
 export function resolveDefaultListenerId(
-  desktop:
-    | Pick<DesktopState, "connection" | "system_listener_id" | "preferences">
-    | undefined,
+  desktop: Pick<DesktopState, "preferences"> | undefined,
 ): string | null {
-  if (!desktop) return null;
-  if (desktop.connection === "System" && desktop.system_listener_id) {
-    return desktop.system_listener_id;
-  }
-  return desktop.preferences.listener_id ?? desktop.preferences.system_listener_id ?? null;
+  return desktop?.preferences.listener_id ?? null;
 }
 
 export const STRATEGY_LABEL = {
@@ -184,6 +179,8 @@ export interface ActiveRouteSummary {
   selectedRef: NodeRef | null;
   groupMembers?: ExitMember[];
   switchable: boolean;
+  proxyMode: ProxyMode;
+  modeLabel: string;
   valid: boolean;
   proxyKey: string | null;
   delayResult: DelayResult | undefined;
@@ -199,15 +196,17 @@ export function resolveOverviewSummary(params: {
   defaultExitId?: string | null;
 }): ActiveRouteSummary {
   const { model, status, defaultListenerId } = params;
-  const listeners = model?.listeners ?? [];
+  const allListeners = model?.listeners ?? [];
+  const listeners = allListeners.filter((l) => !l.managed);
   const exits = model?.exits ?? [];
   const failedIds = new Set((status?.failed_listeners ?? []).map((f) => f.id));
   const effectiveIds = new Set(status?.effective_listeners ?? []);
 
-  const listener = listeners.find((l) => l.id === defaultListenerId) ?? listeners[0];
+  const listener = allListeners.find((l) => l.id === defaultListenerId) ?? allListeners.find((l) => l.managed);
+  const proxyMode = listener?.managed?.mode ?? "Rule";
   const exit = exits.find((e) => e.id === (listener?.exit ?? params.defaultExitId));
 
-  let label = "尚未选择默认代理";
+  let label = "尚未选择节点";
   let sourceLabel = "";
   let strategyLabel = "";
   let selectedRef: NodeRef | null = null;
@@ -260,6 +259,18 @@ export function resolveOverviewSummary(params: {
     }
   }
 
+  const isDirect = proxyMode === "Direct";
+  if (isDirect) {
+    label = "直连";
+    sourceLabel = "所有流量不经过代理";
+    strategyLabel = "";
+    selectedRef = null;
+    missing = false;
+    groupMembers = undefined;
+    valid = true;
+  }
+  const modeLabel = listener?.managed ? (proxyMode === "Rule" ? "按规则分流" : proxyMode === "Global" ? "全部流量走此节点" : "") : "";
+
   const proxyKey =
     model && selectedRef ? proxyNameOf(model, selectedRef) : (exit?.name ?? null);
   const delayResult =
@@ -267,11 +278,11 @@ export function resolveOverviewSummary(params: {
     (exit ? status?.delays[exit.name] : undefined);
 
   const coreRunning = status?.core === "Running";
-  const validListener = Boolean(listener?.user_enabled && listener.exit && valid && !failedIds.has(listener.id));
+  const validListener = Boolean(listener?.user_enabled && (isDirect || listener.exit) && valid && !failedIds.has(listener.id));
   const systemReason = !coreRunning
     ? "请先启动 mihomo 内核"
     : !validListener
-      ? "请先选择可用的默认代理和节点"
+      ? "请先选择可用的节点"
       : listener?.listener_type !== "Mixed"
         ? "系统代理需要 Mixed 类型代理"
         : "";
@@ -294,7 +305,9 @@ export function resolveOverviewSummary(params: {
     strategyLabel,
     selectedRef,
     groupMembers,
-    switchable: switchable && Boolean(listener),
+    proxyMode,
+    modeLabel,
+    switchable: (switchable || !exit) && Boolean(listener) && proxyMode !== "Direct",
     valid,
     proxyKey,
     delayResult,

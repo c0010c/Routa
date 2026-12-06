@@ -10,6 +10,7 @@ import {
   type CaptureMode,
   type DelayResult,
   type NodeRef,
+  type ProxyMode,
 } from "../bindings";
 import {
   errorMessage,
@@ -48,7 +49,7 @@ import {
   AppRoutingIndicator,
   CaptureModeSegment,
   CoreActionGroup,
-  DefaultListenerPicker,
+  ProxyModeSegment,
   ProblemsCapsule,
 } from "../components/OverviewShared";
 import { DelayBadge } from "../components/DelayBadge";
@@ -93,6 +94,7 @@ export function OverviewPage() {
 
   const [pickingNode, setPickingNode] = useState(false);
   const [switchingMode, setSwitchingMode] = useState<CaptureMode | null>(null);
+  const [switchingProxyMode, setSwitchingProxyMode] = useState<ProxyMode | null>(null);
   const [probingMonitor, setProbingMonitor] = useState(false);
   const [confirmClearOpen, setConfirmClearOpen] = useState(false);
   const [busyAppIds, setBusyAppIds] = useState<Set<string>>(() => new Set());
@@ -119,7 +121,7 @@ export function OverviewPage() {
     refetchInterval: coreRunning ? 5000 : false,
   });
 
-  const listeners = useMemo(() => (model?.listeners ?? []), [model]);
+  const listeners = useMemo(() => (model?.listeners ?? []).filter((l) => !l.managed), [model]);
   const failedIds = useMemo(
     () => new Set((status?.failed_listeners ?? []).map((f) => f.id)),
     [status],
@@ -323,21 +325,7 @@ export function OverviewPage() {
   const handleSelectCapture = async (target: CaptureMode | null) => {
     setSwitchingMode(target);
     try {
-      if (target === "System" && summary.listener) {
-        await desktopMut.mutateAsync(() => desktopApi.systemListener(summary.listener!.id));
-      } else if (
-        target === "Tun" &&
-        summary.listener &&
-        desktop?.preferences.listener_id !== summary.listener.id
-      ) {
-        await desktopMut.mutateAsync(async () => {
-          if (connectionMode) await desktopApi.connect(null);
-          await desktopApi.bind(summary.listener!.id);
-          await desktopApi.connect("Tun");
-        });
-      } else {
-        await desktopMut.mutateAsync(() => desktopApi.connect(target));
-      }
+      await desktopMut.mutateAsync(() => desktopApi.connect(target));
     } catch (e) {
       showError(errorMessage(e));
     } finally {
@@ -345,35 +333,35 @@ export function OverviewPage() {
     }
   };
 
-  const handlePickDefaultListener = async (id: string) => {
-    if (summary.listener?.id === id) return;
-    const picked = listeners.find((l) => l.id === id);
+  const handleSelectProxyMode = async (mode: ProxyMode) => {
+    setSwitchingProxyMode(mode);
     try {
-      if (connectionMode === "System") {
-        await desktopMut.mutateAsync(() => desktopApi.systemListener(id));
-      } else if (connectionMode === "Tun") {
-        await desktopMut.mutateAsync(async () => {
-          await desktopApi.connect(null);
-          await desktopApi.bind(id);
-          await desktopApi.connect("Tun");
-        });
-      } else {
-        await desktopMut.mutateAsync(() => desktopApi.bind(id));
-      }
-      if ((connectionMode === "System" || connectionMode === "Tun") && picked) {
-        Toast.success({
-          content: `已切换默认代理为「${picked.name}」并同步接管`,
-          duration: 1.6,
-          showClose: false,
-        });
-      }
+      await desktopMut.mutateAsync(() => desktopApi.setProxyMode(mode));
     } catch (e) {
       showError(errorMessage(e));
+    } finally {
+      setSwitchingProxyMode(null);
     }
   };
-
   const handlePickNode = async (node: NodeRef) => {
-    if (!summary.exit) return;
+    if (!summary.exit) {
+      // No exit yet (fresh install): the backend creates it for the system proxy entry.
+      setPickingNode(false);
+      try {
+        await desktopMut.mutateAsync(() => desktopApi.selectNode(node));
+        await qc.invalidateQueries({ queryKey: ["model"] });
+        if (model) {
+          Toast.success({
+            content: `已切换节点为「${nodeLabel(model, node)}」`,
+            duration: 1.6,
+            showClose: false,
+          });
+        }
+      } catch (e) {
+        showError(errorMessage(e));
+      }
+      return;
+    }
     setPickingNode(false);
     try {
       if (typeof summary.exit.kind === "object" && "Group" in summary.exit.kind) {
@@ -623,6 +611,7 @@ export function OverviewPage() {
                 >
                   {summary.nodeMissing ? "订阅中已找不到此节点 · 请重新选择" : (summary.sourceLabel || "当前出口")}
                   {!summary.nodeMissing && summary.strategyLabel ? ` · ${summary.strategyLabel}` : ""}
+                  {!summary.nodeMissing && summary.modeLabel ? ` · ${summary.modeLabel}` : ""}
                   {!summary.nodeMissing && coreRunning && !connectionMode && status?.tun_mode === "Off" ? " · 仅本地端口生效" : ""}
                 </div>
               </div>
@@ -664,15 +653,24 @@ export function OverviewPage() {
                 </span>
                 <InfoButton
                   label="查看接管入口说明"
-                  content="系统代理使用此监听器，手动 TUN 使用默认出口。"
+                  content="系统代理和 TUN 共用此端口；切换节点会切换它的出口；端口可在「设置」中修改。"
                 />
-                <DefaultListenerPicker
-                  current={summary.listener}
-                  listeners={listeners}
-                  onPick={(id) => void handlePickDefaultListener(id)}
-                  compact
-                />
-              </div>
+                <span style={{ fontSize: 12.5, fontWeight: 600, color: "#0B1B33", whiteSpace: "nowrap" }}>
+                  系统代理 :{summary.listener?.port ?? "—"}
+                </span>
+                {coreRunning && (
+                  <>
+                    <ProxyModeSegment
+                      mode={summary.proxyMode}
+                      switching={switchingProxyMode}
+                      onSelect={(m) => void handleSelectProxyMode(m)}
+                    />
+                    <InfoButton
+                      label="查看分流模式说明"
+                      content="分流模式仅作用于系统代理和 TUN；「代理」页里的代理使用各自绑定的出口，不受影响。"
+                    />
+                  </>
+                )}              </div>
 
               {!coreRunning ? (
                 <Button
@@ -1293,10 +1291,10 @@ export function OverviewPage() {
         </div>
       </div>
 
-      {pickingNode && summary.exit && (
+      {pickingNode && (summary.exit || summary.listener) && (
         <NodePickerModal
           visible
-          title={`切换节点 · ${summary.listener?.name ?? "默认代理"}`}
+          title={`切换节点 · ${summary.listener?.name ?? "系统代理"}`}
           value={summary.selectedRef}
           currentValue={summary.selectedRef}
           members={summary.groupMembers}

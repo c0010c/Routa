@@ -5,6 +5,7 @@ import type {
   DesktopState,
   UiPreferences,
   CaptureMode,
+  ProxyMode,
   ConnectionInfo,
 } from "../bindings";
 export type {
@@ -17,12 +18,14 @@ export const desktopApi = {
   state: () => invoke<DesktopState>("desktop_state"),
   preferences: (input: UiPreferences) =>
     invoke<UiPreferences>("save_ui_preferences", { input }),
-  bind: (id: string | null) =>
-    invoke<UiPreferences>("bind_default_listener", { id }),
   connect: (mode: CaptureMode | null) =>
     invoke<DesktopState>("set_desktop_connection", { mode }),
-  systemListener: (id: string) =>
-    invoke<DesktopState>("set_system_proxy_listener", { id }),
+  setProxyPort: (port: number) =>
+    invoke<DesktopState>("set_system_proxy_port", { port }),
+  setProxyMode: (mode: ProxyMode) =>
+    invoke<DesktopState>("set_system_proxy_mode", { mode }),
+  selectNode: (node: NodeRef) =>
+    invoke<DesktopState>("select_system_node", { node }),
   changeNode: (id: string, node: NodeRef) =>
     invoke<void>("change_process_node", { id, node }),
   setRuleEnabled: (id: string, enabled: boolean) =>

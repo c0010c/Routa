@@ -1,4 +1,4 @@
-﻿/* Pure Light Semi Design Theme + Routa Brand Tokens (High-Specificity Overrides) */
+/* Pure Light Semi Design Theme + Routa Brand Tokens (High-Specificity Overrides) */
 :root,
 html,
 html body,
@@ -833,6 +833,10 @@ html body .semi-input-textarea-wrapper:not(.semi-input-textarea-wrapper-disabled
 }
 
 .routa-capture-seg-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   height: 30px;
   padding: 0 12px;
   border-radius: 7px;
@@ -847,6 +851,39 @@ html body .semi-input-textarea-wrapper:not(.semi-input-textarea-wrapper-disabled
     color var(--routa-dur-fast) var(--routa-ease),
     box-shadow var(--routa-dur-fast) var(--routa-ease);
   white-space: nowrap;
+}
+
+.routa-capture-seg-label {
+  display: inline-grid;
+  place-items: center;
+}
+
+.routa-capture-seg-label > span {
+  grid-area: 1 / 1;
+}
+
+.routa-capture-seg-label-ghost {
+  font-weight: 600;
+  visibility: hidden;
+  user-select: none;
+  pointer-events: none;
+}
+
+.routa-capture-seg-label-text.is-hidden {
+  opacity: 0;
+}
+
+.routa-capture-seg-spinner {
+  position: absolute;
+  inset: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.routa-capture-seg-btn.active .routa-capture-seg-spinner .semi-spin-wrapper {
+  color: currentColor;
 }
 
 .routa-capture-seg-btn:hover:not(:disabled) {
@@ -1060,6 +1097,10 @@ html body .semi-input-textarea-wrapper:not(.semi-input-textarea-wrapper-disabled
   cursor: not-allowed;
 }
 
+.routa-capture-seg-btn.is-switching:disabled {
+  opacity: 1;
+}
+
 /* ===== 代理页 · 方案 A（路由管道卡） ===== */
 .lr-stack {
   display: flex;
@@ -1081,19 +1122,7 @@ html body .semi-input-textarea-wrapper:not(.semi-input-textarea-wrapper-disabled
   letter-spacing: -0.01em;
 }
 
-.lr-sys-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  height: 22px;
-  padding: 0 8px;
-  border-radius: 999px;
-  background: #eef5ff;
-  color: #0066d6;
-  font-size: 11.5px;
-  font-weight: 600;
-  flex-shrink: 0;
-}
+
 
 .lr-soft-tag {
   display: inline-flex;
@@ -1328,9 +1357,7 @@ html body .semi-input-textarea-wrapper:not(.semi-input-textarea-wrapper-disabled
   border-color: rgba(15, 23, 42, 0.14);
   box-shadow: 0 6px 20px rgba(15, 23, 42, 0.045);
 }
-.lr-pipe-card.is-sys {
-  border-color: rgba(0, 113, 230, 0.28);
-}
+
 .lr-pipe-card.is-off {
   background: rgba(255, 255, 255, 0.72);
 }

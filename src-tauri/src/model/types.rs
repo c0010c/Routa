@@ -185,6 +185,46 @@ pub struct Listener {
     #[serde(default)]
     #[specta(optional)]
     pub routing: Option<ListenerRouting>,
+    /// System-owned entry (the system proxy / TUN port). Never listed on the proxy page.
+    #[serde(default)]
+    #[specta(optional)]
+    pub managed: Option<ManagedListener>,
+}
+
+/// How the system proxy and TUN forward traffic.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq, specta::Type)]
+pub enum ProxyMode {
+    /// Use the managed listener's own rules; without rules this behaves like `Global`.
+    #[default]
+    Rule,
+    /// Everything goes through the listener's exit.
+    Global,
+    /// Everything goes direct; the saved exit and rules are kept.
+    Direct,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq, specta::Type)]
+pub struct ManagedListener {
+    pub mode: ProxyMode,
+}
+
+impl Listener {
+    /// Routing in effect: a managed listener follows its mode, others use their own rules.
+    pub fn effective_routing(&self) -> Option<ListenerRouting> {
+        match self.managed.as_ref().map(|m| m.mode) {
+            None | Some(ProxyMode::Rule) => self.routing.clone(),
+            Some(ProxyMode::Global) => None,
+            Some(ProxyMode::Direct) => Some(ListenerRouting { rules: Vec::new(), unmatched: RuleAction::Direct }),
+        }
+    }
+    /// Routing used when something is forwarded *through* the exit (subscription fetches):
+    /// direct mode must not send those direct.
+    pub fn forward_routing(&self) -> Option<ListenerRouting> {
+        match self.managed.as_ref().map(|m| m.mode) {
+            Some(ProxyMode::Direct) => None,
+            _ => self.effective_routing(),
+        }
+    }
 }
 
 /// Per-port routing; None preserves legacy uniform forwarding.
@@ -245,7 +285,7 @@ impl Listener {
             exit: None,
             user_enabled: true,
             routing: None,
-
+            managed: None,
         }
     }
 }

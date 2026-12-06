@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Button, Popover, Spin, Tag, Tooltip, Typography } from "@douyinfe/semi-ui-19";
+import { Button, Popover, Spin, Tooltip, Typography } from "@douyinfe/semi-ui-19";
 import {
   IconAlertTriangle,
   IconCheckCircleStroked,
@@ -9,10 +9,9 @@ import {
   IconStop,
 } from "@douyinfe/semi-icons";
 import { Link, useNavigate } from "react-router-dom";
-import type { CaptureMode, CoreState, Listener, DesktopState, RuntimeStatus } from "../bindings";
+import type { CaptureMode, CoreState, DesktopState, ProxyMode, RuntimeStatus } from "../bindings";
 import type { OverviewProblem } from "../lib/overviewModel";
-import { TYPE_LABEL } from "../lib/overviewModel";
-import { getWindowBodyContainer, InfoButton } from "./Primitives";
+import { getWindowBodyContainer } from "./Primitives";
 
 export function ProblemsCapsule({
   problems,
@@ -394,12 +393,21 @@ export function CaptureModeSegment({
             type="button"
             disabled={disabled}
             aria-pressed={active}
-            className={`routa-capture-seg-btn ${active ? "active" : ""} ${item.key === "Off" ? "off" : ""}`}
-            style={{ display: "inline-flex", alignItems: "center", gap: 5 }}
+            aria-busy={isSwitchingHere || undefined}
+            className={`routa-capture-seg-btn ${active ? "active" : ""} ${item.key === "Off" ? "off" : ""} ${isSwitchingHere ? "is-switching" : ""}`}
             onClick={() => onSelect(item.key === "Off" ? null : item.key)}
           >
-            {isSwitchingHere && <Spin size="small" />}
-            <span>{isSwitchingHere ? "开启中…" : item.label}</span>
+            <span className="routa-capture-seg-label">
+              <span className="routa-capture-seg-label-ghost" aria-hidden="true">{item.label}</span>
+              <span className={`routa-capture-seg-label-text ${isSwitchingHere ? "is-hidden" : ""}`}>
+                {item.label}
+              </span>
+            </span>
+            {isSwitchingHere && (
+              <span className="routa-capture-seg-spinner" aria-hidden="true">
+                <Spin size="small" />
+              </span>
+            )}
           </button>
         );
         return item.reason ? (
@@ -414,128 +422,43 @@ export function CaptureModeSegment({
   );
 }
 
-export function DefaultListenerPicker({
-  current,
-  listeners,
-  onPick,
-  compact = false,
-}: {
-  current: Listener | undefined;
-  listeners: Listener[];
-  onPick: (id: string) => void;
-  compact?: boolean;
-}) {
-  const [open, setOpen] = useState(false);
-  const available = listeners.filter((l) => l.listener_type !== "Http" && !l.auth);
 
+export function ProxyModeSegment({
+  mode,
+  switching,
+  onSelect,
+}: {
+  mode: ProxyMode;
+  switching?: ProxyMode | null;
+  onSelect: (mode: ProxyMode) => void;
+}) {
+  const items: { key: ProxyMode; label: string }[] = [
+    { key: "Rule", label: "规则" },
+    { key: "Global", label: "全局" },
+    { key: "Direct", label: "直连" },
+  ];
   return (
-    <Popover
-      visible={open}
-      onVisibleChange={setOpen}
-      trigger="click"
-      position="bottomLeft"
-      content={
-        <div style={{ width: 276, padding: 10, display: "flex", flexDirection: "column", gap: 6 }}>
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "space-between",
-              padding: "2px 4px",
+    <div className="routa-capture-seg" role="group" aria-label="分流模式">
+      {items.map((item) => {
+        const active = (switching ?? mode) === item.key;
+        return (
+          <button
+            key={item.key}
+            type="button"
+            disabled={Boolean(switching)}
+            aria-pressed={active}
+            className={`routa-capture-seg-btn ${active ? "active" : ""}`}
+            onClick={() => {
+              if (item.key !== mode) onSelect(item.key);
             }}
           >
-            <Typography.Text strong size="small">
-              默认接管代理
-            </Typography.Text>
-            <InfoButton
-              label="查看默认接管代理限制说明"
-              content="仅支持无认证的 Mixed / SOCKS5 本地代理作为默认接管入口"
-            />
-          </div>
-          {available.length === 0 ? (
-            <Typography.Text type="tertiary" size="small" style={{ padding: "8px 4px" }}>
-              暂无可用的无认证 Mixed / SOCKS5 代理
-            </Typography.Text>
-          ) : (
-            available.map((l) => {
-              const selected = current?.id === l.id;
-              return (
-                <button
-                  key={l.id}
-                  type="button"
-                  onClick={() => {
-                    onPick(l.id);
-                    setOpen(false);
-                  }}
-                  style={{
-                    border: `1px solid ${selected ? "#93c5fd" : "#eef1f6"}`,
-                    background: selected ? "#eff6ff" : "#ffffff",
-                    borderRadius: 8,
-                    padding: "8px 10px",
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    cursor: "pointer",
-                    textAlign: "left",
-                  }}
-                >
-                  <div style={{ minWidth: 0 }}>
-                    <div
-                      style={{
-                        fontSize: 13,
-                        fontWeight: 600,
-                        color: selected ? "#0066d6" : "#0B1B33",
-                      }}
-                    >
-                      {l.name}
-                    </div>
-                    <div className="tabular-nums" style={{ fontSize: 11.5, color: "#647082" }}>
-                      {TYPE_LABEL[l.listener_type]} · :{l.port}
-                    </div>
-                  </div>
-                  {selected && (
-                    <Tag size="small" color="blue">
-                      当前
-                    </Tag>
-                  )}
-                </button>
-              );
-            })
-          )}
-        </div>
-      }
-    >
-      <button
-        type="button"
-        style={{
-          display: "inline-flex",
-          alignItems: "center",
-          gap: 6,
-          height: compact ? 28 : 34,
-          padding: compact ? "0 8px" : "0 10px",
-          borderRadius: 8,
-          border: "1px solid #dce4f0",
-          background: "#ffffff",
-          color: "#0B1B33",
-          fontSize: compact ? 12.5 : 13,
-          fontWeight: 600,
-          cursor: "pointer",
-          maxWidth: "100%",
-        }}
-      >
-        <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-          {current ? current.name : "选择代理"}
-        </span>
-        {current && (
-          <span
-            className="tabular-nums"
-            style={{ fontSize: 11.5, fontWeight: 500, color: "#647082" }}
-          >
-            :{current.port}
-          </span>
-        )}
-        <IconChevronDown size="extra-small" style={{ color: "#8c96a6", flexShrink: 0 }} />
-      </button>
-    </Popover>
+            <span className="routa-capture-seg-label">
+              <span className="routa-capture-seg-label-ghost" aria-hidden="true">{item.label}</span>
+              <span className="routa-capture-seg-label-text">{item.label}</span>
+            </span>
+          </button>
+        );
+      })}
+    </div>
   );
 }

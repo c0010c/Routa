@@ -32,7 +32,7 @@ async fn desktop_initialization_creates_one_loopback_listener_and_keeps_its_iden
     let second=ui.state(&h.rt).preferences;
     assert_eq!(first.listener_id,second.listener_id);
     assert_eq!(h.rt.model().listeners.len(),1);
-    let l=&h.rt.model().listeners[0];assert_eq!(l.port,7881);assert_eq!(l.listen,"127.0.0.1");assert_eq!(l.listener_type,ListenerType::Mixed);
+    let l=h.rt.model().listeners[0].clone();assert_eq!(l.port,7881);assert_eq!(l.listen,"127.0.0.1");assert_eq!(l.listener_type,ListenerType::Mixed);assert!(l.managed.is_some());assert_eq!(l.name,"系统代理");
 }
 
 #[tokio::test]
@@ -40,7 +40,7 @@ async fn tray_node_selection_does_not_overwrite_existing_user_exit_or_listener()
     let original=model_with_listener(false);
     let h=harness(&original);
     let ui=crate::desktop::Desktop::open(h.data.clone()).unwrap();
-    ui.bind(&h.rt,None).await.unwrap();
+    ui.initialize(&h.rt).await.unwrap();
     let n=ManualNode{id:ManualNodeId("tray-node".into()),name:"用户节点".into(),groups:vec![],kind:ManualNodeKind::Proxy{raw:serde_json::json!({"name":"用户节点","type":"socks5","server":"127.0.0.1","port":1080})}};
     h.rt.mutate(|m|m.manual_nodes.push(n.clone())).await.unwrap();
     ui.select_node(&h.rt,NodeRef::Manual{manual_id:n.id}).await.unwrap();

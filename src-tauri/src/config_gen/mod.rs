@@ -751,17 +751,18 @@ pub fn generate(input: &GenInput) -> Generated {
             ListenerType::Http => "http",
             ListenerType::Socks => "socks",
         };
+        let routing = l.effective_routing();
         let mut own = vec![("type", s(ty)), ("listen", s(&l.listen)), ("port", Value::from(l.port))];
         if let Some(a) = &l.auth {
             let user = map(vec![("username", s(&a.username)), ("password", s(&a.password))]);
             own.push(("users", Value::Sequence(vec![user])));
         }
         let mut fingerprint_fields = own.clone();
-        fingerprint_fields.push(("routing", json_to_yaml(&serde_json::to_value(&l.routing).expect("routing"))));
+        fingerprint_fields.push(("routing", json_to_yaml(&serde_json::to_value(&routing).expect("routing"))));
         let listener_fingerprint = hash_yaml(&map(fingerprint_fields));
         let mut entries = vec![("name", s(&l.name))];
         entries.extend(own.drain(..3));
-        if let Some(routing) = &l.routing {
+        if let Some(routing) = &routing {
             let alias = format!("__port_{}", l.id.0);
             let target_alias = format!("__target_{}", l.id.0);
             groups.push(map(vec![("name", s(&target_alias)), ("type", s("select")), ("proxies", Value::Sequence(vec![s(&exit.name)]))]));
@@ -803,7 +804,7 @@ pub fn generate(input: &GenInput) -> Generated {
         let Some(exit) = model.exits.iter().find(|e| &e.id == exit_id) else {
             continue;
         };
-        let routed = model.listeners.iter().find(|l| l.exit.as_ref() == Some(exit_id) && l.routing.is_some());
+        let routed = model.listeners.iter().find(|l| l.exit.as_ref() == Some(exit_id) && l.forward_routing().is_some());
         let destination = routed.map(|l| ("rule", s(&format!("__port_{}", l.id.0)))).filter(|(_, name)| sub_rules.contains_key(name)).unwrap_or(("proxy", s(&exit.name)));
         listeners.push(map(vec![
             ("name", s(&format!("__fetch__{}", exit_id.0))),
@@ -947,20 +948,32 @@ pub fn generate_for_capture(input: &GenInput, mode: TunMode) -> Generated {
             .as_sequence_mut()
             .unwrap()
             .push(group("__routa_tun__", target));
+        let managed_tun = input
+            .model
+            .listeners
+            .iter()
+            .find(|l| l.managed.is_some() && l.exit.as_ref() == Some(id));
         let sub = input
             .model
             .listeners
             .iter()
-            .find(|l| l.exit.as_ref() == Some(id) && l.routing.is_some())
+            .find(|l| l.exit.as_ref() == Some(id) && l.effective_routing().is_some())
             .and_then(|l| {
                 root.get("sub-rules")?
                     .get(format!("__port_{}", l.id.0))?
                     .as_sequence()
             });
-        if let Some(sub) = sub {
-            rules.extend(sub.iter().cloned());
-        } else {
-            rules.push(s("MATCH,__routa_tun__"));
+        match managed_tun.and_then(|l| l.managed.as_ref()).map(|m| m.mode) {
+            // The managed entry owns the TUN exit: its mode decides what TUN does.
+            Some(ProxyMode::Direct) => rules.push(s("MATCH,DIRECT")),
+            Some(ProxyMode::Global) => rules.push(s("MATCH,__routa_tun__")),
+            _ => {
+                if let Some(sub) = sub {
+                    rules.extend(sub.iter().cloned());
+                } else {
+                    rules.push(s("MATCH,__routa_tun__"));
+                }
+            }
         }
     } else {
         rules.push(s("MATCH,DIRECT"));
@@ -1086,6 +1099,7 @@ mod tests {
 
         };
         let lis = |id: &str, name: &str, t, listen: &str, port, auth, e: &str| Listener {
+            managed: None,
             routing: None,
 
             id: ListenerId(id.into()),
@@ -1158,6 +1172,45 @@ mod tests {
             .iter()
             .map(|p| p["name"].as_str().unwrap().to_string())
             .collect()
+    }
+
+    #[test]
+    fn managed_listener_follows_its_proxy_mode() {
+        let mut m = base();
+        m.listeners[0].managed = Some(ManagedListener::default());
+        m.listeners[0].auth = None;
+        m.listeners[0].routing = Some(ListenerRouting {
+            rules: vec![PortRule { matcher: RuleMatch::DomainSuffix, value: "example.com".into(), action: RuleAction::Reject }],
+            unmatched: RuleAction::Proxy,
+        });
+        let entry = |m: &Model| -> (serde_yaml_ng::Value, serde_yaml_ng::Value) {
+            let v = parse(&gen(m).yaml);
+            let l = v["listeners"].as_sequence().unwrap().iter().find(|l| l["name"] == "入口A").unwrap().clone();
+            (l, v["sub-rules"].clone())
+        };
+        // Rule: the listener's own rules are in effect.
+        let (l, sub) = entry(&m);
+        assert!(l.get("rule").is_some() && l.get("proxy").is_none());
+        let rules = sub["__port_la"].as_sequence().unwrap();
+        assert_eq!(rules.len(), 2);
+        assert!(rules[0].as_str().unwrap().starts_with("DOMAIN-SUFFIX,example.com,REJECT"));
+        // Global: straight through the exit, saved rules kept in the model.
+        m.listeners[0].managed.as_mut().unwrap().mode = ProxyMode::Global;
+        let (l, sub) = entry(&m);
+        assert_eq!(l["proxy"], "出口A");
+        assert!(sub.get("__port_la").is_none());
+        assert!(m.listeners[0].routing.is_some());
+        // Direct: everything direct, without needing the saved rules.
+        m.listeners[0].managed.as_mut().unwrap().mode = ProxyMode::Direct;
+        let (l, sub) = entry(&m);
+        assert!(l.get("rule").is_some());
+        let rules = sub["__port_la"].as_sequence().unwrap();
+        assert_eq!(rules.len(), 1);
+        assert_eq!(rules[0].as_str().unwrap(), "MATCH,__direct_la");
+        // Fetches through the exit never go direct.
+        let dest = parse(&gen_with(&m, &nics(), &[(ExitId("ea".into()), 17891)]).yaml);
+        let fetch = dest["listeners"].as_sequence().unwrap().iter().find(|l| l["port"] == 17891).unwrap();
+        assert_eq!(fetch["proxy"], "出口A");
     }
 
     #[test]
