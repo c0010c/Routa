@@ -509,4 +509,54 @@ describe("AppsPage Scheme B launch semantics", () => {
     expect(commands.enableApp).not.toHaveBeenCalled();
     expect(commands.launchApp).not.toHaveBeenCalled();
   });
+
+  it("renders tiered status tags (代理中/直连中/未开启) with running text and omits source metadata", async () => {
+    vi.mocked(commands.procrouteStatus).mockResolvedValue({
+      ...makeProcRoute("Running"),
+      actions: {
+        "r-proxy": { action: "Proxy", reason: null, up_bps: 0, down_bps: 0 },
+        "r-direct": { action: "Direct", reason: null, up_bps: 0, down_bps: 0 },
+      },
+    });
+    vi.mocked(commands.appsList).mockResolvedValue([
+      makeApp({
+        id: "chrome",
+        name: "Chrome Canary",
+        source: "custom",
+        enabled: true,
+        running: true,
+        rule_id: "r-proxy",
+        node: VALID_NODE,
+        target: { Node: VALID_NODE },
+      }),
+      makeApp({
+        id: "wechat",
+        name: "WeChat",
+        source: "builtin",
+        customized: true,
+        enabled: true,
+        running: false,
+        rule_id: "r-direct",
+        target: "Direct",
+      }),
+      makeApp({
+        id: "claude",
+        name: "Claude",
+        source: "builtin",
+        enabled: false,
+        running: false,
+      }),
+    ]);
+
+    renderAppsPage();
+
+    expect(await screen.findByText("代理中")).toBeInTheDocument();
+    expect(screen.getByText("直连中")).toBeInTheDocument();
+    expect(screen.getByText("未开启")).toBeInTheDocument();
+    expect(screen.getByText("运行中")).toBeInTheDocument();
+    expect(screen.queryByText("已加速")).not.toBeInTheDocument();
+    expect(screen.queryByText("内置预置")).not.toBeInTheDocument();
+    expect(screen.queryByText("自定义")).not.toBeInTheDocument();
+    expect(screen.queryByText("已修改")).not.toBeInTheDocument();
+  });
 });

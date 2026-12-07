@@ -49,7 +49,7 @@ export function deriveStatus(
   component: ComponentState | undefined,
 ): AppStatus {
   if (!app.enabled) {
-    return { tone: "off", label: "未启用", detail: "分流已关闭，流量使用默认出口", short: "未启用" };
+    return { tone: "off", label: "未开启", detail: "分流已关闭，流量使用默认出口", short: "未开启" };
   }
   if (core !== "Running") {
     const canStart = core !== "Starting";
@@ -102,10 +102,10 @@ export function deriveStatus(
     };
   }
   if (app.target === "Direct" && view?.action === "Direct") {
-    return { tone: "ok", label: "已直连", detail: "直连规则已生效", short: "" };
+    return { tone: "ok", label: "直连中", detail: "直连规则已生效", short: "" };
   }
   if (view?.action === "Proxy") {
-    return { tone: "ok", label: "已加速", detail: "代理规则已生效", short: "" };
+    return { tone: "ok", label: "代理中", detail: "代理规则已生效", short: "" };
   }
   return { tone: "pending", label: "生效中", detail: "正在等待服务组件确认", short: "等待确认" };
 }

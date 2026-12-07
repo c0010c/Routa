@@ -13,7 +13,7 @@ use super::cache::{verify, Cache, Pending};
 use super::{download, is_nsis_install, updater_pubkey};
 
 const FIRST_CHECK_DELAY: Duration = Duration::from_secs(10);
-const CHECK_INTERVAL: Duration = Duration::from_secs(24 * 60 * 60);
+const CHECK_INTERVAL: Duration = Duration::from_secs(2 * 60 * 60);
 /// Download progress events are throttled to this interval.
 const PROGRESS_EVENT_INTERVAL: Duration = Duration::from_millis(250);
 

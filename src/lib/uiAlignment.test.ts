@@ -77,7 +77,7 @@ describe("UI interaction alignment regressions", () => {
       ),
     ).toMatchObject({
       tone: "ok",
-      label: "已加速",
+      label: "代理中",
     });
   });
 

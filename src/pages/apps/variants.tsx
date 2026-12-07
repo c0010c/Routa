@@ -1,5 +1,4 @@
-import type { ReactNode } from "react";
-import { Badge, Button, Card, Tag, Tooltip, Typography } from "@douyinfe/semi-ui-19";
+import { Button, Card, Tag, Tooltip, Typography } from "@douyinfe/semi-ui-19";
 import {
   IconAlertTriangle,
   IconChevronDown,
@@ -93,62 +92,14 @@ export function CardGlow(p: CardProps) {
   const isInvalidNode = hasNode && !nodeValid;
   const targetDisplay = hasTarget ? (nodeValid ? nodeText : `${nodeText}（已失效）`) : "";
 
-  const metaParts: ReactNode[] = [];
-  if (status.tone === "ok" || status.tone === "pending") {
-    const dotColor =
-      status.tone === "ok" ? "var(--semi-color-success)" : "var(--semi-color-primary)";
-    metaParts.push(
-      <span
-        key="status"
-        style={{
-          display: "inline-flex",
-          alignItems: "center",
-          gap: 5,
-          fontSize: 12,
-          fontWeight: 500,
-          color: dotColor,
-        }}
-      >
-        <span
-          aria-hidden="true"
-          style={{
-            width: 6,
-            height: 6,
-            borderRadius: "50%",
-            background: dotColor,
-            flexShrink: 0,
-          }}
-        />
-        {status.label}
-      </span>,
-    );
-  }
-  if (app.running) {
-    metaParts.push(
-      <Typography.Text key="running" type="secondary" size="small">
-        运行中
-      </Typography.Text>,
-    );
-  }
-  if (metaParts.length === 0) {
-    metaParts.push(
-      <Typography.Text key="source" type="tertiary" size="small">
-        {app.source === "custom" ? "自定义应用" : app.customized ? "内置预置 · 已修改" : "内置预置"}
-      </Typography.Text>,
-    );
-  } else if (app.source === "custom") {
-    metaParts.push(
-      <Typography.Text key="source" type="tertiary" size="small">
-        自定义
-      </Typography.Text>,
-    );
-  } else if (app.customized) {
-    metaParts.push(
-      <Typography.Text key="customized" type="tertiary" size="small">
-        已修改
-      </Typography.Text>,
-    );
-  }
+  const statusTagColor =
+    status.tone === "ok"
+      ? app.target === "Direct"
+        ? "teal"
+        : "green"
+      : status.tone === "pending"
+        ? "blue"
+        : "grey";
 
   return (
     <Card
@@ -192,13 +143,7 @@ export function CardGlow(p: CardProps) {
           }}
         >
           <div style={{ flexShrink: 0, display: "inline-flex" }}>
-            {app.running && !isIssue ? (
-              <Badge dot type="success">
-                <AppIcon id={app.id} name={app.name} icon={app.icon} size={36} />
-              </Badge>
-            ) : (
-              <AppIcon id={app.id} name={app.name} icon={app.icon} size={36} />
-            )}
+            <AppIcon id={app.id} name={app.name} icon={app.icon} size={36} />
           </div>
 
           <div
@@ -308,25 +253,20 @@ export function CardGlow(p: CardProps) {
                   style={{
                     display: "inline-flex",
                     alignItems: "center",
-                    gap: 5,
+                    gap: 6,
                     minWidth: 0,
                     overflow: "hidden",
                     whiteSpace: "nowrap",
                   }}
                 >
-                  {metaParts.map((part, idx) => (
-                    <span
-                      key={idx}
-                      style={{ display: "inline-flex", alignItems: "center", gap: 5 }}
-                    >
-                      {idx > 0 && (
-                        <Typography.Text type="quaternary" size="small" aria-hidden="true">
-                          ·
-                        </Typography.Text>
-                      )}
-                      {part}
-                    </span>
-                  ))}
+                  <Tag size="small" type="light" color={statusTagColor}>
+                    {status.label}
+                  </Tag>
+                  {app.running && (
+                    <Typography.Text type="secondary" size="small">
+                      运行中
+                    </Typography.Text>
+                  )}
                 </div>
               )}
             </div>

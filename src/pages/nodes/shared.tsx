@@ -463,10 +463,10 @@ export function matchesSearch(
 }
 
 export const NODE_CARD_GRID_STYLE = {
-  padding: 12,
+  padding: 10,
   display: "grid",
-  gridTemplateColumns: "repeat(auto-fill, minmax(220px, 1fr))",
-  gap: 10,
+  gridTemplateColumns: "repeat(auto-fill, minmax(240px, 1fr))",
+  gap: 8,
 } as const;
 
 export const NODE_SECTION_BOX_STYLE = {
@@ -531,7 +531,6 @@ export function NodeDelayButton({
 
   const d = node.delay;
   const pending = node.delayPending;
-  const numeric = !pending && running && !d?.stale && d?.ms != null;
   const text = pending
     ? "测速中"
     : !running
@@ -562,8 +561,8 @@ export function NodeDelayButton({
           borderRadius: variant === "pill" ? 999 : "var(--semi-border-radius-small)",
           backgroundColor: pillBg,
           color,
-          fontSize: numeric ? 13 : 12,
-          fontWeight: numeric ? 600 : 500,
+          fontSize: 12,
+          fontWeight: 600,
         }}
         aria-label={
           canClick ? `重新测量 ${node.name} 延迟，当前 ${text}` : `${node.name} 延迟 ${text}`
@@ -846,14 +845,6 @@ export function NodeSectionHeader({
           >
             {section.name}
           </Typography.Text>
-          <Tag size="small" color="grey" className="tabular-nums" style={{ flexShrink: 0 }}>
-            {section.nodes.length}
-          </Tag>
-          {section.failCount > 0 && (
-            <Tag size="small" color="red" style={{ flexShrink: 0 }}>
-              {section.failCount} 异常
-            </Tag>
-          )}
           {subFailed && (
             <Tag size="small" color="amber" style={{ flexShrink: 0 }}>
               同步失败
@@ -952,23 +943,18 @@ export function NodeGlowCard({
         shadows="hover"
         style={{
           height: "100%",
-          borderColor:
-            highlighted || selected
-              ? "var(--semi-color-primary)"
-              : node.isIssue
-                ? "var(--semi-color-danger-light-active)"
-                : undefined,
+          borderColor: highlighted || selected ? "var(--semi-color-primary)" : undefined,
           backgroundColor: selected
             ? "var(--semi-color-primary-light-default)"
             : "var(--semi-color-bg-0)",
           boxShadow: highlighted ? "0 0 0 2px var(--semi-color-primary)" : undefined,
         }}
         bodyStyle={{
-          padding: "10px 12px",
+          padding: "8px 10px",
           display: "flex",
           flexDirection: "column",
           justifyContent: "space-between",
-          gap: 6,
+          gap: 4,
         }}
       >
         <div
@@ -976,17 +962,18 @@ export function NodeGlowCard({
             display: "flex",
             alignItems: "center",
             justifyContent: "space-between",
-            gap: 8,
+            gap: 6,
             minWidth: 0,
           }}
         >
           <Typography.Text
-            strong
+            strong={!node.isIssue || selected}
+            type={!selected && node.isIssue ? "secondary" : undefined}
             ellipsis={{ showTooltip: true }}
             style={{
               flex: 1,
               minWidth: 0,
-              color: selected ? "var(--semi-color-primary)" : "var(--semi-color-text-0)",
+              color: selected ? "var(--semi-color-primary)" : undefined,
             }}
           >
             {node.name}
@@ -1018,23 +1005,32 @@ export function NodeGlowCard({
               flex: 1,
             }}
           >
-            <Tag size="small" color={isTs ? "indigo" : "grey"} style={{ flexShrink: 0 }}>
-              {node.protocol}
-            </Tag>
             {isTs ? (
-              <Tag size="small" color={tsMeta.color} style={{ flexShrink: 0 }}>
-                {tsMeta.text}
-              </Tag>
-            ) : showSource ? (
-              <Typography.Text
-                type="tertiary"
-                size="small"
-                ellipsis={{ showTooltip: true }}
-                style={{ minWidth: 0 }}
-              >
-                {node.sourceName}
-              </Typography.Text>
-            ) : null}
+              <>
+                <Tag size="small" color="indigo" style={{ flexShrink: 0 }}>
+                  {node.protocol}
+                </Tag>
+                <Tag size="small" color={tsMeta.color} style={{ flexShrink: 0 }}>
+                  {tsMeta.text}
+                </Tag>
+              </>
+            ) : (
+              <>
+                <Tag size="small" type="ghost" color="grey" style={{ flexShrink: 0 }}>
+                  {node.protocol}
+                </Tag>
+                {showSource && (
+                  <Typography.Text
+                    type="tertiary"
+                    size="small"
+                    ellipsis={{ showTooltip: true }}
+                    style={{ minWidth: 0 }}
+                  >
+                    {node.sourceName}
+                  </Typography.Text>
+                )}
+              </>
+            )}
             <NodeMonitorBadge node={node} size="extra-small" />
           </div>
 
