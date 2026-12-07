@@ -1150,7 +1150,6 @@ mod tests {
             name: id.to_uppercase(),
             icon: String::new(),
             download_url: String::new(),
-            test_url: String::new(),
             on_fault: FaultPolicy::Block,
             install: vec![],
             processes: procs.iter().map(|s| s.to_string()).collect(),

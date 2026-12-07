@@ -224,7 +224,6 @@ export function AppConfigModal({
       name: name.trim(),
       launch_path: launchPath.trim() || null,
       processes: finalEntries.map((e) => e.value),
-      test_url: editingApp?.test_url?.trim() || null,
       on_fault: !supportsBlock ? "Direct" : onFault,
       target,
       keep_enabled: Boolean(target && enableNow),

@@ -550,17 +550,6 @@ async appConflicts(appId: string) : Promise<Result<AppConflict[], string>> {
     else return { status: "error", error: e  as any };
 }
 },
-/**
- * 用该应用的 test_url 测 `proxy_name` 的延迟；留空时回退全局 `settings.delay_test_url`。
- */
-async testAppDelay(appId: string, proxyName: string) : Promise<Result<DelayResult, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("test_app_delay", { appId, proxyName }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
 async launchApp(appId: string) : Promise<Result<LaunchOutcome, string>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("launch_app", { appId }) };
@@ -653,7 +642,7 @@ async updateInstall() : Promise<Result<null, string>> {
 
 /** user-defined types **/
 
-export type AppConfigDraft = { id: string | null; name: string; launch_path: string | null; processes: string[]; test_url: string | null; on_fault: FaultPolicy; reset_on_change: boolean; interface: InterfaceGuid | null; target: RuleTarget | null; 
+export type AppConfigDraft = { id: string | null; name: string; launch_path: string | null; processes: string[]; on_fault: FaultPolicy; reset_on_change: boolean; interface: InterfaceGuid | null; target: RuleTarget | null; 
 /**
  * 若提供，则在单事务中将对应手动进程分流规则原子转换为该应用并移除原手动规则。
  */
@@ -667,7 +656,7 @@ icon: string; download_url: string; installed: boolean; running: boolean; rule_i
 /**
  * 开关开着时，列表里这个应用的进程中仍由手动规则管着的那些（列表更新新增、同步时跳过的）。
  */
-held: AppConflict[]; source: string; hidden: boolean; customized: boolean; can_launch: boolean; launch_path: string | null; processes: string[]; test_url: string; on_fault: FaultPolicy; reset_on_change: boolean; interface: InterfaceGuid | null; target: RuleTarget | null }
+held: AppConflict[]; source: string; hidden: boolean; customized: boolean; can_launch: boolean; launch_path: string | null; processes: string[]; on_fault: FaultPolicy; reset_on_change: boolean; interface: InterfaceGuid | null; target: RuleTarget | null }
 export type ApplyOutcome = { Reloaded: { cut: number; 
 /**
  * Affected connections that could not be closed even after a retry.

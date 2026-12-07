@@ -31,7 +31,6 @@ vi.mock("../bindings", () => ({
     disableApp: vi.fn(),
     launchApp: vi.fn(),
     appConflicts: vi.fn(),
-    testAppDelay: vi.fn(),
     testDelays: vi.fn(),
     coreStart: vi.fn(),
     coreStop: vi.fn(),
@@ -115,7 +114,6 @@ function makeApp(overrides: Partial<AppView> = {}): AppView {
     can_launch: true,
     launch_path: "C:\\Apps\\Claude.exe",
     processes: ["claude.exe"],
-    test_url: "https://claude.ai",
     on_fault: "Block",
     reset_on_change: true,
     interface: null,
@@ -195,9 +193,9 @@ describe("AppsPage Scheme B launch semantics", () => {
     vi.mocked(commands.enableApp).mockResolvedValue({ status: "ok", data: null });
     vi.mocked(commands.disableApp).mockResolvedValue({ status: "ok", data: null });
     vi.mocked(commands.launchApp).mockResolvedValue({ status: "ok", data: "Launched" });
-    vi.mocked(commands.testAppDelay).mockResolvedValue({
+    vi.mocked(commands.testDelays).mockResolvedValue({
       status: "ok",
-      data: { ms: 42, error: null, tested_at: 1000, stale: false },
+      data: [["手动/东京", { ms: 42, error: null, tested_at: 1000, stale: false }]],
     });
     vi.mocked(commands.coreStart).mockResolvedValue({ status: "ok", data: null });
     vi.mocked(commands.procrouteInstall).mockResolvedValue({ status: "ok", data: null });
@@ -211,7 +209,7 @@ describe("AppsPage Scheme B launch semantics", () => {
     const toggle = await screen.findByLabelText("Claude 分流开关");
     fireEvent.click(toggle);
     await waitFor(() => expect(commands.enableApp).toHaveBeenCalledWith("claude", "Direct"));
-    expect(commands.testAppDelay).not.toHaveBeenCalled();
+    expect(commands.testDelays).not.toHaveBeenCalled();
   });
 
   it("edits an application fault policy and path process entries cleanly", async () => {

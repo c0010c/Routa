@@ -18,7 +18,6 @@ pub struct CatalogApp {
     pub name: String,
     pub icon: String,
     pub download_url: String,
-    pub test_url: String,
     #[serde(default = "block")]
     pub on_fault: FaultPolicy,
     pub install: Vec<InstallSource>,
@@ -73,8 +72,8 @@ fn validate_app(a: &CatalogApp) -> Result<(), String> {
     if !a.icon.starts_with("data:image/") || a.icon.len() > MAX_ICON_LEN {
         return Err("icon 须为 data:image/ URI 且不超过 64 KiB".into());
     }
-    if !is_https_url(&a.download_url) || !is_https_url(&a.test_url) {
-        return Err("download_url / test_url 须为 https://，且不含 , \" ' ^ \\ ` 或空白".into());
+    if !is_https_url(&a.download_url) {
+        return Err("download_url 须为 https://，且不含 , \" ' ^ \\ ` 或空白".into());
     }
     if a.install.is_empty() {
         return Err("install 不能为空".into());
@@ -146,7 +145,6 @@ mod tests {
             ("name", r#""A""#.into()),
             ("icon", r#""data:image/svg+xml;base64,AAAA""#.into()),
             ("download_url", r#""https://x.com/d""#.into()),
-            ("test_url", r#""https://x.com""#.into()),
             ("install", r#"[{"type":"exe","path":"%LOCALAPPDATA%\\a\\a.exe"}]"#.into()),
             ("processes", r#"["a.exe"]"#.into()),
         ];
@@ -195,10 +193,7 @@ mod tests {
     #[test]
     fn rejects_http_urls() {
         assert!(parse_catalog(&app_json(&[("download_url", r#""http://x.com""#)])).is_err());
-        assert!(parse_catalog(&app_json(&[("test_url", r#""http://x.com""#)])).is_err());
-        assert!(parse_catalog(&app_json(&[("test_url", r#""https://""#)])).is_err());
-        assert!(parse_catalog(&app_json(&[("download_url", r#""https://:443/p""#)])).is_err());
-        assert!(parse_catalog(&app_json(&[("test_url", r#""https://""#)])).is_err());
+        assert!(parse_catalog(&app_json(&[("download_url", r#""https://""#)])).is_err());
         assert!(parse_catalog(&app_json(&[("download_url", r#""https://:443/p""#)])).is_err());
     }
 
@@ -206,10 +201,8 @@ mod tests {
     fn rejects_url_chars_that_explorer_could_misread() {
         // JSON-escaped: \" is a quote, \\ a backslash, \t a tab.
         for c in [",", "\\\"", "'", "^", "\\\\", "`", " ", "\\t"] {
-            for field in ["download_url", "test_url"] {
-                let v = format!("\"https://x.com/a{c}b\"");
-                assert!(parse_catalog(&app_json(&[(field, &v)])).is_err(), "{field} with {c:?}");
-            }
+            let v = format!("\"https://x.com/a{c}b\"");
+            assert!(parse_catalog(&app_json(&[("download_url", &v)])).is_err(), "download_url with {c:?}");
         }
     }
 

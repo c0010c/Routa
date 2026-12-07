@@ -205,7 +205,6 @@ fn specta_builder() -> Builder<tauri::Wry> {
             desktop::disable_app,
             apps::commands::apps_list,
             apps::commands::app_conflicts,
-            apps::commands::test_app_delay,
             apps::commands::launch_app,
             apps::commands::open_app_download,
             apps::commands::save_app_config,

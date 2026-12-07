@@ -15,13 +15,12 @@ import {
 } from "@douyinfe/semi-ui-19";
 import { IconChevronRight, IconRefresh } from "@douyinfe/semi-icons";
 import { useNavigate } from "react-router-dom";
-import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   commands,
   type AppConflict,
   type AppView,
   type CaptureMode,
-  type DelayResult,
   type NodeRef,
   type ProxyMode,
 } from "../bindings";
@@ -184,27 +183,12 @@ export function OverviewPage() {
     () => apps.filter((a) => a.installed && !a.hidden),
     [apps],
   );
-  const appDelayQueries = useQueries({
-    queries: installedApps.map((app) => {
-      const proxyKey = model && app.node ? proxyNameOf(model, app.node) : null;
-      return {
-        queryKey: ["appDelay", app.id, proxyKey],
-        queryFn: async (): Promise<DelayResult> => {
-          const r = await commands.testAppDelay(app.id, proxyKey!);
-          if (r.status === "error") throw new Error(r.error);
-          return r.data;
-        },
-        enabled: false,
-        staleTime: Infinity,
-      };
-    }),
-  });
-  const probeAppDelay = (appId: string, node: NodeRef) => {
+  const probeAppDelay = (node: NodeRef) => {
     const proxy = model ? proxyNameOf(model, node) : null;
     if (!proxy) return;
-    void commands.testAppDelay(appId, proxy).then((r) => {
+    void commands.testDelays([proxy]).then((r) => {
       if (r.status === "ok") {
-        qc.setQueryData(["appDelay", appId, proxy], r.data);
+        void qc.invalidateQueries({ queryKey: ["status"] });
       }
     });
   };
@@ -272,7 +256,7 @@ export function OverviewPage() {
           try {
             await enableApp.mutateAsync(app.id, target);
             await qc.invalidateQueries({ queryKey: ["apps"] });
-            if (target !== "Direct") probeAppDelay(app.id, target.Node);
+            if (target !== "Direct") probeAppDelay(target.Node);
             Toast.success({ content: `已启用 ${app.name} 分流`, duration: 1.6, showClose: false });
           } finally {
             setAppBusy(app.id, false);
@@ -1164,7 +1148,7 @@ export function OverviewPage() {
                     暂未检测到已安装的应用
                   </Typography.Text>
                 ) : (
-                  appEntries.map(({ app, status: appStatus }, appIdx) => {
+                  appEntries.map(({ app, status: appStatus }) => {
                     const busy = busyAppIds.has(app.id);
                     const nName =
                       app.target === "Direct"
@@ -1188,9 +1172,7 @@ export function OverviewPage() {
                               ? "var(--semi-color-text-3)"
                               : null;
                     const proxyKey = model && app.node ? proxyNameOf(model, app.node) : null;
-                    const appDelay =
-                      appDelayQueries[appIdx]?.data ??
-                      (proxyKey ? status?.delays[proxyKey] : undefined);
+                    const appDelay = proxyKey ? status?.delays[proxyKey] : undefined;
                     const hasFreshDelay =
                       appStatus.tone === "ok" && Boolean(appDelay && !appDelay.stale);
                     const delayColor =
@@ -1223,7 +1205,7 @@ export function OverviewPage() {
                             try {
                               await enableApp.mutateAsync(app.id, keep);
                               await qc.invalidateQueries({ queryKey: ["apps"] });
-                              if (keep !== "Direct") probeAppDelay(app.id, keep.Node);
+                              if (keep !== "Direct") probeAppDelay(keep.Node);
                             } finally {
                               setAppBusy(app.id, false);
                             }

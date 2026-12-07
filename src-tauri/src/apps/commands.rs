@@ -14,7 +14,6 @@ use super::{detect, BuiltinAppOverride, CustomAppEntry, EffectiveApp, ManagedApp
 use crate::desktop::Desktop;
 use crate::model::{InterfaceGuid, Model, NodeRef, RuleTarget, ProcessRuleId};
 use crate::runtime::Runtime;
-use crate::stats::delay::DelayResult;
 
 type Apps<'a> = State<'a, Arc<ManagedApps>>;
 type Dt<'a> = State<'a, Arc<Desktop>>;
@@ -40,7 +39,6 @@ pub struct AppView {
     pub can_launch: bool,
     pub launch_path: Option<String>,
     pub processes: Vec<String>,
-    pub test_url: String,
     pub on_fault: FaultPolicy,
     pub reset_on_change: bool,
     pub interface: Option<InterfaceGuid>,
@@ -53,7 +51,6 @@ pub struct AppConfigDraft {
     pub name: String,
     pub launch_path: Option<String>,
     pub processes: Vec<String>,
-    pub test_url: Option<String>,
     pub on_fault: FaultPolicy,
     pub reset_on_change: bool,
     pub interface: Option<InterfaceGuid>,
@@ -128,7 +125,6 @@ pub(crate) fn build_effective_views(
                 can_launch,
                 launch_path: eff.launch_path.clone(),
                 processes: a.processes.clone(),
-                test_url: a.test_url.clone(),
                 on_fault,
                 reset_on_change: rule.map(|r| r.reset_on_change).unwrap_or(eff.reset_on_change),
                 interface: rule.and_then(|r| r.interface.clone()).or_else(|| eff.interface.clone()),
@@ -198,24 +194,6 @@ pub fn app_conflicts(
 ) -> Result<Vec<AppConflict>, String> {
     let app = find_app(&apps, &app_id)?;
     Ok(rules::conflicts(&rt.model().process_routing, &app))
-}
-
-/// 用该应用的 test_url 测 `proxy_name` 的延迟；留空时回退全局 `settings.delay_test_url`。
-#[tauri::command]
-#[specta::specta]
-pub async fn test_app_delay(
-    apps: Apps<'_>,
-    rt: Rt<'_>,
-    app_id: String,
-    proxy_name: String,
-) -> Result<DelayResult, String> {
-    let app = find_app(&apps, &app_id)?;
-    let url = if app.test_url.trim().is_empty() {
-        rt.model().settings.delay_test_url
-    } else {
-        app.test_url
-    };
-    Ok(rt.test_delay_at(proxy_name, url).await)
 }
 
 #[tauri::command]
@@ -304,10 +282,6 @@ pub async fn save_app_config(
         .launch_path
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty());
-    let test_url = draft
-        .test_url
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty());
 
     let catalog = apps.catalog();
     let app_id = draft.id.unwrap_or_else(|| {
@@ -329,8 +303,6 @@ pub async fn save_app_config(
             entry.name = (name != base.name).then(|| name.clone());
             entry.launch_path = launch_path.clone();
             entry.processes = (processes != base.processes).then(|| processes.clone());
-            let url = test_url.as_deref().unwrap_or_default();
-            entry.test_url = (url != base.test_url).then(|| url.into());
             entry.target = draft.target.clone();
             entry.on_fault = (draft.on_fault != base.on_fault).then(|| draft.on_fault.clone());
             entry.reset_on_change = (!draft.reset_on_change).then_some(false);
@@ -342,7 +314,6 @@ pub async fn save_app_config(
                 name: name.clone(),
                 launch_path: launch_path.clone(),
                 processes: processes.clone(),
-                test_url: test_url.clone(),
                 target: draft.target.clone(),
                 on_fault: draft.on_fault.clone(),
                 reset_on_change: draft.reset_on_change,

@@ -25,7 +25,6 @@ pub struct CustomAppEntry {
     pub name: String,
     pub launch_path: Option<String>,
     pub processes: Vec<String>,
-    pub test_url: Option<String>,
     pub on_fault: FaultPolicy,
     pub reset_on_change: bool,
     pub interface: Option<InterfaceGuid>,
@@ -38,7 +37,6 @@ pub struct BuiltinAppOverride {
     pub name: Option<String>,
     pub launch_path: Option<String>,
     pub processes: Option<Vec<String>>,
-    pub test_url: Option<String>,
     pub on_fault: Option<FaultPolicy>,
     pub reset_on_change: Option<bool>,
     pub interface: Option<Option<InterfaceGuid>>,
@@ -130,7 +128,6 @@ impl ManagedApps {
                 let customized = ov.name.is_some()
                     || ov.launch_path.is_some()
                     || ov.processes.is_some()
-                    || ov.test_url.is_some()
                     || ov.on_fault.is_some()
                     || ov.reset_on_change.is_some()
                     || ov.interface.is_some();
@@ -140,9 +137,6 @@ impl ManagedApps {
                 }
                 if let Some(ref procs) = ov.processes {
                     merged.processes = procs.clone();
-                }
-                if let Some(ref url) = ov.test_url {
-                    merged.test_url = url.clone();
                 }
                 if let Some(ref fault) = ov.on_fault {
                     merged.on_fault = fault.clone();
@@ -178,7 +172,6 @@ impl ManagedApps {
                     name: custom.name.clone(),
                     icon: String::new(),
                     download_url: String::new(),
-                    test_url: custom.test_url.clone().unwrap_or_default(),
                     on_fault: custom.on_fault.clone(),
                     install: vec![],
                     processes: custom.processes.clone(),
@@ -238,7 +231,6 @@ mod tests {
                 name: "My App".into(),
                 launch_path: Some(r"C:\Apps\my.exe".into()),
                 processes: vec!["my.exe".into()],
-                test_url: None,
                 on_fault: FaultPolicy::Direct,
                 reset_on_change: true,
                 target: None,

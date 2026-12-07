@@ -9,7 +9,6 @@ import {
   type AppView,
   type ComponentState,
   type CoreState,
-  type DelayResult,
   type NodeRef,
   type RuleTarget,
   type ProcessRule,
@@ -186,7 +185,6 @@ export function AppsPage() {
 
   const [busyAppIds, setBusyAppIds] = useState<Set<string>>(() => new Set());
   const [pendingDelayIds, setPendingDelayIds] = useState<Set<string>>(() => new Set());
-  const [appDelays, setAppDelays] = useState<Record<string, DelayResult>>({});
 
   useEffect(() => {
     const fromRuleId = searchParams.get("fromRule");
@@ -291,12 +289,11 @@ export function AppsPage() {
     if (!proxy) return;
     setDelayBusy(appId, true);
     try {
-      const res = await commands.testAppDelay(appId, proxy);
+      const res = await commands.testDelays([proxy]);
       if (res.status === "error") {
-        if (!silentErrors) showError(res.error);
+        if (!silentErrors) showError(errorMessage(res.error));
       } else {
-        setAppDelays((prev) => ({ ...prev, [`${appId}:${proxy}`]: res.data }));
-        qc.setQueryData(["appDelay", appId, proxy], res.data);
+        await qc.invalidateQueries({ queryKey: ["status"] });
       }
     } finally {
       setDelayBusy(appId, false);
@@ -507,7 +504,7 @@ export function AppsPage() {
       } else {
         const result = await commands.saveAppConfig({
           id: app.id, name: app.name, launch_path: app.launch_path,
-          processes: app.processes, test_url: app.test_url || null, target: { Node: node },
+          processes: app.processes, target: { Node: node },
           interface: app.interface, on_fault: app.on_fault, reset_on_change: app.reset_on_change,
           from_rule_id: null, keep_enabled: false,
         });
@@ -766,11 +763,7 @@ export function AppsPage() {
             {visibleInstalled.map((app) => {
               const nodeText = app.target === "Direct" ? "直连" : model && app.node ? nodeLabel(model, app.node) : "";
               const proxyKey = model && app.node ? proxyNameOf(model, app.node) : null;
-              const delay = proxyKey
-                ? (appDelays[`${app.id}:${proxyKey}`] ??
-                  qc.getQueryData<DelayResult>(["appDelay", app.id, proxyKey]) ??
-                  status?.delays[proxyKey])
-                : undefined;
+              const delay = proxyKey ? status?.delays[proxyKey] : undefined;
 
               const props: CardProps = {
                 app,
