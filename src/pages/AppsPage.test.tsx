@@ -557,4 +557,124 @@ describe("AppsPage Scheme B launch semantics", () => {
     expect(screen.queryByText("自定义")).not.toBeInTheDocument();
     expect(screen.queryByText("已修改")).not.toBeInTheDocument();
   });
+
+  it("deduplicates nodes across enabled apps on 全部测速 and skips disabled apps", async () => {
+    const NODE_SG: NodeRef = { manual_id: "m2" };
+    const NODE_JP: NodeRef = { manual_id: "m3" };
+    vi.mocked(commands.getModel).mockResolvedValue({
+      ...BASE_MODEL,
+      manual_nodes: [
+        ...BASE_MODEL.manual_nodes,
+        { id: "m2", name: "新加坡 02", groups: [], kind: { Proxy: { raw: { type: "ss", name: "新加坡 02" } } } },
+        { id: "m3", name: "东京 03", groups: [], kind: { Proxy: { raw: { type: "ss", name: "东京 03" } } } },
+      ],
+    } as unknown as Model);
+
+    // First verify 全部测速 is disabled when no apps have routing enabled
+    vi.mocked(commands.appsList).mockResolvedValue([
+      makeApp({ id: "chatgpt", name: "ChatGPT", enabled: false, node: VALID_NODE, target: { Node: VALID_NODE } }),
+    ]);
+    const { qc, unmount } = renderAppsPage();
+    const initialBtn = await screen.findByRole("button", { name: /全部测速/ });
+    await waitFor(() => expect(initialBtn).toBeDisabled());
+    unmount();
+    qc.clear();
+
+    // Now render two enabled apps sharing 香港 01, one enabled app on 新加坡 02, and one disabled app on 东京 03
+    vi.mocked(commands.appsList).mockResolvedValue([
+      makeApp({ id: "chatgpt", name: "ChatGPT", enabled: true, node: VALID_NODE, target: { Node: VALID_NODE } }),
+      makeApp({ id: "claude", name: "Claude", enabled: true, node: VALID_NODE, target: { Node: VALID_NODE } }),
+      makeApp({ id: "chrome", name: "Chrome", enabled: true, node: NODE_SG, target: { Node: NODE_SG } }),
+      makeApp({ id: "cursor", name: "Cursor", enabled: false, node: NODE_JP, target: { Node: NODE_JP } }),
+    ]);
+
+    let resolveBatch!: () => void;
+    vi.mocked(commands.testDelays).mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveBatch = () =>
+            resolve({
+              status: "ok",
+              data: [
+                ["手动/香港 01", { ms: 105, error: null, tested_at: Math.floor(Date.now() / 1000) + 5, stale: false }],
+                ["手动/新加坡 02", { ms: 210, error: null, tested_at: Math.floor(Date.now() / 1000) + 5, stale: false }],
+              ],
+            });
+        }),
+    );
+
+    const { qc: qc2 } = renderAppsPage();
+    await screen.findByText("ChatGPT");
+    const testAllBtn = screen.getByRole("button", { name: /全部测速/ });
+    await waitFor(() => expect(testAllBtn).toBeEnabled());
+
+    fireEvent.click(testAllBtn);
+
+    await waitFor(() => expect(commands.testDelays).toHaveBeenCalledTimes(1));
+    expect(commands.testDelays).toHaveBeenCalledWith(["手动/香港 01", "手动/新加坡 02"]);
+
+    const updatedStatus = {
+      ...makeStatus("Running"),
+      delays: {
+        "手动/香港 01": { ms: 105, error: null, tested_at: Math.floor(Date.now() / 1000) + 5, stale: false },
+        "手动/新加坡 02": { ms: 210, error: null, tested_at: Math.floor(Date.now() / 1000) + 5, stale: false },
+      },
+    };
+    vi.mocked(commands.getStatus).mockResolvedValue(updatedStatus);
+    await act(async () => {
+      resolveBatch();
+      qc2.setQueryData(["status"], updatedStatus);
+    });
+
+    await waitFor(() => expect(screen.getAllByText("105 ms")).toHaveLength(2));
+    expect(screen.getByText("210 ms")).toBeInTheDocument();
+  });
+
+  it("shares pending state and single delay result across cards bound to the same node", async () => {
+    vi.mocked(commands.appsList).mockResolvedValue([
+      makeApp({ id: "chatgpt", name: "ChatGPT", enabled: false, node: VALID_NODE, target: { Node: VALID_NODE } }),
+      makeApp({ id: "claude", name: "Claude", enabled: true, node: VALID_NODE, target: { Node: VALID_NODE } }),
+    ]);
+
+    let resolveProbe!: () => void;
+    vi.mocked(commands.testDelays).mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveProbe = () =>
+            resolve({
+              status: "ok",
+              data: [["手动/香港 01", { ms: 88, error: null, tested_at: Math.floor(Date.now() / 1000) + 5, stale: false }]],
+            });
+        }),
+    );
+
+    const { qc } = renderAppsPage();
+    const chatgptBadge = await screen.findByRole("button", { name: /重新测量 ChatGPT 延迟/ });
+    expect(screen.getByRole("button", { name: /重新测量 Claude 延迟/ })).toBeEnabled();
+
+    fireEvent.click(chatgptBadge);
+
+    await waitFor(() => expect(commands.testDelays).toHaveBeenCalledTimes(1));
+    expect(commands.testDelays).toHaveBeenCalledWith(["手动/香港 01"]);
+
+    // Both cards bound to 手动/香港 01 enter pending state together
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "ChatGPT 延迟 测速中" })).toBeDisabled();
+      expect(screen.getByRole("button", { name: "Claude 延迟 测速中" })).toBeDisabled();
+    });
+
+    const updatedStatus = {
+      ...makeStatus("Running"),
+      delays: {
+        "手动/香港 01": { ms: 88, error: null, tested_at: Math.floor(Date.now() / 1000) + 5, stale: false },
+      },
+    };
+    vi.mocked(commands.getStatus).mockResolvedValue(updatedStatus);
+    await act(async () => {
+      resolveProbe();
+      qc.setQueryData(["status"], updatedStatus);
+    });
+
+    await waitFor(() => expect(screen.getAllByText("88 ms")).toHaveLength(2));
+  });
 });

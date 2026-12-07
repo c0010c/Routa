@@ -13,7 +13,7 @@ import {
   type RuleTarget,
   type ProcessRule,
 } from "../bindings";
-import { errorMessage, useCoreControl, useModel, useStatus } from "../api/client";
+import { errorMessage, useCoreControl, useModel, useStatus, useTestDelays } from "../api/client";
 import {
   useApps,
   useDisableApp,
@@ -147,6 +147,7 @@ export function AppsPage() {
   const { data: apps = [] } = useApps();
   const { data: procroute } = useProcRouteStatus();
   const coreCtrl = useCoreControl();
+  const testDelays = useTestDelays();
   const enableApp = useEnableApp({ errorFeedback: "local" });
   const disableApp = useDisableApp({ errorFeedback: "local" });
   const launchApp = useLaunchApp({ errorFeedback: "local" });
@@ -184,7 +185,6 @@ export function AppsPage() {
   const [resettingBusy, setResettingBusy] = useState(false);
 
   const [busyAppIds, setBusyAppIds] = useState<Set<string>>(() => new Set());
-  const [pendingDelayIds, setPendingDelayIds] = useState<Set<string>>(() => new Set());
 
   useEffect(() => {
     const fromRuleId = searchParams.get("fromRule");
@@ -198,15 +198,6 @@ export function AppsPage() {
 
   const setAppBusy = (id: string, on: boolean) => {
     setBusyAppIds((prev) => {
-      const next = new Set(prev);
-      if (on) next.add(id);
-      else next.delete(id);
-      return next;
-    });
-  };
-
-  const setDelayBusy = (id: string, on: boolean) => {
-    setPendingDelayIds((prev) => {
       const next = new Set(prev);
       if (on) next.add(id);
       else next.delete(id);
@@ -252,6 +243,23 @@ export function AppsPage() {
     return expandMembers(model, [node]).length > 0;
   };
 
+  const testableProxies = useMemo(() => {
+    if (!model) return [];
+    const seen = new Set<string>();
+    for (const a of visibleInstalled) {
+      if (!a.enabled || a.target === "Direct" || !a.node || expandMembers(model, [a.node]).length === 0) {
+        continue;
+      }
+      const proxy = proxyNameOf(model, a.node);
+      if (proxy) seen.add(proxy);
+    }
+    return Array.from(seen);
+  }, [visibleInstalled, model]);
+
+  const anyDelayPending = testableProxies.some((p) =>
+    testDelays.waiting(p, status?.delays[p]),
+  );
+
   const guardAction = async (
     app: AppView,
     mode: "transfer" | "enable" | "enable-and-launch" | "disconnect-only",
@@ -283,21 +291,11 @@ export function AppsPage() {
     await commit();
   };
 
-  const probeAppDelay = async (appId: string, node: NodeRef, silentErrors = false) => {
-    if (!model) return;
+  const probeNodeDelay = (node: NodeRef) => {
+    if (!coreRunning || !model) return;
     const proxy = proxyNameOf(model, node);
-    if (!proxy) return;
-    setDelayBusy(appId, true);
-    try {
-      const res = await commands.testDelays([proxy]);
-      if (res.status === "error") {
-        if (!silentErrors) showError(errorMessage(res.error));
-      } else {
-        await qc.invalidateQueries({ queryKey: ["status"] });
-      }
-    } finally {
-      setDelayBusy(appId, false);
-    }
+    if (!proxy || testDelays.waiting(proxy, status?.delays[proxy])) return;
+    testDelays.mutate([proxy]);
   };
 
   const doEnableApp = async (app: AppView, target: RuleTarget) => {
@@ -306,7 +304,7 @@ export function AppsPage() {
       await enableApp.mutateAsync(app.id, target);
       await qc.invalidateQueries({ queryKey: ["apps"] });
       Toast.success({ content: `已启用 ${app.name} 分流`, duration: 1.6, showClose: false });
-      if (target !== "Direct") void probeAppDelay(app.id, target.Node, true);
+      if (target !== "Direct") probeNodeDelay(target.Node);
     } catch (e) {
       showError(errorMessage(e));
     } finally {
@@ -365,7 +363,7 @@ export function AppsPage() {
           showClose: false,
         });
       }
-      void probeAppDelay(app.id, node, true);
+      probeNodeDelay(node);
     } catch (e) {
       await qc.invalidateQueries({ queryKey: ["apps"] });
       showError(errorMessage(e));
@@ -515,9 +513,7 @@ export function AppsPage() {
         qc.invalidateQueries({ queryKey: ["model"] }),
       ]);
       Toast.success({ content: "已切换节点并应用", duration: 1.6, showClose: false });
-      if (coreRunning || app.enabled) {
-        void probeAppDelay(app.id, node, true);
-      }
+      probeNodeDelay(node);
     } catch (e) {
       showError(errorMessage(e));
     } finally {
@@ -661,24 +657,14 @@ export function AppsPage() {
     Toast.success({ content: `已恢复应用「${app.name}」`, duration: 1.6, showClose: false });
   };
 
-  const handleTestDelay = async (app: AppView) => {
-    if (!app.node || !coreRunning) return;
-    await probeAppDelay(app.id, app.node, false);
+  const handleTestDelay = (app: AppView) => {
+    if (app.target === "Direct" || !app.node) return;
+    probeNodeDelay(app.node);
   };
 
-  const handleTestAllDelays = async () => {
-    if (!coreRunning || !model) return;
-    const targets = visibleInstalled.filter((a) => a.node && isNodeRefValid(a.node));
-    if (targets.length === 0) {
-      Toast.info({ content: "暂无已配置节点的应用", duration: 1.8, showClose: false });
-      return;
-    }
-    Toast.success({
-      content: `已发起 ${targets.length} 个应用的延迟测试`,
-      duration: 1.6,
-      showClose: false,
-    });
-    await Promise.all(targets.map((a) => handleTestDelay(a)));
+  const handleTestAllDelays = () => {
+    if (!coreRunning || testableProxies.length === 0) return;
+    testDelays.mutate(testableProxies);
   };
 
   const handleConfirmResetBuiltin = async () => {
@@ -728,9 +714,9 @@ export function AppsPage() {
         <>
           <Button
             icon={<IconRefresh />}
-            loading={pendingDelayIds.size > 0}
-            disabled={!coreRunning}
-            onClick={() => void handleTestAllDelays()}
+            loading={anyDelayPending}
+            disabled={!coreRunning || testableProxies.length === 0}
+            onClick={handleTestAllDelays}
           >
             全部测速
           </Button>
@@ -761,8 +747,12 @@ export function AppsPage() {
             }}
           >
             {visibleInstalled.map((app) => {
+              const nodeValid = isNodeRefValid(app.node);
               const nodeText = app.target === "Direct" ? "直连" : model && app.node ? nodeLabel(model, app.node) : "";
-              const proxyKey = model && app.node ? proxyNameOf(model, app.node) : null;
+              const proxyKey =
+                app.target !== "Direct" && model && app.node && nodeValid
+                  ? proxyNameOf(model, app.node)
+                  : null;
               const delay = proxyKey ? status?.delays[proxyKey] : undefined;
 
               const props: CardProps = {
@@ -770,15 +760,15 @@ export function AppsPage() {
                 status: statuses.get(app.id)!,
                 delay,
                 busy: busyAppIds.has(app.id) || pendingAutoLaunch?.appId === app.id,
-                delayPending: pendingDelayIds.has(app.id),
+                delayPending: testDelays.waiting(proxyKey, delay),
                 coreRunning,
                 nodeText,
-                nodeValid: isNodeRefValid(app.node),
+                nodeValid,
                 onToggle: (on) => handleToggle(app, on),
                 onLaunch: () => handleLaunch(app),
                 onDirectLaunch: () => void doLaunchOnly(app),
                 onPickNode: () => setPicking({ app, intent: "pick-only" }),
-                onTestDelay: () => void handleTestDelay(app),
+                onTestDelay: () => handleTestDelay(app),
                 onIssueAction: (kind) => handleIssueAction(app, kind),
                 onEdit: () => setConfigModal({ open: true, editingApp: app, fromRule: null }),
                 onReset:
@@ -813,8 +803,8 @@ export function AppsPage() {
           visible
           editingApp={configModal.editingApp}
           fromRule={configModal.fromRule}
-          onSaved={(savedId, _converted, preselectedNode, enabledNow) => {
-            if (enabledNow && preselectedNode) void probeAppDelay(savedId, preselectedNode, true);
+          onSaved={(_savedId, _converted, preselectedNode, enabledNow) => {
+            if (enabledNow && preselectedNode) probeNodeDelay(preselectedNode);
           }}
           onCancel={() => setConfigModal({ open: false, editingApp: null, fromRule: null })}
         />
