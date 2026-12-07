@@ -162,8 +162,19 @@ mod tests {
     fn bundled_catalog_is_valid() {
         let c = bundled();
         assert_eq!(c.schema_version, 1);
-        assert_eq!(c.apps.iter().map(|a| a.id.as_str()).collect::<Vec<_>>(), ["chatgpt", "claude", "cursor"]);
-        assert!(c.apps.iter().all(|a| a.on_fault == FaultPolicy::Block));
+        assert_eq!(
+            c.apps.iter().map(|a| a.id.as_str()).collect::<Vec<_>>(),
+            ["chatgpt", "antigravity", "claude", "cursor"]
+        );
+        assert_eq!(
+            c.apps.iter().map(|a| (a.id.as_str(), a.on_fault.clone())).collect::<Vec<_>>(),
+            [
+                ("chatgpt", FaultPolicy::Block),
+                ("antigravity", FaultPolicy::Direct),
+                ("claude", FaultPolicy::Block),
+                ("cursor", FaultPolicy::Block),
+            ]
+        );
     }
 
     #[test]
