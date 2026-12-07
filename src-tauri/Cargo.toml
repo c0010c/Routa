@@ -3,7 +3,7 @@ members = ["procsvc-proto", "procsvc"]
 
 [package]
 name = "routa"
-version = "0.9.3"
+version = "0.9.4"
 edition = "2021"
 
 [lib]
