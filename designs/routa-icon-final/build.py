@@ -1,4 +1,4 @@
-"""Routa 最终图标（C7「钉钉蓝 · 轨道」透明底版）：主图标、小尺寸版、托盘状态图标，以及多尺寸 ICO。"""
+"""Routa 最终图标（C7「钉钉蓝 · 轨道」白底卡片版）：主图标、小尺寸版、托盘状态图标，以及多尺寸 ICO。"""
 import math
 import struct
 from pathlib import Path
@@ -10,8 +10,9 @@ SVG.mkdir(exist_ok=True)
 PNG.mkdir(exist_ok=True)
 
 BLUE_TOP, BLUE_BOTTOM = "#2BA6FF", "#0071E6"
-FAR_NODE = "#7CC4FF"
-FAR_NODE_SMALL = "#5CB8FF"
+BLUE_DARK = "#0060D0"
+FAR_NODE = "#5CB8FF"
+FAR_NODE_SMALL = "#38BDF8"
 
 
 def pt(a):
@@ -41,44 +42,40 @@ def fit(glyph, s, cx=124, cy=136):
     return f'<g transform="translate(128 128) scale({s}) translate({-cx} {-cy})">{glyph}</g>'
 
 
-# 1) 主图标（48 px 及以上，无背景底板）
-MASTER_SCALE = 1.05
+def light_tile_bg(stroke_w=6):
+    """满幅白底圆角卡片 + 轻浅灰描边，与任务栏常见圆角图标保持一致体量。"""
+    return f'<rect x="3" y="3" width="250" height="250" rx="58" fill="#FFFFFF" stroke="#D5DCE4" stroke-width="{stroke_w}"/>'
+
+
+# 1) 主图标（48 px 及以上，白底圆角卡片）：精细轨道与三节点，用于任务栏大图标、应用图标及安装包
+MASTER_SCALE = 1.00
 master = doc(
-    fit(orbit(100, 44, 16, (25, 19, 33), (BLUE_BOTTOM, FAR_NODE, BLUE_TOP), ring_color="url(#sg)"), MASTER_SCALE, cx=122, cy=135),
+    light_tile_bg(stroke_w=4)
+    + fit(orbit(84, 42, 17, (23, 18, 30), (BLUE_DARK, FAR_NODE, BLUE_TOP), ring_color="url(#sg)"), MASTER_SCALE, cx=123, cy=135),
     BLUE_GRAD,
 )
 
-# 2) 小尺寸版（16 / 24 / 32 px，无背景底板）：轨道加粗、节点放大、远处节点稍深以保证浅色任务栏清晰度
-SMALL_SCALE = 1.02
+# 2) 小尺寸版（16 / 24 / 32 px，白底圆角卡片）：轨道加粗、节点放大，兼顾浅色与深色任务栏清晰度
+SMALL_SCALE = 1.00
 small = doc(
-    fit(orbit(96, 52, 24, (30, 24, 38), (BLUE_BOTTOM, FAR_NODE_SMALL, BLUE_TOP), ring_color="url(#sg)"), SMALL_SCALE, cx=123, cy=136),
+    light_tile_bg(stroke_w=6)
+    + fit(orbit(80, 50, 28, (27, 21, 34), (BLUE_DARK, FAR_NODE_SMALL, BLUE_BOTTOM), ring_color="url(#sg)"), SMALL_SCALE, cx=123, cy=136),
     BLUE_GRAD,
 )
 
-# 3) 托盘状态（无背景底板，纯透明底）：图形本身配色表达状态，兼顾浅色与深色任务栏对比度。
-# 未连接使用 SVG mask 镂空斜杠后的透明间隙，避免实心底色遮挡。
+# 3) 托盘状态（白底圆角卡片）：轨道配色表达全局接管模式，兼顾浅色与深色任务栏对比度。
 TRAY_SCALE = 1.00
 
 
-def tray_bare(ring_color, node_colors, defs="", slash_color=None):
-    glyph = fit(orbit(94, 58, 26, (28, 22, 36), node_colors, ring_color=ring_color), TRAY_SCALE, cx=123, cy=138)
-    if slash_color:
-        mask = (
-            '<mask id="slash-cut">'
-            '<rect width="256" height="256" fill="#fff"/>'
-            '<path d="M36 36 220 220" stroke="#000" stroke-width="58" stroke-linecap="round"/>'
-            '</mask>'
-        )
-        slash = f'<path d="M36 36 220 220" stroke="{slash_color}" stroke-width="26" stroke-linecap="round"/>'
-        return doc(f'<g mask="url(#slash-cut)">{glyph}</g>{slash}', defs + mask)
-    return doc(glyph, defs)
+def tray_tile(ring_color, node_colors, defs=""):
+    glyph = fit(orbit(80, 50, 28, (27, 21, 34), node_colors, ring_color=ring_color), TRAY_SCALE, cx=123, cy=136)
+    return doc(light_tile_bg(stroke_w=6) + glyph, defs)
 
 
 tray = {
-    "tray-connected": tray_bare("url(#sg)", (BLUE_BOTTOM, FAR_NODE_SMALL, BLUE_TOP), defs=BLUE_GRAD),
-    "tray-warning": tray_bare("#F59E0B", ("#D97706", "#FBBF24", "#F59E0B")),
-    "tray-idle": tray_bare("#73849A", ("#5B6C82", "#9AA8BA", "#73849A")),
-    "tray-disconnected": tray_bare("#73849A", ("#5B6C82", "#9AA8BA", "#73849A"), slash_color="#64748B"),
+    "tray-tun": tray_tile("#059669", ("#047857", "#10B981", "#059669")),
+    "tray-system": tray_tile("url(#sg)", (BLUE_DARK, FAR_NODE_SMALL, BLUE_BOTTOM), defs=BLUE_GRAD),
+    "tray-off": tray_tile("#64748B", ("#475569", "#94A3B8", "#64748B")),
 }
 
 files = {"master": master, "small": small, **tray}
@@ -92,10 +89,9 @@ def render_pngs():
     specs = [
         ("master", (48, 64, 128, 256, 1024)),
         ("small", (16, 24, 32)),
-        ("tray-connected", (16, 32, 64)),
-        ("tray-warning", (16, 32, 64)),
-        ("tray-idle", (16, 32, 64)),
-        ("tray-disconnected", (16, 32, 64)),
+        ("tray-tun", (16, 32, 64)),
+        ("tray-system", (16, 32, 64)),
+        ("tray-off", (16, 32, 64)),
     ]
     for name, sizes in specs:
         svg_str = (SVG / f"{name}.svg").read_text(encoding="utf-8")

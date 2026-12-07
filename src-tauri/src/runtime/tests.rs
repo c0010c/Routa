@@ -18,6 +18,7 @@ use crate::core::process::{CheckError, CoreHandleLike, CoreLauncher, CoreState};
 use crate::model::health::ListenerStatus;
 use crate::model::*;
 use crate::netif::{FakeInterfaces, NetInterface};
+use crate::stats::traffic::Rate;
 use crate::store::{Bytes, Store};
 
 const PID: u32 = 4242;

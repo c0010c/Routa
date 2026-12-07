@@ -1,7 +1,7 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Button, Empty, Input, Toast } from "@douyinfe/semi-ui-19";
 import { IconPlus, IconRefresh, IconSearch } from "@douyinfe/semi-icons";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { commands, type Subscription } from "../bindings";
 import {
   useDeleteSubscription,
@@ -27,6 +27,7 @@ import { SchemeGlowCards } from "./subscriptions/SchemeGlowCards";
 
 export function SubscriptionsPage() {
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const { data: model } = useModel();
   const { data: status } = useStatus();
   const refreshSub = useRefreshSubscription();
@@ -41,6 +42,26 @@ export function SubscriptionsPage() {
     null,
   );
   const [deleting, setDeleting] = useState<Subscription | null>(null);
+
+  useEffect(() => {
+    if (searchParams.get("add") !== "1") return;
+    const prefillUrl = (searchParams.get("url") ?? "").trim();
+    setEditing({
+      sub: {
+        id: `sub-${Date.now()}`,
+        name: "",
+        url: prefillUrl,
+        update_interval_mins: 1440,
+        fallback_exit: null,
+        fallback_listener: null,
+        last_updated: null,
+        last_result: null,
+        nodes: [],
+        info: null,
+      },
+    });
+    setSearchParams({}, { replace: true });
+  }, [searchParams, setSearchParams]);
 
   const subscriptions = model?.subscriptions ?? [];
   const listeners = useMemo(() => (model?.listeners ?? []), [model]);

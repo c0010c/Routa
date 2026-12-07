@@ -42,7 +42,7 @@ use crate::model::{
 use crate::monitor::{MonitorBook, MonitorNotice, MonitorStatus};
 use crate::netif::{InterfaceSource, NetInterface};
 use crate::stats::delay::{test_many, test_many_each, DelayBook, DelayError, DelayResult, DEFAULT_CONCURRENCY, DEFAULT_TIMEOUT_MS};
-use crate::stats::traffic::{Rate, TrafficAggregator, TrafficTick};
+use crate::stats::traffic::{TrafficAggregator, TrafficTick};
 use crate::store::{Store, TrafficTotals};
 use crate::subscription::fetch::{fetch_listener_ports, record_result, download_subscription, FetchError, PortAllocator};
 use crate::subscription::Parsed;
@@ -138,7 +138,6 @@ struct CoreRun {
     pid: u32,
     applier: Applier,
     started: Instant,
-    traffic_stream: JoinHandle<()>,
     log_stream: JoinHandle<()>,
 }
 
@@ -190,7 +189,6 @@ struct Live {
     name_to_id: HashMap<String, ListenerId>,
     /// Display names for routes in the last accepted config, retained on rejected saves.
     connection_nodes: HashMap<String, String>,
-    stream_rate: Option<Rate>,
     last_delay_run: Option<i64>,
     delay_contexts: HashMap<String, u64>,
     /// Revisions also detect an A -> B -> A path change during a request.
@@ -390,10 +388,8 @@ impl Inner {
         if live.api.is_none() || live.traffic_generation != generation {
             return;
         }
-        let mut tick = self.traffic.lock().unwrap().ingest(snap, &live.name_to_id, elapsed);
-        if let Some(rate) = &live.stream_rate {
-            tick.total_rate = rate.clone();
-        }
+        let tun_mode = self.status.lock().unwrap().tun_mode.clone();
+        let tick = self.traffic.lock().unwrap().ingest(snap, &live.name_to_id, &tun_mode, elapsed);
         self.publish_traffic(tick, true);
     }
 
@@ -614,7 +610,6 @@ impl Inner {
     /// Stops and forgets the current core instance (no-op without one).
     async fn drop_core(&self, eng: &mut Engine) {
         if let Some(mut run) = eng.core.take() {
-            run.traffic_stream.abort();
             run.log_stream.abort();
             if let Err(e) = run.handle.stop().await {
                 if run.service.is_some() {
@@ -633,7 +628,6 @@ impl Inner {
             live.traffic_generation += 1;
             live.name_to_id.clear();
             live.connection_nodes.clear();
-            live.stream_rate = None;
             let totals = self.traffic.lock().unwrap().totals.clone();
             self.publish_traffic(
                 TrafficTick {
@@ -824,7 +818,6 @@ impl Inner {
         if !version.is_empty() {
             self.status.lock().unwrap().core_version = Some(version);
         }
-        let traffic_stream = tokio::spawn(tasks::traffic_stream(self.clone(), api.clone()));
         // Subscribed before the first apply, so the Tailscale prewarm's log
         // lines are seen.
         let generation = self.tailscale.lock().unwrap().generation;
@@ -842,7 +835,6 @@ impl Inner {
             pid,
             applier: Applier::new(api, self.ports.clone(), config),
             started: Instant::now(),
-            traffic_stream,
             log_stream,
         });
         Ok(())

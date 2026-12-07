@@ -77,6 +77,85 @@ export function failureText(f: MonitorFailure): string {
   return `延迟 ${f.OverLimit} ms 超过上限`;
 }
 
+export interface MonitorSummary {
+  ok: number;
+  pending: number;
+  down: number;
+  unprobed: number;
+}
+
+export function summarizeMonitorTargets(targets: MonitorTarget[]): MonitorSummary {
+  let ok = 0;
+  let pending = 0;
+  let down = 0;
+  let unprobed = 0;
+  for (const t of targets) {
+    if (!t.probed) {
+      unprobed += 1;
+    } else if (t.down) {
+      down += 1;
+    } else if (t.fails > 0) {
+      pending += 1;
+    } else if (t.last_ms != null) {
+      ok += 1;
+    } else {
+      unprobed += 1;
+    }
+  }
+  return { ok, pending, down, unprobed };
+}
+
+export interface MonitorTargetDisplay {
+  kind: "unprobed" | "down" | "pending" | "ok";
+  dotColor: string;
+  textColor: string;
+  text: string;
+}
+
+export function describeMonitorTarget(
+  t: MonitorTarget,
+  failThreshold: number,
+): MonitorTargetDisplay {
+  if (!t.probed) {
+    return {
+      kind: "unprobed",
+      dotColor: "#94A3B8",
+      textColor: "#647082",
+      text: "等待探测",
+    };
+  }
+  if (t.down) {
+    return {
+      kind: "down",
+      dotColor: "var(--semi-color-danger)",
+      textColor: "var(--semi-color-danger)",
+      text: `不可用 · ${t.last_failure ? failureText(t.last_failure) : "超时"}`,
+    };
+  }
+  if (t.fails > 0) {
+    return {
+      kind: "pending",
+      dotColor: "var(--semi-color-warning)",
+      textColor: "var(--semi-color-warning)",
+      text: `待确认 · 已失败 ${t.fails}/${Math.max(1, failThreshold)} 次`,
+    };
+  }
+  if (t.last_ms != null) {
+    return {
+      kind: "ok",
+      dotColor: "var(--semi-color-success)",
+      textColor: "#647082",
+      text: `${t.last_ms} ms`,
+    };
+  }
+  return {
+    kind: "unprobed",
+    dotColor: "#94A3B8",
+    textColor: "#647082",
+    text: "等待探测",
+  };
+}
+
 /** Auto-selecting exits in use have no single node, so they are not prefilled. */
 export function skippedMessage(exits: string[]): string {
   return `自动选择的出口${exits.map((n) => `「${n}」`).join("、")}没有固定节点，未加入监测`;

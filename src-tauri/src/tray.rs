@@ -1,5 +1,5 @@
 //! System tray: status / open window / capture mode / default exit switcher / exit,
-//! plus an icon that follows the connection state.
+//! plus an icon whose color follows the active global capture mode (TUN / system proxy / off).
 
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -28,15 +28,36 @@ const DISABLE_CONFIRM_WAIT: Duration = Duration::from_secs(3);
 const POLL: Duration = Duration::from_secs(2);
 
 // 32 px: Windows scales the tray image down at 100% / 150% DPI and shows it
-// as is at 200%. Sources: designs/routa-icon-final/png/tray-*-32.png.
-const ICON_IDLE: &[u8] = include_bytes!("../icons/tray/tray-idle.png");
-const ICON_CONNECTED: &[u8] = include_bytes!("../icons/tray/tray-connected.png");
-const ICON_WARNING: &[u8] = include_bytes!("../icons/tray/tray-warning.png");
-const ICON_DISCONNECTED: &[u8] = include_bytes!("../icons/tray/tray-disconnected.png");
+// as is at 200%; macOS uses it at 16 pt @2x. Sources: designs/routa-icon-final/png/tray-*-32.png.
+const ICON_OFF: &[u8] = include_bytes!("../icons/tray/tray-off.png");
+const ICON_SYSTEM: &[u8] = include_bytes!("../icons/tray/tray-system.png");
+const ICON_TUN: &[u8] = include_bytes!("../icons/tray/tray-tun.png");
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TrayIconState {
+    /// Capture is off, or not yet effective (starting / stopped / failed).
+    Off,
+    /// Global system proxy capture is active.
+    System,
+    /// Global TUN capture is active.
+    Tun,
+}
+
+/// Maps the desktop capture state to the tray icon color:
+/// - `Tun` (green): global TUN capture is active.
+/// - `System` (brand blue): system proxy capture is active.
+/// - `Off` (grey-blue): capture is off or not effective (per-app auto-TUN is ignored).
+pub fn tray_icon_state(desktop: Option<&DesktopState>) -> TrayIconState {
+    match desktop.and_then(|d| d.connection) {
+        Some(CaptureMode::Tun) => TrayIconState::Tun,
+        Some(CaptureMode::System) => TrayIconState::System,
+        None => TrayIconState::Off,
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TrayState {
-    /// Before the first start finishes: grey orbit without a slash.
+    /// Before the first start finishes.
     Idle,
     Connected,
     /// The core runs but something configured is not in effect.
@@ -84,32 +105,34 @@ pub fn tray_state(s: &RuntimeStatus, pr: &ProcRouteStatus) -> TrayState {
     }
 }
 
-fn icon_for(state: TrayState) -> tauri::Result<Image<'static>> {
+fn icon_for(state: TrayIconState) -> tauri::Result<Image<'static>> {
     Image::from_bytes(match state {
-        TrayState::Idle => ICON_IDLE,
-        TrayState::Connected => ICON_CONNECTED,
-        TrayState::Warning => ICON_WARNING,
-        TrayState::Disconnected => ICON_DISCONNECTED,
+        TrayIconState::Off => ICON_OFF,
+        TrayIconState::System => ICON_SYSTEM,
+        TrayIconState::Tun => ICON_TUN,
     })
 }
 
 /// Icon currently shown, so unchanged polls do not touch the tray.
-static SHOWN: Mutex<Option<TrayState>> = Mutex::new(None);
+static SHOWN: Mutex<Option<TrayIconState>> = Mutex::new(None);
 
-/// Recomputes the tray icon and menu from the runtime / procroute state; no-op when nothing changed or the tray is not built yet.
+/// Recomputes the tray icon and menu from the runtime / procroute / desktop state; no-op when nothing changed or the tray is not built yet.
 pub fn refresh(app: &AppHandle) {
     refresh_menu(app);
     refresh_icon(app);
 }
 
+fn current_icon_state(app: &AppHandle) -> TrayIconState {
+    let desktop = app
+        .try_state::<Arc<Runtime>>()
+        .zip(app.try_state::<Arc<Desktop>>())
+        .map(|(rt, dt)| dt.state(&rt));
+    tray_icon_state(desktop.as_ref())
+}
+
 fn refresh_icon(app: &AppHandle) {
     let Some(tray) = app.tray_by_id(TRAY_ID) else { return };
-    let Some(rt) = app.try_state::<Arc<Runtime>>() else { return };
-    let pr = app
-        .try_state::<Arc<ProcRouteManager>>()
-        .map(|p| p.status())
-        .unwrap_or_else(ProcRouteStatus::initial);
-    let state = tray_state(&rt.status(), &pr);
+    let state = current_icon_state(app);
     let mut shown = SHOWN.lock().unwrap_or_else(|e| e.into_inner());
     if *shown == Some(state) {
         return;
@@ -693,8 +716,9 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     });
     let menu = build_menu(app, &view)?;
 
+    let initial_icon = current_icon_state(app);
     TrayIconBuilder::with_id(TRAY_ID)
-        .icon(icon_for(TrayState::Idle)?)
+        .icon(icon_for(initial_icon)?)
         .tooltip("Routa")
         .menu(&menu)
         .show_menu_on_left_click(false)
@@ -717,7 +741,7 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
             }
         })
         .build(app)?;
-    *SHOWN.lock().unwrap_or_else(|e| e.into_inner()) = Some(TrayState::Idle);
+    *SHOWN.lock().unwrap_or_else(|e| e.into_inner()) = Some(initial_icon);
     *SHOWN_MENU.lock().unwrap_or_else(|e| e.into_inner()) = Some(view);
 
     // Runtime status changes refresh immediately (see lib.rs); this catches
@@ -1040,8 +1064,24 @@ mod tests {
     }
 
     #[test]
+    fn icon_state_follows_effective_global_capture_only() {
+        assert_eq!(tray_icon_state(None), TrayIconState::Off);
+
+        let mut desktop = sample_desktop(None, None);
+        desktop.requested = Some(CaptureMode::Tun);
+        desktop.auto_tun = Some(crate::desktop::AutoTun { apps: 2 });
+        assert_eq!(tray_icon_state(Some(&desktop)), TrayIconState::Off);
+
+        desktop.connection = Some(CaptureMode::System);
+        assert_eq!(tray_icon_state(Some(&desktop)), TrayIconState::System);
+
+        desktop.connection = Some(CaptureMode::Tun);
+        assert_eq!(tray_icon_state(Some(&desktop)), TrayIconState::Tun);
+    }
+
+    #[test]
     fn icons_decode() {
-        for state in [TrayState::Idle, TrayState::Connected, TrayState::Warning, TrayState::Disconnected] {
+        for state in [TrayIconState::Off, TrayIconState::System, TrayIconState::Tun] {
             let img = icon_for(state).unwrap();
             assert_eq!((img.width(), img.height()), (32, 32));
         }

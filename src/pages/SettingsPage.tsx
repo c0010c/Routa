@@ -33,7 +33,10 @@ import {
 } from "../api/procroute";
 import { settingsSaveMessage, useSettingsSave } from "../api/settings";
 import { checkUpdate, installUpdate, useUpdate } from "../api/update";
-import { failureText } from "../lib/monitor";
+import {
+  describeMonitorTarget,
+  summarizeMonitorTargets,
+} from "../lib/monitor";
 import { expandMembers, nodeKey } from "../lib/refs";
 import { ConfirmDeleteModal } from "../components/ConfirmModal";
 import { InfoButton, InlineAlert, PageFrame } from "../components/Primitives";
@@ -179,8 +182,7 @@ function NodeMonitorSection({
 
   const selectedKeys = expandMembers(model, nm.members).map(nodeKey);
   const monitorTargets = status?.monitor.targets ?? [];
-  const okCount = monitorTargets.filter((t) => t.probed && !t.down).length;
-  const downCount = monitorTargets.filter((t) => t.down).length;
+  const monSummary = summarizeMonitorTargets(monitorTargets);
   const shownTargets = showAll ? monitorTargets : monitorTargets.slice(0, 5);
 
   const baseIntervals = [
@@ -269,7 +271,15 @@ function NodeMonitorSection({
               <Typography.Text type="secondary" size="small" className="tabular-nums">
                 {monitorTargets.length === 0
                   ? "尚未选择监测节点"
-                  : `${okCount} 正常${downCount > 0 ? ` · ${downCount} 不可用` : ""}`}
+                  : monSummary.ok === 0 && monSummary.pending === 0 && monSummary.down === 0
+                    ? `等待探测（共 ${monitorTargets.length} 个节点）`
+                    : [
+                        `${monSummary.ok} 正常`,
+                        monSummary.pending > 0 ? `${monSummary.pending} 待确认` : null,
+                        monSummary.down > 0 ? `${monSummary.down} 不可用` : null,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
               </Typography.Text>
               <Button
                 size="small"
@@ -283,37 +293,36 @@ function NodeMonitorSection({
 
             {shownTargets.length > 0 && (
               <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                {shownTargets.map((t) => (
-                  <div
-                    key={t.proxy}
-                    style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13 }}
-                  >
-                    <span
-                      style={{
-                        width: 7,
-                        height: 7,
-                        borderRadius: "50%",
-                        background: !t.probed ? "#94A3B8" : t.down ? "#C42B1C" : "#0F7B0F",
-                        flexShrink: 0,
-                      }}
-                    />
-                    <span style={{ fontWeight: 500 }}>{t.label}</span>
-                    <Typography.Text type="tertiary" size="small" style={{ flex: 1 }}>
-                      {t.used_by.join(" · ")}
-                    </Typography.Text>
-                    <Typography.Text
-                      size="small"
-                      className="tabular-nums"
-                      style={{ color: t.down ? "#C42B1C" : "#647082" }}
+                {shownTargets.map((t) => {
+                  const display = describeMonitorTarget(t, nm.fail_threshold);
+                  return (
+                    <div
+                      key={t.proxy}
+                      style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13 }}
                     >
-                      {!t.probed
-                        ? "等待探测"
-                        : t.down
-                          ? `不可用 · ${t.last_failure ? failureText(t.last_failure) : "超时"}`
-                          : `${t.last_ms} ms`}
-                    </Typography.Text>
-                  </div>
-                ))}
+                      <span
+                        style={{
+                          width: 7,
+                          height: 7,
+                          borderRadius: "50%",
+                          background: display.dotColor,
+                          flexShrink: 0,
+                        }}
+                      />
+                      <span style={{ fontWeight: 500 }}>{t.label}</span>
+                      <Typography.Text type="tertiary" size="small" style={{ flex: 1 }}>
+                        {t.used_by.join(" · ")}
+                      </Typography.Text>
+                      <Typography.Text
+                        size="small"
+                        className="tabular-nums"
+                        style={{ color: display.textColor }}
+                      >
+                        {display.text}
+                      </Typography.Text>
+                    </div>
+                  );
+                })}
                 {monitorTargets.length > 5 && (
                   <Button
                     size="small"

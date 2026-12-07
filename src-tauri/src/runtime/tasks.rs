@@ -16,7 +16,6 @@ use crate::core::process::{backoff_delay, CoreState};
 use crate::model::NodeMonitorSettings;
 use crate::monitor::{monitor_targets, MonitorPause, RoundOutcome, MONITOR_TIMEOUT_MS};
 use crate::scheduler::delay_test_due;
-use crate::stats::traffic::Rate;
 
 const SUPERVISE_EVERY: Duration = Duration::from_secs(1);
 const STABLE_AFTER: Duration = Duration::from_secs(60);
@@ -344,21 +343,6 @@ pub(super) async fn log_stream(inner: Arc<Inner>, api: Arc<dyn MihomoApi>, gener
                 Err(_) => break,
             }
         }
-        tokio::time::sleep(STREAM_RETRY_EVERY).await;
-    }
-}
-
-/// Follows mihomo's `/traffic` stream for one core instance (aborted with it).
-pub(super) async fn traffic_stream(inner: Arc<Inner>, api: Arc<dyn MihomoApi>) {
-    loop {
-        let mut stream = api.traffic_stream();
-        while let Some(item) = stream.next().await {
-            match item {
-                Ok((up, down)) => inner.live.lock().unwrap().stream_rate = Some(Rate { up, down }),
-                Err(_) => break,
-            }
-        }
-        inner.live.lock().unwrap().stream_rate = None;
         tokio::time::sleep(STREAM_RETRY_EVERY).await;
     }
 }

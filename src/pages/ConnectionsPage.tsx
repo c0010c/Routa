@@ -1,4 +1,4 @@
-import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { type CSSProperties, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import {
   Button,
   Card,
@@ -205,6 +205,15 @@ function FragmentGroup({
 
 type SortKey = "down" | "up" | null;
 
+const stickyHeaderCellStyle: CSSProperties = {
+  position: "sticky",
+  top: 0,
+  zIndex: 2,
+  backgroundColor: "var(--semi-color-bg-0)",
+  backgroundImage: "linear-gradient(var(--semi-color-fill-0), var(--semi-color-fill-0))",
+  boxShadow: "inset 0 -1px 0 var(--semi-color-border)",
+};
+
 export function ConnectionsPage() {
   const qc = useQueryClient();
   const { showError } = useApplyResult();
@@ -218,6 +227,7 @@ export function ConnectionsPage() {
   const [sortKey, setSortKey] = useState<SortKey>(null);
   const [sortDesc, setSortDesc] = useState(true);
   const [confirmCloseAll, setConfirmCloseAll] = useState(false);
+  const [confirmCloseFiltered, setConfirmCloseFiltered] = useState(false);
 
   useEffect(() => {
     if (!coreRunning) {
@@ -264,6 +274,31 @@ export function ConnectionsPage() {
     }
   };
 
+  const handleCloseFiltered = async (targets: LiveConnection[]) => {
+    if (!targets.length) return;
+    const results = await Promise.allSettled(
+      targets.map((r) => desktopApi.closeConnection(r.id)),
+    );
+    const failed = results.filter((r) => r.status === "rejected");
+    const succeeded = results.length - failed.length;
+    void qc.invalidateQueries({ queryKey: ["connections"] });
+    if (failed.length === 0) {
+      Toast.success({
+        content: `已断开匹配的 ${succeeded} 个连接`,
+        duration: 1.6,
+        showClose: false,
+      });
+    } else if (succeeded > 0) {
+      Toast.warning({
+        content: `已断开 ${succeeded} 个连接，${failed.length} 个断开失败`,
+        duration: 2.2,
+      });
+    } else {
+      const firstErr = failed[0] as PromiseRejectedResult;
+      showError(errorMessage(firstErr.reason));
+    }
+  };
+
   const toggleSort = (key: "down" | "up") => {
     if (sortKey !== key) {
       setSortKey(key);
@@ -291,6 +326,14 @@ export function ConnectionsPage() {
       return sortDesc ? bv - av : av - bv;
     });
   }, [rows, deferredSearch, sortKey, sortDesc]);
+
+  const isFiltered = Boolean(deferredSearch.trim()) && filtered.length !== rows.length;
+  const unmatchedCount = Math.max(0, rows.length - filtered.length);
+
+  useEffect(() => {
+    setConfirmCloseAll(false);
+    setConfirmCloseFiltered(false);
+  }, [isFiltered]);
 
   const groups = useMemo(() => {
     const map = new Map<string, { key: string; name: string; rows: LiveConnection[] }>();
@@ -366,7 +409,7 @@ export function ConnectionsPage() {
           <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
             <Typography.Text strong>当前连接</Typography.Text>
             <Tag size="small" color="grey" className="tabular-nums">
-              {filtered.length} 个连接
+              {isFiltered ? `${filtered.length} / ${rows.length} 个连接` : `${rows.length} 个连接`}
             </Tag>
           </div>
 
@@ -385,58 +428,169 @@ export function ConnectionsPage() {
 
             <Divider layout="vertical" style={{ height: 18, margin: "0 4px" }} />
 
-            <Popover
-              visible={confirmCloseAll}
-              onVisibleChange={setConfirmCloseAll}
-              trigger="click"
-              position="bottomRight"
-              getPopupContainer={getWindowBodyContainer}
-              content={
-                <div
-                  style={{
-                    width: 248,
-                    padding: 12,
-                    display: "flex",
-                    flexDirection: "column",
-                    gap: 10,
-                  }}
-                >
-                  <Typography.Text strong style={{ fontSize: 13 }}>
-                    关闭全部 {rows.length} 个活动连接？
-                  </Typography.Text>
-                  <Typography.Text type="secondary" size="small" style={{ lineHeight: 1.45 }}>
-                    正在传输的请求将被立即中断，相关应用可能会短暂重连。
-                  </Typography.Text>
-                  <div style={{ display: "flex", justifyContent: "flex-end", gap: 6 }}>
-                    <Button size="small" onClick={() => setConfirmCloseAll(false)}>
-                      取消
-                    </Button>
-                    <Button
-                      size="small"
-                      theme="solid"
-                      type="danger"
-                      onClick={() => {
-                        setConfirmCloseAll(false);
-                        void handleCloseAll();
+            {isFiltered ? (
+              <div style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                <Popover
+                  visible={confirmCloseFiltered}
+                  onVisibleChange={setConfirmCloseFiltered}
+                  trigger="click"
+                  position="bottomRight"
+                  getPopupContainer={getWindowBodyContainer}
+                  content={
+                    <div
+                      style={{
+                        width: 264,
+                        padding: 12,
+                        display: "flex",
+                        flexDirection: "column",
+                        gap: 10,
                       }}
                     >
-                      确认关闭
-                    </Button>
-                  </div>
-                </div>
-              }
-            >
-              <span style={{ display: "inline-flex" }}>
-                <Button
-                  size="small"
-                  type="danger"
-                  theme="light"
-                  disabled={!rows.length}
+                      <Typography.Text strong style={{ fontSize: 13 }}>
+                        断开当前筛选出的 {filtered.length} 个连接？
+                      </Typography.Text>
+                      <Typography.Text type="secondary" size="small" style={{ lineHeight: 1.45 }}>
+                        仅中断当前列表中的匹配连接，其余 {unmatchedCount} 个未筛选连接不受影响。
+                      </Typography.Text>
+                      <div style={{ display: "flex", justifyContent: "flex-end", gap: 6 }}>
+                        <Button size="small" onClick={() => setConfirmCloseFiltered(false)}>
+                          取消
+                        </Button>
+                        <Button
+                          size="small"
+                          theme="solid"
+                          type="danger"
+                          onClick={() => {
+                            const snapshot = [...filtered];
+                            setConfirmCloseFiltered(false);
+                            void handleCloseFiltered(snapshot);
+                          }}
+                        >
+                          确认断开
+                        </Button>
+                      </div>
+                    </div>
+                  }
                 >
-                  全部关闭
-                </Button>
-              </span>
-            </Popover>
+                  <span style={{ display: "inline-flex" }}>
+                    <Button
+                      size="small"
+                      type="danger"
+                      theme="light"
+                      disabled={!filtered.length}
+                    >
+                      断开匹配项 ({filtered.length})
+                    </Button>
+                  </span>
+                </Popover>
+
+                <Popover
+                  visible={confirmCloseAll}
+                  onVisibleChange={setConfirmCloseAll}
+                  trigger="click"
+                  position="bottomRight"
+                  getPopupContainer={getWindowBodyContainer}
+                  content={
+                    <div
+                      style={{
+                        width: 264,
+                        padding: 12,
+                        display: "flex",
+                        flexDirection: "column",
+                        gap: 10,
+                      }}
+                    >
+                      <Typography.Text strong style={{ fontSize: 13 }}>
+                        断开全部 {rows.length} 个活动连接？
+                      </Typography.Text>
+                      <Typography.Text type="secondary" size="small" style={{ lineHeight: 1.45 }}>
+                        包括当前未在筛选结果中的 {unmatchedCount} 个连接也会一并中断。
+                      </Typography.Text>
+                      <div style={{ display: "flex", justifyContent: "flex-end", gap: 6 }}>
+                        <Button size="small" onClick={() => setConfirmCloseAll(false)}>
+                          取消
+                        </Button>
+                        <Button
+                          size="small"
+                          theme="solid"
+                          type="danger"
+                          onClick={() => {
+                            setConfirmCloseAll(false);
+                            void handleCloseAll();
+                          }}
+                        >
+                          断开全部
+                        </Button>
+                      </div>
+                    </div>
+                  }
+                >
+                  <span style={{ display: "inline-flex" }}>
+                    <Button
+                      size="small"
+                      type="tertiary"
+                      theme="light"
+                      disabled={!rows.length}
+                    >
+                      断开全部 ({rows.length})
+                    </Button>
+                  </span>
+                </Popover>
+              </div>
+            ) : (
+              <Popover
+                visible={confirmCloseAll}
+                onVisibleChange={setConfirmCloseAll}
+                trigger="click"
+                position="bottomRight"
+                getPopupContainer={getWindowBodyContainer}
+                content={
+                  <div
+                    style={{
+                      width: 248,
+                      padding: 12,
+                      display: "flex",
+                      flexDirection: "column",
+                      gap: 10,
+                    }}
+                  >
+                    <Typography.Text strong style={{ fontSize: 13 }}>
+                      关闭全部 {rows.length} 个活动连接？
+                    </Typography.Text>
+                    <Typography.Text type="secondary" size="small" style={{ lineHeight: 1.45 }}>
+                      正在传输的请求将被立即中断，相关应用可能会短暂重连。
+                    </Typography.Text>
+                    <div style={{ display: "flex", justifyContent: "flex-end", gap: 6 }}>
+                      <Button size="small" onClick={() => setConfirmCloseAll(false)}>
+                        取消
+                      </Button>
+                      <Button
+                        size="small"
+                        theme="solid"
+                        type="danger"
+                        onClick={() => {
+                          setConfirmCloseAll(false);
+                          void handleCloseAll();
+                        }}
+                      >
+                        确认关闭
+                      </Button>
+                    </div>
+                  </div>
+                }
+              >
+                <span style={{ display: "inline-flex" }}>
+                  <Button
+                    size="small"
+                    type="danger"
+                    theme="light"
+                    disabled={!rows.length}
+                  >
+                    全部关闭
+                  </Button>
+                </span>
+              </Popover>
+            )}
           </div>
         </div>
 
@@ -461,28 +615,37 @@ export function ConnectionsPage() {
             </div>
           ) : (
             <table style={{ width: "100%", borderCollapse: "collapse", tableLayout: "fixed" }}>
-              <thead
-                style={{
-                  position: "sticky",
-                  top: 0,
-                  background: "var(--semi-color-fill-0)",
-                  zIndex: 2,
-                }}
-              >
+              <thead>
                 <tr
                   style={{
-                    borderBottom: "1px solid var(--semi-color-border)",
                     color: "var(--semi-color-text-2)",
                     fontSize: 12,
                     textAlign: "left",
                   }}
                 >
-                  <th style={{ padding: "10px 14px", width: grouped ? "35%" : "32%" }}>
+                  <th
+                    style={{
+                      ...stickyHeaderCellStyle,
+                      padding: "10px 14px",
+                      width: grouped ? "35%" : "32%",
+                    }}
+                  >
                     {grouped ? "应用 / 目标" : "应用 · 目标"}
                   </th>
-                  <th style={{ padding: "10px 8px", width: "9%" }}>协议</th>
-                  <th style={{ padding: "10px 10px", width: "21%" }}>节点 / 代理</th>
-                  <th style={{ padding: "10px 12px", width: "13.5%", textAlign: "right" }}>
+                  <th style={{ ...stickyHeaderCellStyle, padding: "10px 8px", width: "9%" }}>
+                    协议
+                  </th>
+                  <th style={{ ...stickyHeaderCellStyle, padding: "10px 10px", width: "21%" }}>
+                    节点 / 代理
+                  </th>
+                  <th
+                    style={{
+                      ...stickyHeaderCellStyle,
+                      padding: "10px 12px",
+                      width: "13.5%",
+                      textAlign: "right",
+                    }}
+                  >
                     <button
                       type="button"
                       onClick={() => toggleSort("up")}
@@ -514,7 +677,14 @@ export function ConnectionsPage() {
                       )}
                     </button>
                   </th>
-                  <th style={{ padding: "10px 12px", width: "13.5%", textAlign: "right" }}>
+                  <th
+                    style={{
+                      ...stickyHeaderCellStyle,
+                      padding: "10px 12px",
+                      width: "13.5%",
+                      textAlign: "right",
+                    }}
+                  >
                     <button
                       type="button"
                       onClick={() => toggleSort("down")}
@@ -546,7 +716,16 @@ export function ConnectionsPage() {
                       )}
                     </button>
                   </th>
-                  <th style={{ padding: "10px 10px", width: "8%", textAlign: "right" }}>操作</th>
+                  <th
+                    style={{
+                      ...stickyHeaderCellStyle,
+                      padding: "10px 10px",
+                      width: "8%",
+                      textAlign: "right",
+                    }}
+                  >
+                    操作
+                  </th>
                 </tr>
               </thead>
               <tbody>

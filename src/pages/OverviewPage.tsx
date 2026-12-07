@@ -3,6 +3,7 @@ import {
   Badge,
   Button,
   Card,
+  Input,
   Popover,
   Progress,
   Spin,
@@ -46,6 +47,7 @@ import {
   useProcRouteStatus,
 } from "../api/procroute";
 import { delayText, delayTone, formatBytes, formatRate } from "../lib/format";
+import { summarizeMonitorTargets } from "../lib/monitor";
 import { NODE_MISSING_BADGE, NODE_MISSING_HINT, nodeLabel, nodeMissing, proxyNameOf } from "../lib/refs";
 import {
   collectOverviewProblems,
@@ -104,6 +106,7 @@ export function OverviewPage() {
   const desktopMut = useDesktopMutation((fn: () => Promise<unknown>) => fn());
 
   const [pickingNode, setPickingNode] = useState(false);
+  const [quickSubUrl, setQuickSubUrl] = useState("");
   const [switchingMode, setSwitchingMode] = useState<CaptureMode | null>(null);
   const [switchingProxyMode, setSwitchingProxyMode] = useState<ProxyMode | null>(null);
   const [probingMonitor, setProbingMonitor] = useState(false);
@@ -325,8 +328,7 @@ export function OverviewPage() {
   );
 
   const monTargets = status?.monitor.targets ?? [];
-  const monOk = monTargets.filter((t) => t.probed && !t.down).length;
-  const monDown = monTargets.filter((t) => t.down).length;
+  const { ok: monOk, pending: monPending, down: monDown } = summarizeMonitorTargets(monTargets);
 
   const totalRate = traffic?.total_rate ?? { up: 0, down: 0 };
   const totalTraffic = traffic?.totals.total ?? { up: 0, down: 0 };
@@ -340,6 +342,18 @@ export function OverviewPage() {
         ? "restart"
         : null;
   const coreBusy = corePendingAction !== null;
+
+  const hasAnyNode =
+    (model?.manual_nodes.length ?? 0) > 0 ||
+    (model?.subscriptions ?? []).some((s) => s.nodes.length > 0);
+  const showEmptyNodeOnboarding =
+    Boolean(model) && !hasAnyNode && summary.proxyMode !== "Direct";
+
+  const handleQuickImportSub = () => {
+    const trimmed = quickSubUrl.trim();
+    const qs = trimmed ? `?add=1&url=${encodeURIComponent(trimmed)}` : "?add=1";
+    navigate(`/subscriptions${qs}`);
+  };
 
   const handleSelectCapture = async (target: CaptureMode | null) => {
     setSwitchingMode(target);
@@ -498,19 +512,148 @@ export function OverviewPage() {
                 : "minmax(0, 1.15fr) minmax(0, 1fr)",
             }}
           >
-            {/* Left Half: System Capture & Active Node */}
-            <div
-              style={{
-                background: "var(--semi-color-bg-0)",
-                padding: compactHeight ? "14px 18px" : "18px 20px",
-                display: "flex",
-                flexDirection: "column",
-                justifyContent: "space-between",
-                gap: compactHeight ? 10 : 14,
-                minWidth: 0,
-                ...colDividerStyle,
-              }}
-            >
+            {/* Left Half: System Capture & Active Node (or Empty-Node Onboarding) */}
+            {showEmptyNodeOnboarding ? (
+              <div
+                style={{
+                  background:
+                    "linear-gradient(135deg, var(--semi-color-primary-light-default) 0%, var(--semi-color-bg-0) 75%)",
+                  borderLeft: "3px solid var(--semi-color-primary)",
+                  padding: compactHeight ? "14px 18px" : "18px 20px",
+                  display: "flex",
+                  flexDirection: "column",
+                  justifyContent: "space-between",
+                  gap: compactHeight ? 10 : 12,
+                  minWidth: 0,
+                  ...colDividerStyle,
+                }}
+              >
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: 8,
+                    flexWrap: "wrap",
+                  }}
+                >
+                  <Tag size="small" color={coreRunning ? "amber" : "grey"} className="tabular-nums">
+                    {coreRunning
+                      ? `待配置节点 · 端口 :${summary.listener?.port ?? 7881} 未监听`
+                      : hero.title}
+                  </Tag>
+                  {coreRunning ? (
+                    <span
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: 5,
+                        fontSize: 12,
+                        color: "var(--semi-color-success)",
+                        whiteSpace: "nowrap",
+                      }}
+                    >
+                      <Badge
+                        dot
+                        style={{
+                          width: 7,
+                          height: 7,
+                          backgroundColor: "var(--semi-color-success)",
+                        }}
+                      />
+                      内核已就绪
+                    </span>
+                  ) : (
+                    <Button
+                      size="small"
+                      theme="solid"
+                      type={coreCrashed ? "danger" : "primary"}
+                      disabled={coreStarting || coreBusy}
+                      onClick={() =>
+                        coreCrashed ? coreCtrl.restart.mutate() : coreCtrl.start.mutate()
+                      }
+                    >
+                      {coreStarting ? <Spin size="small" /> : "启动内核"}
+                    </Button>
+                  )}
+                </div>
+
+                <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                  <Typography.Title
+                    heading={5}
+                    style={{
+                      margin: 0,
+                      fontSize: compactHeight ? 17 : 19,
+                      letterSpacing: "-0.02em",
+                    }}
+                  >
+                    粘贴订阅链接，立即开始
+                  </Typography.Title>
+                  <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                    <Input
+                      placeholder="https://example.com/subscribe?token=..."
+                      value={quickSubUrl}
+                      onChange={setQuickSubUrl}
+                      onEnterPress={handleQuickImportSub}
+                      showClear
+                      style={{
+                        flex: 1,
+                        minWidth: 0,
+                        backgroundColor: "var(--semi-color-bg-0)",
+                      }}
+                    />
+                    <Button
+                      theme="solid"
+                      type="primary"
+                      style={{ flexShrink: 0 }}
+                      onClick={handleQuickImportSub}
+                    >
+                      导入订阅
+                    </Button>
+                  </div>
+                </div>
+
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: 8,
+                    flexWrap: "wrap",
+                  }}
+                >
+                  <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                    <Typography.Text type="tertiary" size="small">
+                      没有订阅链接？
+                    </Typography.Text>
+                    <Button
+                      size="small"
+                      theme="borderless"
+                      style={{ padding: "0 4px" }}
+                      onClick={() => navigate("/nodes")}
+                    >
+                      手动添加节点 →
+                    </Button>
+                  </div>
+                  <InfoButton
+                    label="查看系统接管与端口说明"
+                    content="导入节点后，系统代理与 TUN 将共用本地端口 :7881；端口可在「设置」中修改。"
+                  />
+                </div>
+              </div>
+            ) : (
+              <div
+                style={{
+                  background: "var(--semi-color-bg-0)",
+                  padding: compactHeight ? "14px 18px" : "18px 20px",
+                  display: "flex",
+                  flexDirection: "column",
+                  justifyContent: "space-between",
+                  gap: compactHeight ? 10 : 14,
+                  minWidth: 0,
+                  ...colDividerStyle,
+                }}
+              >
               <div
                 style={{
                   display: "flex",
@@ -616,7 +759,7 @@ export function OverviewPage() {
                   </div>
                   <Typography.Text
                     ellipsis={{ showTooltip: false }}
-                    title={summary.sourceLabel || "当前出口"}
+                    title={summary.sourceLabel || (!summary.portListening && coreRunning ? "尚未配置出口节点" : "当前出口")}
                     style={{
                       display: "block",
                       fontSize: 12.5,
@@ -628,7 +771,7 @@ export function OverviewPage() {
                   >
                     {summary.nodeMissing
                       ? "订阅中已找不到此节点 · 请重新选择"
-                      : summary.sourceLabel || "当前出口"}
+                      : summary.sourceLabel || (!summary.portListening && coreRunning ? "尚未配置出口节点" : "当前出口")}
                     {!summary.nodeMissing &&
                     summary.strategyLabel &&
                     summary.strategyLabel !== "固定节点" &&
@@ -638,7 +781,8 @@ export function OverviewPage() {
                     {!summary.nodeMissing &&
                     summary.proxyMode !== "Direct" &&
                     coreRunning &&
-                    !connectionMode
+                    !connectionMode &&
+                    summary.portListening
                       ? status?.tun_mode === "Auto"
                         ? " · 未开启系统接管"
                         : " · 仅本地端口生效"
@@ -729,9 +873,23 @@ export function OverviewPage() {
                   <Typography.Text
                     type="tertiary"
                     size="small"
-                    style={{ fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}
+                    style={{
+                      fontVariantNumeric: "tabular-nums",
+                      whiteSpace: "nowrap",
+                      color:
+                        summary.listener && failedIds.has(summary.listener.id)
+                          ? "var(--semi-color-danger)"
+                          : summary.listener && coreRunning && !summary.portListening
+                            ? "var(--semi-color-warning)"
+                            : undefined,
+                    }}
                   >
                     端口 :{summary.listener?.port ?? "—"}
+                    {summary.listener && failedIds.has(summary.listener.id)
+                      ? "（端口冲突）"
+                      : summary.listener && coreRunning && !summary.portListening
+                        ? "（待配置）"
+                        : ""}
                   </Typography.Text>
                   <InfoButton
                     label="查看系统接管与端口说明"
@@ -739,7 +897,8 @@ export function OverviewPage() {
                   />
                 </div>
               </div>
-            </div>
+              </div>
+            )}
 
             {/* Right Half: Live Traffic Sparkline */}
             <div
@@ -1479,8 +1638,14 @@ export function OverviewPage() {
                   >
                     <Typography.Text strong size="small" className="tabular-nums">
                       {monOk} 正常
+                      {monPending > 0 && (
+                        <span style={{ color: "var(--semi-color-warning)" }}>
+                          {" "}
+                          · {monPending} 待确认
+                        </span>
+                      )}
                       {monDown > 0 && (
-                        <span style={{ color: "var(--semi-color-danger)" }}> · {monDown} 异常</span>
+                        <span style={{ color: "var(--semi-color-danger)" }}> · {monDown} 不可用</span>
                       )}
                     </Typography.Text>
                     <Tooltip content="立即探测">

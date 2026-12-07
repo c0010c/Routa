@@ -70,6 +70,8 @@ describe("ListenersPage managed system proxy", () => {
     renderPage();
     await screen.findByText("失效出口");
     expect(screen.getAllByText("出口已失效，未启用")).toHaveLength(1);
+    expect(screen.getAllByText("直连")).toHaveLength(1);
+    expect(screen.getAllByText("未设置")).toHaveLength(1);
   });
 
   it("rejects a port taken by the system proxy", async () => {

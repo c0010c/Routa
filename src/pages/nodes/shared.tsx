@@ -131,6 +131,7 @@ export interface NodeModalCallbacks {
   onNewTailscale: () => void;
   onImportYaml: () => void;
   onNewGroup: () => void;
+  onSelectSystemNode: (node: NodeVM) => void;
   onCreateProxyFromNode: (node: NodeVM) => void;
   onEditManual: (node: ManualNode) => void;
   onEditTailscale: (node: ManualNode) => void;

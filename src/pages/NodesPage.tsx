@@ -2,7 +2,9 @@ import { useEffect, useMemo, useState } from "react";
 import { Toast } from "@douyinfe/semi-ui-19";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import type { Listener, ManualNode, NodeGroup, NodeRef } from "../bindings";
-import { useDeleteManualNode, useDeleteNodeGroup, useModel } from "../api/client";
+import { errorMessage, useDeleteManualNode, useDeleteNodeGroup, useModel } from "../api/client";
+import { desktopApi, useDesktopMutation } from "../api/desktop";
+import { useApplyResult } from "../components/ApplyResultSnackbar";
 import { ConfirmDeleteModal } from "../components/ConfirmModal";
 import { ListenerFormModal, newListener } from "./ListenersPage";
 import {
@@ -23,6 +25,8 @@ export function NodesPage() {
   const { data: model } = useModel();
   const deleteManualNode = useDeleteManualNode();
   const deleteNodeGroup = useDeleteNodeGroup();
+  const desktopMut = useDesktopMutation((fn: () => Promise<unknown>) => fn());
+  const { showError } = useApplyResult();
   const listeners = useMemo(() => (model?.listeners ?? []), [model]);
 
   const subParam = searchParams.get("sub");
@@ -94,6 +98,18 @@ export function NodesPage() {
     onNewTailscale: () => setTsModal({ open: true, node: null }),
     onImportYaml: () => setBatchOpen(true),
     onNewGroup: () => setGroupModal({ open: true, group: null }),
+    onSelectSystemNode: (node) => {
+      void desktopMut
+        .mutateAsync(() => desktopApi.selectNode(node.ref))
+        .then(() => {
+          Toast.success({
+            content: `已将「${node.name}」设为系统代理节点`,
+            duration: 1.6,
+            showClose: false,
+          });
+        })
+        .catch((e) => showError(errorMessage(e)));
+    },
     onCreateProxyFromNode: (node) =>
       setCreatingProxy({
         listener: { ...newListener(listeners), name: node.name },

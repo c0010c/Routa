@@ -279,6 +279,10 @@ export function SchemeGlowGrid({
     const isTs = n.sourceKind === "tailscale";
     return [
       {
+        label: "设为系统代理节点",
+        onClick: () => callbacks.onSelectSystemNode(n),
+      },
+      {
         label: "用于新代理",
         onClick: () => callbacks.onCreateProxyFromNode(n),
       },

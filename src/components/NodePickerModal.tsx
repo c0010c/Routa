@@ -1,4 +1,5 @@
 import { useDeferredValue, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useNavigate } from "react-router-dom";
 import { Button, Empty, Input, Modal, Tag, Tooltip, Typography } from "@douyinfe/semi-ui-19";
 import {
   IconCheckCircleStroked,
@@ -48,6 +49,7 @@ export function NodePickerModal({
   onCancel: () => void;
   onPick: (node: NodeRef) => void;
 }) {
+  const navigate = useNavigate();
   const { data: model } = useModel();
   const { data: status } = useStatus();
   const testDelays = useTestDelays();
@@ -60,6 +62,7 @@ export function NodePickerModal({
   const coreRunning = status?.core === "Running";
 
   const [search, setSearch] = useState("");
+  const [quickSubUrl, setQuickSubUrl] = useState("");
   const deferredSearch = useDeferredValue(search);
   const [groupFilter, setGroupFilter] = useState<string>("all");
   const [sortByDelay, setSortByDelay] = useState(false);
@@ -77,6 +80,7 @@ export function NodePickerModal({
     if (!justOpened) return;
 
     setSearch("");
+    setQuickSubUrl("");
     setGroupFilter("all");
     setOpenMap({});
     setSearchOpenMap({});
@@ -483,19 +487,110 @@ export function NodePickerModal({
                 gap: 10,
               }}
             >
-              <Empty
-                description={hasSearch || isSingleSection ? "未找到匹配节点" : "暂无可选节点"}
-              />
-              {(hasSearch || isSingleSection) && (
-                <Button
-                  size="small"
-                  onClick={() => {
-                    setSearch("");
-                    setGroupFilter("all");
+              {hasSearch || isSingleSection ? (
+                <>
+                  <Empty description="未找到匹配节点" />
+                  <Button
+                    size="small"
+                    onClick={() => {
+                      setSearch("");
+                      setGroupFilter("all");
+                    }}
+                  >
+                    清空筛选条件
+                  </Button>
+                </>
+              ) : (
+                <div
+                  style={{
+                    width: "100%",
+                    maxWidth: 440,
+                    background: "var(--semi-color-primary-light-default)",
+                    border: "1px solid var(--semi-color-primary-light-active)",
+                    borderRadius: "var(--semi-border-radius-large)",
+                    padding: "20px 22px",
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: 12,
                   }}
                 >
-                  清空筛选条件
-                </Button>
+                  <div>
+                    <Typography.Title heading={6} style={{ margin: 0, fontSize: 15.5 }}>
+                      添加订阅以获取节点
+                    </Typography.Title>
+                    <Typography.Text
+                      type="secondary"
+                      size="small"
+                      style={{ display: "block", marginTop: 4 }}
+                    >
+                      粘贴订阅地址后将跳转到订阅页完成导入
+                    </Typography.Text>
+                  </div>
+                  <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                    <Input
+                      placeholder="https://..."
+                      value={quickSubUrl}
+                      onChange={setQuickSubUrl}
+                      onEnterPress={() => {
+                        const trimmed = quickSubUrl.trim();
+                        onCancel();
+                        navigate(
+                          `/subscriptions?add=1${trimmed ? `&url=${encodeURIComponent(trimmed)}` : ""}`,
+                        );
+                      }}
+                      showClear
+                      style={{
+                        flex: 1,
+                        minWidth: 0,
+                        backgroundColor: "var(--semi-color-bg-0)",
+                      }}
+                    />
+                    <Button
+                      theme="solid"
+                      type="primary"
+                      style={{ flexShrink: 0 }}
+                      onClick={() => {
+                        const trimmed = quickSubUrl.trim();
+                        onCancel();
+                        navigate(
+                          `/subscriptions?add=1${trimmed ? `&url=${encodeURIComponent(trimmed)}` : ""}`,
+                        );
+                      }}
+                    >
+                      导入
+                    </Button>
+                  </div>
+                  <div
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      gap: 8,
+                    }}
+                  >
+                    <Button
+                      size="small"
+                      theme="borderless"
+                      style={{ padding: "0 4px" }}
+                      onClick={() => {
+                        onCancel();
+                        navigate("/subscriptions");
+                      }}
+                    >
+                      打开完整订阅页
+                    </Button>
+                    <Button
+                      size="small"
+                      theme="light"
+                      onClick={() => {
+                        onCancel();
+                        navigate("/nodes");
+                      }}
+                    >
+                      手动添加节点
+                    </Button>
+                  </div>
+                </div>
               )}
             </div>
           ) : (

@@ -643,6 +643,7 @@ fn base_config(
     let root = map(vec![
         ("mode", s("rule")),
         ("log-level", s("warning")),
+        ("find-process-mode", s("always")),
         ("unified-delay", Value::Bool(true)),
         ("allow-lan", Value::Bool(true)),
         ("external-controller", s(&format!("127.0.0.1:{controller_port}"))),
@@ -657,8 +658,22 @@ fn base_config(
 }
 
 /// Config with only the controller: no outbounds, no listeners.
+/// Kept minimal so fail-closed fallback never depends on optional runtime fields.
 pub fn empty_config(controller_port: u16, secret: &str) -> String {
-    base_config(controller_port, secret, vec![], vec![], vec![])
+    let root = map(vec![
+        ("mode", s("rule")),
+        ("log-level", s("warning")),
+        ("unified-delay", Value::Bool(true)),
+        ("allow-lan", Value::Bool(true)),
+        ("external-controller", s(&format!("127.0.0.1:{controller_port}"))),
+        ("secret", s(secret)),
+        ("profile", map(vec![("store-selected", Value::Bool(false))])),
+        ("proxies", Value::Sequence(vec![])),
+        ("proxy-groups", Value::Sequence(vec![])),
+        ("listeners", Value::Sequence(vec![])),
+        ("rules", Value::Sequence(vec![s("MATCH,REJECT")])),
+    ]);
+    serde_yaml_ng::to_string(&root).expect("yaml serialization")
 }
 
 /// `empty_config` plus `nodes` as proxies, named and sanitized exactly like
@@ -1528,6 +1543,63 @@ mod tests {
         assert_eq!(v["unified-delay"].as_bool(), Some(true));
         let e = parse(&empty_config(19098, "s"));
         assert_eq!(e["unified-delay"].as_bool(), Some(true));
+    }
+
+    #[test]
+    fn find_process_mode_always() {
+        let v = parse(&gen(&base()).yaml);
+        assert_eq!(v["find-process-mode"].as_str(), Some("always"));
+        let e = parse(&empty_config(19098, "s"));
+        assert!(e.get("find-process-mode").is_none());
+    }
+
+    #[test]
+    fn generated_configs_pass_managed_service_validator() {
+        let assert_managed_ok = |label: &str, yaml: &str| {
+            let val: serde_json::Value =
+                serde_yaml_ng::from_str(yaml).expect("generated yaml must convert to json");
+            routa_procsvc_proto::managed_config::render(val, 19098, "test-secret")
+                .unwrap_or_else(|e| panic!("{label} rejected by managed_config::render: {e}"));
+        };
+
+        assert_managed_ok("empty_config", &empty_config(19098, "test-secret"));
+
+        let mut m = base();
+        m.listeners[0].managed = Some(ManagedListener::default());
+        m.listeners[0].routing = Some(ListenerRouting {
+            rules: vec![PortRule {
+                matcher: RuleMatch::DomainSuffix,
+                value: "example.com".into(),
+                action: RuleAction::Reject,
+            }],
+            unmatched: RuleAction::Proxy,
+        });
+        assert_managed_ok("generate(basic)", &gen(&m).yaml);
+
+        let health = evaluate(&m, &nics());
+        let input = GenInput {
+            model: &m,
+            health: &health,
+            nics: &nics(),
+            secret: "test-secret",
+            fetch_listeners: &[],
+        };
+        assert_managed_ok(
+            "generate_for_capture(Off)",
+            &generate_for_capture(&input, TunMode::Off).yaml,
+        );
+        assert_managed_ok(
+            "generate_for_capture(Auto)",
+            &generate_for_capture(&input, TunMode::Auto).yaml,
+        );
+        assert_managed_ok(
+            "generate_for_capture(User)",
+            &generate_for_capture(&input, TunMode::User(m.exits[0].id.clone())).yaml,
+        );
+        assert_managed_ok(
+            "nodes_check_config",
+            &nodes_check_config(19098, "test-secret", &m.subscriptions[0], &m.subscriptions[0].nodes),
+        );
     }
 
     #[test]

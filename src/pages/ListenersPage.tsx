@@ -3,7 +3,6 @@ import {
   Button,
   Card,
   Collapse,
-  Divider,
   Dropdown,
   Empty,
   Input,
@@ -759,27 +758,36 @@ interface ListenerVM {
   totalBytes: number;
 }
 
+const LISTENER_GRID_COLUMNS = "minmax(156px, 1.05fr) minmax(156px, 1.15fr) 128px 68px";
+
 function EndpointChip({ endpoint, protoLabel }: { endpoint: string; protoLabel: string }) {
   return (
     <Tooltip content="点击复制本地监听地址">
-      <span style={{ display: "inline-flex" }} onClick={(e) => e.stopPropagation()}>
+      <span style={{ display: "inline-flex", width: "fit-content" }} onClick={(e) => e.stopPropagation()}>
         <Button
           size="small"
-          theme="light"
+          theme="borderless"
           type="tertiary"
           className="tabular-nums"
           icon={<IconCopy size="extra-small" />}
           iconPosition="right"
-          style={{ height: 24, padding: "0 8px", fontSize: 12 }}
+          style={{
+            height: 20,
+            padding: "0 4px",
+            marginLeft: -4,
+            fontSize: 12,
+            fontWeight: 400,
+            color: "var(--semi-color-text-2)",
+          }}
           onClick={() => {
             navigator.clipboard?.writeText(endpoint).catch(() => {});
             Toast.success({ content: `已复制地址 ${endpoint}`, duration: 1.5, showClose: false });
           }}
         >
-          <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+          <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
             <span>{endpoint}</span>
             <Typography.Text type="tertiary" size="small" style={{ fontSize: 11 }}>
-              {protoLabel}
+              · {protoLabel}
             </Typography.Text>
           </span>
         </Button>
@@ -810,14 +818,14 @@ function ExitPill({
           icon={<IconChevronDown size="small" />}
           iconPosition="right"
           onClick={onPick}
-          style={{ maxWidth: 260, fontWeight: 500 }}
+          style={{ maxWidth: 240, fontWeight: 500 }}
         >
           <Typography.Text
             size="small"
             ellipsis={{ showTooltip: false }}
             title={vm.nodeName}
             style={{
-              maxWidth: 210,
+              maxWidth: 196,
               color: !vm.nodeValid
                 ? "var(--semi-color-danger)"
                 : dim
@@ -829,12 +837,16 @@ function ExitPill({
           </Typography.Text>
         </Button>
       ) : (
-        <Tag size="large" color={vm.nodeValid ? "grey" : "red"} style={{ maxWidth: 240 }}>
+        <Tag
+          size="large"
+          color={vm.exitInvalid || !vm.nodeValid ? "red" : "grey"}
+          style={{ maxWidth: 220 }}
+        >
           <Typography.Text
             size="small"
             ellipsis={{ showTooltip: false }}
             title={vm.nodeName}
-            style={{ maxWidth: 216, color: "inherit" }}
+            style={{ maxWidth: 196, color: "inherit" }}
           >
             {vm.nodeName}
           </Typography.Text>
@@ -1111,7 +1123,36 @@ export function ListenersPage() {
           )}
         </div>
       ) : (
-        <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+        <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: LISTENER_GRID_COLUMNS,
+              gap: 14,
+              padding: "0 16px 2px",
+            }}
+          >
+            <Typography.Text type="tertiary" size="small" style={{ fontSize: 11.5 }}>
+              代理入口
+            </Typography.Text>
+            <Typography.Text type="tertiary" size="small" style={{ fontSize: 11.5 }}>
+              出口路由
+            </Typography.Text>
+            <Typography.Text
+              type="tertiary"
+              size="small"
+              style={{ fontSize: 11.5, textAlign: "right" }}
+            >
+              实时流量
+            </Typography.Text>
+            <Typography.Text
+              type="tertiary"
+              size="small"
+              style={{ fontSize: 11.5, textAlign: "right" }}
+            >
+              操作
+            </Typography.Text>
+          </div>
           {items.map((vm) => {
             const { listener } = vm;
             const enabled = optimisticEnabled[listener.id] ?? listener.user_enabled;
@@ -1122,7 +1163,11 @@ export function ListenersPage() {
                 : vm.isActive || (optimisticEnabled[listener.id] === true && coreRunning)
                   ? "var(--semi-color-success)"
                   : "var(--semi-color-warning)";
-            const extras = [vm.strategy, vm.sourceName, vm.customIfaceName].filter(Boolean);
+            const extras = [
+              vm.strategy !== vm.nodeName ? vm.strategy : "",
+              vm.sourceName,
+              vm.customIfaceName ? `网卡：${vm.customIfaceName}` : "",
+            ].filter(Boolean);
 
             return (
               <Card
@@ -1134,95 +1179,92 @@ export function ListenersPage() {
                   transition: "opacity 220ms ease",
                 }}
                 bodyStyle={{
-                  padding: "14px 18px",
-                  display: "flex",
-                  flexDirection: "column",
-                  gap: 12,
+                  padding: "12px 16px",
+                  display: "grid",
+                  gridTemplateColumns: LISTENER_GRID_COLUMNS,
+                  alignItems: "center",
+                  gap: 14,
                 }}
               >
-                <div
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    gap: 12,
-                    flexWrap: "wrap",
-                  }}
-                >
-                  <Space spacing={8} align="center" wrap>
-                    <span
-                      style={{
-                        width: 8,
-                        height: 8,
-                        borderRadius: "50%",
-                        background: dotColor,
-                        transition: "background-color 220ms ease",
-                        flexShrink: 0,
-                      }}
-                    />
-                    <Typography.Text strong style={{ fontSize: 14 }}>
-                      {listener.name}
-                    </Typography.Text>
-                    {vm.exitInvalid && (
-                      <Tag size="small" color="red">
-                        出口已失效，未启用
-                      </Tag>
-                    )}
-                    {listener.routing && (
-                      <Tag size="small" color="grey">
-                        规则分流
-                      </Tag>
-                    )}
+                <div style={{ display: "flex", alignItems: "flex-start", gap: 10, minWidth: 0 }}>
+                  <span
+                    style={{
+                      width: 8,
+                      height: 8,
+                      borderRadius: "50%",
+                      background: dotColor,
+                      transition: "background-color 220ms ease",
+                      marginTop: 6,
+                      flexShrink: 0,
+                    }}
+                  />
+                  <div
+                    style={{
+                      display: "flex",
+                      flexDirection: "column",
+                      gap: 2,
+                      minWidth: 0,
+                      flex: 1,
+                    }}
+                  >
+                    <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
+                      <Typography.Text
+                        strong
+                        ellipsis={{ showTooltip: false }}
+                        title={listener.name}
+                        style={{ fontSize: 14 }}
+                      >
+                        {listener.name}
+                      </Typography.Text>
+                      {listener.routing && (
+                        <Tag size="small" color="grey" style={{ flexShrink: 0 }}>
+                          分流
+                        </Tag>
+                      )}
+                    </div>
                     <EndpointChip endpoint={vm.endpoint} protoLabel={vm.protoLabel} />
-                  </Space>
+                  </div>
+                </div>
 
-                  <Space spacing={8} align="center">
-                    <ListenerActionsMenu
-                      vm={vm}
-                      onEdit={() => setEditing(listener)}
-                      onDelete={() => {
-                        setDeleteError(null);
-                        setDeleting(listener);
-                      }}
-                    />
-                    <Switch
+                <div style={{ display: "flex", flexDirection: "column", gap: 3, minWidth: 0 }}>
+                  <ExitPill
+                    vm={vm}
+                    coreRunning={coreRunning}
+                    onPick={() => vm.target && setChoosingExit({ listener, exit: vm.target })}
+                    onTest={() => vm.proxyKey && testDelays.mutate([vm.proxyKey])}
+                  />
+                  {vm.exitInvalid ? (
+                    <Typography.Text type="danger" size="small">
+                      出口已失效，未启用
+                    </Typography.Text>
+                  ) : extras.length > 0 ? (
+                    <Typography.Text
+                      type="tertiary"
                       size="small"
-                      aria-label={`启用 ${listener.name}`}
-                      checked={enabled}
-                      onChange={(checked) => toggleListener(listener, checked)}
-                    />
-                  </Space>
+                      ellipsis={{ showTooltip: false }}
+                      title={extras.join(" · ")}
+                    >
+                      {extras.join(" · ")}
+                    </Typography.Text>
+                  ) : null}
                 </div>
 
                 <div
+                  className="tabular-nums"
                   style={{
                     display: "flex",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    gap: 12,
-                    flexWrap: "wrap",
+                    flexDirection: "column",
+                    alignItems: "flex-end",
+                    gap: 2,
+                    whiteSpace: "nowrap",
                   }}
                 >
-                  <Space spacing={8} align="center" wrap>
-                    <ExitPill
-                      vm={vm}
-                      coreRunning={coreRunning}
-                      onPick={() => vm.target && setChoosingExit({ listener, exit: vm.target })}
-                      onTest={() => vm.proxyKey && testDelays.mutate([vm.proxyKey])}
-                    />
-                    {extras.length > 0 && (
-                      <Typography.Text type="tertiary" size="small">
-                        {extras.join(" · ")}
-                      </Typography.Text>
-                    )}
-                  </Space>
-
-                  <Space spacing={10} align="center" className="tabular-nums">
+                  <Space spacing={8} align="center">
                     <Typography.Text
                       size="small"
                       type={vm.isActive ? "secondary" : "tertiary"}
                       title="上传速率"
-                      style={{ display: "inline-flex", alignItems: "center", gap: 3 }}
+                      style={{ display: "inline-flex", alignItems: "center", gap: 2 }}
                     >
                       <IconArrowUp
                         size="extra-small"
@@ -1238,7 +1280,7 @@ export function ListenersPage() {
                       size="small"
                       type={vm.isActive ? "secondary" : "tertiary"}
                       title="下载速率"
-                      style={{ display: "inline-flex", alignItems: "center", gap: 3 }}
+                      style={{ display: "inline-flex", alignItems: "center", gap: 2 }}
                     >
                       <IconArrowDown
                         size="extra-small"
@@ -1250,12 +1292,33 @@ export function ListenersPage() {
                       />
                       <span>{vm.isActive ? formatRate(vm.downRate) : "—"}</span>
                     </Typography.Text>
-                    <Divider layout="vertical" style={{ height: 12 }} />
-                    <Typography.Text size="small" type="tertiary" title="累计流量">
-                      {formatBytes(vm.totalBytes)}
-                    </Typography.Text>
                   </Space>
+                  <Typography.Text
+                    size="small"
+                    type="tertiary"
+                    title="累计流量"
+                    style={{ fontSize: 11.5 }}
+                  >
+                    累计 {formatBytes(vm.totalBytes)}
+                  </Typography.Text>
                 </div>
+
+                <Space spacing={8} align="center" style={{ justifyContent: "flex-end" }}>
+                  <ListenerActionsMenu
+                    vm={vm}
+                    onEdit={() => setEditing(listener)}
+                    onDelete={() => {
+                      setDeleteError(null);
+                      setDeleting(listener);
+                    }}
+                  />
+                  <Switch
+                    size="small"
+                    aria-label={`启用 ${listener.name}`}
+                    checked={enabled}
+                    onChange={(checked) => toggleListener(listener, checked)}
+                  />
+                </Space>
               </Card>
             );
           })}

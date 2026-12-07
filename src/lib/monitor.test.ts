@@ -1,5 +1,14 @@
 import type { Model, MonitorStatus, MonitorTarget, NodeMonitorSettings, NodeRef } from "../bindings";
-import { failureText, intervalLabel, skippedMessage, targetsForNode, withNode, withoutNode } from "./monitor";
+import {
+  describeMonitorTarget,
+  failureText,
+  intervalLabel,
+  skippedMessage,
+  summarizeMonitorTargets,
+  targetsForNode,
+  withNode,
+  withoutNode,
+} from "./monitor";
 
 const a: NodeRef = { subscription_id: "s1", name: "A" };
 const b: NodeRef = { subscription_id: "s1", name: "B" };
@@ -67,5 +76,47 @@ describe("monitor helpers", () => {
     expect(failureText({ OverLimit: 1280 })).toBe("延迟 1280 ms 超过上限");
     expect(skippedMessage(["工作出口"])).toBe("自动选择的出口「工作出口」没有固定节点，未加入监测");
     expect(skippedMessage(["A", "B"])).toBe("自动选择的出口「A」、「B」没有固定节点，未加入监测");
+  });
+
+  it("treats first probe failure below threshold as pending instead of ok with null ms", () => {
+    const okNode: MonitorTarget = { ...target("p1", a), probed: true, last_ms: 38 };
+    const firstFail: MonitorTarget = {
+      ...target("p2", b),
+      probed: true,
+      fails: 1,
+      down: false,
+      last_ms: null,
+      last_failure: "Failed",
+    };
+    const downNode: MonitorTarget = {
+      ...target("p3", c),
+      probed: true,
+      fails: 2,
+      down: true,
+      last_ms: null,
+      last_failure: "Failed",
+    };
+    const unprobed: MonitorTarget = target("p4", null);
+
+    expect(summarizeMonitorTargets([okNode, firstFail, downNode, unprobed])).toEqual({
+      ok: 1,
+      pending: 1,
+      down: 1,
+      unprobed: 1,
+    });
+
+    expect(describeMonitorTarget(okNode, 2)).toMatchObject({ kind: "ok", text: "38 ms" });
+    expect(describeMonitorTarget(firstFail, 2)).toMatchObject({
+      kind: "pending",
+      text: "待确认 · 已失败 1/2 次",
+    });
+    expect(describeMonitorTarget(downNode, 2)).toMatchObject({
+      kind: "down",
+      text: "不可用 · 连接失败",
+    });
+    expect(describeMonitorTarget(unprobed, 2)).toMatchObject({
+      kind: "unprobed",
+      text: "等待探测",
+    });
   });
 });

@@ -3409,6 +3409,7 @@ dependencies = [
  "serde",
  "serde_json",
  "specta",
+ "url",
  "windows-sys 0.61.2",
 ]
 

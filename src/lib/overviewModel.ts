@@ -182,6 +182,7 @@ export interface ActiveRouteSummary {
   proxyMode: ProxyMode;
   modeLabel: string;
   valid: boolean;
+  portListening: boolean;
   proxyKey: string | null;
   delayResult: DelayResult | undefined;
   systemReason: string;
@@ -278,6 +279,9 @@ export function resolveOverviewSummary(params: {
     (exit ? status?.delays[exit.name] : undefined);
 
   const coreRunning = status?.core === "Running";
+  const portListening = Boolean(
+    coreRunning && listener && effectiveIds.has(listener.id) && !failedIds.has(listener.id),
+  );
   const validListener = Boolean(listener?.user_enabled && (isDirect || listener.exit) && valid && !failedIds.has(listener.id));
   const systemReason = !coreRunning
     ? "请先启动 mihomo 内核"
@@ -309,6 +313,7 @@ export function resolveOverviewSummary(params: {
     modeLabel,
     switchable: (switchable || !exit) && Boolean(listener) && proxyMode !== "Direct",
     valid,
+    portListening,
     proxyKey,
     delayResult,
     systemReason,
