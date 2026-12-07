@@ -317,7 +317,7 @@ impl Default for Settings {
             core_path: None,
             controller_port: 19097,
             delay_test_interval_mins: Some(10),
-            delay_test_url: "https://www.gstatic.com/generate_204".to_string(),
+            delay_test_url: "http://cp.cloudflare.com/generate_204".to_string(),
             node_monitor: NodeMonitorSettings::default(),
         }
     }
@@ -591,7 +591,7 @@ mod tests {
         assert_eq!(s.core_path, None);
         assert_eq!(s.controller_port, 19097);
         assert_eq!(s.delay_test_interval_mins, Some(10));
-        assert_eq!(s.delay_test_url, "https://www.gstatic.com/generate_204");
+        assert_eq!(s.delay_test_url, "http://cp.cloudflare.com/generate_204");
     }
 
     #[test]

@@ -61,7 +61,7 @@ import {
   useTestDelays,
   validationText,
 } from "../../api/client";
-import { delayText, delayTone } from "../../lib/format";
+import { delayText, delayTone, delayToneBgColor, delayToneColor } from "../../lib/format";
 import { isAppRule, ruleNode, ruleLabel } from "../../lib/processRule";
 import { subscriptionProblem } from "../../lib/subscriptions";
 import { expandMembers, MANUAL_PREFIX, nodeKey } from "../../lib/refs";
@@ -542,24 +542,8 @@ export function NodeDelayButton({
           ? delayText(d)
           : "未测试";
   const tone = pending || !running || !d || d.stale ? "muted" : delayTone(d.ms);
-  const color =
-    tone === "green"
-      ? "var(--semi-color-success)"
-      : tone === "amber"
-        ? "var(--semi-color-warning)"
-        : tone === "red"
-          ? "var(--semi-color-danger)"
-          : "var(--semi-color-text-2)";
-  const pillBg =
-    variant === "pill"
-      ? tone === "green"
-        ? "var(--semi-color-success-light-default)"
-        : tone === "amber"
-          ? "var(--semi-color-warning-light-default)"
-          : tone === "red"
-            ? "var(--semi-color-danger-light-default)"
-            : "var(--semi-color-fill-0)"
-      : undefined;
+  const color = delayToneColor(tone);
+  const pillBg = variant === "pill" ? delayToneBgColor(tone) : undefined;
   const canClick = running && !pending && node.canTestDelay;
 
   return (

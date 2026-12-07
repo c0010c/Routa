@@ -46,7 +46,7 @@ import {
   useProcRouteRetry,
   useProcRouteStatus,
 } from "../api/procroute";
-import { delayText, delayTone, formatBytes, formatRate } from "../lib/format";
+import { delayText, delayTone, delayToneColor, formatBytes, formatRate } from "../lib/format";
 import { summarizeMonitorTargets } from "../lib/monitor";
 import { NODE_MISSING_BADGE, NODE_MISSING_HINT, nodeLabel, nodeMissing, proxyNameOf } from "../lib/refs";
 import {
@@ -1193,17 +1193,10 @@ export function OverviewPage() {
                       (proxyKey ? status?.delays[proxyKey] : undefined);
                     const hasFreshDelay =
                       appStatus.tone === "ok" && Boolean(appDelay && !appDelay.stale);
-                    const hasNumericDelay = hasFreshDelay && appDelay?.ms != null;
                     const delayColor =
-                      hasNumericDelay && appDelay?.ms != null
-                        ? delayTone(appDelay.ms) === "green"
-                          ? "var(--semi-color-success)"
-                          : delayTone(appDelay.ms) === "amber"
-                            ? "var(--semi-color-warning)"
-                            : "var(--semi-color-danger)"
-                        : hasFreshDelay
-                          ? "var(--semi-color-danger)"
-                          : "var(--semi-color-success)";
+                      hasFreshDelay && appDelay
+                        ? delayToneColor(delayTone(appDelay.ms))
+                        : "var(--semi-color-success)";
 
                     const handleIssueClick = () => {
                       if (appStatus.action === "start-core") {

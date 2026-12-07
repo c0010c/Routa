@@ -49,6 +49,7 @@ import {
 import {
   delayText,
   delayTone,
+  delayToneColor,
   formatBytes,
   formatDuration,
   formatRate,
@@ -362,14 +363,7 @@ export function ProcessDelayButton({
       ? "muted"
       : delayTone(vm.delay.ms);
 
-  const color =
-    tone === "green"
-      ? "var(--semi-color-success)"
-      : tone === "amber"
-        ? "var(--semi-color-warning)"
-        : tone === "red"
-          ? "var(--semi-color-danger)"
-          : "var(--semi-color-text-2)";
+  const color = delayToneColor(tone);
 
   return (
     <>

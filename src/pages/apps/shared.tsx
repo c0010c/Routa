@@ -21,7 +21,7 @@ import type {
 } from "../../bindings";
 import { AppIcon } from "../../components/AppIcons";
 import { InlineAlert, modalFixedProps } from "../../components/Primitives";
-import { delayText, delayTone } from "../../lib/format";
+import { delayText, delayTone, delayToneColor } from "../../lib/format";
 import { expandMembers } from "../../lib/refs";
 
 export type Tone = "ok" | "off" | "warn" | "error" | "pending";
@@ -157,14 +157,7 @@ export function DelayBadge({
           : "测速";
   const tone =
     pending || !coreRunning || !delay || delay.stale ? "muted" : delayTone(delay.ms);
-  const color =
-    tone === "green"
-      ? "var(--semi-color-success)"
-      : tone === "amber"
-        ? "var(--semi-color-warning)"
-        : tone === "red"
-          ? "var(--semi-color-danger)"
-          : "var(--semi-color-text-2)";
+  const color = delayToneColor(tone);
 
   return (
     <Button

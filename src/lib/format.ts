@@ -103,15 +103,58 @@ export function applyOutcomeMessages(o: ApplyOutcome): string[] {
   return ["已保存，但未生效，内核已停止，请检查配置后手动重试"];
 }
 
-/** Shared by node cards, candidate pickers and current-proxy results. */
-export function delayColor(ms: number | null): "success" | "warning" | "error" {
-  if (ms === null || ms > 600) return "error";
-  return ms <= 300 ? "success" : "warning";
+export type DelayTone = "green" | "blue" | "amber" | "red";
+
+/**
+ * Shared by node cards, candidate pickers and current-proxy results.
+ * Aligned with Clash Verge Rev `DelayManager.formatDelayColor`:
+ * - 1..249 ms: green / success
+ * - 250..399 ms: blue / primary
+ * - >= 400 ms: amber / warning
+ * - null or <= 0 (timeout / error): red / error
+ */
+export function delayColor(ms: number | null): "success" | "primary" | "warning" | "error" {
+  if (ms === null || ms <= 0) return "error";
+  if (ms >= 400) return "warning";
+  if (ms >= 250) return "primary";
+  return "success";
 }
 
-export function delayTone(ms: number | null): "green" | "amber" | "red" {
-  if (ms === null || ms > 300) return "red";
-  return ms <= 120 ? "green" : "amber";
+export function delayTone(ms: number | null): DelayTone {
+  if (ms === null || ms <= 0) return "red";
+  if (ms >= 400) return "amber";
+  if (ms >= 250) return "blue";
+  return "green";
+}
+
+export function delayToneColor(tone: DelayTone | "muted"): string {
+  switch (tone) {
+    case "green":
+      return "var(--semi-color-success)";
+    case "blue":
+      return "var(--semi-color-primary)";
+    case "amber":
+      return "var(--semi-color-warning)";
+    case "red":
+      return "var(--semi-color-danger)";
+    case "muted":
+      return "var(--semi-color-text-2)";
+  }
+}
+
+export function delayToneBgColor(tone: DelayTone | "muted"): string {
+  switch (tone) {
+    case "green":
+      return "var(--semi-color-success-light-default)";
+    case "blue":
+      return "var(--semi-color-primary-light-default)";
+    case "amber":
+      return "var(--semi-color-warning-light-default)";
+    case "red":
+      return "var(--semi-color-danger-light-default)";
+    case "muted":
+      return "var(--semi-color-fill-0)";
+  }
 }
 
 /** Short label and explanation for a delay test that produced no number. */

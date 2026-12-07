@@ -1,7 +1,7 @@
 <div align="center">
   <img src="src-tauri/icons/128x128.png" width="72" height="72" alt="Routa Logo" />
   <h1>Routa</h1>
-  <p>基于 <a href="https://github.com/MetaCubeX/mihomo">mihomo</a> 的 Windows 桌面代理管理工具<br/>专注<strong>应用/进程级分流与防泄漏保护</strong>，以及<strong>多独立代理端口与严格网卡隔离</strong>，全程无需手写 YAML。</p>
+  <p>基于 <a href="https://github.com/MetaCubeX/mihomo">mihomo</a> 的 Windows 桌面代理管理工具<br/>专注<strong>应用/进程级分流与防泄漏保护</strong>，以及<strong>多独立代理端口与严格网卡隔离</strong>。</p>
 
   <p>
     <a href="https://github.com/c0010c/Routa/releases"><img src="https://img.shields.io/github/v/release/c0010c/Routa?style=flat-square" alt="Latest Release" /></a>

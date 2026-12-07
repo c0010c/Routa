@@ -4,6 +4,7 @@ import { delayText, delayTone } from "../lib/format";
 
 const TAG_COLOR_MAP = {
   green: "green",
+  blue: "blue",
   amber: "amber",
   red: "red",
 } as const;
@@ -33,7 +34,8 @@ export function DelayBadge({
   capsule?: boolean;
   onClick?: () => void;
 }) {
-  const numeric = !pending && running && !disabled && !result?.stale && result?.ms != null;
+  const fresh = !pending && running && !disabled && Boolean(result && !result.stale);
+  const numeric = fresh && result?.ms != null;
   const text = pending
     ? "测量中…"
     : disabled
@@ -46,7 +48,7 @@ export function DelayBadge({
             ? delayText(result)
             : emptyText;
 
-  const tone = numeric ? delayTone(result!.ms) : null;
+  const tone = fresh ? delayTone(result!.ms) : null;
   const canClick = Boolean(onClick && !pending && running && !disabled);
 
   const handleActivate = () => {
@@ -96,7 +98,7 @@ export function DelayBadge({
     <Typography.Text
       size="small"
       strong={numeric}
-      type={tone ? TEXT_TYPE_MAP[tone] : "tertiary"}
+      type={tone ? (tone === "blue" ? undefined : TEXT_TYPE_MAP[tone]) : "tertiary"}
       className="tabular-nums"
       role={canClick ? "button" : undefined}
       tabIndex={canClick ? 0 : undefined}
@@ -124,6 +126,7 @@ export function DelayBadge({
         display: "inline-flex",
         alignItems: "center",
         gap: 4,
+        color: tone === "blue" ? "var(--semi-color-primary)" : undefined,
         cursor: canClick ? "pointer" : "default",
         whiteSpace: "nowrap",
       }}

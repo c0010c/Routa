@@ -1,7 +1,7 @@
 <div align="center">
   <img src="src-tauri/icons/128x128.png" width="72" height="72" alt="Routa Logo" />
   <h1>Routa</h1>
-  <p>A Windows desktop proxy manager built on <a href="https://github.com/MetaCubeX/mihomo">mihomo</a><br/>Focused on <strong>app &amp; process routing with leak protection</strong> and <strong>independent proxy ports with strict NIC isolation</strong> — without writing YAML.</p>
+  <p>A Windows desktop proxy manager built on <a href="https://github.com/MetaCubeX/mihomo">mihomo</a><br/>Focused on <strong>app &amp; process routing with leak protection</strong> and <strong>independent proxy ports with strict NIC isolation</strong>.</p>
 
   <p>
     <a href="https://github.com/c0010c/Routa/releases"><img src="https://img.shields.io/github/v/release/c0010c/Routa?style=flat-square" alt="Latest Release" /></a>

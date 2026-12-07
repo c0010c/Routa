@@ -10,6 +10,20 @@ body,
   background-color: var(--semi-color-bg-0);
   color: var(--semi-color-text-0);
   -webkit-font-smoothing: antialiased;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+/* Keep editable controls and preformatted/log blocks selectable (including macOS WKWebView & Linux WebKitGTK) */
+input,
+textarea,
+[contenteditable="true"],
+[contenteditable=""],
+pre,
+code,
+.selectable-text {
+  -webkit-user-select: text;
+  user-select: text;
 }
 
 *,

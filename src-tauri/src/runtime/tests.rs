@@ -778,7 +778,7 @@ async fn delay_test_records_results() {
     assert_eq!(st.delays.get("直连出口").unwrap().ms, Some(42));
     let calls = h.api.delay_calls.lock().unwrap().clone();
     assert_eq!(calls.len(), 1);
-    assert_eq!(calls[0].1, "https://www.gstatic.com/generate_204");
+    assert_eq!(calls[0].1, "http://cp.cloudflare.com/generate_204");
 
     let res = h.rt.test_delays(vec!["x".into()]).await;
     assert_eq!(res[0].1.ms, None);

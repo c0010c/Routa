@@ -4,6 +4,8 @@ import {
   delayFailure,
   delayText,
   delayTone,
+  delayToneBgColor,
+  delayToneColor,
   exitStatusLabel,
   formatBytes,
   formatDuration,
@@ -143,10 +145,12 @@ describe("listenerNotEffective", () => {
 describe("delayColor", () => {
   it.each([
     [48, "success"],
-    [300, "success"],
-    [301, "warning"],
-    [600, "warning"],
-    [601, "error"],
+    [249, "success"],
+    [250, "primary"],
+    [399, "primary"],
+    [400, "warning"],
+    [999, "warning"],
+    [0, "error"],
     [null, "error"],
   ] as const)("%s ms -> %s", (ms, color) => expect(delayColor(ms)).toBe(color));
 });
@@ -177,12 +181,25 @@ describe("delayText", () => {
 describe("delayTone", () => {
   it.each([
     [48, "green"],
-    [120, "green"],
-    [121, "amber"],
-    [300, "amber"],
-    [301, "red"],
+    [203, "green"],
+    [249, "green"],
+    [250, "blue"],
+    [255, "blue"],
+    [399, "blue"],
+    [400, "amber"],
+    [1200, "amber"],
+    [0, "red"],
     [null, "red"],
   ] as const)("%s ms -> %s", (ms, tone) => expect(delayTone(ms)).toBe(tone));
+
+  it("maps tones to Semi Design CSS tokens", () => {
+    expect(delayToneColor("green")).toBe("var(--semi-color-success)");
+    expect(delayToneColor("blue")).toBe("var(--semi-color-primary)");
+    expect(delayToneColor("amber")).toBe("var(--semi-color-warning)");
+    expect(delayToneColor("red")).toBe("var(--semi-color-danger)");
+    expect(delayToneColor("muted")).toBe("var(--semi-color-text-2)");
+    expect(delayToneBgColor("blue")).toBe("var(--semi-color-primary-light-default)");
+  });
 });
 
 describe("formatDuration", () => {
