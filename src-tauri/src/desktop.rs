@@ -57,7 +57,6 @@ pub struct UiPreferences {
     pub exit_id: Option<ExitId>,
     #[serde(deserialize_with = "read_capture_preference")]
     pub capture_mode: CaptureMode,
-    pub auto_connect: bool,
     pub close_to_tray: bool,
     pub taskbar_status: TaskbarStatusPrefs,
     /// The apps page no longer asks before resetting an app's connections.
@@ -156,7 +155,10 @@ impl Desktop {
         let file = dir.join("ui-preferences.json");
         let raw = read_json::<serde_json::Value>(&file).map_err(|e| format!("读取界面设置失败：{e}"))?;
         let loaded = if let Some(mut raw) = raw {
-            let cleaned = raw.as_object_mut().and_then(|p| p.remove("legacy_rule_ids")).is_some();
+            let cleaned = raw
+                .as_object_mut()
+                .map(|p| p.remove("legacy_rule_ids").is_some() | p.remove("auto_connect").is_some())
+                .unwrap_or(false);
             let prefs = UiPreferences::deserialize(&raw).map_err(|e| format!("读取界面设置失败：{e}"))?;
             if cleaned {
                 write_json_atomic(&file, &raw).map_err(|e| format!("保存界面设置失败：{e}"))?;
@@ -347,7 +349,6 @@ impl Desktop {
         let _guard = self.operation.lock().await;
         let mut p = self.prefs();
         // Management IDs are backend-owned, not mutable presentation settings.
-        p.auto_connect = input.auto_connect;
         p.close_to_tray = input.close_to_tray;
         p.taskbar_status = input.taskbar_status;
         p.skip_app_reset_prompt = input.skip_app_reset_prompt;
@@ -564,13 +565,24 @@ impl Desktop {
         *self.error.lock().unwrap() = None;
         Ok(self.state(rt))
     }
+    /// Best-effort synchronous system proxy cleanup (idempotent via lease file).
+    /// Safe to invoke early on exit, panic, or OS shutdown without waiting for async locks.
+    pub fn release_system_proxy(&self) {
+        if let Err(e) = self.proxy.release() {
+            eprintln!("release system proxy: {e}");
+        } else if let Ok(mut active) = self.active.lock() {
+            if *active == Some(CaptureMode::System) {
+                *active = None;
+            }
+        }
+    }
     pub async fn shutdown(&self, rt: &Runtime) {
         let _guard = self.operation.lock().await;
         if let Err(e) = self.disable_capture(rt, None).await {
             eprintln!("restore capture on exit: {e}");
         }
     }
-    pub fn spawn_monitor(self: Arc<Self>, rt: Arc<Runtime>) {
+    pub fn spawn_monitor(self: Arc<Self>, rt: Arc<Runtime>, app: tauri::AppHandle) {
         tauri::async_runtime::spawn(async move {
             loop {
                 tokio::time::sleep(Duration::from_secs(2)).await;
@@ -588,19 +600,27 @@ impl Desktop {
                             && matches!(l.listen.as_str(), "127.0.0.1" | "localhost" | "0.0.0.0")
                             && state.effective_listeners.contains(&l.id)
                     });
-                    let owns = self.proxy.owns().unwrap_or(false);
-                    let result = if let Some(l) =
-                        target.filter(|_| owns && matches!(state.core, crate::core::process::CoreState::Running))
-                    {
+                    let running = matches!(state.core, crate::core::process::CoreState::Running);
+                    let owns = self.proxy.owns();
+                    let result = if let Some(l) = target.filter(|_| matches!(owns, Ok(true)) && running) {
                         if self.proxy.owns_port(l.port) {
                             Ok(())
                         } else {
                             self.proxy.enable(l.port)
                         }
                     } else {
+                        let external_change = running && target.is_some() && matches!(owns, Ok(false));
                         let result = self.proxy.release();
                         if result.is_ok() {
                             *self.active.lock().unwrap() = None;
+                            crate::tray::refresh(&app);
+                            if external_change {
+                                crate::notify::show_simple(
+                                    &app,
+                                    "系统代理已断开",
+                                    "检测到系统代理被其他程序更改，Routa 已自动停止接管",
+                                );
+                            }
                         }
                         result
                     };

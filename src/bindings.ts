@@ -1110,7 +1110,7 @@ export type TrafficTotals = { total: Bytes; per_listener: Partial<{ [key in List
  * Effective mode of the TUN in the generated core configuration.
  */
 export type TunMode = "Off" | "Auto" | { User: ExitId }
-export type UiPreferences = { listener_id: ListenerId | null; exit_id: ExitId | null; capture_mode: CaptureMode; auto_connect: boolean; close_to_tray: boolean; taskbar_status: TaskbarStatusPrefs; 
+export type UiPreferences = { listener_id: ListenerId | null; exit_id: ExitId | null; capture_mode: CaptureMode; close_to_tray: boolean; taskbar_status: TaskbarStatusPrefs; 
 /**
  * The apps page no longer asks before resetting an app's connections.
  */

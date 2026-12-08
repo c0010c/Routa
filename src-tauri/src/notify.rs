@@ -9,28 +9,49 @@ use crate::monitor::MonitorNotice;
 #[cfg(windows)]
 pub fn show(app: &AppHandle, notice: MonitorNotice) {
     let app = app.clone();
-    tauri::async_runtime::spawn_blocking(move || show_blocking(&app, &notice));
+    tauri::async_runtime::spawn_blocking(move || {
+        show_toast_blocking(&app, &notice.title, &notice.body, Some(notice.focus));
+    });
 }
 
 #[cfg(not(windows))]
 pub fn show(_app: &AppHandle, _notice: MonitorNotice) {}
 
+/// Shows a plain notification toast; clicking it brings the main window to the front.
 #[cfg(windows)]
-fn show_blocking(app: &AppHandle, notice: &MonitorNotice) {
+pub fn show_simple(app: &AppHandle, title: impl Into<String>, body: impl Into<String>) {
+    let app = app.clone();
+    let title = title.into();
+    let body = body.into();
+    tauri::async_runtime::spawn_blocking(move || show_toast_blocking(&app, &title, &body, None));
+}
+
+#[cfg(not(windows))]
+pub fn show_simple(_app: &AppHandle, _title: impl Into<String>, _body: impl Into<String>) {}
+
+#[cfg(windows)]
+fn show_toast_blocking(
+    app: &AppHandle,
+    title: &str,
+    body: &str,
+    focus: Option<crate::monitor::MonitorFocus>,
+) {
     use tauri::Emitter;
     use tauri_winrt_notification::Toast;
 
     let try_show = |app_id: &str| {
         let handle = app.clone();
-        let focus = notice.focus.clone();
+        let focus = focus.clone();
         Toast::new(app_id)
-            .title(&notice.title)
-            .text1(&notice.body)
+            .title(title)
+            .text1(body)
             // Runs on a WinRT thread, only while Routa is alive.
             .on_activated(move |_| {
                 crate::tray::show_main_window(&handle);
-                if let Err(e) = handle.emit("monitor-focus", focus.clone()) {
-                    eprintln!("emit monitor-focus failed: {e}");
+                if let Some(focus) = focus.clone() {
+                    if let Err(e) = handle.emit("monitor-focus", focus) {
+                        eprintln!("emit monitor-focus failed: {e}");
+                    }
                 }
                 Ok(())
             })

@@ -22,7 +22,6 @@ const desktop: DesktopState = {
     listener_id: null,
     exit_id: null,
     capture_mode: "System",
-    auto_connect: false,
     close_to_tray: true,
     taskbar_status: { enabled: true, mode: "Rotate", traffic: "Values" },
     skip_app_reset_prompt: false,

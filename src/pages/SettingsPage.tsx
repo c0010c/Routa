@@ -804,27 +804,6 @@ export function SettingsPage() {
                     }}
                   />
                 </SettingsRow>,
-                <SettingsRow
-                  key="autoconnect"
-                  label="启动后自动连接"
-                  hint="启动时自动恢复上次选择的节点和接管方式"
-                >
-                  <Switch
-                    aria-label="启动后自动连接"
-                    checked={prefs?.auto_connect ?? false}
-                    onChange={(v) => {
-                      void savePrefsPatch({ auto_connect: v }).then((ok) => {
-                        if (ok) {
-                          Toast.success({
-                            content: "已保存启动连接设置",
-                            duration: 1.5,
-                            showClose: false,
-                          });
-                        }
-                      });
-                    }}
-                  />
-                </SettingsRow>,
                 <SettingsRow key="tray" label="关闭窗口时">
                   <Select
                     style={{ width: 150 }}

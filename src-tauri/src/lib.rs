@@ -272,6 +272,37 @@ pub fn run() {
                 notify::register_app_id(&app.config().identifier, &data_dir);
             }
             let desktop = Arc::new(desktop::Desktop::open(data_dir.clone()).map_err(std::io::Error::other)?);
+            {
+                let dt = desktop.clone();
+                let prev = std::panic::take_hook();
+                std::panic::set_hook(Box::new(move |info| {
+                    dt.release_system_proxy();
+                    prev(info);
+                }));
+            }
+            {
+                let sig_app = app.handle().clone();
+                let sig_dt = desktop.clone();
+                tauri::async_runtime::spawn(async move {
+                    #[cfg(unix)]
+                    {
+                        use tokio::signal::unix::{signal, SignalKind};
+                        let mut term = signal(SignalKind::terminate()).ok();
+                        let mut hup = signal(SignalKind::hangup()).ok();
+                        tokio::select! {
+                            _ = tokio::signal::ctrl_c() => {}
+                            _ = async { if let Some(s) = term.as_mut() { s.recv().await; } else { std::future::pending::<()>().await; } } => {}
+                            _ = async { if let Some(s) = hup.as_mut() { s.recv().await; } else { std::future::pending::<()>().await; } } => {}
+                        }
+                    }
+                    #[cfg(not(unix))]
+                    {
+                        let _ = tokio::signal::ctrl_c().await;
+                    }
+                    sig_dt.release_system_proxy();
+                    sig_app.exit(0);
+                });
+            }
             let updater = Arc::new(updater::Updater::new(app.handle().clone(), data_dir.clone()));
             let managed_apps = Arc::new(apps::ManagedApps::new(data_dir.join("ai-apps.json")));
             let procroute = procroute::create_manager();
@@ -317,19 +348,12 @@ pub fn run() {
                 // Only now: before the first start the core reads as Stopped
                 // (no reason), which would push Block to every rule. Until
                 // then the service keeps its own "Routa absent" fallback.
-                procroute.spawn(rt.clone(), handle, session);
+                procroute.spawn(rt.clone(), handle.clone(), session);
                 if updater::is_nsis_install() {
                     updater.spawn_background();
                 }
-                desktop.clone().spawn_monitor(rt.clone());
-                let preferences = desktop.state(&rt).preferences;
-                if preferences.auto_connect {
-                    let result = desktop.connect(&rt, &procroute, Some(preferences.capture_mode)).await;
-                    if let Err(e) = result {
-                        eprintln!("auto connect: {e}");
-                    }
-                }
-                // Enabled apps need the core whatever auto connect says.
+                desktop.clone().spawn_monitor(rt.clone(), handle);
+                // Enabled apps need the core whatever capture state says.
                 if desktop::apps_need_core(&rt.model())
                     && matches!(rt.status().core, crate::core::process::CoreState::Stopped)
                 {
@@ -374,6 +398,9 @@ pub fn run() {
             {
                 return; // already shutting down
             }
+            if let Some(dt) = app.try_state::<Arc<desktop::Desktop>>() {
+                dt.release_system_proxy();
+            }
             #[cfg(windows)]
             if let Some(status) = app.try_state::<taskbar_status::TaskbarStatus>() {
                 status.shutdown();
@@ -413,6 +440,9 @@ pub fn run() {
             });
         }
         RunEvent::Exit => {
+            if let Some(dt) = app.try_state::<Arc<desktop::Desktop>>() {
+                dt.release_system_proxy();
+            }
             #[cfg(windows)]
             if let Some(status) = app.try_state::<taskbar_status::TaskbarStatus>() {
                 status.shutdown();
