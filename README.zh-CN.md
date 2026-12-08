@@ -14,8 +14,7 @@
     <a href="README.md">English</a> ·
     <strong>简体中文</strong> ·
     <a href="https://www.routa.cn">官网</a> ·
-    <a href="https://github.com/c0010c/Routa/releases">下载安装</a> ·
-    <a href="ACCEPTANCE.md">整机验收记录</a>
+    <a href="https://github.com/c0010c/Routa/releases">下载安装</a>
   </p>
 </div>
 
@@ -89,7 +88,7 @@ Windows 服务 `RoutaProcSvc` 托管 mihomo，并通过 Windows 筛选平台（W
 - **VPN 冲突检测**：启动 TUN 前会检查全流量 VPN 默认路由并提示冲突网卡名称；仅接管部分网段的 VPN 可共存；TUN 运行期间新出现的冲突会触发告警。
 - **TUN DNS 模式**：在 **设置 → 网络与内核 → TUN DNS 模式** 中选择 Fake-IP（默认）或系统 DNS，TUN 运行时切换会热重载。使用系统 DNS 时，系统解析器可见防泄漏应用查询的域名。
 - **路径匹配与学习**：完整路径规则优先于进程名规则。WFP 按已确认的完整路径实施守护；使用进程名规则时，Routa 会从实际 TUN 连接中自动学习路径。受保护程序可访问回环和局域网，公网流量必须经由 TUN。
-- **持久化防护边界**：Windows 为受保护路径登记持久过滤器和开机阶段过滤器。在 Windows 沙盒验收中，强制结束内核或桌面端、同版本修复安装及重启后，受保护程序的公网连接均保持阻断；从开机到服务就绪的连续防护仍待实测，且 TUN 失效时系统 DNS 服务代发的查询仍可能暴露域名。详见 [整机验收记录](ACCEPTANCE.md)。
+- **持久化防护边界**：Windows 为受保护路径登记持久过滤器和开机阶段过滤器。在 Windows 沙盒验收中，强制结束内核或桌面端、同版本修复安装及重启后，受保护程序的公网连接均保持阻断；从开机到服务就绪的连续防护仍待实测，且 TUN 失效时系统 DNS 服务代发的查询仍可能暴露域名。
 
 </details>
 

@@ -14,8 +14,7 @@
     <strong>English</strong> ·
     <a href="README.zh-CN.md">简体中文</a> ·
     <a href="https://www.routa.cn">Website</a> ·
-    <a href="https://github.com/c0010c/Routa/releases">Download</a> ·
-    <a href="ACCEPTANCE.md">Acceptance Record</a>
+    <a href="https://github.com/c0010c/Routa/releases">Download</a>
   </p>
 </div>
 
@@ -89,7 +88,7 @@ Notes:
 - **VPN conflict check**: before enabling TUN, Routa checks for a full-tunnel VPN and identifies the conflicting adapter. Split tunnels can coexist; conflicts appearing while TUN is active trigger a warning.
 - **TUN DNS mode**: choose Fake-IP (default) or system DNS under **设置 → 网络与内核 → TUN DNS 模式**. Changing it reloads an active TUN. In system DNS mode, the system resolver can see domains queried by protected apps.
 - **Path matching & learning**: full-path rules take precedence over executable names. WFP guards confirmed executable paths; for name-based rules, Routa learns paths from live TUN connections. Protected paths can reach loopback and LAN, while public traffic must use TUN.
-- **Persistence boundaries**: Windows registers persistent and boot-time filters for protected paths. In Windows Sandbox testing, protected programs remained blocked after forced termination of the core or app, during same-version repair, and after reboot. Continuous protection from power-on through service startup still needs verification, and DNS queries issued by the system DNS service when TUN stops may still reveal domains. See the [Windows acceptance record](ACCEPTANCE.md).
+- **Persistence boundaries**: Windows registers persistent and boot-time filters for protected paths. In Windows Sandbox testing, protected programs remained blocked after forced termination of the core or app, during same-version repair, and after reboot. Continuous protection from power-on through service startup still needs verification, and DNS queries issued by the system DNS service when TUN stops may still reveal domains.
 
 </details>
 
