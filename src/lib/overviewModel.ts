@@ -6,12 +6,14 @@ import type {
   DesktopState,
   Exit,
   ExitMember,
+  GroupStrategy,
   Listener,
   Model,
   NodeRef,
   ProxyMode,
   RuntimeStatus,
 } from "../bindings";
+import i18n from "../i18n";
 import { applyOutcomeMessages } from "./format";
 import { expandMembers, nodeLabel, nodeMissing, proxyNameOf } from "./refs";
 
@@ -21,12 +23,9 @@ export function resolveDefaultListenerId(
   return desktop?.preferences.listener_id ?? null;
 }
 
-export const STRATEGY_LABEL = {
-  Select: "手动选择",
-  UrlTest: "自动测速",
-  Fallback: "故障转移",
-  LoadBalance: "负载均衡",
-} as const;
+export function strategyLabelOf(strategy: GroupStrategy): string {
+  return i18n.t(`overview:strategy.${strategy}`);
+}
 
 export const TYPE_LABEL = {
   Mixed: "Mixed",
@@ -68,18 +67,20 @@ export function collectOverviewProblems(params: {
       id: "core-stopped",
       severity: "error",
       category: "core",
-      title: "mihomo 内核已停止",
-      detail: "所有本地代理与系统接管均暂停，启动内核后恢复。",
-      actionLabel: "启动内核",
+      title: i18n.t("overview:problems.coreStoppedTitle"),
+      detail: i18n.t("overview:problems.coreStoppedDetail"),
+      actionLabel: i18n.t("overview:problems.coreStoppedAction"),
     });
   } else if (typeof core === "object" && core !== null && "Crashed" in core) {
     out.push({
       id: "core-crashed",
       severity: "error",
       category: "core",
-      title: `mihomo 异常退出（退出码 ${core.Crashed.exit_code ?? "未知"}）`,
-      detail: "内核进程意外终止，建议重启内核或查看日志排查。",
-      actionLabel: "重启内核",
+      title: i18n.t("overview:problems.coreCrashedTitle", {
+        code: core.Crashed.exit_code ?? i18n.t("overview:problems.unknownCode"),
+      }),
+      detail: i18n.t("overview:problems.coreCrashedDetail"),
+      actionLabel: i18n.t("overview:problems.coreCrashedAction"),
     });
   }
 
@@ -90,9 +91,9 @@ export function collectOverviewProblems(params: {
         id: "last-apply",
         severity: "warning",
         category: "port",
-        title: "配置未能完全生效",
-        detail: msgs.join("；"),
-        actionLabel: "故障诊断",
+        title: i18n.t("overview:problems.lastApplyTitle"),
+        detail: msgs.join(i18n.t("overview:problems.listSepSemi")),
+        actionLabel: i18n.t("overview:problems.lastApplyAction"),
         targetPath: "/diagnostics",
       });
     }
@@ -103,9 +104,9 @@ export function collectOverviewProblems(params: {
       id: `port-${fl.id}`,
       severity: "error",
       category: "port",
-      title: `监听器「${fl.name}」端口 ${fl.port} 被占用`,
-      detail: "本地端口冲突，导致该代理未生效。",
-      actionLabel: "自动换端口",
+      title: i18n.t("overview:problems.portBusyTitle", { name: fl.name, port: fl.port }),
+      detail: i18n.t("overview:problems.portBusyDetail"),
+      actionLabel: i18n.t("overview:problems.portBusyAction"),
       targetPath: "/listeners",
       listenerId: fl.id,
     });
@@ -119,21 +120,21 @@ export function collectOverviewProblems(params: {
   ) {
     const msg =
       component === "NotInstalled"
-        ? "服务组件未安装"
+        ? i18n.t("overview:problems.componentNotInstalled")
         : component === "Stopped"
-          ? "服务组件已停止"
+          ? i18n.t("overview:problems.componentStopped")
           : component === "NeedsUpdate"
-            ? "服务组件需要更新"
+            ? i18n.t("overview:problems.componentNeedsUpdate")
             : typeof component === "object" && "Error" in component
-              ? `服务组件异常：${component.Error.message}`
-              : "服务组件被其他用户占用";
+              ? i18n.t("overview:problems.componentError", { message: component.Error.message })
+              : i18n.t("overview:problems.componentOtherUser");
     out.push({
       id: "procroute-component",
       severity: typeof component === "object" ? "error" : "warning",
       category: "component",
       title: msg,
-      detail: "应用与进程分流规则暂无法生效。",
-      actionLabel: "前往处理",
+      detail: i18n.t("overview:problems.componentDetail"),
+      actionLabel: i18n.t("overview:problems.componentAction"),
       targetPath: "/process-routing",
     });
   }
@@ -144,9 +145,9 @@ export function collectOverviewProblems(params: {
         id: `sub-${s.id}`,
         severity: "warning",
         category: "subscription",
-        title: `订阅「${s.name}」更新失败`,
+        title: i18n.t("overview:problems.subFailedTitle", { name: s.name }),
         detail: s.last_result.Failed.reason,
-        actionLabel: "立即重试",
+        actionLabel: i18n.t("overview:problems.subFailedAction"),
         subscriptionId: s.id,
         targetPath: "/subscriptions",
       });
@@ -159,9 +160,9 @@ export function collectOverviewProblems(params: {
       id: "monitor-down",
       severity: "warning",
       category: "monitor",
-      title: `${downTargets.length} 个监测节点超时不可用`,
-      detail: downTargets.map((t) => t.label).join("、"),
-      actionLabel: "查看监测",
+      title: i18n.t("overview:problems.monitorDownTitle", { count: downTargets.length }),
+      detail: downTargets.map((t) => t.label).join(i18n.t("overview:problems.listSepComma")),
+      actionLabel: i18n.t("overview:problems.monitorDownAction"),
       targetPath: "/settings?tab=network",
     });
   }
@@ -176,6 +177,7 @@ export interface ActiveRouteSummary {
   nodeMissing: boolean;
   sourceLabel: string;
   strategyLabel: string;
+  strategyKind: "direct" | "fixed" | "group" | null;
   selectedRef: NodeRef | null;
   groupMembers?: ExitMember[];
   switchable: boolean;
@@ -207,9 +209,10 @@ export function resolveOverviewSummary(params: {
   const proxyMode = listener?.managed?.mode ?? "Rule";
   const exit = exits.find((e) => e.id === (listener?.exit ?? params.defaultExitId));
 
-  let label = "尚未选择节点";
+  let label = i18n.t("overview:summary.noNodeSelected");
   let sourceLabel = "";
   let strategyLabel = "";
+  let strategyKind: "direct" | "fixed" | "group" | null = null;
   let selectedRef: NodeRef | null = null;
   let missing = false;
   let groupMembers: ExitMember[] | undefined;
@@ -218,9 +221,10 @@ export function resolveOverviewSummary(params: {
 
   if (model && exit) {
     if (exit.kind === "Direct") {
-      label = "直连";
-      sourceLabel = "不经节点";
-      strategyLabel = "直连出口";
+      label = i18n.t("overview:summary.direct");
+      sourceLabel = i18n.t("overview:summary.directSource");
+      strategyLabel = i18n.t("overview:summary.directStrategy");
+      strategyKind = "direct";
       valid = true;
     } else if ("Node" in exit.kind) {
       const ref = exit.kind.Node.node;
@@ -229,48 +233,62 @@ export function resolveOverviewSummary(params: {
       missing = nodeMissing(model, ref);
       sourceLabel =
         "subscription_id" in ref
-          ? (model.subscriptions.find((s) => s.id === ref.subscription_id)?.name ?? "订阅节点")
-          : "手动节点";
-      strategyLabel = "固定节点";
+          ? (model.subscriptions.find((s) => s.id === ref.subscription_id)?.name ??
+            i18n.t("overview:summary.subNode"))
+          : i18n.t("overview:summary.manualNode");
+      strategyLabel = i18n.t("overview:summary.fixedNode");
+      strategyKind = "fixed";
       switchable = true;
       valid = expandMembers(model, [ref]).length > 0;
     } else {
       const g = exit.kind.Group;
-      strategyLabel = STRATEGY_LABEL[g.strategy];
+      strategyLabel = strategyLabelOf(g.strategy);
+      strategyKind = "group";
       groupMembers = g.members;
       const expanded = expandMembers(model, g.members);
       valid = expanded.length > 0;
       if (g.strategy === "Select") {
         const sel = g.selected;
         selectedRef = sel;
-        label = sel ? nodeLabel(model, sel) : "尚未选择节点";
+        label = sel ? nodeLabel(model, sel) : i18n.t("overview:summary.noNodeSelected");
         missing = sel ? nodeMissing(model, sel) : false;
         sourceLabel =
           sel && "subscription_id" in sel
-            ? (model.subscriptions.find((s) => s.id === sel.subscription_id)?.name ?? "订阅节点")
+            ? (model.subscriptions.find((s) => s.id === sel.subscription_id)?.name ??
+              i18n.t("overview:summary.subNode"))
             : sel
-              ? "手动节点"
-              : "策略组";
+              ? i18n.t("overview:summary.manualNode")
+              : i18n.t("overview:summary.policyGroup");
         switchable = true;
         valid = valid && (!sel || expandMembers(model, [sel]).length > 0);
       } else {
-        label = g.strategy === "LoadBalance" ? "按连接均衡分配" : "由内核自动优选";
-        sourceLabel = "内核自动调度";
+        label =
+          g.strategy === "LoadBalance"
+            ? i18n.t("overview:summary.loadBalanceLabel")
+            : i18n.t("overview:summary.autoSelectLabel");
+        sourceLabel = i18n.t("overview:summary.autoDispatchSource");
       }
     }
   }
 
   const isDirect = proxyMode === "Direct";
   if (isDirect) {
-    label = "直连";
-    sourceLabel = "所有流量不经过代理";
+    label = i18n.t("overview:summary.direct");
+    sourceLabel = i18n.t("overview:summary.directModeSource");
     strategyLabel = "";
+    strategyKind = "direct";
     selectedRef = null;
     missing = false;
     groupMembers = undefined;
     valid = true;
   }
-  const modeLabel = listener?.managed ? (proxyMode === "Rule" ? "按规则分流" : proxyMode === "Global" ? "全部流量走此节点" : "") : "";
+  const modeLabel = listener?.managed
+    ? proxyMode === "Rule"
+      ? i18n.t("overview:summary.modeRule")
+      : proxyMode === "Global"
+        ? i18n.t("overview:summary.modeGlobal")
+        : ""
+    : "";
 
   const proxyKey =
     model && selectedRef ? proxyNameOf(model, selectedRef) : (exit?.name ?? null);
@@ -284,16 +302,16 @@ export function resolveOverviewSummary(params: {
   );
   const validListener = Boolean(listener?.user_enabled && (isDirect || listener.exit) && valid && !failedIds.has(listener.id));
   const systemReason = !coreRunning
-    ? "请先启动 mihomo 内核"
+    ? i18n.t("overview:summary.reasonStartCore")
     : !validListener
-      ? "请先选择可用的节点"
+      ? i18n.t("overview:summary.reasonSelectNode")
       : listener?.listener_type !== "Mixed"
-        ? "系统代理需要 Mixed 类型代理"
+        ? i18n.t("overview:summary.reasonMixedRequired")
         : "";
   const tunReason = !coreRunning
-    ? "请先启动 mihomo 内核"
+    ? i18n.t("overview:summary.reasonStartCore")
     : !valid || !exit
-      ? "请先选择可用出口"
+      ? i18n.t("overview:summary.reasonSelectExit")
       : status && status.tun_mode !== "Off" ? "" : status?.tun_route_warning ?? "";
 
   const effectiveCount = coreRunning
@@ -307,6 +325,7 @@ export function resolveOverviewSummary(params: {
     nodeMissing: missing,
     sourceLabel,
     strategyLabel,
+    strategyKind,
     selectedRef,
     groupMembers,
     proxyMode,
@@ -325,9 +344,9 @@ export function resolveOverviewSummary(params: {
 export function getHeroStateMeta(core: CoreState | undefined, connectionMode: CaptureMode | null) {
   if (core === "Starting") {
     return {
-      title: "内核启动中…",
-      subText: "正在准备本地代理服务",
-      shortBadge: "启动中",
+      title: i18n.t("overview:hero.startingTitle"),
+      subText: i18n.t("overview:hero.startingSub"),
+      shortBadge: i18n.t("overview:hero.startingBadge"),
       tone: "#D97706",
       titleColor: "#92400E",
       active: false,
@@ -335,9 +354,9 @@ export function getHeroStateMeta(core: CoreState | undefined, connectionMode: Ca
   }
   if (!core || core === "Stopped") {
     return {
-      title: "内核已停止",
-      subText: "代理与接管暂未运行",
-      shortBadge: "已停止",
+      title: i18n.t("overview:hero.stoppedTitle"),
+      subText: i18n.t("overview:hero.stoppedSub"),
+      shortBadge: i18n.t("overview:hero.stoppedBadge"),
       tone: "#94A3B8",
       titleColor: "#4B5668",
       active: false,
@@ -345,9 +364,13 @@ export function getHeroStateMeta(core: CoreState | undefined, connectionMode: Ca
   }
   if (typeof core === "object") {
     return {
-      title: "内核异常退出",
-      subText: `退出码 ${core.Crashed.exit_code ?? "未知"}`,
-      shortBadge: `退出码 ${core.Crashed.exit_code ?? "?"}`,
+      title: i18n.t("overview:hero.crashedTitle"),
+      subText: i18n.t("overview:hero.crashedSub", {
+        code: core.Crashed.exit_code ?? i18n.t("overview:problems.unknownCode"),
+      }),
+      shortBadge: i18n.t("overview:hero.crashedBadge", {
+        code: core.Crashed.exit_code ?? "?",
+      }),
       tone: "#C42B1C",
       titleColor: "#B91C1C",
       active: false,
@@ -355,9 +378,9 @@ export function getHeroStateMeta(core: CoreState | undefined, connectionMode: Ca
   }
   if (connectionMode === "System") {
     return {
-      title: "系统代理已开启",
+      title: i18n.t("overview:hero.systemTitle"),
       subText: "",
-      shortBadge: "系统代理",
+      shortBadge: i18n.t("overview:hero.systemBadge"),
       tone: "#0071E6",
       titleColor: "#0B1B33",
       active: true,
@@ -365,18 +388,18 @@ export function getHeroStateMeta(core: CoreState | undefined, connectionMode: Ca
   }
   if (connectionMode === "Tun") {
     return {
-      title: "TUN 已开启",
+      title: i18n.t("overview:hero.tunTitle"),
       subText: "",
-      shortBadge: "TUN 全局",
+      shortBadge: i18n.t("overview:hero.tunBadge"),
       tone: "#0071E6",
       titleColor: "#0B1B33",
       active: true,
     };
   }
   return {
-    title: "未开启",
-    subText: "仅本地端口生效",
-    shortBadge: "未开启",
+    title: i18n.t("overview:hero.offTitle"),
+    subText: i18n.t("overview:hero.offSub"),
+    shortBadge: i18n.t("overview:hero.offBadge"),
     tone: "#CBD5E1",
     titleColor: "#4B5668",
     active: false,

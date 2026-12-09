@@ -3,10 +3,37 @@ use http_body_util::{BodyExt, Full};
 use hyper::{body::Bytes, client::conn::http1, Method, Request};
 use hyper_util::rt::TokioIo;
 use percent_encoding::{utf8_percent_encode, NON_ALPHANUMERIC};
-use routa_procsvc_proto::{CoreRequest, MAX_FRAME};
+use routa_procsvc_proto::{CoreRequest, Response, MAX_FRAME};
 use serde_json::{json, Value};
 use std::{os::windows::io::OwnedHandle, sync::Arc, time::Duration};
 use tokio::net::TcpStream;
+
+#[derive(Debug)]
+pub(crate) enum ControllerError {
+    HttpRejected(u16),
+    Other(String),
+}
+
+impl ControllerError {
+    pub(crate) fn into_response(self) -> Response {
+        match self {
+            Self::HttpRejected(status) => Response::CoreHttpRejected { status },
+            Self::Other(msg) => Response::Error(msg),
+        }
+    }
+}
+
+impl From<String> for ControllerError {
+    fn from(value: String) -> Self {
+        Self::Other(value)
+    }
+}
+
+impl From<&str> for ControllerError {
+    fn from(value: &str) -> Self {
+        Self::Other(value.to_string())
+    }
+}
 
 #[derive(Clone)]
 pub(crate) struct Endpoint {
@@ -34,7 +61,7 @@ impl Endpoint {
         path: String,
         body: Value,
         first_line: bool,
-    ) -> Result<Value, String> {
+    ) -> Result<Value, ControllerError> {
         let io = TcpStream::connect((std::net::Ipv4Addr::LOCALHOST, self.port))
             .await
             .map_err(|_| "无法连接托管内核")?;
@@ -85,7 +112,7 @@ impl Endpoint {
             return Ok(Value::Null);
         }
         if !resp.status().is_success() {
-            return Err(routa_procsvc_proto::controller_http_error(resp.status().as_u16()));
+            return Err(ControllerError::HttpRejected(resp.status().as_u16()));
         }
         let mut stream = resp.into_body();
         let mut data = Vec::new();
@@ -110,7 +137,7 @@ impl Endpoint {
             serde_json::from_slice(&data).map_err(|_| "内核响应格式错误".into())
         }
     }
-    pub async fn reload(&self, config: &str) -> Result<(), String> {
+    pub async fn reload(&self, config: &str) -> Result<(), ControllerError> {
         self.request(
             Method::PUT,
             "/configs?force=true".into(),
@@ -120,7 +147,7 @@ impl Endpoint {
         .await
         .map(drop)
     }
-    pub async fn call(&self, op: CoreRequest) -> Result<Value, String> {
+    pub async fn call(&self, op: CoreRequest) -> Result<Value, ControllerError> {
         use CoreRequest::*;
         let (method, path, body) = match &op {
             Version => (Method::GET, "/version".into(), Value::Null),
@@ -176,7 +203,7 @@ impl Endpoint {
             _ => result,
         })
     }
-    pub async fn ready(&self) -> Result<(), String> {
+    pub async fn ready(&self) -> Result<(), ControllerError> {
         loop {
             if self.call(CoreRequest::Version).await.is_ok() {
                 return Ok(());

@@ -1,7 +1,7 @@
 //! Reconcile persistent application blocks and TUN-interface permits.
 //! Each Guard operation commits atomically. Keep a record only after it succeeds.
 use crate::engine::{ConnKiller, Guard};
-use routa_procsvc_proto::{Action, FaultPolicy, ProcessKind, RuleSpec, RuleStatus};
+use routa_procsvc_proto::{Action, FaultPolicy, ProcessKind, RuleSpec, RuleStatus, RuleStatusReason};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub fn exe_key(path: &str) -> String {
@@ -212,7 +212,7 @@ impl<G: Guard, K: ConnKiller> Reconciler<G, K> {
                             && (r.action != Action::Tun
                                 || self.permits.get(k).copied() != self.luid))
                 }) {
-                    (None, Some("无法确认防护状态"))
+                    (None, Some(RuleStatusReason::GuardStateUnconfirmed))
                 } else if r.action == Action::Tun
                     && self.luid.is_some()
                     && keys
@@ -222,16 +222,16 @@ impl<G: Guard, K: ConnKiller> Reconciler<G, K> {
                     (
                         Some("Tun"),
                         (r.on_fault == FaultPolicy::Block && keys.is_empty())
-                            .then_some("等待学习应用完整路径"),
+                            .then_some(RuleStatusReason::WaitingForPath),
                     )
                 } else if keys.iter().any(|k| self.permits.contains_key(k)) {
-                    (None, Some("部分路径的防护状态不一致"))
+                    (None, Some(RuleStatusReason::PartialPathMismatch))
                 } else if r.on_fault == FaultPolicy::Block && keys.is_empty() {
-                    (None, Some("尚无可阻断的应用完整路径"))
+                    (None, Some(RuleStatusReason::NoBlockablePath))
                 } else if r.on_fault == FaultPolicy::Block {
                     (
                         Some("Block"),
-                        (r.action == Action::Tun).then_some("TUN 未就绪，已保持阻断"),
+                        (r.action == Action::Tun).then_some(RuleStatusReason::TunNotReadyBlocked),
                     )
                 } else {
                     (Some("Direct"), None)
@@ -239,7 +239,7 @@ impl<G: Guard, K: ConnKiller> Reconciler<G, K> {
                 RuleStatus {
                     id: r.id.clone(),
                     action: action.map(str::to_owned),
-                    reason: reason.map(str::to_owned),
+                    reason,
                 }
             })
             .collect();

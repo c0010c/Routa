@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { Button, Empty, Input, Toast } from "@douyinfe/semi-ui-19";
 import { IconPlus, IconRefresh, IconSearch } from "@douyinfe/semi-icons";
 import { useNavigate, useSearchParams } from "react-router-dom";
@@ -26,6 +27,7 @@ import {
 import { SchemeGlowCards } from "./subscriptions/SchemeGlowCards";
 
 export function SubscriptionsPage() {
+  const { t, i18n } = useTranslation("subscriptions");
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const { data: model } = useModel();
@@ -76,7 +78,8 @@ export function SubscriptionsPage() {
 
   const vms = useMemo(
     () => shown.map((s) => deriveSubscriptionVM(s, busyIds, listeners, status)),
-    [shown, busyIds, listeners, status],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [shown, busyIds, listeners, status, i18n.language],
   );
 
   const totalNodes = subscriptions.reduce((sum, s) => sum + s.nodes.length, 0);
@@ -97,7 +100,7 @@ export function SubscriptionsPage() {
         showApplyResult(outcome);
         if (!applicationProblem(outcome)) {
           Toast.success({
-            content: `${s.name} 配置已重新应用`,
+            content: t("toast.reapplied", { name: s.name }),
             duration: 1.8,
             showClose: false,
           });
@@ -113,16 +116,22 @@ export function SubscriptionsPage() {
         const freshSub = freshModel.subscriptions.find((x) => x.id === s.id);
         const applyErr = freshSub ? subscriptionProblem(freshSub, freshStatus) : null;
         if (applyErr) {
-          showError(`${s.name} 已拉取 ${res.Ok.node_count} 个节点，但${applyErr}`);
+          showError(
+            t("toast.fetchedWithError", {
+              name: s.name,
+              count: res.Ok.node_count,
+              error: applyErr,
+            }),
+          );
         } else {
           Toast.success({
-            content: `${s.name} 更新成功 · ${res.Ok.node_count} 个节点`,
+            content: t("toast.updated", { name: s.name, count: res.Ok.node_count }),
             duration: 1.8,
             showClose: false,
           });
         }
       } else {
-        showError(`${s.name} 更新失败：${res.Failed.reason}`);
+        showError(t("toast.updateFailed", { name: s.name, reason: res.Failed.reason }));
       }
     } catch (e) {
       showError(subscriptionError(e));
@@ -148,7 +157,8 @@ export function SubscriptionsPage() {
 
   const deletingUsages = useMemo(
     () => (deleting && model ? subscriptionUsages(model, deleting.id) : []),
-    [deleting, model],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [deleting, model, i18n.language],
   );
 
   const handleConfirmDelete = async () => {
@@ -158,7 +168,7 @@ export function SubscriptionsPage() {
       await deleteSub.mutateAsync(deleting.id);
       setDeleting(null);
       Toast.success({
-        content: `已删除订阅「${removedName}」`,
+        content: t("toast.deleted", { name: removedName }),
         duration: 1.6,
         showClose: false,
       });
@@ -169,12 +179,22 @@ export function SubscriptionsPage() {
 
   const subtitle =
     failedCount > 0
-      ? `${subscriptions.length} 个订阅 · ${totalNodes} 个节点 · ${failedCount} 个${fetchFailedCount === failedCount ? "拉取失败" : "异常"}`
-      : `${subscriptions.length} 个订阅 · ${totalNodes} 个节点`;
+      ? fetchFailedCount === failedCount
+        ? t("page.subtitleFetchFailed", {
+            subs: subscriptions.length,
+            nodes: totalNodes,
+            failed: failedCount,
+          })
+        : t("page.subtitleIssue", {
+            subs: subscriptions.length,
+            nodes: totalNodes,
+            failed: failedCount,
+          })
+      : t("page.subtitle", { subs: subscriptions.length, nodes: totalNodes });
 
   return (
     <PageFrame
-      title="订阅"
+      title={t("page.title")}
       subtitle={subtitle}
       extra={
         <>
@@ -184,7 +204,7 @@ export function SubscriptionsPage() {
             disabled={!subscriptions.length}
             onClick={() => void handleUpdateAll()}
           >
-            {batchUpdating ? "更新中…" : "全部更新"}
+            {batchUpdating ? t("page.updating") : t("page.updateAll")}
           </Button>
           <Button
             theme="solid"
@@ -207,14 +227,14 @@ export function SubscriptionsPage() {
               })
             }
           >
-            添加订阅
+            {t("page.add")}
           </Button>
         </>
       }
       toolbar={
         <Input
           prefix={<IconSearch />}
-          placeholder="搜索名称或来源"
+          placeholder={t("page.searchPlaceholder")}
           value={search}
           onChange={setSearch}
           showClear
@@ -236,11 +256,11 @@ export function SubscriptionsPage() {
           }}
         >
           <Empty
-            description={subscriptions.length ? "没有匹配的订阅" : "粘贴订阅地址即可开始添加"}
+            description={subscriptions.length ? t("page.emptyFiltered") : t("page.empty")}
           />
           {subscriptions.length > 0 && search.trim() && (
             <Button size="small" onClick={() => setSearch("")}>
-              清空筛选条件
+              {t("page.clearFilters")}
             </Button>
           )}
         </div>
@@ -266,11 +286,16 @@ export function SubscriptionsPage() {
 
       <ConfirmDeleteModal
         visible={deleting !== null}
-        title="删除订阅"
-        text={`确定删除订阅「${deleting?.name ?? ""}」吗？将移除其 ${deleting?.nodes.length ?? 0} 个节点，不会取消服务商处的套餐。`}
+        title={t("deleteModal.title")}
+        text={t("deleteModal.text", {
+          name: deleting?.name ?? "",
+          count: deleting?.nodes.length ?? 0,
+        })}
         warningNote={
           deletingUsages.length > 0
-            ? `当前正被 ${deletingUsages.join("、")} 使用，删除后相关配置将变为节点缺失状态。`
+            ? t("deleteModal.warningNote", {
+                usages: deletingUsages.join(t("listSep")),
+              })
             : undefined
         }
         loading={deleteSub.isPending}

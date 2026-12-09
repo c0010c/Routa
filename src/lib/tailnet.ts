@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { commands, type TailnetPeer } from "../bindings";
+import i18n from "../i18n";
 
 /**
  * Devices of the system Tailscale client's tailnet. `error` says why there is
@@ -45,7 +46,7 @@ export function peerFor(peers: TailnetPeer[] | null, value: string): TailnetPeer
 
 /** Display text of an `exit-node` value: `名称 · IP` when the device is known. */
 export function exitNodeText(peers: TailnetPeer[] | null, value: string): string {
-  if (value.trim() === "") return "不使用（只访问 tailnet 内设备）";
+  if (value.trim() === "") return i18n.t("common:tailnet.noExitNode");
   const p = peerFor(peers, value);
   return p ? `${p.host_name} · ${p.ips[0] ?? value}` : value;
 }

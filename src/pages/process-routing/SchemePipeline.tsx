@@ -1,5 +1,6 @@
 import { ProcessRoutingStatusPill } from "../../components/ProcessRoutingAlerts";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import {
   Button,
   Card,
@@ -78,6 +79,7 @@ function OverflowProcessesPopover({
   hiddenCount: number;
   allGroups: ProcessRuleVM["groups"];
 }) {
+  const { t } = useTranslation("processRouting");
   return (
     <Popover
       trigger="click"
@@ -103,10 +105,10 @@ function OverflowProcessesPopover({
             }}
           >
             <Typography.Text strong size="small">
-              {ruleLabel} · 全部进程（{allGroups.length}）
+              {t("overflow.title", { name: ruleLabel, count: allGroups.length })}
             </Typography.Text>
             <Typography.Text type="tertiary" size="small">
-              已折叠 {hiddenCount} 项
+              {t("overflow.collapsed", { count: hiddenCount })}
             </Typography.Text>
           </div>
           <div
@@ -120,7 +122,7 @@ function OverflowProcessesPopover({
           >
             {allGroups.map((g) => {
               const scopeLines = [
-                ...(g.hasName ? ["所有位置（按进程名）"] : []),
+                ...(g.hasName ? [t("overflow.allLocations")] : []),
                 ...g.paths,
               ];
               return (
@@ -177,7 +179,7 @@ function OverflowProcessesPopover({
                       textAlign: "right",
                     }}
                   >
-                    {g.paths.length > 0 ? g.paths[0] : "按进程名匹配"}
+                    {g.paths.length > 0 ? g.paths[0] : t("overflow.matchByName")}
                   </Typography.Text>
                 </div>
               );
@@ -192,7 +194,7 @@ function OverflowProcessesPopover({
           theme="light"
           type="tertiary"
           className="tabular-nums"
-          aria-label={`还有 ${hiddenCount} 个进程，点击查看全部 ${allGroups.length} 个进程`}
+          aria-label={t("overflow.ariaMore", { hidden: hiddenCount, total: allGroups.length })}
           style={{ height: 22, padding: "0 8px", fontSize: 12, fontWeight: 600 }}
         >
           +{hiddenCount}
@@ -213,6 +215,7 @@ function SingleLineProcessChips({
   vm: ProcessRuleVM;
   onRemoveLearnedPath: (ruleId: string, path: string) => void;
 }) {
+  const { t } = useTranslation("processRouting");
   const { rule, groups } = vm;
   const hasLearned = rule.on_fault === "Block" && rule.learned.length > 0;
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -282,7 +285,7 @@ function SingleLineProcessChips({
     const ro = new ResizeObserver(recalc);
     ro.observe(container);
     return () => ro.disconnect();
-  }, [groups.length, groupsSig, hasLearned, rule.learned.length]);
+  }, [groups.length, groupsSig, hasLearned, rule.learned.length, t]);
 
   const hiddenCount = Math.max(0, groups.length - visibleCount);
 
@@ -349,7 +352,7 @@ function SingleLineProcessChips({
               iconPosition="right"
               style={{ height: 22, padding: "0 8px", fontSize: 12 }}
             >
-              已学习 {rule.learned.length} 个路径
+              {t("learned.button", { count: rule.learned.length })}
             </Button>
           </span>
         )}
@@ -396,6 +399,7 @@ export function SchemePipeline({
   onPickNode,
   onViewFlows,
 }: SchemeCallbacks) {
+  const { t } = useTranslation("processRouting");
   const { data: status } = useStatus();
   const testDelays = useTestDelays();
   const removeLearnedPath = useRemoveLearnedPath();
@@ -460,8 +464,13 @@ export function SchemePipeline({
 
   const subtitle =
     stats.totalCount === 0
-      ? "按程序或安装路径单独指定出口节点与故障保护策略"
-      : `${stats.totalCount} 条规则 · ${stats.liveCount} 条代理生效 · ${stats.blockCount} 条阻断保护 · ${stats.totalFlows} 个活跃连接`;
+      ? t("subtitle.empty")
+      : t("subtitle.summary", {
+          total: stats.totalCount,
+          live: stats.liveCount,
+          block: stats.blockCount,
+          flows: stats.totalFlows,
+        });
 
   const renderCard = (vm: ProcessRuleVM) => {
     const { rule } = vm;
@@ -479,11 +488,11 @@ export function SchemePipeline({
     const pickerEl = (
       <span style={{ flex: 1, minWidth: 0, display: "flex" }}>
         <PickerTrigger
-          label={`${vm.nodeName}${!vm.nodeValid ? "（节点失效）" : ""}`}
-          placeholder="未选择节点"
+          label={vm.nodeValid ? vm.nodeName : t("card.invalidNode", { name: vm.nodeName })}
+          placeholder={t("card.noNodePlaceholder")}
           hasValue={!!rule.target}
           error={nodeHasError}
-          ariaLabel={`切换规则 ${vm.label} 的节点`}
+          ariaLabel={t("card.pickNodeAria", { name: vm.label })}
           onClick={() => onPickNode(rule)}
           style={{
             background: nodeHasError ? undefined : "transparent",
@@ -510,7 +519,7 @@ export function SchemePipeline({
         }}
       >
         {vm.nodeSource ? (
-          <Tooltip content={`来源：${vm.nodeSource}`}>{pickerEl}</Tooltip>
+          <Tooltip content={t("card.nodeSource", { source: vm.nodeSource })}>{pickerEl}</Tooltip>
         ) : (
           pickerEl
         )}
@@ -594,7 +603,7 @@ export function SchemePipeline({
               <Tag size="small" shape="circle" color="indigo" style={{ flexShrink: 0 }}>
                 <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
                   <ShieldIcon size={12} />
-                  <span>故障阻断</span>
+                  <span>{t("card.failCloseTag")}</span>
                 </span>
               </Tag>
             )}
@@ -611,8 +620,9 @@ export function SchemePipeline({
                     whiteSpace: "nowrap",
                   }}
                 >
-                  网卡 · {vm.customIfaceName}
-                  {vm.interfaceUnavailable ? "（不可用）" : ""}
+                  {vm.interfaceUnavailable
+                    ? t("card.ifaceTagUnavailable", { name: vm.customIfaceName })
+                    : t("card.ifaceTag", { name: vm.customIfaceName })}
                 </span>
               </Tag>
             )}
@@ -622,10 +632,10 @@ export function SchemePipeline({
             <ActionMenu
               label={vm.label}
               items={[
-                { label: "编辑规则", onClick: () => onEditRule(rule) },
-                { label: "转为应用", onClick: () => onConvertToApp(rule) },
+                { label: t("card.menuEdit"), onClick: () => onEditRule(rule) },
+                { label: t("card.menuConvertToApp"), onClick: () => onConvertToApp(rule) },
                 {
-                  label: "删除规则",
+                  label: t("card.menuDelete"),
                   danger: true,
                   dividerBefore: true,
                   onClick: () => onDeleteRule(rule),
@@ -634,7 +644,7 @@ export function SchemePipeline({
             />
             <Switch
               size="small"
-              aria-label={`启用规则 ${vm.label}`}
+              aria-label={t("card.enableSwitchAria", { name: vm.label })}
               checked={rule.user_enabled}
               loading={togglingId === rule.id}
               disabled={togglingId === rule.id}
@@ -659,7 +669,7 @@ export function SchemePipeline({
                 .mutateAsync(id, lp)
                 .then(() => {
                   Toast.info({
-                    content: "已移除记录路径",
+                    content: t("toast.learnedRemoved"),
                     duration: 1.6,
                     showClose: false,
                   });
@@ -749,7 +759,7 @@ export function SchemePipeline({
                 size="small"
                 style={{ minWidth: 76, textAlign: "right", padding: "0 4px" }}
               >
-                已停用
+                {t("card.disabled")}
               </Typography.Text>
             ) : vm.isLive && vm.flows.length > 0 ? (
               <Button
@@ -762,7 +772,7 @@ export function SchemePipeline({
                 style={{ minWidth: 76 }}
                 onClick={() => onViewFlows(rule.id)}
               >
-                {vm.flows.length} 个连接
+                {t("card.liveFlows", { count: vm.flows.length })}
               </Button>
             ) : !vm.isLive && vm.flows.length > 0 ? (
               <Button
@@ -775,7 +785,7 @@ export function SchemePipeline({
                 style={{ minWidth: 76 }}
                 onClick={() => onViewFlows(rule.id)}
               >
-                历史 {vm.flows.length} 连接
+                {t("card.pastFlows", { count: vm.flows.length })}
               </Button>
             ) : (
               <Button
@@ -786,7 +796,7 @@ export function SchemePipeline({
                 style={{ minWidth: 76 }}
                 onClick={() => onViewFlows(rule.id)}
               >
-                暂无连接
+                {t("card.noFlows")}
               </Button>
             )}
           </div>
@@ -800,7 +810,7 @@ export function SchemePipeline({
       title={
         <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
           <Typography.Title heading={3} style={{ margin: 0, lineHeight: 1.25 }}>
-            进程分流
+            {t("title")}
           </Typography.Title>
           <HelpInfoPopover />
           <ProcessRoutingStatusPill />
@@ -815,10 +825,10 @@ export function SchemePipeline({
             disabled={!coreRunning || stats.testableProxies.length === 0}
             onClick={() => testDelays.mutate(stats.testableProxies)}
           >
-            {anyPending ? "测速中…" : "全部测速"}
+            {anyPending ? t("actions.testing") : t("actions.testAll")}
           </Button>
           <Button theme="solid" type="primary" icon={<IconPlus />} onClick={onNewRule}>
-            新建规则
+            {t("actions.newRule")}
           </Button>
         </>
       }
@@ -834,7 +844,7 @@ export function SchemePipeline({
         >
             <Input
               prefix={<IconSearch />}
-              placeholder="搜索规则、进程或出口节点"
+              placeholder={t("toolbar.searchPlaceholder")}
               value={search}
               onChange={setSearch}
               showClear
@@ -843,20 +853,20 @@ export function SchemePipeline({
             <RadioGroup
               type="button"
               value={filterTab}
-              aria-label="按规则状态筛选"
+              aria-label={t("toolbar.filterAria")}
               onChange={(e) => setFilterTab(e.target.value as FilterTab)}
             >
               <Radio value="all">
-                <span className="tabular-nums">全部 {counts.all}</span>
+                <span className="tabular-nums">{t("toolbar.tabAll", { count: counts.all })}</span>
               </Radio>
               <Radio value="enabled">
-                <span className="tabular-nums">已启用 {counts.enabled}</span>
+                <span className="tabular-nums">{t("toolbar.tabEnabled", { count: counts.enabled })}</span>
               </Radio>
               <Radio value="block">
-                <span className="tabular-nums">阻断保护 {counts.block}</span>
+                <span className="tabular-nums">{t("toolbar.tabBlock", { count: counts.block })}</span>
               </Radio>
               <Radio value="disabled">
-                <span className="tabular-nums">已停用 {counts.disabled}</span>
+                <span className="tabular-nums">{t("toolbar.tabDisabled", { count: counts.disabled })}</span>
               </Radio>
             </RadioGroup>
           </div>
@@ -875,11 +885,11 @@ export function SchemePipeline({
           }}
         >
           <Empty
-            description={items.length === 0 ? "还没有进程分流规则" : "没有匹配的规则"}
+            description={items.length === 0 ? t("empty.noRules") : t("empty.noMatch")}
           />
           {items.length === 0 ? (
             <Button size="small" theme="solid" type="primary" onClick={onNewRule}>
-              新建第一条规则
+              {t("actions.createFirst")}
             </Button>
           ) : (
             <Button
@@ -889,7 +899,7 @@ export function SchemePipeline({
                 setFilterTab("all");
               }}
             >
-              清空筛选条件
+              {t("actions.clearFilters")}
             </Button>
           )}
         </Card>

@@ -1,0 +1,73 @@
+﻿{
+  "portConflict": "端口 {{port}} 已被「{{target}}」占用",
+  "controllerPort": "控制端口",
+  "duplicateName": "名称「{{name}}」已存在",
+  "danglingRef": "仍被引用：{{target}}",
+  "coreRejected": "mihomo 拒绝了该配置：{{message}}",
+  "ruleInterfaceMismatch": "规则「{{rule}}」的网卡需要与 Tailscale 节点「{{node}}」一致",
+  "interfaceMismatch": "出口「{{exit}}」与 Tailscale「{{node}}」的网卡不一致",
+  "invalidProxy": "节点「{{name}}」：{{reason}}",
+  "duplicateProcessRule": "{{exePath}} 已在其他规则中，同一个进程名或路径只能属于一条规则",
+  "invalidExePath": "「{{exePath}}」无效：{{reason}}",
+  "emptyProcessRule": "至少添加一个进程",
+  "appProcess": "{{exePath}} 已由应用「{{app}}」管理，请在应用页操作",
+  "intervalOutOfRange": "{{field}} 的值 {{value}} 超出允许范围",
+  "nameProblem": {
+    "Empty": "名称不能为空",
+    "ReservedDoubleUnderscore": "名称不能以 \"__\" 开头（保留给内部使用）",
+    "ContainsSlash": "名称不能包含 \"/\"",
+    "ReservedManualPrefix": "「手动」保留给手动节点",
+    "ReservedMihomoBuiltin": "与 mihomo 内置名称冲突",
+    "InvalidGroupId": "分组 id 无效",
+    "DuplicateGroupId": "分组 id 重复",
+    "DirectFaultPolicyMustBeDirect": "直连目标的故障策略必须为直连",
+    "AppRuleEditInAppsPage": "应用的规则请在应用页修改"
+  },
+  "proxyProblem": {
+    "InvalidNodeId": "节点 id 无效",
+    "DuplicateNodeId": "节点 id 重复",
+    "MustBeObject": "代理配置必须是对象",
+    "MissingType": "缺少 type",
+    "TailscaleUseTailscalePage": "Tailscale 节点请在 Tailscale 页创建",
+    "MissingName": "缺少 name",
+    "HostnameEmpty": "hostname 不能为空",
+    "InvalidDomainOrCidr": "无效的域名 / IPv4 CIDR 规则：{{value}}"
+  },
+  "exePathProblem": {
+    "Empty": "路径不能为空",
+    "InvalidChars": "路径不能包含 \",\" 或 \";\"",
+    "NetworkOrDevicePath": "不支持网络路径（UNC）或设备路径，只能选择本地磁盘上的程序",
+    "NotAbsoluteLocalPath": "必须是本地磁盘上的绝对路径（如 C:\\…）",
+    "NotExe": "必须是 .exe 文件",
+    "ProcessNameEmpty": "进程名不能为空",
+    "ProcessNameContainsPath": "按进程名匹配时只填写进程名，如 app.exe",
+    "ProcessNameInvalidChars": "进程名不能包含 , ; * ? \"",
+    "ControlChars": "进程名或路径不能包含控制字符",
+    "ForbiddenSelfOrCore": "不能对 Routa 自身或 mihomo 内核做进程分流",
+    "GuardFileNameMismatch": "文件名与进程名 {{expected}} 不符"
+  },
+  "intervalField": {
+    "DelayTestIntervalMins": "测速间隔",
+    "SubscriptionUpdateIntervalMins": "订阅「{{subscription}}」的更新间隔",
+    "NodeMonitorIntervalSecs": "节点监测间隔",
+    "NodeMonitorFailThreshold": "节点监测失败阈值",
+    "NodeMonitorLatencyLimitMs": "节点监测延迟上限"
+  },
+  "danglingTarget": {
+    "ManualNodeGroup": "手动节点「{{node}}」引用的分组不存在",
+    "ListenerExit": "监听器「{{listener}}」引用的出口不存在",
+    "SubscriptionFallbackListener": "订阅「{{subscription}}」的备用代理不存在",
+    "SubscriptionFallbackExit": "订阅「{{subscription}}」的备用出口不存在",
+    "ExitNotFound": "出口不存在",
+    "NotGroupMember": "该节点不是此出口组的成员",
+    "ExitNotGroup": "该出口不是出口组",
+    "ReplacementIsDeletedNode": "替代节点不能是被删除的节点本身",
+    "ShuttingDown": "程序正在退出，请稍后重试",
+    "SubscriptionPreviewStale": "订阅已变化，请重新预览",
+    "SubscriptionUrlDuplicate": "这个地址已添加，请更新已有订阅",
+    "ReplacementRequired": "请先为正在使用的节点选择替代节点",
+    "ReplacementUnavailable": "替代节点不可用，请重新选择",
+    "ReplacementFromOtherSource": "请从其他订阅或手动节点选择替代节点",
+    "SubscriptionRestoreExpired": "配置已变化或撤销已过期，为避免覆盖新配置，请重新添加订阅"
+  }
+}

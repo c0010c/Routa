@@ -1,4 +1,14 @@
 import "@testing-library/jest-dom/vitest";
+import { afterEach } from "vitest";
+import i18n from "./i18n";
+
+void i18n.changeLanguage("zh-CN");
+
+afterEach(() => {
+  if (i18n.language !== "zh-CN") {
+    void i18n.changeLanguage("zh-CN");
+  }
+});
 
 // jsdom has no ResizeObserver; @mui/x-charts and Semi Design components need one.
 if (!("ResizeObserver" in globalThis)) {

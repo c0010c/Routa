@@ -1,0 +1,273 @@
+{
+  "appName": "Routa",
+  "actions": {
+    "cancel": "取消",
+    "confirm": "确定",
+    "save": "保存",
+    "delete": "删除",
+    "edit": "编辑",
+    "close": "关闭",
+    "retry": "重试",
+    "refresh": "刷新",
+    "add": "添加",
+    "copy": "复制",
+    "reset": "重置",
+    "enable": "启用",
+    "disable": "停用",
+    "start": "启动",
+    "stop": "停止",
+    "restart": "重启",
+    "minimize": "最小化",
+    "exit": "退出"
+  },
+  "errors": {
+    "operationFailed": "操作失败",
+    "unknownNode": "未知节点"
+  },
+  "duration": {
+    "sec": "{{s}} 秒",
+    "minSec": "{{m}} 分 {{s}} 秒",
+    "hourMin": "{{h}} 时 {{m}} 分"
+  },
+  "exitStatus": {
+    "Ok": "正常",
+    "NodeMissing": "节点已失效",
+    "AllMembersMissing": "组内节点全部失效",
+    "InterfaceUnavailable": "网卡不可用",
+    "broken": "出口异常"
+  },
+  "listenerStatus": {
+    "notEffective": "未生效",
+    "portFailed": "端口被占用",
+    "active": "运行中",
+    "disabled": "已停用",
+    "noExit": "未接出口",
+    "nodeMissing": "节点已失效，请重选"
+  },
+  "applyOutcome": {
+    "uncut": "部分连接未能关闭，请检查内核运行状态",
+    "portBusy": "监听器「{{name}}」端口被占用，请更换端口",
+    "keptPrevious": "已保存，但未生效，目前仍使用原配置",
+    "failedClosed": "已保存，但未生效，代理端口已关闭，请检查配置后手动重试",
+    "savedOffline": "已保存，启动内核后生效",
+    "startFailed": "已保存，但内核未能启动，请检查设置后手动重试",
+    "coreStopped": "已保存，但未生效，内核已停止，请检查配置后手动重试"
+  },
+  "delayFailure": {
+    "timeoutText": "超时",
+    "timeoutDetail": "在超时时间内没有收到延迟测试地址的响应",
+    "failedText": "连接失败",
+    "failedDetail": "节点连不上延迟测试地址：连接被拒绝、域名解析失败或握手出错",
+    "notFoundText": "未生效",
+    "notFoundDetail": "内核中还没有这个节点，配置可能尚未应用",
+    "noCoreText": "内核未运行",
+    "noCoreDetail": "内核未运行，无法测延迟",
+    "unreachableText": "内核无响应",
+    "unreachableDetail": "无法访问内核控制接口：{{error}}",
+    "otherText": "测量失败"
+  },
+  "problems": {
+    "coreStopped": "已停止",
+    "coreStarting": "启动中",
+    "coreRunning": "运行中",
+    "coreCrashed": "已崩溃（退出码 {{code}}）",
+    "unknownCode": "未知",
+    "coreLine": "mihomo {{status}}",
+    "exitLine": "出口「{{name}}」{{status}}",
+    "listenerPortBusy": "监听器「{{name}}」端口 {{port}} 被占用",
+    "subscriptionFailed": "订阅「{{name}}」更新失败：{{reason}}",
+    "startupError": "启动时发现问题：{{error}}",
+    "saveError": "保存状态文件失败：{{error}}"
+  },
+  "routingStatus": {
+    "checking": "检测中…",
+    "error": "异常 · {{message}}",
+    "Running": "运行中",
+    "NotInstalled": "未安装",
+    "Stopped": "已停止",
+    "NeedsUpdate": "需要更新",
+    "OwnedByOtherUser": "被其他用户占用",
+    "guardDegraded": "降级 · {{reason}}",
+    "guardActive": "生效中",
+    "guardInactive": "未启用",
+    "unsupported": "本平台不支持",
+    "tunReady": "已就绪",
+    "tunNotReady": "未就绪"
+  },
+  "nav": {
+    "ariaLabel": "主导航",
+    "groupCore": "常用",
+    "groupResources": "资源",
+    "groupMonitor": "观测",
+    "overview": "首页",
+    "listeners": "代理",
+    "apps": "应用",
+    "processRouting": "进程分流",
+    "subscriptions": "订阅",
+    "nodes": "节点",
+    "connections": "连接",
+    "logs": "日志",
+    "settings": "设置",
+    "diagnostics": "故障诊断",
+    "collapseSidebar": "收起侧边栏",
+    "expandSidebar": "展开侧边栏",
+    "coreRunning": "内核运行中",
+    "coreStarting": "内核启动中",
+    "coreStopped": "内核已停止",
+    "coreCrashed": "内核运行异常"
+  },
+  "delayBadge": {
+    "untested": "未测试",
+    "testing": "测量中…",
+    "coreStopped": "内核未运行",
+    "stale": "待重测",
+    "ariaRetest": "重新测量 {{target}} 延迟，当前 {{text}}"
+  },
+  "exitDialog": {
+    "title": "退出 Routa？",
+    "body": "以下规则开启了故障阻断，退出后对应程序会断网直到 Routa 再次运行：",
+    "listSep": "、",
+    "hint": "选择「本次退出解除阻断」后，退出期间相关程序可正常直连，下次启动 Routa 时自动恢复阻断保护。",
+    "dontAskAgain": "不再提示",
+    "dontAskHint": "可在设置的「进程分流」中重新开启「退出时提示」。",
+    "disableAndQuit": "本次退出解除阻断",
+    "quitDirectly": "保持阻断并退出",
+    "cancel": "取消"
+  },
+  "confirmDelete": {
+    "title": "确认删除",
+    "confirm": "删除",
+    "cancel": "取消"
+  },
+  "titleBar": {
+    "ariaLabel": "窗口标题栏",
+    "minimize": "最小化",
+    "maximize": "最大化",
+    "restore": "向下还原窗口",
+    "close": "关闭",
+    "closeToTray": "关闭（最小化到托盘）",
+    "closeAndExit": "关闭并退出",
+    "githubTooltip": "GitHub 仓库 · github.com/c0010c/Routa",
+    "githubAria": "打开 Routa GitHub 仓库",
+    "checkingUpdate": "检查更新中…",
+    "downloading": "下载 v{{version}}{{pct}}",
+    "upgrading": "正在升级 v{{version}}…",
+    "readyTitle": "新版本 v{{version}} 已就绪",
+    "upgradable": "可升级",
+    "upgradeHint": "升级时 Routa 会退出并重启，代理将短暂断开；安装前会自动校验签名。",
+    "later": "稍后",
+    "upgradeNow": "立即升级",
+    "newVersionAria": "发现新版本 v{{version}}，点击查看详情并升级",
+    "upgradeTo": "升级到 v{{version}}"
+  },
+  "charts": {
+    "peak": "峰值 {{rate}}"
+  },
+  "routingEditor": {
+    "emptyValue": "第 {{index}} 条规则的匹配内容不能为空",
+    "invalidCidr": "第 {{index}} 条规则「{{value}}」不是有效的 IPv4 CIDR（例如 192.168.0.0/16）",
+    "actionProxy": "代理",
+    "actionDirect": "直连",
+    "actionReject": "阻断",
+    "matched": "匹配 {{value}}",
+    "unmatchedRule": "未匹配规则",
+    "orderHeading": "按顺序匹配规则",
+    "addRule": "添加规则",
+    "matcherDomain": "完整域名",
+    "matcherDomainSuffix": "域名后缀",
+    "matcherIpv4Cidr": "IPv4 CIDR",
+    "valuePlaceholder": "example.com 或 192.168.0.0/16",
+    "moveUp": "上移规则",
+    "moveDown": "下移规则",
+    "removeRule": "移除规则",
+    "unmatchedTarget": "未匹配去向",
+    "verifyPanel": "验证规则",
+    "verifyPlaceholder": "输入域名或 IPv4 地址后回车，例如 api.openai.com",
+    "verifyButton": "验证",
+    "savedToast": "已保存分流规则",
+    "modalTitle": "系统代理 · 分流规则"
+  },
+  "primitives": {
+    "infoLabel": "查看说明",
+    "moreActionsAria": "{{label}}更多操作",
+    "selectNode": "选择节点"
+  },
+  "nodePicker": {
+    "defaultHint": "单击卡片立即选用",
+    "current": "当前",
+    "selected": "已选",
+    "candidateCount": "{{shown}} / {{total}} 个候选节点",
+    "searchPlaceholder": "搜索节点、来源或协议",
+    "testDelay": "测延迟",
+    "resetSort": "恢复默认排序",
+    "sortByDelay": "按延迟排序",
+    "singleSectionHint": "单组视图无需展开或折叠",
+    "expandAll": "全部展开",
+    "collapseAll": "全部折叠",
+    "failedCount": "{{count}} 异常",
+    "syncFailed": "同步失败",
+    "noMatch": "未找到匹配节点",
+    "clearFilters": "清空筛选条件",
+    "emptySubTitle": "添加订阅以获取节点",
+    "emptySubDesc": "粘贴订阅地址后将跳转到订阅页完成导入",
+    "import": "导入",
+    "openSubscriptions": "打开完整订阅页",
+    "addManualNode": "手动添加节点",
+    "listAria": "候选节点列表"
+  },
+  "routingForm": {
+    "tipLabel": "{{label}}说明",
+    "matchScopeTitle": "{{name}} 匹配范围",
+    "allLocations": "所有位置（按进程名）",
+    "pastePathPlaceholder": "粘贴 {{name}} 完整路径…",
+    "addPath": "添加路径",
+    "removeProcess": "移除 {{name}}",
+    "processTip": "添加后点击进程标签，可细调按进程名或按指定路径匹配。",
+    "processTipLabel": "进程匹配说明",
+    "processInputPlaceholder": "输入进程名或完整路径，回车添加",
+    "runningPlaceholder": "运行中",
+    "pickFile": "选文件",
+    "atLeastOneProcess": "请至少添加一个进程",
+    "noProcessAdded": "暂未添加进程",
+    "summaryFaultBlock": "故障阻断",
+    "summaryFaultDirect": "故障直连",
+    "summaryResetOnChange": "切换断连",
+    "summaryDefault": "默认",
+    "advancedOptions": "高级选项",
+    "faultPolicyTip": "内核停止或异常时，选阻断可防止程序裸连泄露真实 IP。",
+    "faultPolicyTipLabel": "故障策略说明",
+    "onFaultLabel": "代理不可用时",
+    "faultDirect": "回退直连",
+    "faultBlock": "阻断联网",
+    "resetConnTipLabel": "断开旧连接说明",
+    "outboundInterface": "出站网卡",
+    "defaultInterface": "系统默认网卡"
+  },
+  "update": {
+    "checkFailed": "检查更新失败"
+  },
+  "connectionsLib": {
+    "unknownApp": "未识别应用"
+  },
+  "nodeGroups": {
+    "ungrouped": "未分组"
+  },
+  "processRule": {
+    "chipNameAndPaths": "{{name}} + {{count}} 个位置",
+    "chipPaths": "{{name}} · {{count}} 个位置",
+    "unnamedRule": "未命名规则",
+    "multiProcessLabel": "{{first}} 等 {{count}} 个",
+    "notFullPath": "不是完整路径（应以 C:\\ 之类的盘符开头）",
+    "notExe": "{{name}} 不是 .exe 程序",
+    "alreadyInRule": "已经在这条规则里",
+    "nameConflict": "已在规则「{{rule}}」中按进程名匹配；要单独分流某个位置，请勾选它的路径",
+    "pathConflict": "这个位置已在规则「{{rule}}」中"
+  },
+  "tailnet": {
+    "noExitNode": "不使用（只访问 tailnet 内设备）"
+  },
+  "vlessReality": {
+    "publicKeyError": "应为 43 位字符（xray x25519 输出的 Public key）",
+    "shortIdError": "只能是十六进制，长度为偶数且不超过 16 位"
+  }
+}

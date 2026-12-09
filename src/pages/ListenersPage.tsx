@@ -1,4 +1,5 @@
 import { useMemo, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import {
   Button,
   Card,
@@ -69,13 +70,6 @@ import {
 import { ListenerRoutingEditor, validateRules } from "../components/ListenerRoutingEditor";
 import { useApplyResult } from "../components/ApplyResultSnackbar";
 
-const STRATEGY_LABEL = {
-  UrlTest: "自动测速",
-  Fallback: "故障转移",
-  LoadBalance: "负载均衡",
-  Select: "手动选择",
-} as const;
-
 export function newListener(existing: Listener[]): Listener {
   return {
     id: `lis-${Date.now()}`,
@@ -101,23 +95,27 @@ function MemberMultiSelect({
   value: ExitMember[];
   onChange: (members: ExitMember[]) => void;
 }) {
+  const { t } = useTranslation("listeners");
   const optionGroups = useMemo(() => {
     if (!model) return [];
     return [
       {
-        label: "订阅整组",
+        label: t("memberSelect.subGroups"),
         children: model.subscriptions.map((s) => ({
           key: `gs:${s.id}`,
           member: { group: { Subscription: s.id } } as ExitMember,
-          label: `${s.name}（整组 · ${s.nodes.length}）`,
+          label: t("memberSelect.groupItem", { name: s.name, count: s.nodes.length }),
         })),
       },
       {
-        label: "自建分组",
+        label: t("memberSelect.customGroups"),
         children: model.node_groups.map((g) => ({
           key: `gc:${g.id}`,
           member: { group: { Custom: g.id } } as ExitMember,
-          label: `${g.name}（整组 · ${expandMembers(model, [{ group: { Custom: g.id } }]).length}）`,
+          label: t("memberSelect.groupItem", {
+            name: g.name,
+            count: expandMembers(model, [{ group: { Custom: g.id } }]).length,
+          }),
         })),
       },
       ...model.subscriptions.map((s) => ({
@@ -133,7 +131,7 @@ function MemberMultiSelect({
         }),
       })),
       {
-        label: "手动节点",
+        label: t("memberSelect.manualNodes"),
         children: model.manual_nodes.map((n) => ({
           key: `m:${n.id}`,
           member: { manual_id: n.id } as ExitMember,
@@ -141,7 +139,7 @@ function MemberMultiSelect({
         })),
       },
     ];
-  }, [model, delays]);
+  }, [model, delays, t]);
 
   const flat = useMemo(() => optionGroups.flatMap((g) => g.children), [optionGroups]);
   const selectedKeys = value.map(memberKey);
@@ -150,7 +148,7 @@ function MemberMultiSelect({
     <Select
       multiple
       filter
-      placeholder="选择节点或整组作为策略成员"
+      placeholder={t("memberSelect.placeholder")}
       style={{ width: "100%" }}
       value={selectedKeys}
       onChange={(vals) => {
@@ -185,6 +183,7 @@ export function ListenerFormModal({
   initialNode?: NodeRef;
   onClose: () => void;
 }) {
+  const { t } = useTranslation("listeners");
   const { data: model } = useModel();
   const { data: status } = useStatus();
   const saveProxy = useSaveProxy({ errorFeedback: "local" });
@@ -269,21 +268,25 @@ export function ListenerFormModal({
     setDestErr("");
 
     if (!name.trim()) {
-      setNameErr("请输入代理名称");
+      setNameErr(t("form.errors.nameRequired"));
       nameInputRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
       nameInputRef.current?.focus();
       return;
     }
     const p = Number(port);
     if (!Number.isInteger(p) || p < 1 || p > 65535) {
-      setPortErr("端口需在 1–65535 之间");
+      setPortErr(t("form.errors.portRange"));
       portInputRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
       portInputRef.current?.focus();
       return;
     }
     const conflict = listeners.find((x) => x.id !== listener.id && x.port === p);
     if (conflict) {
-      setPortErr(conflict.managed ? `端口 ${p} 已被系统代理占用` : `端口 ${p} 已被其他代理占用`);
+      setPortErr(
+        conflict.managed
+          ? t("form.errors.portUsedBySystem", { port: p })
+          : t("form.errors.portUsedByOther", { port: p }),
+      );
       portInputRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
       portInputRef.current?.focus();
       return;
@@ -301,13 +304,13 @@ export function ListenerFormModal({
     if (mode !== "direct") {
       if (destKind === "Node") {
         if (!singleNode) {
-          setDestErr("请选择一个出口节点");
+          setDestErr(t("form.errors.nodeRequired"));
           return;
         }
         kind = { Node: { node: singleNode } };
       } else {
         if (!members.length) {
-          setDestErr("请至少添加一个策略组成员");
+          setDestErr(t("form.errors.membersRequired"));
           return;
         }
         kind = {
@@ -343,8 +346,8 @@ export function ListenerFormModal({
       await saveProxy.mutateAsync(nextListener, nextExit);
       Toast.success({
         content: isEdit
-          ? `已更新代理「${nextListener.name}」`
-          : `已新增代理「${nextListener.name}」`,
+          ? t("toast.updated", { name: nextListener.name })
+          : t("toast.created", { name: nextListener.name }),
         duration: 1.6,
         showClose: false,
       });
@@ -362,23 +365,23 @@ export function ListenerFormModal({
     () => (model ? expandMembers(model, members) : []),
     [model, members],
   );
-  const singleNodeLabel = singleNode && model ? nodeLabel(model, singleNode) : "选择节点";
+  const singleNodeLabel = singleNode && model ? nodeLabel(model, singleNode) : t("form.selectNode");
   const groupNodeLabel =
-    selectedInGroup && model ? nodeLabel(model, selectedInGroup) : "选择节点";
-  const advSummary = `${allowLan ? "0.0.0.0 局域网" : "仅本机"} · ${authEnabled ? "账号认证" : "无认证"}`;
+    selectedInGroup && model ? nodeLabel(model, selectedInGroup) : t("form.selectNode");
+  const advSummary = `${allowLan ? t("form.advLan") : t("form.advLocal")} · ${authEnabled ? t("form.advAuth") : t("form.advNoAuth")}`;
 
   return (
     <>
       <Modal
         visible
-        title={isEdit ? "编辑代理" : "新增代理"}
+        title={isEdit ? t("form.editTitle") : t("form.addTitle")}
         onCancel={saveProxy.isPending ? undefined : onClose}
         width={580}
         {...modalFixedProps("lg")}
         footer={
           <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
             <Button disabled={saveProxy.isPending} onClick={onClose}>
-              取消
+              {t("form.cancel")}
             </Button>
             <Button
               theme="solid"
@@ -386,7 +389,7 @@ export function ListenerFormModal({
               loading={saveProxy.isPending}
               onClick={() => void submit()}
             >
-              保存
+              {t("form.save")}
             </Button>
           </div>
         }
@@ -396,11 +399,11 @@ export function ListenerFormModal({
 
           <div>
             <Typography.Text strong size="small" style={{ display: "block", marginBottom: 6 }}>
-              名称
+              {t("form.name")}
             </Typography.Text>
             <Input
               ref={nameInputRef}
-              placeholder="例如：日常混合"
+              placeholder={t("form.namePlaceholder")}
               value={name}
               validateStatus={nameErr ? "error" : "default"}
               onChange={(v) => {
@@ -422,7 +425,7 @@ export function ListenerFormModal({
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
             <div>
               <Typography.Text strong size="small" style={{ display: "block", marginBottom: 6 }}>
-                端口
+                {t("form.port")}
               </Typography.Text>
               <Input
                 ref={portInputRef}
@@ -446,14 +449,14 @@ export function ListenerFormModal({
             </div>
             <div>
               <Typography.Text strong size="small" style={{ display: "block", marginBottom: 6 }}>
-                协议
+                {t("form.protocol")}
               </Typography.Text>
               <Select
                 style={{ width: "100%" }}
                 value={listenerType}
                 onChange={(v) => setListenerType(v as ListenerType)}
                 optionList={[
-                  { value: "Mixed", label: "Mixed（HTTP + SOCKS5）" },
+                  { value: "Mixed", label: t("form.protocolMixed") },
                   { value: "Http", label: "HTTP" },
                   { value: "Socks", label: "SOCKS5" },
                 ]}
@@ -463,16 +466,16 @@ export function ListenerFormModal({
 
           <div>
             <Typography.Text strong size="small" style={{ display: "block", marginBottom: 6 }}>
-              流量处理
+              {t("form.trafficMode")}
             </Typography.Text>
             <RadioGroup
               type="button"
               value={mode}
               onChange={(e) => setMode(e.target.value as "rules" | "forward" | "direct")}
             >
-              <Radio value="rules">规则分流</Radio>
-              <Radio value="forward">统一转发</Radio>
-              <Radio value="direct">直连</Radio>
+              <Radio value="rules">{t("form.modeRules")}</Radio>
+              <Radio value="forward">{t("form.modeForward")}</Radio>
+              <Radio value="direct">{t("form.modeDirect")}</Radio>
             </RadioGroup>
           </div>
 
@@ -490,7 +493,7 @@ export function ListenerFormModal({
             >
               <div>
                 <Typography.Text strong size="small" style={{ display: "block", marginBottom: 6 }}>
-                  去向类型
+                  {t("form.destType")}
                 </Typography.Text>
                 <Select
                   style={{ width: "100%" }}
@@ -500,8 +503,8 @@ export function ListenerFormModal({
                     setDestErr("");
                   }}
                   optionList={[
-                    { value: "Node", label: "单个节点" },
-                    { value: "Group", label: "策略组" },
+                    { value: "Node", label: t("form.destNode") },
+                    { value: "Group", label: t("form.destGroup") },
                   ]}
                 />
               </div>
@@ -513,7 +516,7 @@ export function ListenerFormModal({
                     size="small"
                     style={{ display: "block", marginBottom: 6 }}
                   >
-                    目标节点
+                    {t("form.targetNode")}
                   </Typography.Text>
                   <PickerTrigger
                     label={singleNodeLabel}
@@ -539,17 +542,17 @@ export function ListenerFormModal({
                       size="small"
                       style={{ display: "block", marginBottom: 6 }}
                     >
-                      策略
+                      {t("form.strategy")}
                     </Typography.Text>
                     <Select
                       style={{ width: "100%" }}
                       value={strategy}
                       onChange={(v) => setStrategy(v as GroupStrategy)}
                       optionList={[
-                        { value: "UrlTest", label: "自动测速" },
-                        { value: "Fallback", label: "故障转移" },
-                        { value: "LoadBalance", label: "负载均衡" },
-                        { value: "Select", label: "手动选择" },
+                        { value: "UrlTest", label: t("strategy.UrlTest") },
+                        { value: "Fallback", label: t("strategy.Fallback") },
+                        { value: "LoadBalance", label: t("strategy.LoadBalance") },
+                        { value: "Select", label: t("strategy.Select") },
                       ]}
                     />
                   </div>
@@ -559,7 +562,7 @@ export function ListenerFormModal({
                       size="small"
                       style={{ display: "block", marginBottom: 6 }}
                     >
-                      策略成员
+                      {t("form.members")}
                     </Typography.Text>
                     <MemberMultiSelect
                       model={model}
@@ -584,7 +587,7 @@ export function ListenerFormModal({
                         size="small"
                         style={{ display: "block", marginBottom: 6 }}
                       >
-                        当前选中节点
+                        {t("form.selectedNode")}
                       </Typography.Text>
                       <PickerTrigger
                         label={groupNodeLabel}
@@ -626,7 +629,7 @@ export function ListenerFormModal({
                       paddingRight: 8,
                     }}
                   >
-                    <span>高级选项</span>
+                    <span>{t("form.advanced")}</span>
                     <Typography.Text type="tertiary" size="small" style={{ fontWeight: 400 }}>
                       {advSummary}
                     </Typography.Text>
@@ -642,7 +645,7 @@ export function ListenerFormModal({
                       alignItems: "center",
                     }}
                   >
-                    <span>启用代理</span>
+                    <span>{t("form.enableProxy")}</span>
                     <Switch checked={userEnabled} onChange={setUserEnabled} />
                   </div>
                   <div
@@ -652,22 +655,22 @@ export function ListenerFormModal({
                       alignItems: "center",
                     }}
                   >
-                    <span>允许局域网设备连接（0.0.0.0）</span>
+                    <span>{t("form.allowLan")}</span>
                     <Switch checked={allowLan} onChange={setAllowLan} />
                   </div>
                   <div>
                     <Typography.Text size="small" style={{ display: "block", marginBottom: 4 }}>
-                      出站网卡
+                      {t("form.outboundInterface")}
                     </Typography.Text>
                     <Select
                       style={{ width: "100%" }}
                       value={iface ?? ""}
                       onChange={(v) => setIface(v ? String(v) : null)}
                       optionList={[
-                        { value: "", label: "系统默认网卡" },
+                        { value: "", label: t("form.defaultInterface") },
                         ...(status?.interfaces ?? []).map((n) => ({
                           value: n.guid,
-                          label: `${n.friendly_name}${n.is_up ? "" : "（未连接）"}`,
+                          label: `${n.friendly_name}${n.is_up ? "" : t("form.ifaceDownSuffix")}`,
                         })),
                       ]}
                     />
@@ -679,14 +682,18 @@ export function ListenerFormModal({
                       alignItems: "center",
                     }}
                   >
-                    <span>启用账号密码认证</span>
+                    <span>{t("form.enableAuth")}</span>
                     <Switch checked={authEnabled} onChange={setAuthEnabled} />
                   </div>
                   {authEnabled && (
                     <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
-                      <Input placeholder="用户名" value={username} onChange={setUsername} />
                       <Input
-                        placeholder="密码"
+                        placeholder={t("form.usernamePlaceholder")}
+                        value={username}
+                        onChange={setUsername}
+                      />
+                      <Input
+                        placeholder={t("form.passwordPlaceholder")}
                         mode="password"
                         value={password}
                         onChange={setPassword}
@@ -704,7 +711,7 @@ export function ListenerFormModal({
         <NodePickerModal
           visible
           nested
-          title="选择目标节点"
+          title={t("form.pickTargetTitle")}
           value={singleNode}
           onCancel={() => setPickingSingle(false)}
           onPick={(node) => {
@@ -719,7 +726,7 @@ export function ListenerFormModal({
         <NodePickerModal
           visible
           nested
-          title="选择策略组默认节点"
+          title={t("form.pickGroupDefaultTitle")}
           value={selectedInGroup}
           members={expandedGroupMembers.length ? members : undefined}
           onCancel={() => setPickingGroupNode(false)}
@@ -761,8 +768,9 @@ interface ListenerVM {
 const LISTENER_GRID_COLUMNS = "minmax(156px, 1.05fr) minmax(156px, 1.15fr) 128px 68px";
 
 function EndpointChip({ endpoint, protoLabel }: { endpoint: string; protoLabel: string }) {
+  const { t } = useTranslation("listeners");
   return (
-    <Tooltip content="点击复制本地监听地址">
+    <Tooltip content={t("endpoint.copyTooltip")}>
       <span style={{ display: "inline-flex", width: "fit-content" }} onClick={(e) => e.stopPropagation()}>
         <Button
           size="small"
@@ -781,7 +789,7 @@ function EndpointChip({ endpoint, protoLabel }: { endpoint: string; protoLabel: 
           }}
           onClick={() => {
             navigator.clipboard?.writeText(endpoint).catch(() => {});
-            Toast.success({ content: `已复制地址 ${endpoint}`, duration: 1.5, showClose: false });
+            Toast.success({ content: t("endpoint.copied", { endpoint }), duration: 1.5, showClose: false });
           }}
         >
           <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
@@ -874,6 +882,7 @@ function ListenerActionsMenu({
   onEdit: () => void;
   onDelete: () => void;
 }) {
+  const { t } = useTranslation("listeners");
   return (
     <Dropdown
       trigger="click"
@@ -881,10 +890,10 @@ function ListenerActionsMenu({
       position="bottomRight"
       render={
         <Dropdown.Menu>
-          <Dropdown.Item onClick={onEdit}>编辑代理</Dropdown.Item>
+          <Dropdown.Item onClick={onEdit}>{t("menu.edit")}</Dropdown.Item>
           <Dropdown.Divider />
           <Dropdown.Item type="danger" onClick={onDelete}>
-            删除代理
+            {t("menu.delete")}
           </Dropdown.Item>
         </Dropdown.Menu>
       }
@@ -894,7 +903,7 @@ function ListenerActionsMenu({
           size="small"
           theme="borderless"
           type="tertiary"
-          aria-label={`${vm.listener.name} 更多操作`}
+          aria-label={t("menu.moreAria", { name: vm.listener.name })}
           icon={<IconMore size="small" />}
         />
       </span>
@@ -903,6 +912,7 @@ function ListenerActionsMenu({
 }
 
 export function ListenersPage() {
+  const { t } = useTranslation("listeners");
   const { data: model } = useModel();
   const { data: status } = useStatus();
   const traffic = useTraffic();
@@ -959,12 +969,12 @@ export function ListenersPage() {
       const switchable = manualGroup || Boolean(fixedNode);
 
       const strategy = group
-        ? STRATEGY_LABEL[group.strategy]
+        ? t(`strategy.${group.strategy}`)
         : kind === "Direct"
-          ? "直连"
+          ? t("exit.direct")
           : kind
-            ? "固定节点"
-            : "未设置";
+            ? t("exit.fixedNode")
+            : t("exit.unset");
 
       const selected = (manualGroup ? group?.selected : null) ?? fixedNode;
       const nodeValid = !model || !selected || expandMembers(model, [selected]).length > 0;
@@ -973,19 +983,19 @@ export function ListenersPage() {
           ? nodeLabel(model, selected)
           : group
             ? manualGroup
-              ? "尚未选择"
-              : "由内核自动选择"
+              ? t("exit.notSelected")
+              : t("exit.autoByCore")
             : strategy;
 
       const sourceName =
         selected && model
           ? "subscription_id" in selected
             ? (model.subscriptions.find((s) => s.id === selected.subscription_id)?.name ?? "")
-            : "手动节点"
+            : t("exit.manualNode")
           : "";
       const customIfaceName = target?.interface
         ? ((status?.interfaces ?? []).find((i) => i.guid === target.interface)?.friendly_name ??
-          "网卡不可用")
+          t("exit.ifaceUnavailable"))
         : null;
 
       const isPortFailed = failedIds.has(listener.id);
@@ -1037,6 +1047,7 @@ export function ListenersPage() {
     coreRunning,
     traffic,
     testDelays,
+    t,
   ]);
 
   const items = useMemo(() => {
@@ -1050,7 +1061,7 @@ export function ListenersPage() {
   }, [allItems, search]);
 
   const runningCount = allItems.filter((x) => x.isActive).length;
-  const subtitle = `${runningCount} / ${listeners.length} 运行中`;
+  const subtitle = t("subtitle", { running: runningCount, total: listeners.length });
 
   const handlePickNode = async (node: NodeRef) => {
     if (!choosingExit) return;
@@ -1064,7 +1075,7 @@ export function ListenersPage() {
       }
       if (model) {
         Toast.success({
-          content: `已切换节点为「${nodeLabel(model, node)}」`,
+          content: t("toast.switchedNode", { name: nodeLabel(model, node) }),
           duration: 1.6,
           showClose: false,
         });
@@ -1080,7 +1091,7 @@ export function ListenersPage() {
 
   return (
     <PageFrame
-      title="代理"
+      title={t("title")}
       subtitle={subtitle}
       extra={
         <Button
@@ -1089,13 +1100,13 @@ export function ListenersPage() {
           icon={<IconPlus />}
           onClick={() => setEditing(newListener(model?.listeners ?? []))}
         >
-          新增代理
+          {t("addButton")}
         </Button>
       }
       toolbar={
         <Input
           prefix={<IconSearch />}
-          placeholder="搜索代理名称或端口"
+          placeholder={t("searchPlaceholder")}
           value={search}
           onChange={setSearch}
           showClear
@@ -1115,10 +1126,10 @@ export function ListenersPage() {
             gap: 10,
           }}
         >
-          <Empty description={search.trim() ? "未找到匹配代理" : "暂无代理，点击右上角新增"} />
+          <Empty description={search.trim() ? t("emptyFiltered") : t("empty")} />
           {search.trim() && (
             <Button size="small" onClick={() => setSearch("")}>
-              清空筛选条件
+              {t("clearFilters")}
             </Button>
           )}
         </div>
@@ -1133,24 +1144,24 @@ export function ListenersPage() {
             }}
           >
             <Typography.Text type="tertiary" size="small" style={{ fontSize: 11.5 }}>
-              代理入口
+              {t("columns.entry")}
             </Typography.Text>
             <Typography.Text type="tertiary" size="small" style={{ fontSize: 11.5 }}>
-              出口路由
+              {t("columns.exit")}
             </Typography.Text>
             <Typography.Text
               type="tertiary"
               size="small"
               style={{ fontSize: 11.5, textAlign: "right" }}
             >
-              实时流量
+              {t("columns.traffic")}
             </Typography.Text>
             <Typography.Text
               type="tertiary"
               size="small"
               style={{ fontSize: 11.5, textAlign: "right" }}
             >
-              操作
+              {t("columns.actions")}
             </Typography.Text>
           </div>
           {items.map((vm) => {
@@ -1166,7 +1177,7 @@ export function ListenersPage() {
             const extras = [
               vm.strategy !== vm.nodeName ? vm.strategy : "",
               vm.sourceName,
-              vm.customIfaceName ? `网卡：${vm.customIfaceName}` : "",
+              vm.customIfaceName ? t("card.iface", { name: vm.customIfaceName }) : "",
             ].filter(Boolean);
 
             return (
@@ -1218,7 +1229,7 @@ export function ListenersPage() {
                       </Typography.Text>
                       {listener.routing && (
                         <Tag size="small" color="grey" style={{ flexShrink: 0 }}>
-                          分流
+                          {t("card.routingTag")}
                         </Tag>
                       )}
                     </div>
@@ -1235,7 +1246,7 @@ export function ListenersPage() {
                   />
                   {vm.exitInvalid ? (
                     <Typography.Text type="danger" size="small">
-                      出口已失效，未启用
+                      {t("card.exitInvalid")}
                     </Typography.Text>
                   ) : extras.length > 0 ? (
                     <Typography.Text
@@ -1263,7 +1274,7 @@ export function ListenersPage() {
                     <Typography.Text
                       size="small"
                       type={vm.isActive ? "secondary" : "tertiary"}
-                      title="上传速率"
+                      title={t("card.uploadRateTitle")}
                       style={{ display: "inline-flex", alignItems: "center", gap: 2 }}
                     >
                       <IconArrowUp
@@ -1279,7 +1290,7 @@ export function ListenersPage() {
                     <Typography.Text
                       size="small"
                       type={vm.isActive ? "secondary" : "tertiary"}
-                      title="下载速率"
+                      title={t("card.downloadRateTitle")}
                       style={{ display: "inline-flex", alignItems: "center", gap: 2 }}
                     >
                       <IconArrowDown
@@ -1296,10 +1307,10 @@ export function ListenersPage() {
                   <Typography.Text
                     size="small"
                     type="tertiary"
-                    title="累计流量"
+                    title={t("card.totalTrafficTitle")}
                     style={{ fontSize: 11.5 }}
                   >
-                    累计 {formatBytes(vm.totalBytes)}
+                    {t("card.totalTraffic", { value: formatBytes(vm.totalBytes) })}
                   </Typography.Text>
                 </div>
 
@@ -1314,7 +1325,7 @@ export function ListenersPage() {
                   />
                   <Switch
                     size="small"
-                    aria-label={`启用 ${listener.name}`}
+                    aria-label={t("card.enableAria", { name: listener.name })}
                     checked={enabled}
                     onChange={(checked) => toggleListener(listener, checked)}
                   />
@@ -1340,11 +1351,11 @@ export function ListenersPage() {
           return (
             <NodePickerModal
               visible
-              title={`切换节点 · ${choosingExit.listener.name}`}
+              title={t("picker.title", { name: choosingExit.listener.name })}
               value={current}
               currentValue={current}
               members={members}
-              hintText="单击卡片立即切换"
+              hintText={t("picker.hint")}
               onCancel={() => setChoosingExit(null)}
               onPick={(node) => void handlePickNode(node)}
             />
@@ -1353,8 +1364,8 @@ export function ListenersPage() {
 
       <ConfirmDeleteModal
         visible={deleting !== null}
-        title="删除代理"
-        text={`确定删除代理「${deleting?.name ?? ""}」吗？引用它的订阅备用连接将取消；进程分流引用需先解除。`}
+        title={t("deleteModal.title")}
+        text={t("deleteModal.text", { name: deleting?.name ?? "" })}
         errorText={deleteError}
         loading={deleteListener.isPending}
         onCancel={() => {
@@ -1369,7 +1380,7 @@ export function ListenersPage() {
             await deleteListener.mutateAsync(deleting.id);
             setDeleting(null);
             Toast.success({
-              content: `已删除代理「${removedName}」`,
+              content: t("toast.deleted", { name: removedName }),
               duration: 1.6,
               showClose: false,
             });

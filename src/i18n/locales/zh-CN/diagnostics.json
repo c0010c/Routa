@@ -1,0 +1,46 @@
+{
+  "pageTitle": "故障诊断",
+  "capture": {
+    "system": "系统代理已开启",
+    "tun": "TUN 虚拟网卡已开启",
+    "autoTun": "应用分流正在使用 TUN",
+    "off": "未开启（仅本地端口）"
+  },
+  "core": {
+    "running": "运行正常",
+    "starting": "启动中…",
+    "stopped": "已停止",
+    "crashed": "异常退出"
+  },
+  "rows": {
+    "coreLabel": "mihomo 内核",
+    "coreValue": "{{state}}（{{version}} · :{{port}}）",
+    "defaultEntryLabel": "默认接管入口",
+    "defaultEntryValue": "{{name}}（{{listen}}:{{port}}）",
+    "defaultEntryUnbound": "尚未绑定",
+    "entryStatusLabel": "入口监听生效状态",
+    "effective": "已生效",
+    "notEffective": "未生效",
+    "portConflictLabel": "本地端口冲突检查",
+    "portConflictFound": "端口 {{port}} 冲突",
+    "portConflictNone": "无冲突",
+    "captureLabel": "系统代理 / TUN",
+    "tunAdapterLabel": "TUN 网卡",
+    "guardLabel": "系统级阻断",
+    "tunRouteConflictLabel": "TUN 路由冲突",
+    "unsupported": "本平台不支持",
+    "noRouteConflict": "未发现冲突",
+    "checking": "检测中…",
+    "serviceLabel": "服务组件"
+  },
+  "actions": {
+    "backTo": "返回{{name}}",
+    "startComponent": "启动组件",
+    "repairNow": "立即修复",
+    "recheck": "重新检查",
+    "openLogDir": "打开内核日志目录"
+  },
+  "toast": {
+    "rechecked": "诊断检查已完成，当前状态已更新"
+  }
+}

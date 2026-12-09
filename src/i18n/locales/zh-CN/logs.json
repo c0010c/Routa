@@ -1,0 +1,29 @@
+{
+  "levels": {
+    "error": "错误",
+    "warning": "警告",
+    "info": "信息",
+    "debug": "调试",
+    "unknown": "未知"
+  },
+  "unknownTime": "时间未知",
+  "title": "日志",
+  "coreLogs": "内核日志",
+  "rawLog": "原始日志",
+  "copy": "复制",
+  "copiedRawLog": "已复制原始日志",
+  "countPaused": "{{count}} 条 · 已暂停更新",
+  "countLive": "{{count}} 条 · 最新在前",
+  "resumeWithPending": "继续更新 (+{{count}})",
+  "resume": "继续更新",
+  "pause": "暂停更新",
+  "refresh": "刷新",
+  "searchPlaceholder": "搜索日志消息",
+  "filter": {
+    "all": "全部级别",
+    "problems": "警告与错误"
+  },
+  "emptyFiltered": "没有匹配的日志",
+  "empty": "暂无内核日志",
+  "clearFilters": "清空筛选条件"
+}

@@ -12,40 +12,56 @@ import {
   IconSidebar,
   IconTerminal,
 } from "@douyinfe/semi-icons";
+import { useTranslation } from "react-i18next";
 import { useLocation, useNavigate } from "react-router-dom";
+import i18n from "../i18n";
 import { WindowTitleBar } from "./WindowTitleBar";
 import { configureRoutaToast } from "./ApplyResultSnackbar";
 import { useStatus } from "../api/client";
 import { clearMonitorFocus, useMonitorFocus } from "../api/monitorFocus";
 import pkg from "../../package.json";
 
+type NavLabelKey =
+  | "nav.groupCore"
+  | "nav.groupResources"
+  | "nav.groupMonitor"
+  | "nav.overview"
+  | "nav.apps"
+  | "nav.processRouting"
+  | "nav.listeners"
+  | "nav.subscriptions"
+  | "nav.nodes"
+  | "nav.connections"
+  | "nav.logs"
+  | "nav.settings";
+
 interface NavGroupDef {
-  label: string;
-  items: { path: string; label: string; icon: ReactNode }[];
+  labelKey: NavLabelKey;
+  items: { path: string; labelKey: NavLabelKey; icon: ReactNode }[];
 }
 
 const NAV_GROUPS: NavGroupDef[] = [
   {
-    label: "常用",
+    labelKey: "nav.groupCore",
     items: [
-      { path: "/", label: "首页", icon: <IconHome size="large" /> },
-      { path: "/apps", label: "应用", icon: <IconBolt size="large" /> },
-      { path: "/process-routing", label: "进程分流", icon: <IconBranch size="large" /> },
-      { path: "/listeners", label: "代理", icon: <IconActivity size="large" /> },
+      { path: "/", labelKey: "nav.overview", icon: <IconHome size="large" /> },
+      { path: "/apps", labelKey: "nav.apps", icon: <IconBolt size="large" /> },
+      { path: "/process-routing", labelKey: "nav.processRouting", icon: <IconBranch size="large" /> },
+      { path: "/listeners", labelKey: "nav.listeners", icon: <IconActivity size="large" /> },
     ],
   },
   {
-    label: "资源",
+    labelKey: "nav.groupResources",
     items: [
-      { path: "/subscriptions", label: "订阅", icon: <IconGlobe size="large" /> },
-      { path: "/nodes", label: "节点", icon: <IconServer size="large" /> },
+      { path: "/subscriptions", labelKey: "nav.subscriptions", icon: <IconGlobe size="large" /> },
+      { path: "/nodes", labelKey: "nav.nodes", icon: <IconServer size="large" /> },
     ],
   },
   {
-    label: "观测",
+    labelKey: "nav.groupMonitor",
     items: [
-      { path: "/connections", label: "连接", icon: <IconLink size="large" /> },
-      { path: "/logs", label: "日志", icon: <IconTerminal size="large" /> },
+      { path: "/connections", labelKey: "nav.connections", icon: <IconLink size="large" /> },
+      { path: "/logs", labelKey: "nav.logs", icon: <IconTerminal size="large" /> },
     ],
   },
 ];
@@ -57,23 +73,24 @@ const ALL_NAV_PATHS = [
 
 let lastNonDiagRoute = "/settings";
 
-export const ROUTE_LABEL_BY_PATH: Record<string, string> = {
-  "/": "首页",
-  "/listeners": "代理",
-  "/apps": "应用",
-  "/process-routing": "进程分流",
-  "/subscriptions": "订阅",
-  "/nodes": "节点",
-  "/connections": "连接",
-  "/logs": "日志",
-  "/settings": "设置",
+const ROUTE_LABEL_KEY_BY_PATH: Record<string, NavLabelKey> = {
+  "/": "nav.overview",
+  "/listeners": "nav.listeners",
+  "/apps": "nav.apps",
+  "/process-routing": "nav.processRouting",
+  "/subscriptions": "nav.subscriptions",
+  "/nodes": "nav.nodes",
+  "/connections": "nav.connections",
+  "/logs": "nav.logs",
+  "/settings": "nav.settings",
 };
 
 export function getLastNonDiagRoute(): { path: string; label: string } {
   const cleanPath = lastNonDiagRoute.split("?")[0] || "/settings";
+  const key = ROUTE_LABEL_KEY_BY_PATH[cleanPath] ?? "nav.settings";
   return {
     path: lastNonDiagRoute,
-    label: ROUTE_LABEL_BY_PATH[cleanPath] ?? "设置",
+    label: i18n.t(`common:${key}`),
   };
 }
 
@@ -110,6 +127,7 @@ export function useMonitorFocusNavigation() {
 }
 
 export function AppShell({ children }: { children: ReactNode }) {
+  const { t } = useTranslation("common");
   const { pathname, search } = useLocation();
   const navigate = useNavigate();
   const { data: status } = useStatus();
@@ -180,7 +198,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         >
           <Layout hasSider style={{ flex: 1, minWidth: 0, minHeight: 0, overflow: "hidden" }}>
             <Layout.Sider style={{ height: "100%" }}>
-              <nav aria-label="主导航" style={{ position: "relative", height: "100%" }}>
+              <nav aria-label={t("nav.ariaLabel")} style={{ position: "relative", height: "100%" }}>
                 <Nav
                   style={{
                     height: "100%",
@@ -201,7 +219,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                   }
                 >
                   {NAV_GROUPS.map((group, gIdx) => (
-                    <Fragment key={group.label}>
+                    <Fragment key={group.labelKey}>
                       {collapsed ? (
                         gIdx > 0 && (
                           <li role="separator" style={{ listStyle: "none", padding: "0 8px" }}>
@@ -217,14 +235,14 @@ export function AppShell({ children }: { children: ReactNode }) {
                           }}
                         >
                           <Typography.Text type="tertiary" size="small" strong>
-                            {group.label}
+                            {t(group.labelKey)}
                           </Typography.Text>
                         </li>
                       )}
 
                       {group.items.map((item) => {
                         const showCoreDot = item.path === "/" && coreDown;
-                        const dotTitle = coreFailed ? "内核运行异常" : "内核已停止";
+                        const dotTitle = coreFailed ? t("nav.coreCrashed") : t("nav.coreStopped");
                         const iconNode = showCoreDot ? (
                           <span title={dotTitle} style={{ display: "inline-flex" }}>
                             <Badge dot type={coreFailed ? "danger" : "warning"}>
@@ -239,7 +257,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                           <Nav.Item
                             key={item.path}
                             itemKey={item.path}
-                            text={item.label}
+                            text={t(item.labelKey)}
                             icon={iconNode}
                           />
                         );
@@ -251,7 +269,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                     <ul role="menu" className="semi-navigation-list" style={{ width: "100%" }}>
                       <Nav.Item
                         itemKey="/settings"
-                        text="设置"
+                        text={t("nav.settings")}
                         icon={<IconSetting size="large" />}
                       />
                     </ul>
@@ -274,7 +292,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                       </Typography.Text>
                     )}
                     <Tooltip
-                      content={collapsed ? "展开侧边栏" : "收起侧边栏"}
+                      content={collapsed ? t("nav.expandSidebar") : t("nav.collapseSidebar")}
                       position="right"
                     >
                       <span style={{ display: "inline-flex" }}>
@@ -282,7 +300,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                           size="small"
                           theme="borderless"
                           type="tertiary"
-                          aria-label={collapsed ? "展开侧边栏" : "收起侧边栏"}
+                          aria-label={collapsed ? t("nav.expandSidebar") : t("nav.collapseSidebar")}
                           icon={<IconSidebar />}
                           onClick={(e) => {
                             e.currentTarget.blur();

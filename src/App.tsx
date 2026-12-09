@@ -1,10 +1,16 @@
+import { ConfigProvider } from "@douyinfe/semi-ui-19";
+import en_US from "@douyinfe/semi-ui-19/lib/es/locale/source/en_US";
+import zh_CN from "@douyinfe/semi-ui-19/lib/es/locale/source/zh_CN";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { HashRouter, Navigate, Route, Routes } from "react-router-dom";
+import { useDesktopState } from "./api/desktop";
 import { useRuntimeEvents } from "./api/events";
 import { ApplyResultProvider } from "./components/ApplyResultSnackbar";
 import { AppShell } from "./components/AppShell";
 import { ExitConfirmDialog } from "./components/ExitConfirmDialog";
+import { syncResolvedLanguage } from "./i18n";
 import { OverviewPage } from "./pages/OverviewPage";
 import { ListenersPage } from "./pages/ListenersPage";
 import { AppsPage } from "./pages/AppsPage";
@@ -18,6 +24,12 @@ import { DiagnosticsPage } from "./pages/DiagnosticsPage";
 
 function Events() {
   useRuntimeEvents();
+  const { data: desktop } = useDesktopState();
+  useEffect(() => {
+    if (desktop?.resolved_language) {
+      syncResolvedLanguage(desktop.resolved_language);
+    }
+  }, [desktop?.resolved_language]);
   return null;
 }
 
@@ -45,15 +57,19 @@ function ApplicationShell() {
 export default function App() {
   // Keep the client with its query observers when Fast Refresh re-evaluates this module.
   const [queryClient] = useState(() => new QueryClient());
+  const { i18n } = useTranslation();
+  const semiLocale = i18n.language === "en-US" ? en_US : zh_CN;
 
   return (
-    <QueryClientProvider client={queryClient}>
-      <ApplyResultProvider>
-        <Events />
-        <HashRouter>
-          <ApplicationShell />
-        </HashRouter>
-      </ApplyResultProvider>
-    </QueryClientProvider>
+    <ConfigProvider locale={semiLocale}>
+      <QueryClientProvider client={queryClient}>
+        <ApplyResultProvider>
+          <Events />
+          <HashRouter>
+            <ApplicationShell />
+          </HashRouter>
+        </ApplyResultProvider>
+      </QueryClientProvider>
+    </ConfigProvider>
   );
 }

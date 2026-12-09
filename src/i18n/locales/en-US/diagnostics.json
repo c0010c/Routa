@@ -1,0 +1,46 @@
+{
+  "pageTitle": "Diagnostics",
+  "capture": {
+    "system": "System Proxy enabled",
+    "tun": "TUN virtual adapter enabled",
+    "autoTun": "TUN active for app routing",
+    "off": "Off (local ports only)"
+  },
+  "core": {
+    "running": "Running",
+    "starting": "Starting…",
+    "stopped": "Stopped",
+    "crashed": "Exited unexpectedly"
+  },
+  "rows": {
+    "coreLabel": "mihomo Core",
+    "coreValue": "{{state}} ({{version}} · :{{port}})",
+    "defaultEntryLabel": "Default Capture Entry",
+    "defaultEntryValue": "{{name}} ({{listen}}:{{port}})",
+    "defaultEntryUnbound": "Not bound",
+    "entryStatusLabel": "Listener Status",
+    "effective": "Active",
+    "notEffective": "Inactive",
+    "portConflictLabel": "Local Port Conflicts",
+    "portConflictFound": "Port {{port}} conflict",
+    "portConflictNone": "No conflicts",
+    "captureLabel": "System Proxy / TUN",
+    "tunAdapterLabel": "TUN Adapter",
+    "guardLabel": "System Blocking",
+    "tunRouteConflictLabel": "TUN Route Conflicts",
+    "unsupported": "Unsupported on this platform",
+    "noRouteConflict": "No conflicts found",
+    "checking": "Checking…",
+    "serviceLabel": "Service Component"
+  },
+  "actions": {
+    "backTo": "Back to {{name}}",
+    "startComponent": "Start Service",
+    "repairNow": "Repair Now",
+    "recheck": "Recheck",
+    "openLogDir": "Open Core Log Folder"
+  },
+  "toast": {
+    "rechecked": "Diagnostics completed; status updated"
+  }
+}

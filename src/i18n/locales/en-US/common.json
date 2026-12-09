@@ -1,0 +1,273 @@
+{
+  "appName": "Routa",
+  "actions": {
+    "cancel": "Cancel",
+    "confirm": "Confirm",
+    "save": "Save",
+    "delete": "Delete",
+    "edit": "Edit",
+    "close": "Close",
+    "retry": "Retry",
+    "refresh": "Refresh",
+    "add": "Add",
+    "copy": "Copy",
+    "reset": "Reset",
+    "enable": "Enable",
+    "disable": "Disable",
+    "start": "Start",
+    "stop": "Stop",
+    "restart": "Restart",
+    "minimize": "Minimize",
+    "exit": "Exit"
+  },
+  "errors": {
+    "operationFailed": "Operation failed",
+    "unknownNode": "Unknown node"
+  },
+  "duration": {
+    "sec": "{{s}}s",
+    "minSec": "{{m}}m {{s}}s",
+    "hourMin": "{{h}}h {{m}}m"
+  },
+  "exitStatus": {
+    "Ok": "Healthy",
+    "NodeMissing": "Node missing",
+    "AllMembersMissing": "All nodes missing",
+    "InterfaceUnavailable": "Interface unavailable",
+    "broken": "Exit error"
+  },
+  "listenerStatus": {
+    "notEffective": "Not active",
+    "portFailed": "Port in use",
+    "active": "Running",
+    "disabled": "Disabled",
+    "noExit": "No exit",
+    "nodeMissing": "Node missing, re-select"
+  },
+  "applyOutcome": {
+    "uncut": "Some connections could not be closed; check core status",
+    "portBusy": "Listener \"{{name}}\" port is in use; choose another port",
+    "keptPrevious": "Saved, but not applied; still using previous config",
+    "failedClosed": "Saved, but not applied; proxy ports closed. Check config and retry",
+    "savedOffline": "Saved; will take effect when core starts",
+    "startFailed": "Saved, but core failed to start; check settings and retry",
+    "coreStopped": "Saved, but not applied; core stopped. Check config and retry"
+  },
+  "delayFailure": {
+    "timeoutText": "Timeout",
+    "timeoutDetail": "No response from the latency test URL within the timeout",
+    "failedText": "Failed",
+    "failedDetail": "Could not reach the test URL: connection refused, DNS error, or handshake failed",
+    "notFoundText": "Not active",
+    "notFoundDetail": "This node is not loaded in the core yet",
+    "noCoreText": "Core stopped",
+    "noCoreDetail": "Core is not running; cannot test latency",
+    "unreachableText": "Unreachable",
+    "unreachableDetail": "Cannot reach core controller API: {{error}}",
+    "otherText": "Test failed"
+  },
+  "problems": {
+    "coreStopped": "stopped",
+    "coreStarting": "starting",
+    "coreRunning": "running",
+    "coreCrashed": "crashed (exit code {{code}})",
+    "unknownCode": "unknown",
+    "coreLine": "mihomo {{status}}",
+    "exitLine": "Exit \"{{name}}\": {{status}}",
+    "listenerPortBusy": "Listener \"{{name}}\" port {{port}} is in use",
+    "subscriptionFailed": "Subscription \"{{name}}\" update failed: {{reason}}",
+    "startupError": "Startup issue: {{error}}",
+    "saveError": "Failed to save state file: {{error}}"
+  },
+  "routingStatus": {
+    "checking": "Checking...",
+    "error": "Error · {{message}}",
+    "Running": "Running",
+    "NotInstalled": "Not installed",
+    "Stopped": "Stopped",
+    "NeedsUpdate": "Update required",
+    "OwnedByOtherUser": "Owned by another user",
+    "guardDegraded": "Degraded · {{reason}}",
+    "guardActive": "Active",
+    "guardInactive": "Inactive",
+    "unsupported": "Unsupported",
+    "tunReady": "Ready",
+    "tunNotReady": "Not ready"
+  },
+  "nav": {
+    "ariaLabel": "Main navigation",
+    "groupCore": "Core",
+    "groupResources": "Resources",
+    "groupMonitor": "Monitor",
+    "overview": "Home",
+    "listeners": "Proxies",
+    "apps": "Apps",
+    "processRouting": "Process Rules",
+    "subscriptions": "Subscriptions",
+    "nodes": "Nodes",
+    "connections": "Connections",
+    "logs": "Logs",
+    "settings": "Settings",
+    "diagnostics": "Diagnostics",
+    "collapseSidebar": "Collapse sidebar",
+    "expandSidebar": "Expand sidebar",
+    "coreRunning": "Core running",
+    "coreStarting": "Core starting",
+    "coreStopped": "Core stopped",
+    "coreCrashed": "Core crashed"
+  },
+  "delayBadge": {
+    "untested": "Untested",
+    "testing": "Testing...",
+    "coreStopped": "Core stopped",
+    "stale": "Retest",
+    "ariaRetest": "Retest latency for {{target}}, current {{text}}"
+  },
+  "exitDialog": {
+    "title": "Exit Routa?",
+    "body": "The following rules block traffic on exit. Affected apps will lose connectivity until Routa starts again: ",
+    "listSep": ", ",
+    "hint": "Choosing \"Unblock & Exit\" allows direct access while Routa is closed and restores blocking on next launch.",
+    "dontAskAgain": "Don't ask again",
+    "dontAskHint": "You can re-enable \"Prompt on exit\" under Settings → Process Routing.",
+    "disableAndQuit": "Unblock & Exit",
+    "quitDirectly": "Exit",
+    "cancel": "Cancel"
+  },
+  "confirmDelete": {
+    "title": "Confirm Delete",
+    "confirm": "Delete",
+    "cancel": "Cancel"
+  },
+  "titleBar": {
+    "ariaLabel": "Window title bar",
+    "minimize": "Minimize",
+    "maximize": "Maximize",
+    "restore": "Restore",
+    "close": "Close",
+    "closeToTray": "Close (Minimize to tray)",
+    "closeAndExit": "Close and exit",
+    "githubTooltip": "GitHub Repository · github.com/c0010c/Routa",
+    "githubAria": "Open Routa GitHub repository",
+    "checkingUpdate": "Checking updates...",
+    "downloading": "Downloading v{{version}}{{pct}}",
+    "upgrading": "Upgrading v{{version}}...",
+    "readyTitle": "v{{version}} is ready",
+    "upgradable": "Update",
+    "upgradeHint": "Routa will exit and restart during the update; proxy connections will briefly drop. Signature is verified before installing.",
+    "later": "Later",
+    "upgradeNow": "Update Now",
+    "newVersionAria": "New version v{{version}} available; click to view details and update",
+    "upgradeTo": "Update v{{version}}"
+  },
+  "charts": {
+    "peak": "Peak {{rate}}"
+  },
+  "routingEditor": {
+    "emptyValue": "Rule #{{index}} match value cannot be empty",
+    "invalidCidr": "Rule #{{index}} \"{{value}}\" is not a valid IPv4 CIDR (e.g. 192.168.0.0/16)",
+    "actionProxy": "Proxy",
+    "actionDirect": "Direct",
+    "actionReject": "Reject",
+    "matched": "Matched {{value}}",
+    "unmatchedRule": "No rule matched",
+    "orderHeading": "Rules (matched in order)",
+    "addRule": "Add Rule",
+    "matcherDomain": "Exact Domain",
+    "matcherDomainSuffix": "Domain Suffix",
+    "matcherIpv4Cidr": "IPv4 CIDR",
+    "valuePlaceholder": "example.com or 192.168.0.0/16",
+    "moveUp": "Move up",
+    "moveDown": "Move down",
+    "removeRule": "Remove rule",
+    "unmatchedTarget": "Default action",
+    "verifyPanel": "Test Rule",
+    "verifyPlaceholder": "Enter a domain or IPv4 address and press Enter, e.g. api.openai.com",
+    "verifyButton": "Test",
+    "savedToast": "Routing rules saved",
+    "modalTitle": "System Proxy · Routing Rules"
+  },
+  "primitives": {
+    "infoLabel": "More info",
+    "moreActionsAria": "More actions for {{label}}",
+    "selectNode": "Select node"
+  },
+  "nodePicker": {
+    "defaultHint": "Click a card to select",
+    "current": "Current",
+    "selected": "Selected",
+    "candidateCount": "{{shown}} / {{total}} nodes",
+    "searchPlaceholder": "Search by node, source, or protocol",
+    "testDelay": "Test Latency",
+    "resetSort": "Reset sort order",
+    "sortByDelay": "Sort by latency",
+    "singleSectionHint": "Single-group view cannot be expanded or collapsed",
+    "expandAll": "Expand all",
+    "collapseAll": "Collapse all",
+    "failedCount": "{{count}} failed",
+    "syncFailed": "Sync failed",
+    "noMatch": "No matching nodes found",
+    "clearFilters": "Clear filters",
+    "emptySubTitle": "Add a subscription to get nodes",
+    "emptySubDesc": "Paste a subscription URL to continue importing on the Subscriptions page",
+    "import": "Import",
+    "openSubscriptions": "Open Subscriptions",
+    "addManualNode": "Add Node Manually",
+    "listAria": "Candidate nodes"
+  },
+  "routingForm": {
+    "tipLabel": "About {{label}}",
+    "matchScopeTitle": "{{name}} match scope",
+    "allLocations": "All locations (by process name)",
+    "pastePathPlaceholder": "Paste full path to {{name}}...",
+    "addPath": "Add Path",
+    "removeProcess": "Remove {{name}}",
+    "processTip": "Click a process chip after adding to refine matching by name or exact path.",
+    "processTipLabel": "About process matching",
+    "processInputPlaceholder": "Enter process name or full path, press Enter to add",
+    "runningPlaceholder": "Running",
+    "pickFile": "Browse",
+    "atLeastOneProcess": "Add at least one process",
+    "noProcessAdded": "No processes added",
+    "summaryFaultBlock": "Block on fault",
+    "summaryFaultDirect": "Direct on fault",
+    "summaryResetOnChange": "Reset on change",
+    "summaryDefault": "Default",
+    "advancedOptions": "Advanced Options",
+    "faultPolicyTip": "When the core stops or fails, blocking prevents the app from leaking your real IP via direct traffic.",
+    "faultPolicyTipLabel": "About fault policy",
+    "onFaultLabel": "When proxy is unavailable",
+    "faultDirect": "Fallback to direct",
+    "faultBlock": "Block traffic",
+    "resetConnTipLabel": "About resetting existing connections",
+    "outboundInterface": "Outbound interface",
+    "defaultInterface": "System default interface"
+  },
+  "update": {
+    "checkFailed": "Failed to check for updates"
+  },
+  "connectionsLib": {
+    "unknownApp": "Unknown app"
+  },
+  "nodeGroups": {
+    "ungrouped": "Ungrouped"
+  },
+  "processRule": {
+    "chipNameAndPaths": "{{name}} + {{count}} paths",
+    "chipPaths": "{{name}} · {{count}} paths",
+    "unnamedRule": "Untitled rule",
+    "multiProcessLabel": "{{first}} ({{count}} apps)",
+    "notFullPath": "Not a full path (must start with a drive letter such as C:\\)",
+    "notExe": "{{name}} is not an .exe executable",
+    "alreadyInRule": "Already in this rule",
+    "nameConflict": "Already matched by name in rule \"{{rule}}\"; select a specific path to route one location separately",
+    "pathConflict": "This path is already in rule \"{{rule}}\""
+  },
+  "tailnet": {
+    "noExitNode": "None (access tailnet devices only)"
+  },
+  "vlessReality": {
+    "publicKeyError": "Must be 43 characters (Public key output from xray x25519)",
+    "shortIdError": "Must be even-length hex, at most 16 characters"
+  }
+}

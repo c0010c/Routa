@@ -12,8 +12,8 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use routa_procsvc_proto::{
-    decode, decode_len, encode, Action, DesiredState, Interruption,
-    ProcessKind, Request, Response, RuleSpec, SvcStatus, PROTO_VERSION,
+    decode, decode_len, encode, Action, DesiredState, Interruption, InterruptionReason,
+    ProcessKind, Request, ResolvedLanguage, Response, RuleSpec, SvcStatus, PROTO_VERSION,
 };
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::windows::named_pipe::{NamedPipeServer, ServerOptions};
@@ -38,8 +38,6 @@ use crate::reconcile::{exe_key, guard_exes, Reconciler};
 const WATCH_INTERVAL: Duration = Duration::from_millis(250);
 /// 连上后必须在这段时间内握手成功，否则断开（防止空占唯一的管道实例）。
 const HELLO_TIMEOUT: Duration = Duration::from_secs(5);
-const ROUTA_CRASHED: &str = "Routa 意外退出";
-const SERVICE_RESTARTED: &str = "分流服务意外退出后已重启";
 pub struct Server<G: Guard, K: ConnKiller> {
     reconciler: Reconciler<G, K>,
     state_path: PathBuf,
@@ -67,6 +65,7 @@ pub struct Session {
     /// 收到过版本不一致的 Hello。
     hello_rejected: bool,
     id: u64,
+    lang: ResolvedLanguage,
 }
 
 /// 下发了当前状态的那个 Routa。
@@ -118,7 +117,7 @@ impl<G: Guard, K: ConnKiller> Server<G, K> {
                 srv.last = Some(state);
                 srv.enforce_fallback(why);
                 if !previous_stop_clean {
-                    srv.interrupted(SERVICE_RESTARTED);
+                    srv.interrupted(InterruptionReason::ServiceRestarted);
                 }
             }
             None => {
@@ -135,6 +134,7 @@ impl<G: Guard, K: ConnKiller> Server<G, K> {
             said_goodbye: false,
             hello_rejected: false,
             id: self.next_session,
+            lang: ResolvedLanguage::ZhCn,
         }
     }
 
@@ -202,6 +202,10 @@ impl<G: Guard, K: ConnKiller> Server<G, K> {
                     Ok(errors) => applied(errors),
                     Err(e) => Response::Error(e),
                 }
+            }
+            Request::SetLang { lang } => {
+                session.lang = lang;
+                Response::Ok
             }
         }
     }
@@ -285,7 +289,7 @@ impl<G: Guard, K: ConnKiller> Server<G, K> {
         self.has_desired = false;
         self.enforce_fallback(why);
         if why == RoutaGone::Crashed {
-            self.interrupted(ROUTA_CRASHED);
+            self.interrupted(InterruptionReason::RoutaCrashed);
         }
     }
 
@@ -346,14 +350,14 @@ impl<G: Guard, K: ConnKiller> Server<G, K> {
         }
     }
 
-    fn interrupted(&mut self, reason: &str) {
+    fn interrupted(&mut self, reason: InterruptionReason) {
         let at_unix = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map(|d| d.as_secs() as i64)
             .unwrap_or(0);
         self.last_interruption = Some(Interruption {
             at_unix,
-            reason: reason.into(),
+            reason,
         });
     }
 
@@ -677,7 +681,7 @@ async fn dispatch<G: Guard, K: ConnKiller>(
         Ok(crate::core_host::Prepared::Network(work)) => {
             let result = watching(work.execute(), server, tick).await;
             let mut srv = lock(server);
-            let response = srv.core.finish(work, result).unwrap_or_else(Response::Error);
+            let response = srv.core.finish(work, result);
             srv.refresh_guard();
             response
         }
@@ -1068,7 +1072,7 @@ pub(crate) mod tests {
         let st = status(&mut srv, &mut s);
         assert_eq!(
             st.last_interruption.map(|i| i.reason),
-            Some("分流服务意外退出后已重启".to_string())
+            Some(InterruptionReason::ServiceRestarted)
         );
     }
 
@@ -1288,7 +1292,7 @@ pub(crate) mod tests {
 
         let mut s2 = hello(&mut srv);
         let reason = status(&mut srv, &mut s2).last_interruption.map(|i| i.reason);
-        assert_ne!(reason.as_deref(), Some(ROUTA_CRASHED));
+        assert_ne!(reason, Some(InterruptionReason::RoutaCrashed));
     }
 
     fn spawn_routa() -> std::process::Child {
@@ -1756,7 +1760,7 @@ pub(crate) mod tests {
                 let mut c = open(&name).await;
                 hello(&mut c).await;
                 match call(&mut c, Request::GetStatus).await {
-                    Response::Status(s) => assert_eq!(s.last_interruption.map(|i| i.reason), Some(ROUTA_CRASHED.to_owned())),
+                    Response::Status(s) => assert_eq!(s.last_interruption.map(|i| i.reason), Some(InterruptionReason::RoutaCrashed)),
                     other => panic!("{other:?}"),
                 }
                 // 非法帧正文：回 Error，连接保持

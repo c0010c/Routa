@@ -347,6 +347,7 @@ impl Link {
         tun_ready: bool,
         tun_bps: &HashMap<String, (u64, u64)>,
     ) -> ProcRouteStatus {
+        let lang = crate::i18n::current_lang();
         let pending = self.syncer.manual_retry || self.syncer.attempted.as_ref() != Some(desired);
         let confirmed = self.connected() && !pending && self.syncer.last_sent.as_ref() == Some(desired);
         // 每个进程（服务端规则）的状态，再按所属 Routa 规则合并：取其中最需要用户注意的一个。
@@ -360,21 +361,21 @@ impl Link {
                 let raw = actual.action.as_deref().unwrap_or("Unknown");
                 if raw == "Tun" {
                     if tun_ready {
-                        ("Proxy", actual.reason.clone().or_else(|| reasons.get(&id).cloned().flatten()))
+                        ("Proxy", actual.reason.map(|r| r.message_in(lang).to_string()).or_else(|| reasons.get(&id).cloned().flatten()))
                     } else {
-                        ("Pending", Some("等待 TUN 就绪".into()))
+                        ("Pending", Some(crate::i18n::t_in(lang, "等待 TUN 就绪", "Waiting for TUN").into()))
                     }
                 } else {
-                    (raw, actual.reason.clone().or_else(|| reasons.get(&id).cloned().flatten()))
+                    (raw, actual.reason.map(|r| r.message_in(lang).to_string()).or_else(|| reasons.get(&id).cloned().flatten()))
                 }
             } else if !self.connected() {
-                ("Unknown", Some("无法连接分流服务，状态未知".into()))
+                ("Unknown", Some(crate::i18n::t_in(lang, "无法连接分流服务，状态未知", "Cannot reach routing service; status unknown").into()))
             } else if pending {
-                ("Pending", Some("等待服务确认当前设置".into()))
+                ("Pending", Some(crate::i18n::t_in(lang, "等待服务确认当前设置", "Waiting for service confirmation").into()))
             } else if !self.syncer.errors.is_empty() {
-                ("Failed", Some("应用失败；请手动重试".into()))
+                ("Failed", Some(crate::i18n::t_in(lang, "应用失败；请手动重试", "Apply failed; please retry manually").into()))
             } else {
-                ("Pending", Some("等待服务确认当前设置".into()))
+                ("Pending", Some(crate::i18n::t_in(lang, "等待服务确认当前设置", "Waiting for service confirmation").into()))
             };
             if actions.get(&id).is_some_and(|v| severity(&v.action) >= severity(action)) {
                 continue;
@@ -391,7 +392,7 @@ impl Link {
             let (action, reason) = match why {
                 None if tun_ready && matches!(r.target, Some(crate::model::RuleTarget::Direct)) => ("Direct", None),
                 None if tun_ready => ("Proxy", None),
-                None => ("Pending", Some("等待 TUN 就绪".into())),
+                None => ("Pending", Some(crate::i18n::t_in(lang, "等待 TUN 就绪", "Waiting for TUN").into())),
                 Some(msg) if msg == CONFIG_PENDING => ("Pending", Some(msg)),
                 Some(msg) if tun_ready => ("Block", Some(msg)),
                 Some(msg) => ("Direct", Some(msg)),
@@ -412,18 +413,28 @@ impl Link {
             GuardState::Inactive
         } else if desired.rules.iter().any(|r| r.on_fault == routa_procsvc_proto::FaultPolicy::Block
             && r.kind == routa_procsvc_proto::ProcessKind::Name && r.guard_paths.is_empty()) {
-            GuardState::Degraded { reason: "部分应用尚未确认完整路径，暂时无法提供故障阻断".into() }
+            GuardState::Degraded {
+                reason: crate::i18n::t_in(
+                    lang,
+                    "部分应用尚未确认完整路径，暂时无法提供故障阻断",
+                    "Full path not yet learned for some apps; fault blocking is temporarily unavailable",
+                )
+                .into(),
+            }
         } else if confirmed && self.syncer.errors().is_empty() && self.svc.is_some() {
             GuardState::Active
         } else {
+            let sep = crate::i18n::t_in(lang, "；", "; ");
             let reason = match &self.component {
                 ComponentState::Error { message } => message.clone(),
-                ComponentState::NotInstalled => "服务组件未安装".into(),
-                ComponentState::NeedsUpdate => "服务组件需要更新".into(),
-                ComponentState::OwnedByOtherUser => "服务组件属于其他用户".into(),
-                ComponentState::Stopped => "分流服务未运行".into(),
-                ComponentState::Running if self.syncer.errors().is_empty() => "等待服务确认防护状态".into(),
-                ComponentState::Running => self.syncer.errors().join("；"),
+                ComponentState::NotInstalled => crate::i18n::t_in(lang, "服务组件未安装", "Routing service is not installed").into(),
+                ComponentState::NeedsUpdate => crate::i18n::t_in(lang, "服务组件需要更新", "Routing service needs an update").into(),
+                ComponentState::OwnedByOtherUser => crate::i18n::t_in(lang, "服务组件属于其他用户", "Routing service belongs to another user").into(),
+                ComponentState::Stopped => crate::i18n::t_in(lang, "分流服务未运行", "Routing service is not running").into(),
+                ComponentState::Running if self.syncer.errors().is_empty() => {
+                    crate::i18n::t_in(lang, "等待服务确认防护状态", "Waiting for service to confirm guard state").into()
+                }
+                ComponentState::Running => self.syncer.errors().join(sep),
             };
             GuardState::Degraded { reason }
         };
@@ -435,7 +446,7 @@ impl Link {
             actions,
             last_interruption: svc
                 .and_then(|s| s.last_interruption.as_ref())
-                .map(|i| InterruptionView { at_unix: i.at_unix, reason: i.reason.clone() }),
+                .map(|i| InterruptionView { at_unix: i.at_unix, reason: i.reason }),
             conflicts: svc.map(|s| s.conflicts.clone()).unwrap_or_default(),
             apply_errors: self.syncer.errors().to_vec(),
         }
@@ -1424,7 +1435,7 @@ mod tests {
             rules: vec![routa_procsvc_proto::RuleStatus {
                 id: "r1".into(),
                 action: Some("Block".into()),
-                reason: Some("应用失败，已阻断".into()),
+                reason: Some(routa_procsvc_proto::RuleStatusReason::TunNotReadyBlocked),
             }],
             learned: vec![],
         });
@@ -1469,7 +1480,7 @@ mod tests {
             tun_luid: None,
             version: PROTO_VERSION,
             owner_sid: "S-1-5-21-1".into(),
-            last_interruption: Some(routa_procsvc_proto::Interruption { at_unix: 5, reason: "崩溃".into() }),
+            last_interruption: Some(routa_procsvc_proto::Interruption { at_unix: 5, reason: routa_procsvc_proto::InterruptionReason::RoutaCrashed }),
             truncated_flows: true,
             conflicts: vec!["冲突".into()],
             rules: vec![routa_procsvc_proto::RuleStatus {
@@ -1485,7 +1496,7 @@ mod tests {
             v.actions[&ProcessRuleId("r1".into())],
             RuleView { action: "Block".into(), reason: Some("内核崩溃".into()), up_bps: 10, down_bps: 20 }
         );
-        assert_eq!(v.last_interruption, Some(InterruptionView { at_unix: 5, reason: "崩溃".into() }));
+        assert_eq!(v.last_interruption, Some(InterruptionView { at_unix: 5, reason: routa_procsvc_proto::InterruptionReason::RoutaCrashed }));
         assert_eq!(v.conflicts, vec!["冲突".to_string()]);
     }
 
@@ -1502,10 +1513,10 @@ mod tests {
         link.syncer.last_sent = Some(desired.clone());
         link.syncer.attempted = Some(desired.clone());
         link.bps.insert("r1".into(), (1, 2));
-        let status = |id: &str, action: &str, reason: Option<&str>| routa_procsvc_proto::RuleStatus {
+        let status = |id: &str, action: &str, reason: Option<routa_procsvc_proto::RuleStatusReason>| routa_procsvc_proto::RuleStatus {
             id: id.into(),
             action: Some(action.into()),
-            reason: reason.map(Into::into),
+            reason,
         };
         link.svc = Some(SvcStatus {
             needs_guard_sync: false,
@@ -1516,14 +1527,22 @@ mod tests {
             last_interruption: None,
             truncated_flows: false,
             conflicts: vec![],
-            rules: vec![status("r1|a.exe", "Proxy", None), status("r1|b.exe", "Block", Some("b 失败"))],
+            rules: vec![
+                status("r1|a.exe", "Proxy", None),
+                status("r1|b.exe", "Block", Some(routa_procsvc_proto::RuleStatusReason::TunNotReadyBlocked)),
+            ],
             learned: vec![],
         });
         let v = link.view(&desired, &HashMap::new());
         assert_eq!(v.actions.len(), 1);
         assert_eq!(
             v.actions[&ProcessRuleId("r1".into())],
-            RuleView { action: "Block".into(), reason: Some("b 失败".into()), up_bps: 1, down_bps: 2 }
+            RuleView {
+                action: "Block".into(),
+                reason: Some(routa_procsvc_proto::RuleStatusReason::TunNotReadyBlocked.message_zh().into()),
+                up_bps: 1,
+                down_bps: 2,
+            }
         );
     }
 

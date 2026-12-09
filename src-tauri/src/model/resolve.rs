@@ -3,6 +3,9 @@
 
 use super::types::*;
 
+/// Internal protocol constant for manual node namespace (`手动/<name>`).
+/// Used as mihomo YAML proxy name, `DelayBook` key, and Tailscale log parser key.
+/// MUST NOT be localized.
 pub const MANUAL_PREFIX: &str = "手动";
 
 /// mihomo proxy name of a manual node: `手动/<name>`.

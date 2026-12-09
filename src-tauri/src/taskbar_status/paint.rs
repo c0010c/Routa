@@ -346,8 +346,13 @@ impl<'a> Painter<'a> {
         let palette = self.palette;
         match screen {
             Screen::NotRunning | Screen::NoListeners => {
-                let label = if matches!(screen, Screen::NotRunning) { "未运行" } else { "无监听" };
-                self.text(label, node_x, height / 2 + dy, node_clip, palette.dim, 0);
+                let label = if matches!(screen, Screen::NotRunning) {
+                    crate::i18n::t("未运行", "Stopped")
+                } else {
+                    crate::i18n::t("无监听", "No Proxy")
+                };
+                // Use the full inner width (left .. node_x + node_w) so English labels never clip.
+                self.text(label, left, height / 2 + dy, (left, node_x + node_w), palette.dim, 0);
                 Painted { scroll_done: true, name_width: 0 }
             }
             Screen::Listener(view) => {

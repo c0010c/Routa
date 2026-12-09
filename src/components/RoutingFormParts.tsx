@@ -1,4 +1,5 @@
 import { useId, useMemo, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import {
   Button,
   Card,
@@ -50,6 +51,7 @@ export function FormFieldLabel({
   tip?: string;
   tipLabel?: string;
 }) {
+  const { t } = useTranslation("common");
   const textNode = (
     <Typography.Text strong size="small">
       {children}
@@ -58,7 +60,7 @@ export function FormFieldLabel({
   return (
     <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
       {htmlFor ? <label htmlFor={htmlFor}>{textNode}</label> : textNode}
-      {tip && <InfoButton content={tip} label={tipLabel ?? `${children}说明`} />}
+      {tip && <InfoButton content={tip} label={tipLabel ?? t("routingForm.tipLabel", { label: children })} />}
     </div>
   );
 }
@@ -97,6 +99,7 @@ function ProcessGroupChipPopover({
   onAddEntry: (e: ProcessEntry) => string | null;
   onChangeEntries: (next: ProcessEntry[]) => void;
 }) {
+  const { t } = useTranslation("common");
   const [offlinePathInput, setOfflinePathInput] = useState("");
   const [localErr, setLocalErr] = useState("");
 
@@ -129,7 +132,7 @@ function ProcessGroupChipPopover({
           style={{ width: 344, padding: 12, display: "flex", flexDirection: "column", gap: 8 }}
         >
           <Typography.Text strong size="small">
-            {group.name} 匹配范围
+            {t("routingForm.matchScopeTitle", { name: group.name })}
           </Typography.Text>
           <Checkbox
             checked={group.hasName}
@@ -150,7 +153,7 @@ function ProcessGroupChipPopover({
               }
             }}
           >
-            所有位置（按进程名）
+            {t("routingForm.allLocations")}
           </Checkbox>
           {candidatePaths.map((cp) => {
             const active = group.paths.some((x) => x.toLowerCase() === cp.toLowerCase());
@@ -189,7 +192,7 @@ function ProcessGroupChipPopover({
           <div style={{ display: "flex", gap: 6, paddingTop: 4 }}>
             <Input
               size="small"
-              placeholder={`粘贴 ${group.name} 完整路径…`}
+              placeholder={t("routingForm.pastePathPlaceholder", { name: group.name })}
               value={offlinePathInput}
               onChange={(v) => {
                 setOfflinePathInput(v);
@@ -198,7 +201,7 @@ function ProcessGroupChipPopover({
               onEnterPress={commitPath}
             />
             <Button size="small" onClick={commitPath}>
-              添加路径
+              {t("routingForm.addPath")}
             </Button>
           </div>
           {localErr && (
@@ -218,7 +221,7 @@ function ProcessGroupChipPopover({
                 )
               }
             >
-              移除 {group.name}
+              {t("routingForm.removeProcess", { name: group.name })}
             </Button>
           </div>
         </div>
@@ -289,6 +292,7 @@ export function ProcessEntriesField({
   onClearError?: () => void;
   onChange: (entries: ProcessEntry[]) => void;
 }) {
+  const { t } = useTranslation("common");
   const uid = useId();
   const { data: runningProcesses = [] } = useRunningProcesses();
   const [err, setErr] = useState("");
@@ -354,8 +358,8 @@ export function ProcessEntriesField({
     <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
       <FormFieldLabel
         htmlFor={`${uid}-proc`}
-        tip="添加后点击进程标签，可细调按进程名或按指定路径匹配。"
-        tipLabel="进程匹配说明"
+        tip={t("routingForm.processTip")}
+        tipLabel={t("routingForm.processTipLabel")}
       >
         {label}
       </FormFieldLabel>
@@ -365,7 +369,7 @@ export function ProcessEntriesField({
           ref={inputRef}
           id={`${uid}-proc`}
           name="process-name"
-          placeholder="输入进程名或完整路径，回车添加"
+          placeholder={t("routingForm.processInputPlaceholder")}
           value={inputVal}
           validateStatus={err || showEmptyError ? "error" : "default"}
           onChange={(v) => {
@@ -383,11 +387,11 @@ export function ProcessEntriesField({
           onClick={handleAddText}
           style={{ flexShrink: 0 }}
         >
-          添加
+          {t("actions.add")}
         </Button>
         <Select
           filter
-          placeholder="运行中"
+          placeholder={t("routingForm.runningPlaceholder")}
           style={{ width: 108, flexShrink: 0 }}
           dropdownStyle={{ width: 300 }}
           value={undefined as string | undefined}
@@ -458,7 +462,7 @@ export function ProcessEntriesField({
             onClick={() => void handlePickFile()}
             style={{ flexShrink: 0 }}
           >
-            选文件
+            {t("routingForm.pickFile")}
           </Button>
         )}
       </div>
@@ -496,7 +500,7 @@ export function ProcessEntriesField({
             size="small"
             style={{ lineHeight: "24px" }}
           >
-            {showEmptyError ? (errorMessage ?? "请至少添加一个进程") : "暂未添加进程"}
+            {showEmptyError ? (errorMessage ?? t("routingForm.atLeastOneProcess")) : t("routingForm.noProcessAdded")}
           </Typography.Text>
         ) : (
           groups.map((g) => (
@@ -550,21 +554,22 @@ export function RoutingAdvancedSection({
   open: boolean;
   onToggle: () => void;
 }) {
+  const { t } = useTranslation("common");
   const uid = useId();
   const containerRef = useRef<HTMLDivElement>(null);
 
   const summaryParts: string[] = [];
   if (supportsBlock) {
-    summaryParts.push(onFault === "Block" ? "故障阻断" : "故障直连");
+    summaryParts.push(onFault === "Block" ? t("routingForm.summaryFaultBlock") : t("routingForm.summaryFaultDirect"));
   }
   if (resetOnChange) {
-    summaryParts.push("切换断连");
+    summaryParts.push(t("routingForm.summaryResetOnChange"));
   }
   if (iface) {
     const nic = interfaces.find((i) => i.guid === iface);
     if (nic?.friendly_name) summaryParts.push(nic.friendly_name);
   }
-  const summary = summaryParts.length > 0 ? summaryParts.join(" · ") : "默认";
+  const summary = summaryParts.length > 0 ? summaryParts.join(" · ") : t("routingForm.summaryDefault");
 
   const handleToggle = () => {
     const next = !open;
@@ -601,7 +606,7 @@ export function RoutingAdvancedSection({
           >
             {open ? <IconChevronDown size="small" /> : <IconChevronRight size="small" />}
             <Typography.Text strong size="small">
-              高级选项
+              {t("routingForm.advancedOptions")}
             </Typography.Text>
             <Typography.Text
               type="tertiary"
@@ -625,18 +630,18 @@ export function RoutingAdvancedSection({
             {supportsBlock && (
               <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
                 <FormFieldLabel
-                  tip="内核停止或异常时，选阻断可防止程序裸连泄露真实 IP。"
-                  tipLabel="故障策略说明"
+                  tip={t("routingForm.faultPolicyTip")}
+                  tipLabel={t("routingForm.faultPolicyTipLabel")}
                 >
-                  代理不可用时
+                  {t("routingForm.onFaultLabel")}
                 </FormFieldLabel>
                 <RadioGroup
                   type="button"
                   value={onFault}
                   onChange={(e) => onFaultChange(e.target.value as FaultPolicy)}
                 >
-                  <Radio value="Direct">回退直连</Radio>
-                  <Radio value="Block">阻断联网</Radio>
+                  <Radio value="Direct">{t("routingForm.faultDirect")}</Radio>
+                  <Radio value="Block">{t("routingForm.faultBlock")}</Radio>
                 </RadioGroup>
               </div>
             )}
@@ -652,7 +657,7 @@ export function RoutingAdvancedSection({
               <FormFieldLabel
                 htmlFor={`${uid}-reset-conn`}
                 tip={resetTip}
-                tipLabel="断开旧连接说明"
+                tipLabel={t("routingForm.resetConnTipLabel")}
               >
                 {resetLabel}
               </FormFieldLabel>
@@ -665,14 +670,14 @@ export function RoutingAdvancedSection({
             </div>
 
             <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-              <FormFieldLabel htmlFor={`${uid}-iface`}>出站网卡</FormFieldLabel>
+              <FormFieldLabel htmlFor={`${uid}-iface`}>{t("routingForm.outboundInterface")}</FormFieldLabel>
               <Select
                 id={`${uid}-iface`}
                 style={{ width: "100%" }}
                 value={iface}
                 onChange={(v) => onIfaceChange(String(v ?? ""))}
                 optionList={[
-                  { value: "", label: "系统默认网卡" },
+                  { value: "", label: t("routingForm.defaultInterface") },
                   ...interfaces.map((i) => ({
                     value: i.guid,
                     label: i.friendly_name,

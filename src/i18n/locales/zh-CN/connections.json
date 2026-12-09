@@ -1,0 +1,53 @@
+{
+  "title": "连接",
+  "unknownApp": "未识别应用",
+  "total": "累计 {{value}}",
+  "closeOneTooltip": "断开此连接",
+  "closeOneAria": "断开 {{target}}",
+  "groupAriaCollapse": "{{name}}，{{count}} 个连接，点击收起",
+  "groupAriaExpand": "{{name}}，{{count}} 个连接，点击展开",
+  "count": "{{count}} 个连接",
+  "countFiltered": "{{filtered}} / {{total}} 个连接",
+  "fetchError": "获取连接失败（当前列表可能已过期）：{{error}}",
+  "retry": "重试",
+  "currentConnections": "当前连接",
+  "searchPlaceholder": "搜索目标、应用或节点",
+  "groupByApp": "按应用分组",
+  "cancel": "取消",
+  "closeFilteredBtn": "断开匹配项 ({{count}})",
+  "closeAllFilteredBtn": "断开全部 ({{count}})",
+  "closeAllBtn": "全部关闭",
+  "emptyFiltered": "没有匹配的连接",
+  "empty": "当前没有活动连接",
+  "clearFilters": "清空筛选条件",
+  "confirmCloseFiltered": {
+    "title": "断开当前筛选出的 {{count}} 个连接？",
+    "desc": "仅中断当前列表中的匹配连接，其余 {{unmatched}} 个未筛选连接不受影响。",
+    "confirm": "确认断开"
+  },
+  "confirmCloseAllFiltered": {
+    "title": "断开全部 {{count}} 个活动连接？",
+    "desc": "包括当前未在筛选结果中的 {{unmatched}} 个连接也会一并中断。",
+    "confirm": "断开全部"
+  },
+  "confirmCloseAll": {
+    "title": "关闭全部 {{count}} 个活动连接？",
+    "desc": "正在传输的请求将被立即中断，相关应用可能会短暂重连。",
+    "confirm": "确认关闭"
+  },
+  "toast": {
+    "closedOne": "连接已断开",
+    "closedAll": "已关闭全部活动连接",
+    "closedFiltered": "已断开匹配的 {{count}} 个连接",
+    "closedFilteredPartial": "已断开 {{succeeded}} 个连接，{{failed}} 个断开失败"
+  },
+  "columns": {
+    "appTargetGrouped": "应用 / 目标",
+    "appTargetFlat": "应用 · 目标",
+    "protocol": "协议",
+    "nodeListener": "节点 / 代理",
+    "upload": "上传",
+    "download": "下载",
+    "actions": "操作"
+  }
+}

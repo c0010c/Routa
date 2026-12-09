@@ -3,6 +3,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type {
   NodeRef,
   DesktopState,
+  Language,
+  ResolvedLanguage,
   UiPreferences,
   CaptureMode,
   ProxyMode,
@@ -10,6 +12,8 @@ import type {
 } from "../bindings";
 export type {
   DesktopState,
+  Language,
+  ResolvedLanguage,
   UiPreferences,
   CaptureMode,
 } from "../bindings";
@@ -18,6 +22,8 @@ export const desktopApi = {
   state: () => invoke<DesktopState>("desktop_state"),
   preferences: (input: UiPreferences) =>
     invoke<UiPreferences>("save_ui_preferences", { input }),
+  setLanguage: (lang: Language) =>
+    invoke<ResolvedLanguage>("set_language", { lang }),
   connect: (mode: CaptureMode | null) =>
     invoke<DesktopState>("set_desktop_connection", { mode }),
   setProxyPort: (port: number) =>

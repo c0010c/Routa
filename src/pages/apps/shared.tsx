@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useTranslation } from "react-i18next";
 import {
   Button,
   Card,
@@ -23,6 +24,7 @@ import { AppIcon } from "../../components/AppIcons";
 import { InlineAlert, modalFixedProps } from "../../components/Primitives";
 import { delayText, delayTone, delayToneColor } from "../../lib/format";
 import { expandMembers } from "../../lib/refs";
+import i18n from "../../i18n";
 
 export type Tone = "ok" | "off" | "warn" | "error" | "pending";
 export type IssueActionKind = "transfer" | "start-core" | "fix-component" | "diagnostics";
@@ -49,65 +51,102 @@ export function deriveStatus(
   component: ComponentState | undefined,
 ): AppStatus {
   if (!app.enabled) {
-    return { tone: "off", label: "未开启", detail: "分流已关闭，流量使用默认出口", short: "未开启" };
+    return {
+      tone: "off",
+      label: i18n.t("apps:status.offLabel"),
+      detail: i18n.t("apps:status.offDetail"),
+      short: i18n.t("apps:status.offShort"),
+    };
   }
   if (core !== "Running") {
     const canStart = core !== "Starting";
     return {
       tone: "warn",
-      label: "未生效",
-      detail: core === "Starting" ? "内核正在启动，请稍候" : "内核未运行，点击立即启动内核",
-      short: core === "Starting" ? "内核启动中" : "内核未运行",
+      label: i18n.t("apps:status.inactiveLabel"),
+      detail:
+        core === "Starting"
+          ? i18n.t("apps:status.coreStartingDetail")
+          : i18n.t("apps:status.coreStoppedDetail"),
+      short:
+        core === "Starting"
+          ? i18n.t("apps:status.coreStartingShort")
+          : i18n.t("apps:status.coreStoppedShort"),
       action: canStart ? "start-core" : undefined,
-      actionLabel: canStart ? "内核未运行 · 点击启动" : undefined,
+      actionLabel: canStart ? i18n.t("apps:status.coreStoppedAction") : undefined,
     };
   }
   if (!component) {
-    return { tone: "pending", label: "生效中", detail: "正在等待服务组件确认", short: "等待确认" };
+    return {
+      tone: "pending",
+      label: i18n.t("apps:status.pendingLabel"),
+      detail: i18n.t("apps:status.pendingDetail"),
+      short: i18n.t("apps:status.pendingShort"),
+    };
   }
   if (component !== "Running") {
     const canFix = component !== "OwnedByOtherUser";
     return {
       tone: typeof component === "object" ? "error" : "warn",
-      label: "未生效",
+      label: i18n.t("apps:status.inactiveLabel"),
       detail:
         component === "OwnedByOtherUser"
-          ? "服务组件正被其他系统用户占用"
-          : "服务组件未就绪，点击立即修复",
-      short: component === "OwnedByOtherUser" ? "组件被占用" : "组件未就绪",
+          ? i18n.t("apps:status.compOwnedDetail")
+          : i18n.t("apps:status.compNotReadyDetail"),
+      short:
+        component === "OwnedByOtherUser"
+          ? i18n.t("apps:status.compOwnedShort")
+          : i18n.t("apps:status.compNotReadyShort"),
       action: canFix ? "fix-component" : undefined,
-      actionLabel: canFix ? "组件未就绪 · 点击修复" : undefined,
+      actionLabel: canFix ? i18n.t("apps:status.compNotReadyAction") : undefined,
     };
   }
   const view = app.rule_id && ruleActions ? ruleActions[app.rule_id] : undefined;
   if (view && (view.action === "Failed" || (view.reason && view.action !== "Pending"))) {
     return {
       tone: "error",
-      label: "异常",
-      detail: view.reason ?? "分流规则应用失败",
-      short: "规则异常",
+      label: i18n.t("apps:status.errorLabel"),
+      detail: view.reason ?? i18n.t("apps:status.errorFallbackDetail"),
+      short: i18n.t("apps:status.errorShort"),
       action: "diagnostics",
-      actionLabel: "规则异常 · 查看诊断",
+      actionLabel: i18n.t("apps:status.errorAction"),
     };
   }
   if (app.held.length > 0) {
     const h = app.held[0];
     return {
       tone: "warn",
-      label: "规则冲突",
-      detail: `${h.process} 仍由「${h.rule_name}」管理，点击移交给当前应用`,
-      short: "进程冲突",
+      label: i18n.t("apps:status.conflictLabel"),
+      detail: i18n.t("apps:status.conflictDetail", {
+        process: h.process,
+        ruleName: h.rule_name,
+      }),
+      short: i18n.t("apps:status.conflictShort"),
       action: "transfer",
-      actionLabel: "规则冲突 · 点击移交",
+      actionLabel: i18n.t("apps:status.conflictAction"),
     };
   }
   if (app.target === "Direct" && view?.action === "Direct") {
-    return { tone: "ok", label: "直连中", detail: "直连规则已生效", short: "" };
+    return {
+      tone: "ok",
+      label: i18n.t("apps:status.directOkLabel"),
+      detail: i18n.t("apps:status.directOkDetail"),
+      short: "",
+    };
   }
   if (view?.action === "Proxy") {
-    return { tone: "ok", label: "代理中", detail: "代理规则已生效", short: "" };
+    return {
+      tone: "ok",
+      label: i18n.t("apps:status.proxyOkLabel"),
+      detail: i18n.t("apps:status.proxyOkDetail"),
+      short: "",
+    };
   }
-  return { tone: "pending", label: "生效中", detail: "正在等待服务组件确认", short: "等待确认" };
+  return {
+    tone: "pending",
+    label: i18n.t("apps:status.pendingLabel"),
+    detail: i18n.t("apps:status.pendingDetail"),
+    short: i18n.t("apps:status.pendingShort"),
+  };
 }
 
 export interface CardProps {
@@ -145,16 +184,17 @@ export function DelayBadge({
   embedded?: boolean;
   onClick: () => void;
 }) {
+  const { t } = useTranslation("apps");
   const canClick = !pending && coreRunning;
   const text = pending
-    ? "测速中"
+    ? t("delay.testing")
     : !coreRunning
-      ? "未运行"
+      ? t("delay.stopped")
       : delay?.stale
-        ? "待重测"
+        ? t("delay.stale")
         : delay
           ? delayText(delay)
-          : "测速";
+          : t("delay.test");
   const tone =
     pending || !coreRunning || !delay || delay.stale ? "muted" : delayTone(delay.ms);
   const color = delayToneColor(tone);
@@ -166,7 +206,11 @@ export function DelayBadge({
       type="tertiary"
       className="tabular-nums"
       disabled={!canClick}
-      aria-label={canClick ? `重新测量 ${app.name} 延迟，当前 ${text}` : `${app.name} 延迟 ${text}`}
+      aria-label={
+        canClick
+          ? t("delay.ariaRetest", { name: app.name, text })
+          : t("delay.ariaValue", { name: app.name, text })
+      }
       style={{
         color,
         fontWeight: 600,
@@ -192,14 +236,15 @@ export function ProxySwitch({
   busy,
   onToggle,
 }: Pick<CardProps, "app" | "busy" | "onToggle">) {
+  const { t } = useTranslation("apps");
   return (
-    <Tooltip content={app.enabled ? "关闭应用分流" : "开启应用分流"}>
+    <Tooltip content={app.enabled ? t("switch.disableTooltip") : t("switch.enableTooltip")}>
       <span style={{ display: "inline-flex" }} onClick={(e) => e.stopPropagation()}>
         <Switch
           size="small"
           checked={app.enabled}
           disabled={busy}
-          aria-label={`${app.name} 分流开关`}
+          aria-label={t("switch.ariaLabel", { name: app.name })}
           onChange={(checked) => onToggle(checked)}
         />
       </span>
@@ -214,15 +259,16 @@ export function UninstalledSection({
   apps: AppView[];
   onDownload: (app: AppView) => void;
 }) {
+  const { t } = useTranslation("apps");
   if (!apps.length) return null;
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 10, paddingTop: 4 }}>
       <div style={{ display: "flex", alignItems: "baseline", gap: 8, flexWrap: "wrap" }}>
         <Typography.Text strong style={{ fontSize: 13 }}>
-          未安装的预置应用
+          {t("uninstalled.title")}
         </Typography.Text>
         <Typography.Text type="tertiary" size="small">
-          点击前往官网下载，安装后自动识别
+          {t("uninstalled.subtitle")}
         </Typography.Text>
       </div>
       <div style={{ display: "flex", flexWrap: "wrap", gap: 10 }}>
@@ -266,15 +312,16 @@ export function HiddenSection({
   apps: AppView[];
   onRestore: (app: AppView) => void;
 }) {
+  const { t } = useTranslation("apps");
   if (!apps.length) return null;
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 10, paddingTop: 4 }}>
       <div style={{ display: "flex", alignItems: "baseline", gap: 8, flexWrap: "wrap" }}>
         <Typography.Text strong style={{ fontSize: 13 }}>
-          已隐藏的内置应用
+          {t("hidden.title")}
         </Typography.Text>
         <Typography.Text type="tertiary" size="small">
-          点击恢复显示
+          {t("hidden.subtitle")}
         </Typography.Text>
       </div>
       <div style={{ display: "flex", flexWrap: "wrap", gap: 10 }}>
@@ -329,23 +376,24 @@ export function UnifiedActionModal({
   onCancel: () => void;
   onConfirm: (dontAskAgain: boolean) => void;
 }) {
+  const { t } = useTranslation("apps");
   const [dontAsk, setDontAsk] = useState(false);
 
   const title =
     mode === "transfer"
-      ? `移交进程冲突 · ${app.name}`
+      ? t("unifiedModal.titleTransfer", { name: app.name })
       : mode === "enable" || mode === "enable-and-launch"
-        ? `与进程分流规则冲突 · ${app.name}`
-        : `断开 ${app.name} 的现有连接`;
+        ? t("unifiedModal.titleConflict", { name: app.name })
+        : t("unifiedModal.titleDisconnect", { name: app.name });
 
   const confirmText =
     mode === "transfer"
-      ? "确认移交"
+      ? t("unifiedModal.confirmTransfer")
       : mode === "enable-and-launch"
-        ? "移交并启动"
+        ? t("unifiedModal.confirmEnableAndLaunch")
         : mode === "enable"
-          ? "移交并开启"
-          : "继续";
+          ? t("unifiedModal.confirmEnable")
+          : t("unifiedModal.confirmDisconnect");
 
   return (
     <Modal
@@ -356,7 +404,7 @@ export function UnifiedActionModal({
       {...modalFixedProps("delete")}
       footer={
         <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
-          <Button onClick={onCancel}>取消</Button>
+          <Button onClick={onCancel}>{t("actions.cancel")}</Button>
           <Button theme="solid" type="primary" onClick={() => onConfirm(dontAsk)}>
             {confirmText}
           </Button>
@@ -371,7 +419,10 @@ export function UnifiedActionModal({
             description={
               <div>
                 <Typography.Text strong style={{ display: "block", fontSize: 13.5 }}>
-                  规则「{c.rule_name}」里的 {c.process} 也在分流。
+                  {t("unifiedModal.conflictTitle", {
+                    ruleName: c.rule_name,
+                    process: c.process,
+                  })}
                 </Typography.Text>
                 <Typography.Text
                   type="secondary"
@@ -379,8 +430,8 @@ export function UnifiedActionModal({
                   style={{ marginTop: 4, display: "block" }}
                 >
                   {c.removes_rule
-                    ? "确认后会删除该手动规则，由应用统一管理。"
-                    : "确认后会把它从该规则中移除，规则里的其他进程不受影响。"}
+                    ? t("unifiedModal.conflictRemovesRule")
+                    : t("unifiedModal.conflictKeepsRule")}
                 </Typography.Text>
               </div>
             }
@@ -390,11 +441,12 @@ export function UnifiedActionModal({
         {showDisconnect && (
           <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
             <Typography.Text style={{ lineHeight: 1.6 }}>
-              {conflicts.length > 0 ? "同时会" : "会"}断开 {app.name}{" "}
-              已有的连接，让它重新通过新路由连接，应用可能会短暂显示重连。
+              {conflicts.length > 0
+                ? t("unifiedModal.disconnectWithConflict", { name: app.name })
+                : t("unifiedModal.disconnectOnly", { name: app.name })}
             </Typography.Text>
             <Checkbox checked={dontAsk} onChange={(e) => setDontAsk(Boolean(e.target.checked))}>
-              下次不再提示
+              {t("unifiedModal.dontAskAgain")}
             </Checkbox>
           </div>
         )}

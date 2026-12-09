@@ -46,8 +46,9 @@ pub enum ApplyOutcome {
     },
     /// No core is running: the model was saved but nothing was applied; it
     /// takes effect when mihomo starts. Never produced by `Applier`.
+    /// `start_error == None` means saved offline; `Some(err)` means core start failed.
     NotRunning {
-        error: String,
+        start_error: Option<String>,
     },
 }
 

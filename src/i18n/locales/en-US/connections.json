@@ -1,0 +1,53 @@
+{
+  "title": "Connections",
+  "unknownApp": "Unknown App",
+  "total": "Total {{value}}",
+  "closeOneTooltip": "Close connection",
+  "closeOneAria": "Close {{target}}",
+  "groupAriaCollapse": "{{name}}, {{count}} connections, click to collapse",
+  "groupAriaExpand": "{{name}}, {{count}} connections, click to expand",
+  "count": "{{count}} connections",
+  "countFiltered": "{{filtered}} / {{total}} connections",
+  "fetchError": "Failed to fetch connections (list may be stale): {{error}}",
+  "retry": "Retry",
+  "currentConnections": "Active Connections",
+  "searchPlaceholder": "Search target, app, or node",
+  "groupByApp": "Group by app",
+  "cancel": "Cancel",
+  "closeFilteredBtn": "Close matching ({{count}})",
+  "closeAllFilteredBtn": "Close all ({{count}})",
+  "closeAllBtn": "Close all",
+  "emptyFiltered": "No matching connections",
+  "empty": "No active connections",
+  "clearFilters": "Clear filters",
+  "confirmCloseFiltered": {
+    "title": "Close {{count}} filtered connections?",
+    "desc": "Only matching connections will be closed. {{unmatched}} other connections will remain active.",
+    "confirm": "Close"
+  },
+  "confirmCloseAllFiltered": {
+    "title": "Close all {{count}} active connections?",
+    "desc": "Includes {{unmatched}} connections not shown in the current filter.",
+    "confirm": "Close all"
+  },
+  "confirmCloseAll": {
+    "title": "Close all {{count}} active connections?",
+    "desc": "Active transfers will be interrupted immediately and apps may briefly reconnect.",
+    "confirm": "Close all"
+  },
+  "toast": {
+    "closedOne": "Connection closed",
+    "closedAll": "All active connections closed",
+    "closedFiltered": "Closed {{count}} matching connections",
+    "closedFilteredPartial": "Closed {{succeeded}} connections, {{failed}} failed"
+  },
+  "columns": {
+    "appTargetGrouped": "App / Target",
+    "appTargetFlat": "App · Target",
+    "protocol": "Proto",
+    "nodeListener": "Node / Proxy",
+    "upload": "Upload",
+    "download": "Download",
+    "actions": "Action"
+  }
+}

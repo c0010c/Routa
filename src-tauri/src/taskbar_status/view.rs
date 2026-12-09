@@ -4,6 +4,7 @@ use std::collections::{HashMap, VecDeque};
 use std::time::{Duration, Instant};
 
 use crate::desktop::{CaptureMode, TaskbarStatusMode};
+use crate::i18n::{self, ResolvedLanguage};
 use crate::model::{Exit, ExitKind, GroupStrategy, Listener, ListenerId, Model, NodeRef};
 use crate::stats::delay::DelayBook;
 use crate::stats::traffic::Rate;
@@ -101,6 +102,7 @@ fn exit_of<'a>(model: &'a Model, listener: &Listener) -> Option<&'a Exit> {
 }
 
 fn node_label(model: &Model, node: &NodeRef) -> String {
+    let lang = i18n::current_lang();
     match node {
         NodeRef::Subscription { subscription_id, name } => {
             let known = model
@@ -110,25 +112,33 @@ fn node_label(model: &Model, node: &NodeRef) -> String {
             if known {
                 name.clone()
             } else {
-                format!("{name}（已删除）")
+                match lang {
+                    ResolvedLanguage::ZhCn => format!("{name}（已删除）"),
+                    ResolvedLanguage::EnUs => format!("{name} (Deleted)"),
+                }
             }
         }
         NodeRef::Manual { manual_id } => model
             .manual_nodes
             .iter()
             .find(|n| &n.id == manual_id)
-            .map_or_else(|| "（已删除）".into(), |n| n.name.clone()),
+            .map_or_else(|| i18n::t_in(lang, "（已删除）", "(Deleted)").into(), |n| n.name.clone()),
     }
 }
 
 /// Auto groups show their own name: the live member is not looked up.
 pub fn node_text(model: &Model, listener: &Listener) -> String {
-    let Some(exit) = exit_of(model, listener) else { return "未设置".into() };
+    let lang = i18n::current_lang();
+    let Some(exit) = exit_of(model, listener) else {
+        return i18n::t_in(lang, "未设置", "Unset").into();
+    };
     match &exit.kind {
-        ExitKind::Direct => "直连".into(),
+        ExitKind::Direct => i18n::t_in(lang, "直连", "Direct").into(),
         ExitKind::Node { node } => node_label(model, node),
         ExitKind::Group { strategy: GroupStrategy::Select, selected: Some(node), .. } => node_label(model, node),
-        ExitKind::Group { strategy: GroupStrategy::Select, selected: None, .. } => "尚未选择".into(),
+        ExitKind::Group { strategy: GroupStrategy::Select, selected: None, .. } => {
+            i18n::t_in(lang, "尚未选择", "Unselected").into()
+        }
         ExitKind::Group { .. } => exit.name.clone(),
     }
 }

@@ -1,15 +1,21 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { commands, type Model, type Settings } from "../bindings";
+import { commands, type Model, type Settings, type SettingsOpError } from "../bindings";
+import i18n from "../i18n";
 import { unwrap } from "./client";
 
+const SETTINGS_OP_CODES: ReadonlySet<SettingsOpError> = new Set([
+  "ShuttingDown",
+  "AutostartFailed",
+  "WriteFailed",
+  "WriteAndRollbackFailed",
+]);
+
 export function settingsSaveMessage(error: unknown) {
-  const message = error instanceof Error ? error.message : "";
-  return [
-    "程序正在退出，设置未保存",
-    "开机自启未能保存，请重试",
-    "设置未能写入磁盘，请重试",
-    "设置未能保存，开机自启未能恢复，请检查系统启动项",
-  ].includes(message) ? message : "未能保存，请重试";
+  const code = error instanceof Error ? error.message : "";
+  if (SETTINGS_OP_CODES.has(code as SettingsOpError)) {
+    return i18n.t(`settings:saveOpError.${code as SettingsOpError}`);
+  }
+  return i18n.t("settings:saveOpError.fallback");
 }
 
 /** Merge only the submitted fields into the committed model, never a form's drafts. */
@@ -19,7 +25,7 @@ export function useSettingsSave() {
     mutationFn: async (patch: Partial<Settings>) => {
       await qc.cancelQueries({ queryKey: ["model"] });
       const model = qc.getQueryData<Model>(["model"]);
-      if (!model) throw new Error("设置尚未加载，请重试");
+      if (!model) throw new Error(i18n.t("settings:saveOpError.notLoaded"));
       const settings = { ...model.settings, ...patch };
       const outcome = unwrap(await commands.saveSettings(settings));
       await qc.cancelQueries({ queryKey: ["model"] });

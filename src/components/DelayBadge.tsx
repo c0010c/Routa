@@ -1,4 +1,5 @@
 import { Spin, Tag, Typography } from "@douyinfe/semi-ui-19";
+import { useTranslation } from "react-i18next";
 import type { DelayResult } from "../bindings";
 import { delayText, delayTone } from "../lib/format";
 
@@ -20,7 +21,7 @@ export function DelayBadge({
   pending = false,
   running = true,
   disabled = false,
-  emptyText = "未测试",
+  emptyText,
   target,
   capsule = false,
   onClick,
@@ -34,19 +35,21 @@ export function DelayBadge({
   capsule?: boolean;
   onClick?: () => void;
 }) {
+  const { t } = useTranslation("common");
+  const resolvedEmpty = emptyText ?? t("delayBadge.untested");
   const fresh = !pending && running && !disabled && Boolean(result && !result.stale);
   const numeric = fresh && result?.ms != null;
   const text = pending
-    ? "测量中…"
+    ? t("delayBadge.testing")
     : disabled
       ? "—"
       : !running
-        ? "内核未运行"
+        ? t("delayBadge.coreStopped")
         : result?.stale
-          ? "待重测"
+          ? t("delayBadge.stale")
           : result
             ? delayText(result)
-            : emptyText;
+            : resolvedEmpty;
 
   const tone = fresh ? delayTone(result!.ms) : null;
   const canClick = Boolean(onClick && !pending && running && !disabled);
@@ -60,7 +63,7 @@ export function DelayBadge({
       <span
         role={canClick ? "button" : undefined}
         tabIndex={canClick ? 0 : undefined}
-        aria-label={canClick ? `重新测量 ${target ?? ""} 延迟，当前 ${text}` : undefined}
+        aria-label={canClick ? t("delayBadge.ariaRetest", { target: target ?? "", text }) : undefined}
         onClick={
           canClick
             ? (e) => {
@@ -102,7 +105,7 @@ export function DelayBadge({
       className="tabular-nums"
       role={canClick ? "button" : undefined}
       tabIndex={canClick ? 0 : undefined}
-      aria-label={canClick ? `重新测量 ${target ?? ""} 延迟，当前 ${text}` : undefined}
+      aria-label={canClick ? t("delayBadge.ariaRetest", { target: target ?? "", text }) : undefined}
       onClick={
         canClick
           ? (e) => {

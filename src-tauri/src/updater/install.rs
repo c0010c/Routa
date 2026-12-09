@@ -207,7 +207,10 @@ pub async fn startup_gate(
         Ok(exe) => exe,
         Err(e) => {
             eprintln!("updater: preparing installer failed: {e}");
-            updater.report_failure(format!("准备更新安装包失败：{e}"));
+            updater.report_failure(match crate::i18n::current_lang() {
+                crate::i18n::ResolvedLanguage::ZhCn => format!("准备更新安装包失败：{e}"),
+                crate::i18n::ResolvedLanguage::EnUs => format!("Failed to prepare update installer: {e}"),
+            });
             return false;
         }
     };
@@ -216,7 +219,13 @@ pub async fn startup_gate(
     let settle = pr.settle_graceful(std::process::id()).await;
     if !may_launch(GoodbyeOutcome::NotSpawned, Some(&settle)) {
         let _ = fs::remove_file(&exe);
-        updater.report_failure("无法通知分流服务，已取消本次安装".into());
+        updater.report_failure(
+            crate::i18n::t(
+                "无法通知分流服务，已取消本次安装",
+                "Unable to notify the routing service; installation cancelled",
+            )
+            .into(),
+        );
         return false;
     }
     request_install_on_exit(InstallRequest::Prepared(exe));
@@ -253,13 +262,23 @@ fn ask_install(version: &str) -> bool {
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         MessageBoxW, IDYES, MB_ICONINFORMATION, MB_SETFOREGROUND, MB_TOPMOST, MB_YESNO,
     };
+    let lang = crate::i18n::current_lang();
     let wide = |s: &str| s.encode_utf16().chain(Some(0)).collect::<Vec<u16>>();
-    let title = wide("Routa 更新");
-    let text = wide(&format!(
-        "新版本 v{version} 已下载，是否现在安装？\n\n安装期间按“Routa 退出时”的分流策略处理。
-
-{UAC_NOTE}"
-    ));
+    let title = wide(crate::i18n::t_in(lang, "Routa 更新", "Routa Update"));
+    let uac_note = crate::i18n::t_in(
+        lang,
+        UAC_NOTE,
+        "If the process routing component needs an update, Windows will ask for administrator permission (UAC).",
+    );
+    let body = match lang {
+        crate::i18n::ResolvedLanguage::ZhCn => format!(
+            "新版本 v{version} 已下载，是否现在安装？\n\n安装期间按“Routa 退出时”的分流策略处理。\n\n{uac_note}"
+        ),
+        crate::i18n::ResolvedLanguage::EnUs => format!(
+            "Version v{version} has been downloaded. Install now?\n\nDuring installation, process routing follows your \"On Routa exit\" policy.\n\n{uac_note}"
+        ),
+    };
+    let text = wide(&body);
     // Topmost and foreground: the main window must not hide it while the core
     // waits for the answer.
     let answer = unsafe {

@@ -7,6 +7,7 @@ import {
   useState,
 } from "react";
 import { createPortal } from "react-dom";
+import { useTranslation } from "react-i18next";
 import { Button, Divider, Empty, Input, Tag, Toast, Tooltip, Typography } from "@douyinfe/semi-ui-19";
 import {
   IconArrowLeft,
@@ -187,6 +188,7 @@ export function SchemeGlowGrid({
   subFilter: string | null;
   onClearSubFilter: () => void;
 }) {
+  const { t, i18n } = useTranslation("nodes");
   const { data: model } = useModel();
   const { data: status } = useStatus();
   const testDelays = useTestDelays();
@@ -269,7 +271,9 @@ export function SchemeGlowGrid({
       node_monitor: { ...nm, enabled: true, members: nextMembers },
     });
     Toast.success({
-      content: watched ? `已将「${n.name}」移出监测` : `已将「${n.name}」加入监测`,
+      content: watched
+        ? t("toast.removedFromMonitor", { name: n.name })
+        : t("toast.addedToMonitor", { name: n.name }),
       duration: 1.6,
       showClose: false,
     });
@@ -279,32 +283,32 @@ export function SchemeGlowGrid({
     const isTs = n.sourceKind === "tailscale";
     return [
       {
-        label: "设为系统代理节点",
+        label: t("menu.setSystemNode"),
         onClick: () => callbacks.onSelectSystemNode(n),
       },
       {
-        label: "用于新代理",
+        label: t("menu.createProxy"),
         onClick: () => callbacks.onCreateProxyFromNode(n),
       },
       {
-        label: "测延迟",
+        label: t("menu.testDelay"),
         disabled: !coreRunning || !n.canTestDelay,
         onClick: () => testDelays.mutate([n.proxy]),
       },
       {
-        label: n.monitored ? "移出监测" : "加入监测",
+        label: n.monitored ? t("menu.removeFromMonitor") : t("menu.addToMonitor"),
         onClick: () => void handleToggleMonitor(n),
       },
       ...(n.manual
         ? [
             {
-              label: isTs ? "登录与出口设置" : "编辑节点",
+              label: isTs ? t("menu.tailscaleSettings") : t("menu.editNode"),
               dividerBefore: true,
               onClick: () =>
                 isTs ? callbacks.onEditTailscale(n.manual!) : callbacks.onEditManual(n.manual!),
             },
             {
-              label: "删除节点",
+              label: t("menu.deleteNode"),
               danger: true,
               onClick: () => callbacks.onRequestDeleteNode(n.manual!),
             },
@@ -321,7 +325,8 @@ export function SchemeGlowGrid({
         subscriptions,
         includeEmpty: true,
       }),
-    [allNodes, nodeGroups, subscriptions],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [allNodes, nodeGroups, subscriptions, i18n.language],
   );
 
   const sectionsWithMatches = useMemo(
@@ -447,11 +452,11 @@ export function SchemeGlowGrid({
               icon={<IconArrowLeft size="small" />}
               onClick={callbacks.onBackToSubs}
             >
-              返回订阅
+              {t("page.backToSubs")}
             </Button>
           )}
           <Typography.Title heading={3} style={{ margin: 0, lineHeight: 1.25 }}>
-            节点
+            {t("page.title")}
           </Typography.Title>
         </div>
       }
@@ -461,7 +466,7 @@ export function SchemeGlowGrid({
           <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
             <Input
               prefix={<IconSearch />}
-              placeholder="搜索节点"
+              placeholder={t("page.searchPlaceholder")}
               value={search}
               onChange={setSearch}
               showClear
@@ -473,13 +478,16 @@ export function SchemeGlowGrid({
               disabled={!coreRunning || targetProxies.length === 0}
               onClick={() => testDelays.mutate(targetProxies)}
             >
-              {anyPending ? "测量中…" : "测延迟"}
+              {anyPending ? t("page.testing") : t("page.testDelay")}
             </Button>
-            <Tooltip content={sortByDelay ? "恢复默认排序" : "按延迟排序"} position="bottom">
+            <Tooltip
+              content={sortByDelay ? t("page.sortDefault") : t("page.sortByDelay")}
+              position="bottom"
+            >
               <span style={{ display: "inline-flex" }}>
                 <Button
                   icon={<IconSort />}
-                  aria-label={sortByDelay ? "恢复默认排序" : "按延迟排序"}
+                  aria-label={sortByDelay ? t("page.sortDefault") : t("page.sortByDelay")}
                   type={sortByDelay ? "primary" : "tertiary"}
                   theme={sortByDelay ? "light" : "borderless"}
                   onClick={() => setSortByDelay((s) => !s)}
@@ -490,16 +498,16 @@ export function SchemeGlowGrid({
               position="bottomRight"
               content={
                 isSingleSection
-                  ? "单组视图无需展开或折叠"
+                  ? t("page.singleGroupNoCollapse")
                   : anyCollapsed
-                    ? "全部展开"
-                    : "全部折叠"
+                    ? t("page.expandAll")
+                    : t("page.collapseAll")
               }
             >
               <span style={{ display: "inline-flex" }}>
                 <Button
                   icon={anyCollapsed ? <IconExpand /> : <IconShrink />}
-                  aria-label={anyCollapsed ? "全部展开" : "全部折叠"}
+                  aria-label={anyCollapsed ? t("page.expandAll") : t("page.collapseAll")}
                   type="tertiary"
                   disabled={isSingleSection || sections.length === 0}
                   onClick={() => {
@@ -557,12 +565,12 @@ export function SchemeGlowGrid({
                   >
                     {activeSingleFailCount > 0 && (
                       <Tag size="small" color="red">
-                        {activeSingleFailCount} 异常
+                        {t("page.failCountTag", { count: activeSingleFailCount })}
                       </Tag>
                     )}
                     {activeSingleSubFailed && (
                       <Tag size="small" color="amber">
-                        同步失败
+                        {t("page.syncFailed")}
                       </Tag>
                     )}
                     {activeSingleSec?.group && (
@@ -572,13 +580,15 @@ export function SchemeGlowGrid({
                           icon={<IconEdit2Stroked size="extra-small" />}
                           onClick={() => callbacks.onEditGroup(activeSingleSec.group!)}
                         >
-                          编辑分组
+                          {t("menu.editGroup")}
                         </Button>
                         <Button
                           size="small"
                           theme="borderless"
                           type="danger"
-                          aria-label={`删除分组 ${activeSingleSec.group.name}`}
+                          aria-label={t("page.ariaDeleteGroup", {
+                            name: activeSingleSec.group.name,
+                          })}
                           icon={<IconDeleteStroked size="extra-small" />}
                           onClick={() =>
                             callbacks.onRequestDeleteGroup(activeSingleSec.group!)
@@ -608,10 +618,10 @@ export function SchemeGlowGrid({
           <Empty
             description={
               allNodes.length === 0 && !isSingleSection
-                ? "暂无节点，请先添加订阅或手动节点"
+                ? t("page.emptyAll")
                 : isSingleSection && !hasSearch
-                  ? "该分组暂无节点"
-                  : "没有匹配的节点"
+                  ? t("page.emptyGroup")
+                  : t("page.emptyFiltered")
             }
           />
           {isSingleSection && !hasSearch && activeSingleSec?.group ? (
@@ -619,7 +629,7 @@ export function SchemeGlowGrid({
               size="small"
               onClick={() => callbacks.onEditGroup(activeSingleSec.group!)}
             >
-              添加分组成员
+              {t("page.addGroupMembers")}
             </Button>
           ) : hasSearch || effectiveFilter !== "all" ? (
             <Button
@@ -629,7 +639,7 @@ export function SchemeGlowGrid({
                 selectFilter("all");
               }}
             >
-              清空筛选条件
+              {t("page.clearFilters")}
             </Button>
           ) : null}
         </div>
@@ -663,11 +673,11 @@ export function SchemeGlowGrid({
                         label={sec.name}
                         items={[
                           {
-                            label: "编辑分组",
+                            label: t("menu.editGroup"),
                             onClick: () => callbacks.onEditGroup(sec.group!),
                           },
                           {
-                            label: "删除分组",
+                            label: t("menu.deleteGroup"),
                             danger: true,
                             dividerBefore: true,
                             onClick: () => callbacks.onRequestDeleteGroup(sec.group!),

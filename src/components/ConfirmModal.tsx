@@ -1,14 +1,15 @@
 import type { ReactNode } from "react";
 import { Button, Modal, Typography } from "@douyinfe/semi-ui-19";
+import { useTranslation } from "react-i18next";
 import { InlineAlert, modalFixedProps } from "./Primitives";
 
 export function ConfirmDeleteModal({
   visible,
-  title = "确认删除",
+  title,
   text,
   warningNote,
   errorText,
-  confirmLabel = "删除",
+  confirmLabel,
   danger = true,
   loading = false,
   onConfirm,
@@ -25,17 +26,18 @@ export function ConfirmDeleteModal({
   onConfirm: () => void | Promise<void>;
   onCancel: () => void;
 }) {
+  const { t } = useTranslation("common");
   return (
     <Modal
       {...modalFixedProps("delete")}
       visible={visible}
-      title={title}
+      title={title ?? t("confirmDelete.title")}
       onCancel={loading ? undefined : onCancel}
       width={440}
       footer={
         <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
           <Button disabled={loading} onClick={onCancel}>
-            取消
+            {t("confirmDelete.cancel")}
           </Button>
           <Button
             theme="solid"
@@ -43,7 +45,7 @@ export function ConfirmDeleteModal({
             loading={loading}
             onClick={() => void onConfirm()}
           >
-            {confirmLabel}
+            {confirmLabel ?? t("confirmDelete.confirm")}
           </Button>
         </div>
       }

@@ -85,9 +85,9 @@ impl Runtime {
         replacement: Option<NodeRef>,
     ) -> Result<ApplyOutcome, Vec<ValidationError>> {
         let mut eng = self.inner.engine.lock().await;
-        let invalid = |what: &str| vec![ValidationError::DanglingRef { what: what.into() }];
+        let invalid = |target: crate::model::DanglingTarget| vec![ValidationError::DanglingRef { target }];
         if self.inner.is_shut_down() {
-            return Err(invalid("程序正在退出，请稍后重试"));
+            return Err(invalid(crate::model::DanglingTarget::ShuttingDown));
         }
         let current = eng
             .model
@@ -95,7 +95,7 @@ impl Runtime {
             .iter()
             .find(|s| s.id == preview.subscription.id);
         if review::fingerprint(current) != preview.base {
-            return Err(invalid("订阅已变化，请重新预览"));
+            return Err(invalid(crate::model::DanglingTarget::SubscriptionPreviewStale));
         }
         let (added, removed) = review::changes(
             current.map(|s| s.nodes.as_slice()).unwrap_or_default(),
@@ -107,7 +107,7 @@ impl Runtime {
             .iter()
             .any(|s| s.id != id && s.url == preview.subscription.url)
         {
-            return Err(invalid("这个地址已添加，请更新已有订阅"));
+            return Err(invalid(crate::model::DanglingTarget::SubscriptionUrlDuplicate));
         }
         let affected = review::affected(&m, &id, Some(&removed));
         let mut sub = preview.subscription;
@@ -122,12 +122,12 @@ impl Runtime {
             m.subscriptions.push(sub);
         }
         if !affected.is_empty() {
-            let node = replacement.ok_or_else(|| invalid("请先为正在使用的节点选择替代节点"))?;
+            let node = replacement.ok_or_else(|| invalid(crate::model::DanglingTarget::ReplacementRequired))?;
             if crate::model::expand(&m, &[ExitMember::Node(node.clone())])
                 .nodes
                 .is_empty()
             {
-                return Err(invalid("替代节点不可用，请重新选择"));
+                return Err(invalid(crate::model::DanglingTarget::ReplacementUnavailable));
             }
             review::replace_references(&mut m, &id, Some(&removed), &node);
         }
@@ -160,7 +160,7 @@ impl Runtime {
         let mut eng = self.inner.engine.lock().await;
         if self.inner.is_shut_down() {
             return Err(vec![ValidationError::DanglingRef {
-                what: SHUT_DOWN.into(),
+                target: crate::model::DanglingTarget::ShuttingDown,
             }]);
         }
         let before = eng.model.clone();
@@ -175,7 +175,7 @@ impl Runtime {
                         .is_empty()
                 {
                     return Err(vec![ValidationError::DanglingRef {
-                        what: "请从其他订阅或手动节点选择替代节点".into(),
+                        target: crate::model::DanglingTarget::ReplacementFromOtherSource,
                     }]);
                 }
                 review::replace_references(m, &id, None, &node);
@@ -203,7 +203,7 @@ impl Runtime {
         let deleted = self.inner.subscription_undo.lock().unwrap().take();
         let invalid = || {
             vec![ValidationError::DanglingRef {
-                what: "配置已变化或撤销已过期，为避免覆盖新配置，请重新添加订阅".into(),
+                target: crate::model::DanglingTarget::SubscriptionRestoreExpired,
             }]
         };
         let deleted = deleted

@@ -20,6 +20,7 @@ import {
   IconSearch,
 } from "@douyinfe/semi-icons";
 import { useQuery } from "@tanstack/react-query";
+import { useTranslation } from "react-i18next";
 import { desktopApi } from "../api/desktop";
 import { errorMessage } from "../api/client";
 import {
@@ -32,15 +33,16 @@ import {
 } from "../lib/coreLogs";
 import { InlineAlert, PageFrame } from "../components/Primitives";
 
-const LEVEL_TAG: Record<LogLevel, { label: string; color: "red" | "amber" | "blue" | "grey" }> = {
-  error: { label: "错误", color: "red" },
-  warning: { label: "警告", color: "amber" },
-  info: { label: "信息", color: "blue" },
-  debug: { label: "调试", color: "grey" },
-  unknown: { label: "未知", color: "grey" },
+const LEVEL_COLOR: Record<LogLevel, "red" | "amber" | "blue" | "grey"> = {
+  error: "red",
+  warning: "amber",
+  info: "blue",
+  debug: "grey",
+  unknown: "grey",
 };
 
 function RawLogBlock({ raw }: { raw: string }) {
+  const { t } = useTranslation("logs");
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     ref.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
@@ -65,7 +67,7 @@ function RawLogBlock({ raw }: { raw: string }) {
         }}
       >
         <Typography.Text type="tertiary" size="small">
-          原始日志
+          {t("rawLog")}
         </Typography.Text>
         <Button
           size="small"
@@ -75,11 +77,11 @@ function RawLogBlock({ raw }: { raw: string }) {
           onClick={(e) => {
             e.stopPropagation();
             navigator.clipboard?.writeText(raw).catch(() => {});
-            Toast.success({ content: "已复制原始日志", duration: 1.4, showClose: false });
+            Toast.success({ content: t("copiedRawLog"), duration: 1.4, showClose: false });
           }}
           style={{ height: 22, padding: "0 7px", fontSize: 11.5 }}
         >
-          复制
+          {t("copy")}
         </Button>
       </div>
       <pre
@@ -101,6 +103,7 @@ function RawLogBlock({ raw }: { raw: string }) {
 }
 
 export function LogsPage() {
+  const { t } = useTranslation("logs");
   const [query, setQuery] = useState("");
   const deferredQuery = useDeferredValue(query);
   const [levelFilter, setLevelFilter] = useState<LogFilter>("all");
@@ -151,7 +154,7 @@ export function LogsPage() {
   };
 
   return (
-    <PageFrame title="日志" scrollable={false}>
+    <PageFrame title={t("title")} scrollable={false}>
       {logsQuery.isError && (
         <div style={{ marginBottom: 10, flexShrink: 0 }}>
           <InlineAlert type="danger" description={errorMessage(logsQuery.error)} />
@@ -182,9 +185,11 @@ export function LogsPage() {
           }}
         >
           <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-            <Typography.Text strong>内核日志</Typography.Text>
+            <Typography.Text strong>{t("coreLogs")}</Typography.Text>
             <Typography.Text type="tertiary" size="small" className="tabular-nums">
-              {visible.length} 条 · {paused ? "已暂停更新" : "最新在前"}
+              {paused
+                ? t("countPaused", { count: visible.length })
+                : t("countLive", { count: visible.length })}
             </Typography.Text>
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
@@ -197,9 +202,9 @@ export function LogsPage() {
             >
               {paused
                 ? pendingNewCount > 0
-                  ? `继续更新 (+${pendingNewCount})`
-                  : "继续更新"
-                : "暂停更新"}
+                  ? t("resumeWithPending", { count: pendingNewCount })
+                  : t("resume")
+                : t("pause")}
             </Button>
             <Button
               size="small"
@@ -210,7 +215,7 @@ export function LogsPage() {
                 void logsQuery.refetch();
               }}
             >
-              刷新
+              {t("refresh")}
             </Button>
           </div>
         </div>
@@ -227,7 +232,7 @@ export function LogsPage() {
         >
           <Input
             prefix={<IconSearch />}
-            placeholder="搜索日志消息"
+            placeholder={t("searchPlaceholder")}
             value={query}
             onChange={setQuery}
             showClear
@@ -238,12 +243,12 @@ export function LogsPage() {
             onChange={(v) => setLevelFilter(String(v) as LogFilter)}
             style={{ width: 150 }}
             optionList={[
-              { value: "all", label: "全部级别" },
-              { value: "problems", label: "警告与错误" },
-              { value: "error", label: "错误" },
-              { value: "warning", label: "警告" },
-              { value: "info", label: "信息" },
-              { value: "debug", label: "调试" },
+              { value: "all", label: t("filter.all") },
+              { value: "problems", label: t("filter.problems") },
+              { value: "error", label: t("levels.error") },
+              { value: "warning", label: t("levels.warning") },
+              { value: "info", label: t("levels.info") },
+              { value: "debug", label: t("levels.debug") },
             ]}
           />
         </div>
@@ -266,7 +271,7 @@ export function LogsPage() {
               }}
             >
               <Empty
-                description={query || levelFilter !== "all" ? "没有匹配的日志" : "暂无内核日志"}
+                description={query || levelFilter !== "all" ? t("emptyFiltered") : t("empty")}
               />
               {(query.trim() || levelFilter !== "all") && (
                 <Button
@@ -276,14 +281,15 @@ export function LogsPage() {
                     setLevelFilter("all");
                   }}
                 >
-                  清空筛选条件
+                  {t("clearFilters")}
                 </Button>
               )}
             </div>
           ) : (
             visible.map((entry) => {
               const open = expandedIds.has(entry.id);
-              const tag = LEVEL_TAG[entry.level];
+              const color = LEVEL_COLOR[entry.level];
+              const levelLabel = t(`levels.${entry.level}`);
               const timeLabel = logTime(entry.timestamp);
               const firstLine = entry.message.split("\n")[0] ?? entry.message;
               const routeMatch = firstLine.match(
@@ -316,8 +322,8 @@ export function LogsPage() {
                     <Typography.Text type="tertiary" size="small" className="tabular-nums">
                       {timeLabel}
                     </Typography.Text>
-                    <Tag size="small" color={tag.color}>
-                      {tag.label}
+                    <Tag size="small" color={color}>
+                      {levelLabel}
                     </Tag>
                     <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
                       <Typography.Text

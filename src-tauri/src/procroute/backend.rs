@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 
 use async_trait::async_trait;
-use routa_procsvc_proto::{DesiredState, SvcStatus};
+use routa_procsvc_proto::{DesiredState, InterruptionReason, SvcStatus};
 use serde::Serialize;
 use tokio::sync::mpsc;
 
@@ -62,7 +62,7 @@ pub struct RuleView {
 #[derive(Serialize, Clone, Debug, PartialEq, specta::Type)]
 pub struct InterruptionView {
     pub at_unix: i64,
-    pub reason: String,
+    pub reason: InterruptionReason,
 }
 
 impl ProcRouteStatus {

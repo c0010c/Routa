@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
+import { useTranslation } from "react-i18next";
 import { Button, Popover, Tag, Typography } from "@douyinfe/semi-ui-19";
 import {
   IconAlertTriangle,
@@ -48,6 +49,7 @@ export function ProcessRoutingStatusPill({
 }: {
   includeCore?: boolean;
 }) {
+  const { t } = useTranslation("processRouting");
   const { data: status } = useStatus();
   const { data: procStatus } = useProcRouteStatus();
   const coreCtrl = useCoreControl();
@@ -74,7 +76,7 @@ export function ProcessRoutingStatusPill({
   if (unsupported) {
     return (
       <Tag size="small" shape="circle" color="grey">
-        当前平台暂不支持分流
+        {t("alerts.unsupportedPill")}
       </Tag>
     );
   }
@@ -92,20 +94,24 @@ export function ProcessRoutingStatusPill({
       typeof component === "object" && component !== null && "Error" in component;
     const compActionText =
       component === "NotInstalled"
-        ? "安装组件"
+        ? t("alerts.installComp")
         : component === "NeedsUpdate"
-          ? "更新组件"
+          ? t("alerts.updateComp")
           : component === "Stopped"
-            ? "启动组件"
+            ? t("alerts.startComp")
             : compError
-              ? "修复组件"
+              ? t("alerts.repairComp")
               : null;
     pill = {
       color: coreCrashed || compError ? "red" : "amber",
       icon: <IconAlertTriangle size="extra-small" />,
-      label: "服务未就绪 · 点击处理",
-      title: "内核与服务组件未就绪",
-      description: `mihomo 内核${rawCoreStarting ? "正在启动" : coreCrashed ? "异常退出" : "未运行"}且服务组件未就绪，规则暂无法转发。`,
+      label: t("alerts.bothLabel"),
+      title: t("alerts.bothTitle"),
+      description: rawCoreStarting
+        ? t("alerts.bothStarting")
+        : coreCrashed
+          ? t("alerts.bothCrashed")
+          : t("alerts.bothStopped"),
       actions: (
         <>
           {compActionText && (
@@ -132,7 +138,7 @@ export function ProcessRoutingStatusPill({
                 coreCrashed ? coreCtrl.restart.mutate() : coreCtrl.start.mutate()
               }
             >
-              {coreCrashed ? "重启内核" : "启动内核"}
+              {coreCrashed ? t("alerts.restartCore") : t("alerts.startCore")}
             </Button>
           )}
         </>
@@ -143,9 +149,9 @@ export function ProcessRoutingStatusPill({
       pill = {
         color: "blue",
         icon: <IconInfoCircle size="extra-small" />,
-        label: "需安装服务组件",
-        title: "需要安装服务组件",
-        description: "进程分流需要先安装服务组件（需要管理员授权），装好后规则才会生效。",
+        label: t("alerts.notInstalledLabel"),
+        title: t("alerts.notInstalledTitle"),
+        description: t("alerts.notInstalledDesc"),
         actions: (
           <Button
             size="small"
@@ -154,7 +160,7 @@ export function ProcessRoutingStatusPill({
             loading={componentBusy}
             onClick={() => installComp.mutate()}
           >
-            安装组件
+            {t("alerts.installComp")}
           </Button>
         ),
       };
@@ -162,9 +168,9 @@ export function ProcessRoutingStatusPill({
       pill = {
         color: "amber",
         icon: <IconAlertTriangle size="extra-small" />,
-        label: "服务组件需更新",
-        title: "服务组件版本不匹配",
-        description: "分流服务与当前程序版本不匹配。更新需要管理员权限，期间进程分流会短暂中断。",
+        label: t("alerts.needsUpdateLabel"),
+        title: t("alerts.needsUpdateTitle"),
+        description: t("alerts.needsUpdateDesc"),
         actions: (
           <Button
             size="small"
@@ -173,7 +179,7 @@ export function ProcessRoutingStatusPill({
             loading={componentBusy}
             onClick={() => installComp.mutate()}
           >
-            更新组件
+            {t("alerts.updateComp")}
           </Button>
         ),
       };
@@ -181,9 +187,9 @@ export function ProcessRoutingStatusPill({
       pill = {
         color: "amber",
         icon: <IconAlertTriangle size="extra-small" />,
-        label: "服务组件已停止",
-        title: "服务组件已停止",
-        description: "服务组件已停止，已启用的规则暂时无法生效。",
+        label: t("alerts.stoppedLabel"),
+        title: t("alerts.stoppedTitle"),
+        description: t("alerts.stoppedDesc"),
         actions: (
           <Button
             size="small"
@@ -192,7 +198,7 @@ export function ProcessRoutingStatusPill({
             loading={componentBusy}
             onClick={() => retryComp.mutate()}
           >
-            启动组件
+            {t("alerts.startComp")}
           </Button>
         ),
       };
@@ -200,9 +206,9 @@ export function ProcessRoutingStatusPill({
       pill = {
         color: "red",
         icon: <IconAlertTriangle size="extra-small" />,
-        label: "服务组件异常",
-        title: "服务组件异常",
-        description: `服务组件异常：${component.Error.message}`,
+        label: t("alerts.errorLabel"),
+        title: t("alerts.errorTitle"),
+        description: t("alerts.errorDesc", { message: component.Error.message }),
         actions: (
           <>
             <Button
@@ -210,7 +216,7 @@ export function ProcessRoutingStatusPill({
               loading={componentBusy}
               onClick={() => retryComp.mutate()}
             >
-              重试
+              {t("alerts.retry")}
             </Button>
             <Button
               size="small"
@@ -219,7 +225,7 @@ export function ProcessRoutingStatusPill({
               loading={componentBusy}
               onClick={() => installComp.mutate()}
             >
-              修复组件
+              {t("alerts.repairComp")}
             </Button>
           </>
         ),
@@ -228,20 +234,28 @@ export function ProcessRoutingStatusPill({
       pill = {
         color: "amber",
         icon: <IconAlertTriangle size="extra-small" />,
-        label: "服务组件被占用",
-        title: "服务组件被其他用户占用",
-        description: "服务组件被其他 Windows 用户占用，请在该用户下卸载组件后重试。",
+        label: t("alerts.ownedLabel"),
+        title: t("alerts.ownedTitle"),
+        description: t("alerts.ownedDesc"),
       };
     }
   } else if (coreBad) {
     pill = {
       color: coreCrashed ? "red" : "amber",
       icon: <IconAlertTriangle size="extra-small" />,
-      label: rawCoreStarting ? "内核启动中…" : coreCrashed ? "内核异常退出" : "内核未运行",
-      title: rawCoreStarting ? "mihomo 内核正在启动" : coreCrashed ? "mihomo 内核异常退出" : "mihomo 内核未运行",
+      label: rawCoreStarting
+        ? t("alerts.coreStartingLabel")
+        : coreCrashed
+          ? t("alerts.coreCrashedLabel")
+          : t("alerts.coreStoppedLabel"),
+      title: rawCoreStarting
+        ? t("alerts.coreStartingTitle")
+        : coreCrashed
+          ? t("alerts.coreCrashedTitle")
+          : t("alerts.coreStoppedTitle"),
       description: rawCoreStarting
-        ? "mihomo 内核正在启动中，进程分流规则即将生效。"
-        : "mihomo 内核当前已停止，应用与进程分流规则暂无法转发。",
+        ? t("alerts.coreStartingDesc")
+        : t("alerts.coreStoppedDesc"),
       actions: !rawCoreStarting ? (
         <Button
           size="small"
@@ -253,7 +267,7 @@ export function ProcessRoutingStatusPill({
             coreCrashed ? coreCtrl.restart.mutate() : coreCtrl.start.mutate()
           }
         >
-          {coreCrashed ? "重启内核" : "启动内核"}
+          {coreCrashed ? t("alerts.restartCore") : t("alerts.startCore")}
         </Button>
       ) : undefined,
     };
@@ -261,18 +275,18 @@ export function ProcessRoutingStatusPill({
     const warnings: string[] = [];
     if (status?.tun_route_warning) warnings.push(status.tun_route_warning);
     if (procStatus && typeof procStatus.guard_state === "object") {
-      warnings.push(`系统级阻断已降级：${procStatus.guard_state.Degraded.reason}`);
+      warnings.push(t("alerts.guardDegraded", { reason: procStatus.guard_state.Degraded.reason }));
     }
     if (showTunNotReady) {
-      warnings.push("TUN 网卡尚未就绪");
+      warnings.push(t("alerts.tunNotReady"));
     }
     if (warnings.length > 0) {
       pill = {
         color: "amber",
         icon: <IconAlertTriangle size="extra-small" />,
-        label: warnings.length === 1 ? warnings[0] : `${warnings.length} 项运行提示`,
-        title: "运行状态提示",
-        description: warnings.join("；"),
+        label: warnings.length === 1 ? warnings[0] : t("alerts.multipleWarnings", { count: warnings.length }),
+        title: t("alerts.warningsTitle"),
+        description: warnings.join(t("alerts.warningSep")),
       };
     }
   }

@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 import { Button, Card, Tag, Tooltip, Typography } from "@douyinfe/semi-ui-19";
 import {
   IconAlertTriangle,
@@ -45,6 +46,7 @@ function BlockShieldIcon() {
  * - 异常胶囊仅在绑定真实修复动作时渲染为按钮，否则为静态状态标签。
  */
 export function CardGlow(p: CardProps) {
+  const { t } = useTranslation("apps");
   const { app, status, busy, nodeText, nodeValid } = p;
   const hasNode = !!app.node;
   const hasTarget = hasNode || app.target === "Direct";
@@ -62,27 +64,27 @@ export function CardGlow(p: CardProps) {
       : "direct";
 
   const ctaLabel = app.running
-    ? "切到前台"
+    ? t("card.ctaFocus")
     : isBlockProtected
       ? !hasNode || !nodeValid
-        ? "选节点并启动"
+        ? t("card.ctaPickAndLaunch")
         : !app.enabled
-          ? "开代理并启动"
-          : "启动应用"
+          ? t("card.ctaEnableAndLaunch")
+          : t("card.ctaLaunch")
       : app.enabled
-        ? "启动应用"
-        : "直连启动";
+        ? t("card.ctaLaunch")
+        : t("card.ctaDirectLaunch");
 
   const menuItems: ActionMenuItem[] = [
-    { label: "编辑配置", onClick: p.onEdit },
+    { label: t("card.menuEdit"), onClick: p.onEdit },
     ...(canEscapeDirect && p.onDirectLaunch
-      ? [{ label: "临时直连启动", onClick: p.onDirectLaunch }]
+      ? [{ label: t("card.menuDirectLaunchOnce"), onClick: p.onDirectLaunch }]
       : []),
     ...(isBuiltin && app.customized && p.onReset
-      ? [{ label: "恢复默认", onClick: p.onReset }]
+      ? [{ label: t("card.menuRestoreDefault"), onClick: p.onReset }]
       : []),
     {
-      label: isBuiltin ? "隐藏应用" : "删除应用",
+      label: isBuiltin ? t("card.menuHide") : t("card.menuDelete"),
       danger: !isBuiltin,
       dividerBefore: true,
       onClick: p.onRemoveOrHide,
@@ -90,7 +92,11 @@ export function CardGlow(p: CardProps) {
   ];
 
   const isInvalidNode = hasNode && !nodeValid;
-  const targetDisplay = hasTarget ? (nodeValid ? nodeText : `${nodeText}（已失效）`) : "";
+  const targetDisplay = hasTarget
+    ? nodeValid
+      ? nodeText
+      : t("card.invalidNode", { name: nodeText })
+    : "";
 
   const statusTagColor =
     status.tone === "ok"
@@ -177,11 +183,11 @@ export function CardGlow(p: CardProps) {
               </Typography.Text>
               {isBlockProtected && (
                 <Tooltip
-                  content="已开启代理不可用时阻断联网，主按钮启动将确保先经由代理节点"
+                  content={t("card.blockShieldTooltip")}
                   position="top"
                 >
                   <span
-                    aria-label="已开启故障阻断保护"
+                    aria-label={t("card.blockShieldAria")}
                     style={{
                       display: "inline-flex",
                       alignItems: "center",
@@ -264,7 +270,7 @@ export function CardGlow(p: CardProps) {
                   </Tag>
                   {app.running && (
                     <Typography.Text type="secondary" size="small">
-                      运行中
+                      {t("card.running")}
                     </Typography.Text>
                   )}
                 </div>
@@ -295,14 +301,14 @@ export function CardGlow(p: CardProps) {
         }}
       >
         <div style={{ flex: 1, minWidth: 0 }}>
-          <Tooltip content={hasTarget ? nodeText : "点击选择出口节点"} position="top">
+          <Tooltip content={hasTarget ? nodeText : t("card.pickNodeTooltip")} position="top">
             <span style={{ display: "block", width: "100%" }}>
               <Button
                 block
                 disabled={busy}
                 theme="borderless"
                 type={isInvalidNode ? "danger" : "tertiary"}
-                aria-label={targetDisplay || "选择出口节点"}
+                aria-label={targetDisplay || t("card.pickNodePlaceholder")}
                 onClick={p.onPickNode}
                 icon={<IconChevronDown size="small" />}
                 iconPosition="right"
@@ -329,7 +335,7 @@ export function CardGlow(p: CardProps) {
                     textAlign: "left",
                   }}
                 >
-                  {hasTarget ? targetDisplay : "选择出口节点"}
+                  {hasTarget ? targetDisplay : t("card.pickNodePlaceholder")}
                 </span>
               </Button>
             </span>
@@ -386,7 +392,7 @@ export function CardGlow(p: CardProps) {
             fontWeight: 400,
           }}
         >
-          绑定启动程序
+          {t("card.bindLaunchPath")}
         </Button>
       )}
     </Card>

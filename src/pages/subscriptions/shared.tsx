@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import {
   Button,
   Collapse,
@@ -26,6 +27,7 @@ import { nodeKey } from "../../lib/refs";
 import {
   applicationProblem,
   subscriptionHost,
+  subscriptionHostOrNull,
   subscriptionProblem,
   subscriptionTime,
 } from "../../lib/subscriptions";
@@ -36,6 +38,7 @@ import {
   scrollExpandedIntoView,
 } from "../../components/Primitives";
 import { useApplyResult } from "../../components/ApplyResultSnackbar";
+import i18n from "../../i18n";
 
 export interface SubscriptionVM {
   sub: Subscription;
@@ -73,27 +76,29 @@ export interface SchemeViewProps {
 }
 
 export function formatRelativeTime(unix: number | null | undefined): string {
-  if (unix == null) return "尚无记录";
+  if (unix == null) return i18n.t("subscriptions:noRecord");
   const diffSec = Math.max(0, Math.floor(Date.now() / 1000) - unix);
-  if (diffSec < 60) return "刚刚";
+  if (diffSec < 60) return i18n.t("subscriptions:time.justNow");
   const mins = Math.floor(diffSec / 60);
-  if (mins < 60) return `${mins} 分钟前`;
+  if (mins < 60) return i18n.t("subscriptions:time.minutesAgo", { count: mins });
   const hours = Math.floor(mins / 60);
-  if (hours < 24) return `${hours} 小时前`;
+  if (hours < 24) return i18n.t("subscriptions:time.hoursAgo", { count: hours });
   const days = Math.floor(hours / 24);
-  return `${days} 天前`;
+  return i18n.t("subscriptions:time.daysAgo", { count: days });
 }
 
 export function formatIntervalLabel(mins: number | null): string {
-  if (!mins) return "手动更新";
+  if (!mins) return i18n.t("subscriptions:interval.manual");
   if (mins % 1440 === 0) {
     const days = mins / 1440;
-    return days === 1 ? "每天自动更新" : `每 ${days} 天更新`;
+    return days === 1
+      ? i18n.t("subscriptions:interval.daily")
+      : i18n.t("subscriptions:interval.everyDays", { count: days });
   }
   if (mins % 60 === 0) {
-    return `每 ${mins / 60} 小时更新`;
+    return i18n.t("subscriptions:interval.everyHours", { count: mins / 60 });
   }
-  return `每 ${mins} 分钟更新`;
+  return i18n.t("subscriptions:interval.everyMinutes", { count: mins });
 }
 
 export function toneColor(tone: "blue" | "amber" | "red"): string {
@@ -135,9 +140,15 @@ export function deriveSubscriptionVM(
   const days = usage?.expire
     ? Math.max(0, Math.ceil((usage.expire * 1000 - Date.now()) / 86400000))
     : null;
-  const daysLabel = days != null ? (days === 0 ? "今日到期" : `${days} 天`) : null;
+  const daysLabel =
+    days != null
+      ? days === 0
+        ? i18n.t("subscriptions:quota.expiresToday")
+        : i18n.t("subscriptions:quota.days", { count: days })
+      : null;
+  const dateLocale = i18n.language === "en-US" ? "en-US" : "zh-CN";
   const expireDateText = usage?.expire
-    ? new Date(usage.expire * 1000).toLocaleDateString("zh-CN")
+    ? new Date(usage.expire * 1000).toLocaleDateString(dateLocale)
     : null;
 
   const quotaTone: "blue" | "amber" | "red" =
@@ -184,7 +195,9 @@ export function deriveSubscriptionVM(
     relativeUpdated: formatRelativeTime(sub.last_updated),
     exactUpdated: subscriptionTime(sub.last_updated),
     intervalLabel: formatIntervalLabel(sub.update_interval_mins),
-    nextAtText: !sub.update_interval_mins ? "仅手动更新" : subscriptionTime(nextAt),
+    nextAtText: !sub.update_interval_mins
+      ? i18n.t("subscriptions:interval.manualOnly")
+      : subscriptionTime(nextAt),
     fallbackLabel,
     protocols,
   };
@@ -199,13 +212,14 @@ export function QuotaBar({
   tone: "blue" | "amber" | "red";
   slim?: boolean;
 }) {
+  const { t } = useTranslation("subscriptions");
   return (
     <Progress
       percent={pct}
       stroke={toneColor(tone)}
       size={slim ? "small" : "default"}
       showInfo={false}
-      aria-label="流量使用率"
+      aria-label={t("quota.ariaUsage")}
       style={{ margin: 0 }}
     />
   );
@@ -219,28 +233,41 @@ export function SubscriptionInfoPopover({
   vm: SubscriptionVM;
   position?: "bottomLeft" | "bottomRight" | "bottom";
 }) {
+  const { t } = useTranslation("subscriptions");
   const rows: { k: string; v: string }[] = [
     {
-      k: "最近同步",
-      v: `${vm.exactUpdated}${vm.sub.last_updated ? `（${vm.relativeUpdated}）` : ""}`,
+      k: t("popover.lastSync"),
+      v: vm.sub.last_updated
+        ? t("popover.withDetail", { value: vm.exactUpdated, detail: vm.relativeUpdated })
+        : vm.exactUpdated,
     },
-    { k: "更新计划", v: vm.intervalLabel },
-    ...(vm.sub.update_interval_mins ? [{ k: "下次更新", v: vm.nextAtText }] : []),
-    { k: "备用代理", v: vm.fallbackLabel ?? "未设置（直连）" },
+    { k: t("popover.schedule"), v: vm.intervalLabel },
+    ...(vm.sub.update_interval_mins ? [{ k: t("popover.nextUpdate"), v: vm.nextAtText }] : []),
+    { k: t("popover.fallback"), v: vm.fallbackLabel ?? t("popover.fallbackDirect") },
     ...(vm.hasQuota
       ? [
           {
-            k: "上行 / 下行",
+            k: t("popover.upDown"),
             v: `${formatBytes(vm.uploadBytes ?? 0)} / ${formatBytes(vm.downloadBytes ?? 0)}`,
           },
           {
-            k: "到期日期",
-            v: `${vm.expireDateText ?? "未提供"}${vm.daysLabel ? `（${vm.daysLabel}）` : ""}`,
+            k: t("popover.expireDate"),
+            v: vm.daysLabel
+              ? t("popover.withDetail", {
+                  value: vm.expireDateText ?? t("popover.notProvided"),
+                  detail: vm.daysLabel,
+                })
+              : (vm.expireDateText ?? t("popover.notProvided")),
           },
         ]
       : []),
     ...(vm.skippedTailscale > 0
-      ? [{ k: "节点过滤", v: `已跳过 ${vm.skippedTailscale} 个 Tailscale` }]
+      ? [
+          {
+            k: t("popover.nodeFilter"),
+            v: t("popover.skippedTailscale", { count: vm.skippedTailscale }),
+          },
+        ]
       : []),
   ];
 
@@ -306,7 +333,7 @@ export function SubscriptionInfoPopover({
               }}
             >
               <Typography.Text type="tertiary" size="small" style={{ lineHeight: 1.45 }}>
-                套餐余量与到期时间由订阅服务提供，Routa 不使用本地流量进行估算。
+                {t("popover.quotaDisclaimer")}
               </Typography.Text>
             </div>
           )}
@@ -318,8 +345,8 @@ export function SubscriptionInfoPopover({
           size="small"
           theme="borderless"
           type="tertiary"
-          aria-label={`查看 ${vm.sub.name} 详细信息`}
-          title="查看详细参数与同步信息"
+          aria-label={t("popover.ariaDetails", { name: vm.sub.name })}
+          title={t("popover.titleDetails")}
           icon={<IconInfoCircle size="small" />}
           style={{ width: 24, height: 24, padding: 0 }}
         />
@@ -340,6 +367,7 @@ export function SubscriptionFormModal({
   onSavedRefresh?: (sub: Subscription) => void;
   onClose: () => void;
 }) {
+  const { t } = useTranslation("subscriptions");
   const { data: model } = useModel();
   const saveSub = useSaveSubscription({ errorFeedback: "local" });
   const subCmds = useSubscriptionCommands();
@@ -394,10 +422,10 @@ export function SubscriptionFormModal({
       );
     const fromManual = (model?.manual_nodes ?? []).map((n) => ({
       ref: { manual_id: n.id } as NodeRef,
-      label: `手动 / ${n.name}`,
+      label: t("form.manualNodeLabel", { name: n.name }),
     }));
     return [...fromSelf, ...fromOthers, ...fromManual];
-  }, [preview, subscriptions, model?.manual_nodes]);
+  }, [preview, subscriptions, model?.manual_nodes, t]);
 
   const applyPreview = async (
     p: SubscriptionPreview,
@@ -408,7 +436,10 @@ export function SubscriptionFormModal({
     showOutcome(outcome);
     if (!applicationProblem(outcome)) {
       Toast.success({
-        content: `${successLabel} · ${p.subscription.nodes.length} 个节点`,
+        content: t("form.commitSuccess", {
+          label: successLabel,
+          count: p.subscription.nodes.length,
+        }),
         duration: 1.8,
         showClose: false,
       });
@@ -418,7 +449,7 @@ export function SubscriptionFormModal({
 
   const handleSubmit = async () => {
     if (!validUrl) {
-      setUrlErr(url.trim() ? "请输入有效的 HTTP 或 HTTPS 订阅地址" : "请粘贴订阅 URL 地址");
+      setUrlErr(url.trim() ? t("form.urlInvalid") : t("form.urlRequired"));
       urlRef.current?.focus();
       return;
     }
@@ -427,8 +458,8 @@ export function SubscriptionFormModal({
 
     const cleanUrl = url.trim();
     const urlChanged = isEdit && cleanUrl !== subscription.url;
-    const hostname = subscriptionHost(cleanUrl);
-    const finalName = name.trim() || (hostname !== "地址无效" ? hostname : "新订阅");
+    const hostname = subscriptionHostOrNull(cleanUrl);
+    const finalName = name.trim() || hostname || t("form.defaultName");
 
     const nextSub: Subscription = {
       ...subscription,
@@ -443,14 +474,14 @@ export function SubscriptionFormModal({
     try {
       if (!isEdit) {
         const p = await subCmds.preview(nextSub);
-        await applyPreview(p, null, "订阅已添加");
+        await applyPreview(p, null, t("form.addedLabel"));
       } else if (urlChanged) {
         const p = await subCmds.preview(nextSub);
         if (p.affected.length > 0) {
           setReplacementKey("");
           setPreview(p);
         } else {
-          await applyPreview(p, null, "订阅已保存并更新");
+          await applyPreview(p, null, t("form.savedUpdatedLabel"));
         }
       } else {
         await saveSub.mutateAsync(nextSub);
@@ -471,7 +502,7 @@ export function SubscriptionFormModal({
     setBusy(true);
     setSubmitErr("");
     try {
-      await applyPreview(preview, rep, "订阅已保存并更新");
+      await applyPreview(preview, rep, t("form.savedUpdatedLabel"));
     } catch (e) {
       setSubmitErr(subscriptionError(e));
     } finally {
@@ -480,16 +511,24 @@ export function SubscriptionFormModal({
   };
 
   const advFallbackName = fallbackListener
-    ? (listeners.find((l) => l.id === fallbackListener)?.name ?? "已配置备用代理")
-    : "直连拉取";
-  const advSummary = `${formatIntervalLabel(intervalMins)} · ${fallbackListener ? `备用：${advFallbackName}` : advFallbackName}`;
+    ? (listeners.find((l) => l.id === fallbackListener)?.name ?? t("form.fallbackConfigured"))
+    : t("form.directFetch");
+  const advSummary = `${formatIntervalLabel(intervalMins)} · ${
+    fallbackListener ? t("cards.fallbackSet", { label: advFallbackName }) : advFallbackName
+  }`;
 
   return (
     <Modal
       visible
       title={
         <div style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
-          <span>{preview ? "预览并确认订阅" : isEdit ? "编辑订阅" : "添加订阅"}</span>
+          <span>
+            {preview
+              ? t("form.titlePreview")
+              : isEdit
+                ? t("form.titleEdit")
+                : t("form.titleAdd")}
+          </span>
         </div>
       }
       onCancel={busy ? undefined : onClose}
@@ -512,11 +551,11 @@ export function SubscriptionFormModal({
                 setPreview(null);
               }}
             >
-              返回修改
+              {t("form.backToEdit")}
             </Button>
             <div style={{ display: "flex", gap: 8 }}>
               <Button disabled={busy} onClick={onClose}>
-                保留原配置
+                {t("form.keepPrevious")}
               </Button>
               <Button
                 theme="solid"
@@ -525,7 +564,7 @@ export function SubscriptionFormModal({
                 disabled={preview.affected.length > 0 && !replacementKey}
                 onClick={() => void confirmPreview()}
               >
-                确认并应用
+                {t("form.confirmApply")}
               </Button>
             </div>
           </div>
@@ -547,7 +586,7 @@ export function SubscriptionFormModal({
             </div>
             <div style={{ display: "flex", gap: 8, flexShrink: 0 }}>
               <Button disabled={busy} onClick={onClose}>
-                取消
+                {t("form.cancel")}
               </Button>
               <Button
                 theme="solid"
@@ -555,7 +594,7 @@ export function SubscriptionFormModal({
                 loading={busy}
                 onClick={() => void handleSubmit()}
               >
-                {isEdit ? "保存" : "添加"}
+                {isEdit ? t("form.save") : t("form.add")}
               </Button>
             </div>
           </div>
@@ -583,14 +622,17 @@ export function SubscriptionFormModal({
               style={{ display: "block", marginTop: 2 }}
             >
               {subscriptionHost(preview.subscription.url)}
-              {preview.via_proxy ? " · 经备用代理拉取" : ""}
+              {preview.via_proxy ? t("form.viaProxy") : ""}
             </Typography.Text>
             <div className="tabular-nums" style={{ marginTop: 8, fontSize: 20, fontWeight: 600 }}>
               {preview.subscription.nodes.length}{" "}
               <Typography.Text type="secondary" size="small" style={{ fontWeight: 400 }}>
-                个节点 · 新增 {preview.added.length} 个 · 移除 {preview.removed.length} 个
+                {t("form.previewSummary", {
+                  added: preview.added.length,
+                  removed: preview.removed.length,
+                })}
                 {preview.skipped_tailscale > 0
-                  ? ` · 跳过 ${preview.skipped_tailscale} 个 Tailscale`
+                  ? t("form.previewSkippedTailscale", { count: preview.skipped_tailscale })
                   : ""}
               </Typography.Text>
             </div>
@@ -600,10 +642,12 @@ export function SubscriptionFormModal({
             <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
               <InlineAlert
                 type="warning"
-                description={`被移除节点仍由 ${preview.affected.join("、")} 使用，请选择替代节点后应用。`}
+                description={t("form.affectedWarning", {
+                  affected: preview.affected.join(t("listSep")),
+                })}
               />
               <Select
-                placeholder="选择替代节点"
+                placeholder={t("form.replacementPlaceholder")}
                 value={replacementKey || undefined}
                 onChange={(v) => setReplacementKey(String(v))}
                 style={{ width: "100%" }}
@@ -646,10 +690,10 @@ export function SubscriptionFormModal({
         <div style={{ display: "flex", flexDirection: "column", gap: 15 }}>
           <div>
             <Typography.Text strong size="small" style={{ display: "block", marginBottom: 6 }}>
-              名称（可选）
+              {t("form.nameLabel")}
             </Typography.Text>
             <Input
-              placeholder="留空将自动使用订阅域名"
+              placeholder={t("form.namePlaceholder")}
               value={name}
               onChange={(v) => {
                 setName(v);
@@ -660,7 +704,7 @@ export function SubscriptionFormModal({
 
           <div>
             <Typography.Text strong size="small" style={{ display: "block", marginBottom: 6 }}>
-              订阅 URL
+              {t("form.urlLabel")}
             </Typography.Text>
             <Input
               ref={urlRef}
@@ -680,7 +724,7 @@ export function SubscriptionFormModal({
                 size="small"
                 style={{ marginTop: 4, display: "block" }}
               >
-                {urlErr || "请输入有效的 HTTP 或 HTTPS 订阅地址"}
+                {urlErr || t("form.urlInvalid")}
               </Typography.Text>
             )}
           </div>
@@ -705,7 +749,7 @@ export function SubscriptionFormModal({
                       paddingRight: 8,
                     }}
                   >
-                    <span>高级选项</span>
+                    <span>{t("form.advancedOptions")}</span>
                     <span style={{ fontSize: 12, fontWeight: 400, color: "var(--semi-color-text-2)" }}>
                       {advSummary}
                     </span>
@@ -716,32 +760,32 @@ export function SubscriptionFormModal({
                 <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
                   <div>
                     <Typography.Text size="small" style={{ display: "block", marginBottom: 4 }}>
-                      自动更新间隔
+                      {t("form.intervalLabel")}
                     </Typography.Text>
                     <Select
                       style={{ width: "100%" }}
                       value={intervalMins ?? 0}
                       onChange={(v) => setIntervalMins(Number(v) > 0 ? Number(v) : null)}
                       optionList={[
-                        { value: 0, label: "仅手动更新" },
-                        { value: 360, label: "每 6 小时" },
-                        { value: 720, label: "每 12 小时" },
-                        { value: 1440, label: "每天（24 小时）" },
-                        { value: 4320, label: "每 3 天" },
-                        { value: 10080, label: "每 7 天" },
+                        { value: 0, label: t("interval.manualOnly") },
+                        { value: 360, label: t("form.interval6h") },
+                        { value: 720, label: t("form.interval12h") },
+                        { value: 1440, label: t("form.interval24h") },
+                        { value: 4320, label: t("form.interval3d") },
+                        { value: 10080, label: t("form.interval7d") },
                       ]}
                     />
                   </div>
                   <div>
                     <Typography.Text size="small" style={{ display: "block", marginBottom: 4 }}>
-                      备用代理（直连拉取失败时通过此代理重试）
+                      {t("form.fallbackLabel")}
                     </Typography.Text>
                     <Select
                       style={{ width: "100%" }}
                       value={fallbackListener ?? ""}
                       onChange={(v) => setFallbackListener(v ? String(v) : null)}
                       optionList={[
-                        { value: "", label: "不使用" },
+                        { value: "", label: t("form.fallbackNone") },
                         ...listeners
                           .filter((l) => l.exit)
                           .map((l) => ({ value: l.id, label: `${l.name} (:${l.port})` })),

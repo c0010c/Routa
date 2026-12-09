@@ -33,7 +33,7 @@ it("keeps raw malformed records and attaches indented continuations without losi
   expect(entries[1].message).toContain('msg="未结束');
   expect(entries[1].level).toBe("unknown");
   expect(parseCoreLogs("")).toEqual([]);
-  expect(parseCoreLogs("暂无内核日志")).toEqual([]);
+  expect(parseCoreLogs("   \n  ")).toEqual([]);
 });
 
 it("has stable occurrence IDs and searches details as well as message summaries", () => {

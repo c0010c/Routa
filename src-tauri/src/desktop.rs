@@ -2,6 +2,7 @@
 use crate::{
     apps::{rules as app_rules, CatalogApp, ManagedApps},
     core::{apply::ApplyOutcome, process::CoreState},
+    i18n::{self, Language, ResolvedLanguage},
     model::*,
     procroute::{ComponentState, ProcRouteManager},
     runtime::Runtime,
@@ -62,6 +63,9 @@ pub struct UiPreferences {
     /// The apps page no longer asks before resetting an app's connections.
     #[serde(default, alias = "skip_ai_reset_prompt")]
     pub skip_app_reset_prompt: bool,
+    /// UI language preference; updated exclusively via `set_language`.
+    #[serde(default)]
+    pub language: Language,
 }
 #[derive(Clone, Debug, Serialize, specta::Type)]
 pub struct AutoTun {
@@ -71,6 +75,7 @@ pub struct AutoTun {
 #[derive(Clone, Debug, Serialize, specta::Type)]
 pub struct DesktopState {
     pub preferences: UiPreferences,
+    pub resolved_language: ResolvedLanguage,
     pub connection: Option<CaptureMode>,
     pub requested: Option<CaptureMode>,
     pub error: Option<String>,
@@ -118,34 +123,22 @@ pub(crate) fn result_ok(outcome: &ApplyOutcome) -> Result<(), String> {
         )),
         ApplyOutcome::FailedKeptPrevious { error }
         | ApplyOutcome::FailedClosed { error, .. }
-        | ApplyOutcome::FailedCoreStopped { error }
-        | ApplyOutcome::NotRunning { error } => Err(format!("配置未能生效：{error}")),
+        | ApplyOutcome::FailedCoreStopped { error } => Err(format!("配置未能生效：{error}")),
+        ApplyOutcome::NotRunning { start_error } => {
+            let detail = start_error
+                .as_deref()
+                .unwrap_or("mihomo 未运行，配置将在内核启动后生效");
+            Err(format!("配置未能生效：{detail}"))
+        }
     }
 }
 pub(crate) fn validation(e: Vec<ValidationError>) -> String {
+    let lang = i18n::current_lang();
+    let sep = i18n::t_in(lang, "；", "; ");
     e.into_iter()
-        .map(|e| match e {
-            ValidationError::DuplicateName { name, .. } => format!("名称「{name}」已存在"),
-            ValidationError::PortConflict { port, with } => format!("端口 {port} 已被「{with}」占用"),
-            ValidationError::InvalidName { reason, .. }
-            | ValidationError::InvalidProxy { reason, .. }
-            | ValidationError::InvalidExePath { reason, .. } => reason,
-            ValidationError::IntervalOutOfRange { .. } => "更新间隔不在允许范围内".into(),
-            ValidationError::DanglingRef { .. } => "引用的监听器、出口或节点已不存在，请重新选择".into(),
-            ValidationError::InterfaceMismatch { exit, node } => {
-                format!("出口「{exit}」与节点「{node}」使用的网卡不一致")
-            }
-            ValidationError::RuleInterfaceMismatch { rule, node } => {
-                format!("规则「{rule}」的网卡需要与 Tailscale 节点「{node}」一致")
-            }
-            ValidationError::TunUnavailable { message } => message,
-            ValidationError::CoreRejected { message } => format!("内核未接受配置：{message}"),
-            ValidationError::DuplicateProcessRule { exe_path } => format!("{exe_path} 已有分流规则"),
-            ValidationError::EmptyProcessRule { rule } => format!("规则「{rule}」至少要有一个进程"),
-            ValidationError::AppProcess { exe_path, app } => format!("{exe_path} 已由应用「{app}」管理，请在应用页操作"),
-        })
+        .map(|e| e.message_in(lang))
         .collect::<Vec<_>>()
-        .join("；")
+        .join(sep)
 }
 impl Desktop {
     pub fn close_to_tray(&self) -> bool {
@@ -324,20 +317,22 @@ impl Desktop {
                 Some(CaptureMode::Tun) => tun_ready && matches!(status.tun_mode, TunMode::User(_)),
                 None => false,
             };
+        let resolved_language = i18n::resolve_language(prefs.language);
         DesktopState {
             preferences: prefs,
+            resolved_language,
             connection: requested.filter(|_| valid),
             requested,
             error: self.error.lock().unwrap().clone(),
             auto_tun: (tun_ready && status.tun_mode == TunMode::Auto).then(|| AutoTun { apps: status.tun_app_count }),
             tun_block_reason: if !cfg!(windows) {
-                Some("当前平台暂不支持 TUN 接管".into())
+                Some(i18n::t("当前平台暂不支持 TUN 接管", "TUN capture is not supported on this platform").into())
             } else if !service {
-                Some("开启 TUN 需要安装并启动分流服务".into())
+                Some(i18n::t("开启 TUN 需要安装并启动分流服务", "TUN mode requires installing and starting the routing service").into())
             } else if status.tun_mode == TunMode::Off {
                 status.tun_route_warning
             } else if !tun_ready {
-                Some("等待 RoutaTun 网卡就绪".into())
+                Some(i18n::t("等待 RoutaTun 网卡就绪", "Waiting for RoutaTun adapter").into())
             } else {
                 None
             },
@@ -345,10 +340,13 @@ impl Desktop {
             taskbar_status_supported: taskbar_status_supported(),
         }
     }
+    pub fn resolved_language(&self) -> ResolvedLanguage {
+        i18n::resolve_language(self.prefs().language)
+    }
     pub async fn save_preferences(&self, input: UiPreferences) -> Result<UiPreferences, String> {
         let _guard = self.operation.lock().await;
         let mut p = self.prefs();
-        // Management IDs are backend-owned, not mutable presentation settings.
+        // Management IDs and `language` are excluded: language changes go exclusively through `set_language`.
         p.close_to_tray = input.close_to_tray;
         p.taskbar_status = input.taskbar_status;
         p.skip_app_reset_prompt = input.skip_app_reset_prompt;
@@ -356,6 +354,13 @@ impl Desktop {
             p.capture_mode = input.capture_mode;
         }
         self.persist(p)
+    }
+    pub async fn set_language(&self, lang: Language) -> Result<ResolvedLanguage, String> {
+        let _guard = self.operation.lock().await;
+        let mut p = self.prefs();
+        p.language = lang;
+        self.persist(p)?;
+        Ok(i18n::resolve_language(lang))
     }
     pub fn taskbar_status(&self) -> TaskbarStatusPrefs {
         self.prefs().taskbar_status
@@ -617,8 +622,11 @@ impl Desktop {
                             if external_change {
                                 crate::notify::show_simple(
                                     &app,
-                                    "系统代理已断开",
-                                    "检测到系统代理被其他程序更改，Routa 已自动停止接管",
+                                    i18n::t("系统代理已断开", "System Proxy Disconnected"),
+                                    i18n::t(
+                                        "检测到系统代理被其他程序更改，Routa 已自动停止接管",
+                                        "System proxy was modified by another application; Routa stopped managing it",
+                                    ),
                                 );
                             }
                         }
@@ -646,6 +654,29 @@ pub async fn desktop_state(dt: Dt<'_>, rt: Rt<'_>) -> Result<DesktopState, Strin
 #[specta::specta]
 pub async fn save_ui_preferences(dt: Dt<'_>, input: UiPreferences) -> Result<UiPreferences, String> {
     dt.save_preferences(input).await
+}
+#[tauri::command]
+#[specta::specta]
+pub async fn set_language(
+    app: tauri::AppHandle,
+    dt: Dt<'_>,
+    rt: Rt<'_>,
+    pr: Pr<'_>,
+    lang: Language,
+) -> Result<ResolvedLanguage, String> {
+    use tauri::{Emitter, Manager};
+    let resolved = dt.set_language(lang).await?;
+    i18n::set_global(resolved);
+    crate::tray::refresh(&app);
+    #[cfg(windows)]
+    if let Some(tb) = app.try_state::<crate::taskbar_status::TaskbarStatus>() {
+        tb.wake();
+    }
+    pr.runtime_changed();
+    let _ = app.emit("ui-preferences-changed", ());
+    let _ = app.emit("runtime-status", rt.status());
+    let _ = app.emit("procroute-status", pr.status());
+    Ok(resolved)
 }
 #[tauri::command]
 #[specta::specta]

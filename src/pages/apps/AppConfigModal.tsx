@@ -1,4 +1,5 @@
 import { useId, useMemo, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import {
   Button,
   Checkbox,
@@ -71,6 +72,7 @@ export function AppConfigModal({
     enabledNow?: boolean,
   ) => void;
 }) {
+  const { t } = useTranslation("apps");
   const qc = useQueryClient();
   const { data: model } = useModel();
   const { data: status } = useStatus();
@@ -207,8 +209,8 @@ export function AppConfigModal({
     }
 
     const nextErrors: FieldErrors = {};
-    if (!name.trim()) nextErrors.name = "请填写应用名称";
-    if (finalEntries.length === 0) nextErrors.processes = "请至少添加一个关联进程";
+    if (!name.trim()) nextErrors.name = t("configModal.nameRequired");
+    if (finalEntries.length === 0) nextErrors.processes = t("configModal.processesRequired");
 
     if (nextErrors.name || nextErrors.processes) {
       setErrors(nextErrors);
@@ -248,7 +250,7 @@ export function AppConfigModal({
         if (conflicts.status === "error") {
           Toast.warning({ content: conflicts.error });
         } else if (conflicts.data.length) {
-          Toast.warning({ content: "已保存分流目标，请在卡片上确认移交同名进程后启用。" });
+          Toast.warning({ content: t("toast.savedConflict") });
         } else {
           const result = await commands.enableApp(savedId, target);
           if (result.status === "error") Toast.warning({ content: result.error });
@@ -265,10 +267,10 @@ export function AppConfigModal({
 
       Toast.success({
         content: isEdit
-          ? "应用配置已保存"
+          ? t("toast.configSaved")
           : convertedRuleId
-            ? `已转为应用「${name.trim()}」`
-            : `已添加应用「${name.trim()}」`,
+            ? t("toast.converted", { name: name.trim() })
+            : t("toast.added", { name: name.trim() }),
         duration: 1.8,
         showClose: false,
       });
@@ -296,7 +298,7 @@ export function AppConfigModal({
         qc.invalidateQueries({ queryKey: ["procroute"] }),
       ]);
       Toast.success({
-        content: `已恢复「${editingApp.name}」默认配置`,
+        content: t("toast.resetDefault", { name: editingApp.name }),
         duration: 1.6,
         showClose: false,
       });
@@ -308,10 +310,10 @@ export function AppConfigModal({
   };
 
   const titleText = isEdit
-    ? `配置应用 · ${editingApp!.name}`
+    ? t("configModal.titleEdit", { name: editingApp!.name })
     : fromRule
-      ? `转为应用 · ${ruleLabel(fromRule)}`
-      : "添加应用";
+      ? t("configModal.titleConvert", { name: ruleLabel(fromRule) })
+      : t("configModal.titleAdd");
 
   const modalTitle =
     !isEdit && !fromRule && importableRules.length > 0 ? (
@@ -333,7 +335,10 @@ export function AppConfigModal({
             <Dropdown.Menu>
               {importableRules.map((r) => (
                 <Dropdown.Item key={r.id} onClick={() => handleImportRule(r.id)}>
-                  {`${ruleLabel(r)}（${r.processes.length} 个进程）`}
+                  {t("configModal.importRuleOption", {
+                    name: ruleLabel(r),
+                    count: r.processes.length,
+                  })}
                 </Dropdown.Item>
               ))}
             </Dropdown.Menu>
@@ -347,7 +352,7 @@ export function AppConfigModal({
             iconPosition="right"
             style={{ fontWeight: 500 }}
           >
-            从分流规则导入
+            {t("configModal.importFromRule")}
           </Button>
         </Dropdown>
       </div>
@@ -389,7 +394,7 @@ export function AppConfigModal({
                   icon={<IconRefresh size="small" />}
                   onClick={() => setConfirmReset(true)}
                 >
-                  恢复默认
+                  {t("configModal.restoreDefault")}
                 </Button>
               ) : !isEdit ? (
                 <Checkbox
@@ -397,13 +402,13 @@ export function AppConfigModal({
                   disabled={!target}
                   onChange={(e) => setEnableNow(Boolean(e.target.checked))}
                 >
-                  立即启用
+                  {t("configModal.enableNow")}
                 </Checkbox>
               ) : null}
             </div>
             <div style={{ display: "flex", gap: 8, flexShrink: 0 }}>
               <Button disabled={saving} onClick={onCancel}>
-                取消
+                {t("actions.cancel")}
               </Button>
               <Button
                 theme="solid"
@@ -412,7 +417,11 @@ export function AppConfigModal({
                 disabled={!procStatus || (isEdit && editingApp?.enabled && !target)}
                 onClick={() => void handleSubmit()}
               >
-                {isEdit ? "保存配置" : sourceRuleId ? "转换并添加" : "添加应用"}
+                {isEdit
+                  ? t("configModal.submitEdit")
+                  : sourceRuleId
+                    ? t("configModal.submitConvert")
+                    : t("configModal.submitAdd")}
               </Button>
             </div>
           </div>
@@ -423,14 +432,14 @@ export function AppConfigModal({
             <div style={{ flexShrink: 0 }}>
               <InlineAlert
                 type="info"
-                description={`确认后将从「进程分流」移出规则「${ruleLabel(fromRule)}」，并保留已选节点与开关状态。`}
+                description={t("configModal.convertHint", { name: ruleLabel(fromRule) })}
               />
             </div>
           )}
 
           {/* 1. 应用名称 */}
           <div style={{ display: "flex", flexDirection: "column", gap: 6, flexShrink: 0 }}>
-            <FormFieldLabel htmlFor={`${uid}-name`}>应用名称</FormFieldLabel>
+            <FormFieldLabel htmlFor={`${uid}-name`}>{t("configModal.nameLabel")}</FormFieldLabel>
             <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
               <div style={{ flexShrink: 0, display: "inline-flex" }}>
                 <AppIcon
@@ -444,7 +453,7 @@ export function AppConfigModal({
                 ref={nameRef}
                 id={`${uid}-name`}
                 name="app-name"
-                placeholder="例如：Telegram、Cursor"
+                placeholder={t("configModal.namePlaceholder")}
                 value={name}
                 validateStatus={errors.name ? "error" : "default"}
                 onChange={(v) => {
@@ -467,10 +476,10 @@ export function AppConfigModal({
           <div style={{ display: "flex", flexDirection: "column", gap: 6, flexShrink: 0 }}>
             <FormFieldLabel
               htmlFor={`${uid}-launch`}
-              tip="选程序后自动填充名称与进程，并支持从卡片直接启动或切到前台。"
-              tipLabel="启动程序说明"
+              tip={t("configModal.launchPathTip")}
+              tipLabel={t("configModal.launchPathTipLabel")}
             >
-              启动程序
+              {t("configModal.launchPathLabel")}
             </FormFieldLabel>
             <div style={{ display: "flex", gap: 8 }}>
               <Input
@@ -493,7 +502,7 @@ export function AppConfigModal({
                   onClick={() => void handleBrowseExe()}
                   style={{ flexShrink: 0 }}
                 >
-                  选择程序
+                  {t("configModal.browseExe")}
                 </Button>
               )}
             </div>
@@ -502,7 +511,7 @@ export function AppConfigModal({
           {/* 3. 关联进程（与进程分流共用同一套支持路径的进程选择器） */}
           <div style={{ flexShrink: 0 }}>
             <ProcessEntriesField
-              label="关联进程"
+              label={t("configModal.processesLabel")}
               entries={entries}
               others={otherRules}
               inputVal={procInput}
@@ -524,13 +533,13 @@ export function AppConfigModal({
 
           {/* 4. 出口节点 */}
           <div style={{ display: "flex", flexDirection: "column", gap: 6, flexShrink: 0 }}>
-            <FormFieldLabel>出口节点</FormFieldLabel>
+            <FormFieldLabel>{t("configModal.exitNodeLabel")}</FormFieldLabel>
             <PickerTrigger
               label={nodeText}
-              placeholder="选择出口节点（可选）"
+              placeholder={t("configModal.exitNodePlaceholder")}
               hasValue={!!pickedNode}
               error={!!pickedNode && !nodeValid}
-              ariaLabel="选择出口节点"
+              ariaLabel={t("configModal.exitNodeAria")}
               onClick={() => setPickingNode(true)}
             />
           </div>
@@ -543,8 +552,8 @@ export function AppConfigModal({
               onFaultChange={setOnFault}
               resetOnChange={resetOnChange}
               onResetOnChange={setResetOnChange}
-              resetLabel="切换节点或关闭时断开旧连接"
-              resetTip="开启后应用会立即走新节点，避免复用旧 TCP 连接。"
+              resetLabel={t("configModal.resetLabel")}
+              resetTip={t("configModal.resetTip")}
               iface={iface}
               onIfaceChange={setIface}
               interfaces={status?.interfaces ?? []}
@@ -559,7 +568,7 @@ export function AppConfigModal({
         <NodePickerModal
           visible
           nested
-          title="选择出口节点"
+          title={t("configModal.nodePickerTitle")}
           value={pickedNode}
           onCancel={() => setPickingNode(false)}
           onPick={(node) => {
@@ -573,14 +582,14 @@ export function AppConfigModal({
       {confirmReset && editingApp && (
         <Modal
           visible
-          title={`恢复默认 · ${editingApp.name}`}
+          title={t("resetModal.title", { name: editingApp.name })}
           width={420}
           {...modalFixedProps("delete")}
           onCancel={saving ? undefined : () => setConfirmReset(false)}
           footer={
             <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
               <Button disabled={saving} onClick={() => setConfirmReset(false)}>
-                取消
+                {t("actions.cancel")}
               </Button>
               <Button
                 theme="solid"
@@ -588,13 +597,13 @@ export function AppConfigModal({
                 loading={saving}
                 onClick={() => void handleConfirmReset()}
               >
-                确认恢复
+                {t("actions.restore")}
               </Button>
             </div>
           }
         >
           <Typography.Text style={{ lineHeight: 1.6 }}>
-            将还原「{editingApp.name}」的名称、启动程序、关联进程及高级选项为内置默认值，已选出口节点与分流开关状态会保留。
+            {t("resetModal.bodyConfig", { name: editingApp.name })}
           </Typography.Text>
         </Modal>
       )}

@@ -1,0 +1,29 @@
+{
+  "levels": {
+    "error": "Error",
+    "warning": "Warning",
+    "info": "Info",
+    "debug": "Debug",
+    "unknown": "Unknown"
+  },
+  "unknownTime": "Unknown time",
+  "title": "Logs",
+  "coreLogs": "Core Logs",
+  "rawLog": "Raw log",
+  "copy": "Copy",
+  "copiedRawLog": "Raw log copied",
+  "countPaused": "{{count}} entries · Paused",
+  "countLive": "{{count}} entries · Newest first",
+  "resumeWithPending": "Resume (+{{count}})",
+  "resume": "Resume",
+  "pause": "Pause",
+  "refresh": "Refresh",
+  "searchPlaceholder": "Search log messages",
+  "filter": {
+    "all": "All levels",
+    "problems": "Warnings & Errors"
+  },
+  "emptyFiltered": "No matching logs",
+  "empty": "No core logs yet",
+  "clearFilters": "Clear filters"
+}

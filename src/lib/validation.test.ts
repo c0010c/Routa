@@ -2,23 +2,23 @@ import { fieldErrors } from "./validation";
 
 describe("fieldErrors", () => {
   it("places port conflicts on the port field, including the controller port", () => {
-    expect(fieldErrors([{ PortConflict: { port: 7891, with: "浏览器" } }]).port).toBe(
+    expect(fieldErrors([{ PortConflict: { port: 7891, with: { Listener: "浏览器" } } }]).port).toBe(
       "端口 7891 已被「浏览器」占用",
     );
-    expect(fieldErrors([{ PortConflict: { port: 19097, with: "控制端口" } }]).port).toBe(
+    expect(fieldErrors([{ PortConflict: { port: 19097, with: "Controller" } }]).port).toBe(
       "端口 19097 已被「控制端口」占用",
     );
   });
 
   it("places name errors on the name field", () => {
-    expect(fieldErrors([{ DuplicateName: { kind: "listener", name: "a" } }]).name).toContain("a");
-    expect(fieldErrors([{ InvalidName: { name: "", reason: "名称不能为空" } }]).name).toBe("名称不能为空");
+    expect(fieldErrors([{ DuplicateName: { kind: "Listener", name: "a" } }]).name).toContain("a");
+    expect(fieldErrors([{ InvalidName: { name: "", reason: "Empty" } }]).name).toBe("名称不能为空");
   });
 
   it("puts dangling refs and interval errors at form level", () => {
     const r = fieldErrors([
-      { DanglingRef: { what: "Listener「办公」" } },
-      { IntervalOutOfRange: { field: "测速间隔", value: 0 } },
+      { DanglingRef: { target: { ListenerExit: { listener: "办公", exit_id: "e1" } } } },
+      { IntervalOutOfRange: { field: "DelayTestIntervalMins", value: 0 } },
     ]);
     expect(r.name).toBeUndefined();
     expect(r.port).toBeUndefined();
@@ -35,14 +35,14 @@ describe("fieldErrors", () => {
 
   it("puts process rule errors at form level", () => {
     const r = fieldErrors([
-      { DuplicateProcessRule: { exe_path: "C:\a.exe" } },
-      { InvalidExePath: { exe_path: "a.exe", reason: "必须是绝对路径" } },
+      { DuplicateProcessRule: { exe_path: "C:\\a.exe" } },
+      { InvalidExePath: { exe_path: "a.exe", reason: "NotAbsoluteLocalPath" } },
       { EmptyProcessRule: { rule: "AI" } },
     ]);
     expect(r.name).toBeUndefined();
     expect(r.form).toEqual([
-      "C:\a.exe 已在其他规则中，同一个进程名或路径只能属于一条规则",
-      "「a.exe」无效：必须是绝对路径",
+      "C:\\a.exe 已在其他规则中，同一个进程名或路径只能属于一条规则",
+      "「a.exe」无效：必须是本地磁盘上的绝对路径（如 C:\\…）",
       "至少添加一个进程",
     ]);
   });
@@ -57,7 +57,7 @@ describe("fieldErrors", () => {
     expect(fieldErrors([{ InterfaceMismatch: { exit: "E", node: "ts" } }]).form).toEqual([
       "出口「E」与 Tailscale「ts」的网卡不一致",
     ]);
-    expect(fieldErrors([{ InvalidProxy: { name: "a", reason: "缺少 type" } }]).form).toEqual(["节点「a」：缺少 type"]);
+    expect(fieldErrors([{ InvalidProxy: { name: "a", reason: "MissingType" } }]).form).toEqual(["节点「a」：缺少 type"]);
   });
 
   it("returns an empty form list when there are no errors", () => {

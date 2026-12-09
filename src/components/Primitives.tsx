@@ -1,4 +1,5 @@
 import type { CSSProperties, ReactNode } from "react";
+import { useTranslation } from "react-i18next";
 import { Banner, Button, Dropdown, Tooltip, Typography } from "@douyinfe/semi-ui-19";
 import { IconChevronDown, IconInfoCircle, IconMore } from "@douyinfe/semi-icons";
 
@@ -66,13 +67,14 @@ export function scrollExpandedIntoView(el: HTMLElement | null, delayMs = 265) {
 /** Keyboard-accessible ⓘ tooltip trigger using Semi native Button. */
 export function InfoButton({
   content,
-  label = "查看说明",
+  label,
   position = "top",
 }: {
   content: ReactNode;
   label?: string;
   position?: "top" | "bottom" | "left" | "right" | "bottomLeft" | "bottomRight";
 }) {
+  const { t } = useTranslation("common");
   return (
     <Tooltip content={content} position={position}>
       <span style={{ display: "inline-flex" }} onClick={(e) => e.stopPropagation()}>
@@ -80,7 +82,7 @@ export function InfoButton({
           size="small"
           theme="borderless"
           type="tertiary"
-          aria-label={label}
+          aria-label={label ?? t("primitives.infoLabel")}
           icon={<IconInfoCircle size="small" />}
           style={{ width: 22, height: 22, padding: 0 }}
         />
@@ -239,6 +241,7 @@ export function ActionMenu({
   items: ActionMenuItem[];
   size?: "small" | "default";
 }) {
+  const { t } = useTranslation("common");
   return (
     <Dropdown
       trigger="click"
@@ -266,7 +269,7 @@ export function ActionMenu({
           size={size}
           theme="borderless"
           type="tertiary"
-          aria-label={`${label}更多操作`}
+          aria-label={t("primitives.moreActionsAria", { label })}
           icon={<IconMore size="small" />}
         />
       </span>
@@ -277,7 +280,7 @@ export function ActionMenu({
 /** Full-width selector trigger built on Semi native Button matching Semi Select aesthetics. */
 export function PickerTrigger({
   label,
-  placeholder = "选择节点",
+  placeholder,
   hasValue = true,
   error = false,
   disabled = false,
@@ -294,6 +297,8 @@ export function PickerTrigger({
   ariaLabel?: string;
   style?: CSSProperties;
 }) {
+  const { t } = useTranslation("common");
+  const resolvedPlaceholder = placeholder ?? t("primitives.selectNode");
   return (
     <Button
       block
@@ -325,7 +330,7 @@ export function PickerTrigger({
           textAlign: "left",
         }}
       >
-        {hasValue ? label : placeholder}
+        {hasValue ? label : resolvedPlaceholder}
       </span>
     </Button>
   );

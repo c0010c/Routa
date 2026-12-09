@@ -10,6 +10,7 @@ import type {
 } from "../bindings";
 import { commands } from "../bindings";
 import { unwrap } from "../api/client";
+import i18n from "../i18n";
 import { expandMembers, isGroupMember, memberKey, nodeKey } from "./refs";
 
 export const MONITOR_INTERVALS = [10, 30, 60, 180, 300, 600, 1800, 3600];
@@ -19,9 +20,9 @@ export const EMPTY_MONITOR_STATUS: MonitorStatus = {
 };
 
 export function intervalLabel(secs: number): string {
-  if (secs < 60) return `${secs} 秒`;
-  if (secs < 3600) return `${secs / 60} 分钟`;
-  return `${secs / 3600} 小时`;
+  if (secs < 60) return i18n.t("settings:monitor.intervalSec", { n: secs });
+  if (secs < 3600) return i18n.t("settings:monitor.intervalMin", { n: secs / 60 });
+  return i18n.t("settings:monitor.intervalHour", { n: secs / 3600 });
 }
 
 /** The nodes proxies and process routing use now; nothing when the backend cannot say. */
@@ -72,9 +73,9 @@ export function targetsForNode(status: MonitorStatus, node: NodeRef): MonitorTar
 }
 
 export function failureText(f: MonitorFailure): string {
-  if (f === "Timeout") return "超时";
-  if (f === "Failed") return "连接失败";
-  return `延迟 ${f.OverLimit} ms 超过上限`;
+  if (f === "Timeout") return i18n.t("settings:monitor.timeout");
+  if (f === "Failed") return i18n.t("settings:monitor.failed");
+  return i18n.t("settings:monitor.overLimit", { ms: f.OverLimit });
 }
 
 export interface MonitorSummary {
@@ -121,7 +122,7 @@ export function describeMonitorTarget(
       kind: "unprobed",
       dotColor: "#94A3B8",
       textColor: "#647082",
-      text: "等待探测",
+      text: i18n.t("settings:monitor.waiting"),
     };
   }
   if (t.down) {
@@ -129,7 +130,9 @@ export function describeMonitorTarget(
       kind: "down",
       dotColor: "var(--semi-color-danger)",
       textColor: "var(--semi-color-danger)",
-      text: `不可用 · ${t.last_failure ? failureText(t.last_failure) : "超时"}`,
+      text: i18n.t("settings:monitor.down", {
+        reason: t.last_failure ? failureText(t.last_failure) : i18n.t("settings:monitor.timeout"),
+      }),
     };
   }
   if (t.fails > 0) {
@@ -137,7 +140,10 @@ export function describeMonitorTarget(
       kind: "pending",
       dotColor: "var(--semi-color-warning)",
       textColor: "var(--semi-color-warning)",
-      text: `待确认 · 已失败 ${t.fails}/${Math.max(1, failThreshold)} 次`,
+      text: i18n.t("settings:monitor.pending", {
+        fails: t.fails,
+        threshold: Math.max(1, failThreshold),
+      }),
     };
   }
   if (t.last_ms != null) {
@@ -152,11 +158,14 @@ export function describeMonitorTarget(
     kind: "unprobed",
     dotColor: "#94A3B8",
     textColor: "#647082",
-    text: "等待探测",
+    text: i18n.t("settings:monitor.waiting"),
   };
 }
 
 /** Auto-selecting exits in use have no single node, so they are not prefilled. */
 export function skippedMessage(exits: string[]): string {
-  return `自动选择的出口${exits.map((n) => `「${n}」`).join("、")}没有固定节点，未加入监测`;
+  const formatted = exits
+    .map((name) => i18n.t("settings:monitor.quoteItem", { name }))
+    .join(i18n.t("settings:monitor.listSep"));
+  return i18n.t("settings:monitor.skippedAutoExits", { exits: formatted });
 }

@@ -1,3 +1,5 @@
+import i18n from "../i18n";
+
 export type LogLevel = "error" | "warning" | "info" | "debug" | "unknown";
 export type LogFilter = "all" | "problems" | LogLevel;
 
@@ -9,8 +11,17 @@ export interface CoreLogEntry {
   raw: string;
 }
 
+export function logLevelLabel(level: LogLevel): string {
+  return i18n.t(`logs:levels.${level}`);
+}
+
+/** @deprecated Prefer `logLevelLabel(level)` for reactive locale switching. */
 export const LOG_LEVEL_LABELS: Record<LogLevel, string> = {
-  error: "错误", warning: "警告", info: "信息", debug: "调试", unknown: "未知",
+  get error() { return i18n.t("logs:levels.error"); },
+  get warning() { return i18n.t("logs:levels.warning"); },
+  get info() { return i18n.t("logs:levels.info"); },
+  get debug() { return i18n.t("logs:levels.debug"); },
+  get unknown() { return i18n.t("logs:levels.unknown"); },
 };
 
 function levelOf(value: string): LogLevel {
@@ -75,7 +86,7 @@ function parseLine(raw: string): Omit<CoreLogEntry, "id"> {
 
 /** File order is authoritative; don't invent timestamps for unstructured messages. */
 export function parseCoreLogs(text: string): CoreLogEntry[] {
-  if (!text.trim() || text.trim() === "暂无内核日志") return [];
+  if (!text.trim()) return [];
   const entries: CoreLogEntry[] = [];
   const occurrences = new Map<string, number>();
   for (const raw of text.split(/\r?\n/)) {
@@ -103,7 +114,7 @@ export function filterCoreLogs(entries: CoreLogEntry[], filter: LogFilter, query
 }
 
 export function logTime(timestamp: string) {
-  if (!timestamp) return "时间未知";
+  if (!timestamp) return i18n.t("logs:unknownTime");
   const date = new Date(timestamp);
   if (Number.isNaN(date.getTime())) return timestamp;
   const pad = (n: number) => String(n).padStart(2, "0");

@@ -21,11 +21,16 @@ const UPDATE_EVERY: Duration = Duration::from_secs(1);
 
 pub struct TaskbarStatus {
     host: Arc<Host>,
+    wake: Arc<tokio::sync::Notify>,
 }
 
 impl TaskbarStatus {
     pub fn shutdown(&self) {
         self.host.shutdown();
+    }
+
+    pub fn wake(&self) {
+        self.wake.notify_one();
     }
 }
 
@@ -67,11 +72,16 @@ pub fn spawn(app: &AppHandle, rt: Arc<Runtime>, desktop: Arc<Desktop>) -> Option
         }),
     )?);
     let feed = host.clone();
+    let wake = Arc::new(tokio::sync::Notify::new());
+    let wake_loop = wake.clone();
     tauri::async_runtime::spawn(async move {
         let mut history = History::default();
         let mut tick = tokio::time::interval(UPDATE_EVERY);
         loop {
-            tick.tick().await;
+            tokio::select! {
+                _ = tick.tick() => {}
+                _ = wake_loop.notified() => {}
+            }
             let enabled = desktop.taskbar_status().enabled;
             feed.set_visible(enabled);
             if enabled {
@@ -81,5 +91,5 @@ pub fn spawn(app: &AppHandle, rt: Arc<Runtime>, desktop: Arc<Desktop>) -> Option
             }
         }
     });
-    Some(TaskbarStatus { host })
+    Some(TaskbarStatus { host, wake })
 }

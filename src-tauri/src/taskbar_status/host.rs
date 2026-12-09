@@ -27,6 +27,7 @@ use super::paint::{layout, paint, scroll_offset, Frame, Layout, Painted};
 use super::placement::PlacementProbe;
 use super::view::{ListenerView, Rotation, Screen};
 use crate::desktop::{TaskbarStatusMode, TaskbarTraffic};
+use crate::i18n::{self, ResolvedLanguage};
 use crate::model::ListenerId;
 
 const WM_SNAPSHOT: u32 = WM_APP + 1;
@@ -78,6 +79,7 @@ pub struct Drawn {
     pub offset: i32,
     pub light: bool,
     pub bounds: (i32, i32, i32, i32),
+    pub lang: ResolvedLanguage,
 }
 
 /// A long name pauses before and after each scroll; during those pauses the
@@ -342,7 +344,7 @@ unsafe extern "system" fn status_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lpar
 unsafe fn show_menu(owner: HWND) -> bool {
     unsafe {
         let menu = CreatePopupMenu();
-        AppendMenuW(menu, MF_STRING, CLOSE_COMMAND, wide("关闭").as_ptr());
+        AppendMenuW(menu, MF_STRING, CLOSE_COMMAND, wide(i18n::t("关闭", "Close")).as_ptr());
         let mut at = POINT { x: 0, y: 0 };
         GetCursorPos(&mut at);
         SetForegroundWindow(owner);
@@ -525,7 +527,13 @@ fn render(s: &mut State) {
     }
     let name_elapsed = now.duration_since(s.name_started);
     let (offset, scroll_done) = scroll_offset(s.name_width, s.layout.node_w, name_elapsed);
-    let drawn = Drawn { screen: screen.clone(), offset, light: s.light, bounds: s.bounds };
+    let drawn = Drawn {
+        screen: screen.clone(),
+        offset,
+        light: s.light,
+        bounds: s.bounds,
+        lang: i18n::current_lang(),
+    };
     let sliding = s.slide_started.is_some();
     if skip_redraw(s.last_drawn.as_ref(), &drawn, sliding) {
         s.scroll_done = scroll_done;
@@ -597,7 +605,13 @@ mod tests {
 
     #[test]
     fn a_scroll_pause_that_shows_the_same_pixels_is_not_redrawn() {
-        let drawn = Drawn { screen: Screen::NotRunning, offset: 4, light: false, bounds: (1, 2, 95, 36) };
+        let drawn = Drawn {
+            screen: Screen::NotRunning,
+            offset: 4,
+            light: false,
+            bounds: (1, 2, 95, 36),
+            lang: ResolvedLanguage::ZhCn,
+        };
         assert!(skip_redraw(Some(&drawn), &drawn.clone(), false));
         assert!(!skip_redraw(Some(&drawn), &drawn.clone(), true));
         assert!(!skip_redraw(None, &drawn, false));
@@ -606,6 +620,7 @@ mod tests {
             Drawn { light: true, ..drawn.clone() },
             Drawn { bounds: (0, 2, 95, 36), ..drawn.clone() },
             Drawn { screen: Screen::NoListeners, ..drawn.clone() },
+            Drawn { lang: ResolvedLanguage::EnUs, ..drawn.clone() },
         ] {
             assert!(!skip_redraw(Some(&drawn), &changed, false));
         }

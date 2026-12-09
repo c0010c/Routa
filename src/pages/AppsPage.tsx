@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { Button, Card, Empty, Modal, Toast, Typography } from "@douyinfe/semi-ui-19";
 import { IconPlus, IconRefresh } from "@douyinfe/semi-icons";
 import { useNavigate, useSearchParams } from "react-router-dom";
@@ -63,6 +64,7 @@ function LaunchBlockedModal({
   onFixAndLaunch: () => void;
   onOpenDiagnostics: () => void;
 }) {
+  const { t } = useTranslation("apps");
   const coreStopped = coreState !== "Running";
   const coreStarting = coreState === "Starting";
   const compNotReady = componentState !== "Running";
@@ -74,39 +76,41 @@ function LaunchBlockedModal({
 
   const compReason =
     componentState === "OwnedByOtherUser"
-      ? "服务组件被其他系统用户占用"
+      ? t("launchBlocked.compOwned")
       : typeof componentState === "object" && componentState !== null && "Error" in componentState
-        ? "服务组件异常"
-        : "服务组件未就绪";
+        ? t("launchBlocked.compError")
+        : t("launchBlocked.compNotReady");
 
   const reason =
     coreStopped && compNotReady
-      ? `${coreStarting ? "mihomo 内核正在启动" : "mihomo 内核未运行"}且${compReason}`
+      ? coreStarting
+        ? t("launchBlocked.coreStartingAndComp", { compReason })
+        : t("launchBlocked.coreStoppedAndComp", { compReason })
       : coreStopped
         ? coreStarting
-          ? "mihomo 内核正在启动"
-          : "mihomo 内核未运行"
+          ? t("launchBlocked.coreStarting")
+          : t("launchBlocked.coreStopped")
         : compReason;
 
   const primaryLabel = !canAutoFix
-    ? "查看故障诊断"
+    ? t("launchBlocked.actionDiagnostics")
     : coreStopped && compNotReady
-      ? "恢复代理服务并启动"
+      ? t("launchBlocked.actionRestoreBoth")
       : coreStopped
-        ? "启动内核并启动应用"
-        : "修复组件并启动应用";
+        ? t("launchBlocked.actionStartCore")
+        : t("launchBlocked.actionFixComp");
 
   return (
     <Modal
       visible={visible}
-      title={`代理未就绪 · ${app.name}`}
+      title={t("launchBlocked.title", { name: app.name })}
       onCancel={onCancel}
       width={460}
       {...modalFixedProps("delete")}
       footer={
         <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
           <Button onClick={onCancel}>
-            取消
+            {t("actions.cancel")}
           </Button>
           <Button
             theme="solid"
@@ -121,14 +125,14 @@ function LaunchBlockedModal({
       <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
         <InlineAlert
           type="warning"
-          description={`「${app.name}」已开启代理不可用时阻断联网，当前${reason}，直接启动将无法联网。`}
+          description={t("launchBlocked.alert", { name: app.name, reason })}
         />
         <Typography.Text type="secondary" size="small" style={{ lineHeight: 1.65 }}>
           {canAutoFix
-            ? `点击「${primaryLabel}」将先恢复代理服务，规则确认后自动启动 ${app.name}。`
+            ? t("launchBlocked.hintAutoFix", { action: primaryLabel, name: app.name })
             : componentState === "OwnedByOtherUser"
-              ? "当前服务组件正被其他系统用户占用，请前往故障诊断排查后再启动应用。"
-              : "当前组件状态无法自动修复，请前往故障诊断排查后再启动应用。"}
+              ? t("launchBlocked.hintOwned")
+              : t("launchBlocked.hintUnfixable")}
         </Typography.Text>
       </div>
     </Modal>
@@ -136,6 +140,7 @@ function LaunchBlockedModal({
 }
 
 export function AppsPage() {
+  const { t } = useTranslation("apps");
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const qc = useQueryClient();
@@ -228,7 +233,7 @@ export function AppsPage() {
           deriveStatus(a, procroute?.actions, status?.core, procroute?.component),
         ]),
       ),
-    [visibleInstalled, procroute?.actions, status?.core, procroute?.component],
+    [visibleInstalled, procroute?.actions, status?.core, procroute?.component, t],
   );
 
   const routed = visibleInstalled.filter((a) => statuses.get(a.id)?.tone === "ok").length;
@@ -303,7 +308,7 @@ export function AppsPage() {
     try {
       await enableApp.mutateAsync(app.id, target);
       await qc.invalidateQueries({ queryKey: ["apps"] });
-      Toast.success({ content: `已启用 ${app.name} 分流`, duration: 1.6, showClose: false });
+      Toast.success({ content: t("toast.enabled", { name: app.name }), duration: 1.6, showClose: false });
       if (target !== "Direct") probeNodeDelay(target.Node);
     } catch (e) {
       showError(errorMessage(e));
@@ -317,7 +322,7 @@ export function AppsPage() {
     try {
       await disableApp.mutateAsync(app.id);
       await qc.invalidateQueries({ queryKey: ["apps"] });
-      Toast.info({ content: `已关闭 ${app.name} 分流`, duration: 1.6, showClose: false });
+      Toast.info({ content: t("toast.disabled", { name: app.name }), duration: 1.6, showClose: false });
     } catch (e) {
       showError(errorMessage(e));
     } finally {
@@ -331,12 +336,14 @@ export function AppsPage() {
       const outcome = await launchApp.mutateAsync(app.id);
       await qc.invalidateQueries({ queryKey: ["apps"] });
       if (outcome === "Focused") {
-        Toast.info({ content: `已将 ${app.name} 窗口置于前台`, duration: 1.6, showClose: false });
+        Toast.info({ content: t("toast.focused", { name: app.name }), duration: 1.6, showClose: false });
       } else if (app.enabled && app.target !== "Direct") {
-        Toast.success({ content: `已通过代理启动 ${app.name}`, duration: 1.8, showClose: false });
+        Toast.success({ content: t("toast.launchedProxy", { name: app.name }), duration: 1.8, showClose: false });
       } else {
         Toast.info({
-          content: app.enabled ? `已启动 ${app.name}（直连规则）` : `已直接启动 ${app.name}（应用分流未开启）`,
+          content: app.enabled
+            ? t("toast.launchedDirectRule", { name: app.name })
+            : t("toast.launchedDirectOff", { name: app.name }),
           duration: 2,
           showClose: false,
         });
@@ -355,10 +362,10 @@ export function AppsPage() {
       const outcome = await launchApp.mutateAsync(app.id);
       await qc.invalidateQueries({ queryKey: ["apps"] });
       if (outcome === "Focused") {
-        Toast.info({ content: `已将 ${app.name} 窗口置于前台`, duration: 1.6, showClose: false });
+        Toast.info({ content: t("toast.focused", { name: app.name }), duration: 1.6, showClose: false });
       } else {
         Toast.success({
-          content: `已开启代理并启动 ${app.name}`,
+          content: t("toast.enabledAndLaunched", { name: app.name }),
           duration: 1.8,
           showClose: false,
         });
@@ -439,8 +446,8 @@ export function AppsPage() {
       setPendingAutoLaunch(null);
       showError(
         coreCrashed
-          ? "mihomo 内核启动失败，请前往故障诊断排查"
-          : "服务组件状态异常，请前往故障诊断排查",
+          ? t("errors.coreStartFailed")
+          : t("errors.compError"),
       );
     }
   }, [
@@ -450,6 +457,7 @@ export function AppsPage() {
     procroute?.component,
     visibleInstalled,
     showError,
+    t,
   ]);
 
   // Safety timeout so an unresponsive recovery never leaves a card stuck in busy state
@@ -457,10 +465,10 @@ export function AppsPage() {
     if (!pendingAutoLaunch || fixingAutoLaunch) return;
     const timer = window.setTimeout(() => {
       setPendingAutoLaunch(null);
-      showError("代理服务未能在预期时间内就绪，请检查状态后重试");
+      showError(t("errors.recoveryTimeout"));
     }, 15_000);
     return () => window.clearTimeout(timer);
-  }, [pendingAutoLaunch, fixingAutoLaunch, showError]);
+  }, [pendingAutoLaunch, fixingAutoLaunch, showError, t]);
 
   const handleFixAndLaunch = async (app: AppView, node: NodeRef) => {
     setLaunchGuard(null);
@@ -512,7 +520,7 @@ export function AppsPage() {
         qc.invalidateQueries({ queryKey: ["apps"] }),
         qc.invalidateQueries({ queryKey: ["model"] }),
       ]);
-      Toast.success({ content: "已切换节点并应用", duration: 1.6, showClose: false });
+      Toast.success({ content: t("toast.nodeSwitched"), duration: 1.6, showClose: false });
       probeNodeDelay(node);
     } catch (e) {
       showError(errorMessage(e));
@@ -622,13 +630,13 @@ export function AppsPage() {
     ]);
     if (app.source === "custom") {
       Toast.success({
-        content: `已删除应用「${app.name}」`,
+        content: t("toast.deleted", { name: app.name }),
         duration: 1.6,
         showClose: false,
       });
     } else {
       Toast.info({
-        content: `已隐藏内置应用「${app.name}」，可从底部恢复`,
+        content: t("toast.hidden", { name: app.name }),
         duration: 2,
         showClose: false,
       });
@@ -654,7 +662,7 @@ export function AppsPage() {
       return;
     }
     await qc.invalidateQueries({ queryKey: ["apps"] });
-    Toast.success({ content: `已恢复应用「${app.name}」`, duration: 1.6, showClose: false });
+    Toast.success({ content: t("toast.restored", { name: app.name }), duration: 1.6, showClose: false });
   };
 
   const handleTestDelay = (app: AppView) => {
@@ -682,7 +690,7 @@ export function AppsPage() {
         qc.invalidateQueries({ queryKey: ["procroute"] }),
       ]);
       Toast.success({
-        content: `已恢复「${resettingApp.name}」默认配置`,
+        content: t("toast.resetDefault", { name: resettingApp.name }),
         duration: 1.6,
         showClose: false,
       });
@@ -694,17 +702,17 @@ export function AppsPage() {
 
   const subtitle =
     visibleInstalled.length === 0
-      ? "点击右上角添加应用，或从进程分流转换"
+      ? t("subtitle.empty")
       : issues > 0
-        ? `${visibleInstalled.length} 个应用 · ${routed} 个分流已生效 · ${issues} 个需处理`
-        : `${visibleInstalled.length} 个应用 · ${routed} 个分流已生效`;
+        ? t("subtitle.withIssues", { total: visibleInstalled.length, routed, issues })
+        : t("subtitle.normal", { total: visibleInstalled.length, routed });
 
   return (
     <PageFrame
       title={
         <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
           <Typography.Title heading={3} style={{ margin: 0, lineHeight: 1.25 }}>
-            应用
+            {t("title")}
           </Typography.Title>
           <ProcessRoutingStatusPill />
         </div>
@@ -718,7 +726,7 @@ export function AppsPage() {
             disabled={!coreRunning || testableProxies.length === 0}
             onClick={handleTestAllDelays}
           >
-            全部测速
+            {t("actions.testAll")}
           </Button>
           <Button
             theme="solid"
@@ -726,7 +734,7 @@ export function AppsPage() {
             icon={<IconPlus />}
             onClick={() => setConfigModal({ open: true, editingApp: null, fromRule: null })}
           >
-            添加应用
+            {t("actions.addApp")}
           </Button>
         </>
       }
@@ -735,7 +743,7 @@ export function AppsPage() {
 
         {visibleInstalled.length === 0 ? (
           <Card bordered bodyStyle={{ padding: "48px 20px" }}>
-            <Empty description="暂未检测到已安装的应用，可点击右上角「添加应用」手动配置" />
+            <Empty description={t("empty")} />
           </Card>
         ) : (
           <div
@@ -748,7 +756,12 @@ export function AppsPage() {
           >
             {visibleInstalled.map((app) => {
               const nodeValid = isNodeRefValid(app.node);
-              const nodeText = app.target === "Direct" ? "直连" : model && app.node ? nodeLabel(model, app.node) : "";
+              const nodeText =
+                app.target === "Direct"
+                  ? t("direct")
+                  : model && app.node
+                    ? nodeLabel(model, app.node)
+                    : "";
               const proxyKey =
                 app.target !== "Direct" && model && app.node && nodeValid
                   ? proxyNameOf(model, app.node)
@@ -785,7 +798,7 @@ export function AppsPage() {
         <UninstalledSection
           apps={uninstalled}
           onDownload={(app) => {
-            Toast.info({ content: `正在前往 ${app.name} 官方下载页`, duration: 2.2 });
+            Toast.info({ content: t("toast.openingDownload", { name: app.name }), duration: 2.2 });
             void commands.openAppDownload(app.id).then((r) => {
               if (r.status === "error") showError(errorMessage(r.error));
             });
@@ -815,14 +828,14 @@ export function AppsPage() {
           visible
           title={
             picking.intent === "enable-and-launch"
-              ? `选择节点并启动 · ${picking.app.name}`
-              : `选择节点 · ${picking.app.name}`
+              ? t("nodePicker.titleEnableAndLaunch", { name: picking.app.name })
+              : t("nodePicker.titleDefault", { name: picking.app.name })
           }
           value={picking.app.node}
           hintText={
             picking.intent === "enable-and-launch"
-              ? "单击卡片将自动开启代理并启动应用"
-              : "单击卡片立即选用"
+              ? t("nodePicker.hintEnableAndLaunch")
+              : t("nodePicker.hintDefault")
           }
           onCancel={() => setPicking(null)}
           onPick={(node) => handlePicked(picking.app, picking.intent, node)}
@@ -872,7 +885,7 @@ export function AppsPage() {
         <ConfirmDeleteModal
           visible
           loading={deletingBusy}
-          text={`确定删除自定义应用「${deletingApp.name}」吗？它的代理规则也会一并移除。`}
+          text={t("deleteConfirm.text", { name: deletingApp.name })}
           onConfirm={async () => {
             setDeletingBusy(true);
             try {
@@ -889,7 +902,7 @@ export function AppsPage() {
       {resettingApp && (
         <Modal
           visible
-          title={`恢复默认 · ${resettingApp.name}`}
+          title={t("resetModal.title", { name: resettingApp.name })}
           width={420}
           {...modalFixedProps("delete")}
           onCancel={resettingBusy ? undefined : () => setResettingApp(null)}
@@ -899,7 +912,7 @@ export function AppsPage() {
                 disabled={resettingBusy}
                 onClick={() => setResettingApp(null)}
               >
-                取消
+                {t("actions.cancel")}
               </Button>
               <Button
                 theme="solid"
@@ -907,13 +920,13 @@ export function AppsPage() {
                 loading={resettingBusy}
                 onClick={() => void handleConfirmResetBuiltin()}
               >
-                确认恢复
+                {t("actions.restore")}
               </Button>
             </div>
           }
         >
           <Typography.Text style={{ lineHeight: 1.6 }}>
-            将还原「{resettingApp.name}」的名称、启动程序、关联进程、测速地址及高级选项为内置默认值，已选分流目标与分流开关状态会保留。
+            {t("resetModal.bodyPage", { name: resettingApp.name })}
           </Typography.Text>
         </Modal>
       )}

@@ -43,6 +43,7 @@ anyhow = "1"
 getrandom = "0.3"
 minisign-verify = "0.2"
 semver = "1"
+sys-locale = "0.3"
 
 [dev-dependencies]
 tempfile = "3"

@@ -1,4 +1,5 @@
 import type { ApplyOutcome, DelayError, DelayResult, ExitStatus, ListenerId, ListenerStatus, RuntimeStatus } from "../bindings";
+import i18n from "../i18n";
 
 export type LabelColor = "success" | "default" | "warning" | "error";
 export interface Label {
@@ -27,22 +28,22 @@ export function formatRate(n: number): string {
 export function formatDuration(ms: number | null): string {
   if (ms === null) return "—";
   const s = Math.floor(ms / 1000);
-  if (s < 60) return `${s} 秒`;
+  if (s < 60) return i18n.t("common:duration.sec", { s });
   const m = Math.floor(s / 60);
-  if (m < 60) return `${m} 分 ${s % 60} 秒`;
-  return `${Math.floor(m / 60)} 时 ${m % 60} 分`;
+  if (m < 60) return i18n.t("common:duration.minSec", { m, s: s % 60 });
+  return i18n.t("common:duration.hourMin", { h: Math.floor(m / 60), m: m % 60 });
 }
 
 export function exitStatusLabel(s: ExitStatus): Label {
   switch (s) {
     case "Ok":
-      return { text: "正常", color: "success" };
+      return { text: i18n.t("common:exitStatus.Ok"), color: "success" };
     case "NodeMissing":
-      return { text: "节点已失效", color: "error" };
+      return { text: i18n.t("common:exitStatus.NodeMissing"), color: "error" };
     case "AllMembersMissing":
-      return { text: "组内节点全部失效", color: "error" };
+      return { text: i18n.t("common:exitStatus.AllMembersMissing"), color: "error" };
     case "InterfaceUnavailable":
-      return { text: "网卡不可用", color: "error" };
+      return { text: i18n.t("common:exitStatus.InterfaceUnavailable"), color: "error" };
   }
 }
 
@@ -59,48 +60,50 @@ export function listenerNotEffective(status: RuntimeStatus, id: ListenerId): boo
 }
 
 export function listenerStatusLabel(s: ListenerStatus, isPortFailed: boolean, notEffective = false): Label {
-  if (notEffective && s === "Active") return { text: "未生效", color: "warning" };
-  if (isPortFailed) return { text: "端口被占用", color: "error" };
-  if (s === "Active") return { text: "运行中", color: "success" };
-  if (s === "DisabledByUser") return { text: "已停用", color: "default" };
-  if (s === "NoExit") return { text: "未接出口", color: "warning" };
+  if (notEffective && s === "Active") return { text: i18n.t("common:listenerStatus.notEffective"), color: "warning" };
+  if (isPortFailed) return { text: i18n.t("common:listenerStatus.portFailed"), color: "error" };
+  if (s === "Active") return { text: i18n.t("common:listenerStatus.active"), color: "success" };
+  if (s === "DisabledByUser") return { text: i18n.t("common:listenerStatus.disabled"), color: "default" };
+  if (s === "NoExit") return { text: i18n.t("common:listenerStatus.noExit"), color: "warning" };
   switch (s.ExitBroken.exit_status) {
     case "NodeMissing":
-      return { text: "节点已失效，请重选", color: "error" };
+      return { text: i18n.t("common:listenerStatus.nodeMissing"), color: "error" };
     case "AllMembersMissing":
-      return { text: "组内节点全部失效", color: "error" };
+      return { text: i18n.t("common:exitStatus.AllMembersMissing"), color: "error" };
     case "InterfaceUnavailable":
-      return { text: "网卡不可用", color: "error" };
+      return { text: i18n.t("common:exitStatus.InterfaceUnavailable"), color: "error" };
     case "Ok":
       // Should not happen: a broken listener always has a non-Ok exit.
-      return { text: "出口异常", color: "error" };
+      return { text: i18n.t("common:exitStatus.broken"), color: "error" };
   }
 }
 
 /** User-facing lines for an apply outcome; empty means nothing to report. */
 export function applyOutcomeMessages(o: ApplyOutcome): string[] {
-  const uncutLine = "部分连接未能关闭，请检查内核运行状态";
+  const uncutLine = i18n.t("common:applyOutcome.uncut");
   if ("Reloaded" in o) {
-    const lines = o.Reloaded.failed_listeners.map(
-      (f) => `监听器「${f.name}」端口被占用，请更换端口`,
+    const lines = o.Reloaded.failed_listeners.map((f) =>
+      i18n.t("common:applyOutcome.portBusy", { name: f.name }),
     );
     if (o.Reloaded.uncut > 0) lines.push(uncutLine);
     return lines;
   }
   if ("FailedKeptPrevious" in o) {
-    return ["已保存，但未生效，目前仍使用原配置"];
+    return [i18n.t("common:applyOutcome.keptPrevious")];
   }
   if ("FailedClosed" in o) {
-    const lines = ["已保存，但未生效，代理端口已关闭，请检查配置后手动重试"];
+    const lines = [i18n.t("common:applyOutcome.failedClosed")];
     if (o.FailedClosed.uncut > 0) lines.push(uncutLine);
     return lines;
   }
   if ("NotRunning" in o) {
-    return [o.NotRunning?.error === "mihomo 未运行，配置将在内核启动后生效"
-      ? "已保存，启动内核后生效"
-      : "已保存，但内核未能启动，请检查设置后手动重试"];
+    return [
+      o.NotRunning.start_error === null
+        ? i18n.t("common:applyOutcome.savedOffline")
+        : i18n.t("common:applyOutcome.startFailed"),
+    ];
   }
-  return ["已保存，但未生效，内核已停止，请检查配置后手动重试"];
+  return [i18n.t("common:applyOutcome.coreStopped")];
 }
 
 export type DelayTone = "green" | "blue" | "amber" | "red";
@@ -159,12 +162,25 @@ export function delayToneBgColor(tone: DelayTone | "muted"): string {
 
 /** Short label and explanation for a delay test that produced no number. */
 export function delayFailure(error: DelayError | null | undefined): { text: string; detail: string } {
-  if (error == null || error === "Timeout") return { text: "超时", detail: "在超时时间内没有收到延迟测试地址的响应" };
-  if (error === "Failed") return { text: "连接失败", detail: "节点连不上延迟测试地址：连接被拒绝、域名解析失败或握手出错" };
-  if (error === "NotFound") return { text: "未生效", detail: "内核中还没有这个节点，配置可能尚未应用" };
-  if (error === "NoCore") return { text: "内核未运行", detail: "内核未运行，无法测延迟" };
-  if ("CoreUnreachable" in error) return { text: "内核无响应", detail: `无法访问内核控制接口：${error.CoreUnreachable}` };
-  return { text: "测量失败", detail: error.Other };
+  if (error == null || error === "Timeout") {
+    return { text: i18n.t("common:delayFailure.timeoutText"), detail: i18n.t("common:delayFailure.timeoutDetail") };
+  }
+  if (error === "Failed") {
+    return { text: i18n.t("common:delayFailure.failedText"), detail: i18n.t("common:delayFailure.failedDetail") };
+  }
+  if (error === "NotFound") {
+    return { text: i18n.t("common:delayFailure.notFoundText"), detail: i18n.t("common:delayFailure.notFoundDetail") };
+  }
+  if (error === "NoCore") {
+    return { text: i18n.t("common:delayFailure.noCoreText"), detail: i18n.t("common:delayFailure.noCoreDetail") };
+  }
+  if ("CoreUnreachable" in error) {
+    return {
+      text: i18n.t("common:delayFailure.unreachableText"),
+      detail: i18n.t("common:delayFailure.unreachableDetail", { error: error.CoreUnreachable }),
+    };
+  }
+  return { text: i18n.t("common:delayFailure.otherText"), detail: error.Other };
 }
 
 /** `123 ms`, or the failure label. */

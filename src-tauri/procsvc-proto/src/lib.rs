@@ -6,8 +6,8 @@ pub mod netroute;
 
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 
-// v11 adds find-process-mode and modern proxy fields to the managed config allowlist.
-pub const PROTO_VERSION: u32 = 11;
+// v12 replaces localized string status/reason/HTTP error fields with structured enums and adds ResolvedLanguage.
+pub const PROTO_VERSION: u32 = 12;
 pub const PIPE_NAME: &str = r"\\.\pipe\RoutaProcSvc";
 pub const SERVICE_NAME: &str = "RoutaProcSvc";
 /// 应用分流中允许绕过 TUN 的局域网、链路本地、组播和有限广播目的地址。
@@ -22,14 +22,34 @@ pub const APP_ROUTING_LAN_CIDRS: &[&str] = &[
     "fe80::/10",
     "ff00::/8",
 ];
-/// Keep the existing v8 error representation for clients and helpers upgraded separately.
-pub fn controller_http_error(status: u16) -> String {
-    format!("内核拒绝请求（HTTP {status}）")
+
+/// Concrete UI/service display language resolved from user preference and OS locale.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+pub enum ResolvedLanguage {
+    #[default]
+    ZhCn,
+    EnUs,
 }
 
-pub fn controller_http_status(error: &str) -> Option<u16> {
-    let code = error.strip_prefix("内核拒绝请求（HTTP ")?.strip_suffix('）')?.parse().ok()?;
-    (100..=599).contains(&code).then_some(code)
+impl ResolvedLanguage {
+    pub fn as_tag(self) -> &'static str {
+        match self {
+            Self::ZhCn => "zh-CN",
+            Self::EnUs => "en-US",
+        }
+    }
+
+    pub fn from_tag(tag: &str) -> Option<Self> {
+        let lower = tag.trim().to_ascii_lowercase();
+        if lower.starts_with("zh") {
+            Some(Self::ZhCn)
+        } else if lower.starts_with("en") {
+            Some(Self::EnUs)
+        } else {
+            None
+        }
+    }
 }
 
 /// 单帧 JSON 正文的最大字节数。
@@ -170,6 +190,10 @@ pub enum Request {
     GetStatus,
     Core(CoreRequest),
     CleanupFilters,
+    /// Update the language used for one-off error formatting on this pipe session.
+    SetLang {
+        lang: ResolvedLanguage,
+    },
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -187,6 +211,10 @@ pub enum Response {
     Status(SvcStatus),
     CoreState(CoreState),
     CoreData(serde_json::Value),
+    /// 托管内核控制接口返回了非 2xx HTTP 状态码。
+    CoreHttpRejected {
+        status: u16,
+    },
     /// 请求失败。托管内核在重载结果无法确认时会停止。
     Error(String),
 }
@@ -225,34 +253,142 @@ pub struct SvcStatus {
     pub learned: Vec<LearnedPath>,
 }
 
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+pub enum RuleStatusReason {
+    GuardStateUnconfirmed,
+    WaitingForPath,
+    PartialPathMismatch,
+    NoBlockablePath,
+    TunNotReadyBlocked,
+}
+
+impl RuleStatusReason {
+    pub fn message_in(self, lang: ResolvedLanguage) -> &'static str {
+        match (lang, self) {
+            (ResolvedLanguage::ZhCn, Self::GuardStateUnconfirmed) => "无法确认防护状态",
+            (ResolvedLanguage::ZhCn, Self::WaitingForPath) => "等待学习应用完整路径",
+            (ResolvedLanguage::ZhCn, Self::PartialPathMismatch) => "部分路径的防护状态不一致",
+            (ResolvedLanguage::ZhCn, Self::NoBlockablePath) => "尚无可阻断的应用完整路径",
+            (ResolvedLanguage::ZhCn, Self::TunNotReadyBlocked) => "TUN 未就绪，已保持阻断",
+            (ResolvedLanguage::EnUs, Self::GuardStateUnconfirmed) => "Unable to confirm guard state",
+            (ResolvedLanguage::EnUs, Self::WaitingForPath) => "Waiting to learn full app path",
+            (ResolvedLanguage::EnUs, Self::PartialPathMismatch) => "Inconsistent guard state across app paths",
+            (ResolvedLanguage::EnUs, Self::NoBlockablePath) => "No full app path available to block",
+            (ResolvedLanguage::EnUs, Self::TunNotReadyBlocked) => "TUN not ready; traffic kept blocked",
+        }
+    }
+
+    pub fn message_zh(self) -> &'static str {
+        self.message_in(ResolvedLanguage::ZhCn)
+    }
+}
+
 /// 服务确认的规则动作；不回传代理密码等配置。
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct RuleStatus {
     pub id: String,
-    /// Proxy / Direct / Block；无法确认执行结果时为 None。
+    /// Proxy / Direct / Block / Tun；无法确认执行结果时为 None。
     pub action: Option<String>,
-    pub reason: Option<String>,
+    pub reason: Option<RuleStatusReason>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+pub enum InterruptionReason {
+    RoutaCrashed,
+    ServiceRestarted,
+}
+
+impl InterruptionReason {
+    pub fn message_in(self, lang: ResolvedLanguage) -> &'static str {
+        match (lang, self) {
+            (ResolvedLanguage::ZhCn, Self::RoutaCrashed) => "Routa 意外退出",
+            (ResolvedLanguage::ZhCn, Self::ServiceRestarted) => "分流服务意外退出后已重启",
+            (ResolvedLanguage::EnUs, Self::RoutaCrashed) => "Routa exited unexpectedly",
+            (ResolvedLanguage::EnUs, Self::ServiceRestarted) => "Routing service restarted after unexpected exit",
+        }
+    }
+
+    pub fn message_zh(self) -> &'static str {
+        self.message_in(ResolvedLanguage::ZhCn)
+    }
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct Interruption {
     pub at_unix: i64,
-    pub reason: String,
+    pub reason: InterruptionReason,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+pub enum ExePathProblem {
+    Empty,
+    InvalidChars,
+    NetworkOrDevicePath,
+    NotAbsoluteLocalPath,
+    NotExe,
+    ProcessNameEmpty,
+    ProcessNameContainsPath,
+    ProcessNameInvalidChars,
+    ControlChars,
+    ForbiddenSelfOrCore,
+    GuardFileNameMismatch { expected: String },
+}
+
+impl ExePathProblem {
+    pub fn message_in(&self, lang: ResolvedLanguage) -> String {
+        match (lang, self) {
+            (ResolvedLanguage::ZhCn, Self::Empty) => "路径不能为空".into(),
+            (ResolvedLanguage::ZhCn, Self::InvalidChars) => "路径不能包含 \",\" 或 \";\"".into(),
+            (ResolvedLanguage::ZhCn, Self::NetworkOrDevicePath) => "不支持网络路径（UNC）或设备路径，只能选择本地磁盘上的程序".into(),
+            (ResolvedLanguage::ZhCn, Self::NotAbsoluteLocalPath) => "必须是本地磁盘上的绝对路径（如 C:\\…）".into(),
+            (ResolvedLanguage::ZhCn, Self::NotExe) => "必须是 .exe 文件".into(),
+            (ResolvedLanguage::ZhCn, Self::ProcessNameEmpty) => "进程名不能为空".into(),
+            (ResolvedLanguage::ZhCn, Self::ProcessNameContainsPath) => "进程名不能包含路径".into(),
+            (ResolvedLanguage::ZhCn, Self::ProcessNameInvalidChars) => "进程名不能包含 , ; * ? \"".into(),
+            (ResolvedLanguage::ZhCn, Self::ControlChars) => "进程名或路径不能包含控制字符".into(),
+            (ResolvedLanguage::ZhCn, Self::ForbiddenSelfOrCore) => "不能对 Routa 自身或 mihomo 内核做进程分流".into(),
+            (ResolvedLanguage::ZhCn, Self::GuardFileNameMismatch { expected }) => format!("文件名与进程名 {expected} 不符"),
+            (ResolvedLanguage::EnUs, Self::Empty) => "Path cannot be empty".into(),
+            (ResolvedLanguage::EnUs, Self::InvalidChars) => "Path cannot contain \",\" or \";\"".into(),
+            (ResolvedLanguage::EnUs, Self::NetworkOrDevicePath) => "Network (UNC) or device paths are not supported; choose a program on a local drive".into(),
+            (ResolvedLanguage::EnUs, Self::NotAbsoluteLocalPath) => "Must be an absolute local path (e.g. C:\\...)".into(),
+            (ResolvedLanguage::EnUs, Self::NotExe) => "Must be an .exe file".into(),
+            (ResolvedLanguage::EnUs, Self::ProcessNameEmpty) => "Process name cannot be empty".into(),
+            (ResolvedLanguage::EnUs, Self::ProcessNameContainsPath) => "Process name cannot contain a path".into(),
+            (ResolvedLanguage::EnUs, Self::ProcessNameInvalidChars) => "Process name cannot contain , ; * ? \"".into(),
+            (ResolvedLanguage::EnUs, Self::ControlChars) => "Process name or path cannot contain control characters".into(),
+            (ResolvedLanguage::EnUs, Self::ForbiddenSelfOrCore) => "Cannot route Routa itself or the mihomo core".into(),
+            (ResolvedLanguage::EnUs, Self::GuardFileNameMismatch { expected }) => format!("File name does not match process name {expected}"),
+        }
+    }
+
+    pub fn message_zh(&self) -> String {
+        self.message_in(ResolvedLanguage::ZhCn)
+    }
+}
+
+impl std::fmt::Display for ExePathProblem {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.message_zh())
+    }
 }
 
 /// exe 路径的共享校验（Routa 与服务端同用）。入参应已规范化（去首尾空白、`/` → `\`）。
-/// 合法返回 None，否则返回中文原因。
+/// 合法返回 None，否则返回结构化错误原因。
 ///
 /// 只接受本地盘符路径 `X:\…`：服务以 LocalSystem 身份打开规则里的程序文件，
 /// UNC（`\\srv\share`）以及 `\\?\`、`\\.\` 前缀会让它以机器账户访问网络。
-pub fn exe_path_problem(p: &str) -> Option<String> {
+pub fn exe_path_problem(p: &str) -> Option<ExePathProblem> {
     let b = p.as_bytes();
-    let reason = if p.is_empty() {
-        "路径不能为空"
+    if p.is_empty() {
+        Some(ExePathProblem::Empty)
     } else if p.contains([',', ';']) {
-        "路径不能包含 \",\" 或 \";\""
+        Some(ExePathProblem::InvalidChars)
     } else if p.starts_with(r"\\") {
-        "不支持网络路径（UNC）或设备路径，只能选择本地磁盘上的程序"
+        Some(ExePathProblem::NetworkOrDevicePath)
     } else if b.len() < 4
         || !b[0].is_ascii_alphabetic()
         || b[1] != b':'
@@ -262,13 +398,12 @@ pub fn exe_path_problem(p: &str) -> Option<String> {
             .components()
             .any(|c| matches!(c, std::path::Component::Normal(_)))
     {
-        "必须是本地磁盘上的绝对路径（如 C:\\…）"
+        Some(ExePathProblem::NotAbsoluteLocalPath)
     } else if !p.to_lowercase().ends_with(".exe") {
-        "必须是 .exe 文件"
+        Some(ExePathProblem::NotExe)
     } else {
-        return None;
-    };
-    Some(reason.to_string())
+        None
+    }
 }
 
 /// 只写了进程名（不含路径分隔符或盘符）：按文件名匹配，装在哪里都算。
@@ -276,38 +411,39 @@ pub fn is_process_name(p: &str) -> bool {
     !p.contains(['\\', '/', ':'])
 }
 
-/// 进程名的共享校验。入参应已去首尾空白。合法返回 None，否则返回中文原因。
-pub fn process_name_problem(p: &str) -> Option<String> {
-    let reason = if p.is_empty() {
-        "进程名不能为空"
+/// 进程名的共享校验。入参应已去首尾空白。合法返回 None，否则返回结构化错误原因。
+pub fn process_name_problem(p: &str) -> Option<ExePathProblem> {
+    if p.is_empty() {
+        Some(ExePathProblem::ProcessNameEmpty)
     } else if !is_process_name(p) {
-        "进程名不能包含路径"
+        Some(ExePathProblem::ProcessNameContainsPath)
     } else if p.contains([',', ';', '*', '?', '"']) {
-        "进程名不能包含 , ; * ? \""
+        Some(ExePathProblem::ProcessNameInvalidChars)
     } else if !p.to_lowercase().ends_with(".exe") || p.len() <= 4 {
-        "必须是 .exe 文件"
+        Some(ExePathProblem::NotExe)
     } else {
-        return None;
-    };
-    Some(reason.to_string())
+        None
+    }
 }
 
 /// 守护路径（按进程名 `name` 阻断的规则交给 WFP 按完整路径阻断的位置）的共享校验，
 /// Routa 记录 / 下发前与服务端收下前同用：`path` 须是 [`exe_path_problem`] 认可的本地完整路径，
 /// 且文件名就是 `name`。两者都先规范化（去首尾空白、`/` → `\`），文件名不区分大小写。
-/// 合法返回 None，否则返回中文原因。
-pub fn guard_path_problem(name: &str, path: &str) -> Option<String> {
+/// 合法返回 None，否则返回结构化错误原因。
+pub fn guard_path_problem(name: &str, path: &str) -> Option<ExePathProblem> {
     let path = path.trim().replace('/', "\\");
     if let Some(reason) = exe_path_problem(&path) {
         return Some(reason);
     }
     let file = path.rsplit('\\').next().unwrap_or(&path).to_lowercase();
     let name = name.trim();
-    (file != name.to_lowercase()).then(|| format!("文件名与进程名 {name} 不符"))
+    (file != name.to_lowercase()).then(|| ExePathProblem::GuardFileNameMismatch {
+        expected: name.to_string(),
+    })
 }
 
 /// 规则里一个进程的校验：进程名按 [`process_name_problem`]，完整路径按 [`exe_path_problem`]。
-pub fn process_problem(p: &str) -> Option<String> {
+pub fn process_problem(p: &str) -> Option<ExePathProblem> {
     if is_process_name(p) {
         process_name_problem(p)
     } else {
@@ -393,7 +529,7 @@ mod tests {
 
         let ds = serde_json::to_string(&DesiredState { rules: vec![], routa_pid: 1 }).unwrap();
         assert!(!ds.contains("on_routa_exit"));
-        assert_eq!(PROTO_VERSION, 11);
+        assert_eq!(PROTO_VERSION, 12);
         let tun_json = serde_json::to_string(&Action::Tun).unwrap();
         assert_eq!(serde_json::from_str::<Action>(&tun_json).unwrap(), Action::Tun);
         let lp = LearnedPath { rule_id: "r1".into(), path: r"C:\a\x.exe".into() };
@@ -459,7 +595,10 @@ mod tests {
         ] {
             assert!(guard_path_problem("chatgpt.exe", bad).is_some(), "{bad:?}");
         }
-        assert_eq!(guard_path_problem("b.exe", r"C:\x\c.exe").as_deref(), Some("文件名与进程名 b.exe 不符"));
+        assert_eq!(
+            guard_path_problem("b.exe", r"C:\x\c.exe"),
+            Some(ExePathProblem::GuardFileNameMismatch { expected: "b.exe".into() })
+        );
     }
 
     #[test]

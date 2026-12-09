@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useTranslation } from "react-i18next";
 import { Toast } from "@douyinfe/semi-ui-19";
 import { useNavigate } from "react-router-dom";
 import type { NodeRef, ProcessRule } from "../bindings";
@@ -19,6 +20,7 @@ import {
 import { SchemePipeline } from "./process-routing/SchemePipeline";
 
 export function ProcessRoutingPage() {
+  const { t } = useTranslation("processRouting");
   const navigate = useNavigate();
   const { data: model } = useModel();
   const { data: status } = useStatus();
@@ -42,7 +44,7 @@ export function ProcessRoutingPage() {
     setPickingForRule(null);
     try {
       await desktopMut.mutateAsync(() => desktopApi.changeNode(rule.id, node));
-      Toast.success({ content: "规则出口节点已更新", duration: 1.6, showClose: false });
+      Toast.success({ content: t("toast.nodeUpdated"), duration: 1.6, showClose: false });
       if (status?.core === "Running" && model) {
         const proxy = proxyNameOf(model, node);
         if (proxy) testDelays.mutate([proxy]);
@@ -92,7 +94,7 @@ export function ProcessRoutingPage() {
       {pickingForRule && (
         <NodePickerModal
           visible
-          title={`选择节点 · ${ruleLabel(pickingForRule)}`}
+          title={t("nodePicker.title", { name: ruleLabel(pickingForRule) })}
           value={ruleNode(pickingForRule)}
           onCancel={() => setPickingForRule(null)}
           onPick={(node) => void handlePickNode(pickingForRule, node)}
@@ -103,11 +105,14 @@ export function ProcessRoutingPage() {
         <ConfirmDeleteModal
           visible
           loading={deleteRule.isPending}
-          text={`确定删除规则「${ruleLabel(deleting)}」吗？它包含的 ${deleting.processes.length} 个进程都将不再分流。`}
+          text={t("deleteConfirm.text", {
+            name: ruleLabel(deleting),
+            count: deleting.processes.length,
+          })}
           onConfirm={async () => {
             await deleteRule.mutateAsync(deleting.id);
             setDeleting(null);
-            Toast.success({ content: "已删除分流规则", duration: 1.6, showClose: false });
+            Toast.success({ content: t("toast.ruleDeleted"), duration: 1.6, showClose: false });
           }}
           onCancel={() => setDeleting(null)}
         />

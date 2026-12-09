@@ -1,4 +1,5 @@
 import type { Model, NodeRef } from "../bindings";
+import i18n from "../i18n";
 import { expandMembers, nodeKey } from "./refs";
 
 /** Manual nodes outside every real custom group remain available as individual choices. */
@@ -27,7 +28,7 @@ export function candidateNodeGroups(model: Model, candidates: NodeRef[]) {
     })),
     {
       id: "ungrouped",
-      name: "未分组",
+      name: i18n.t("common:nodeGroups.ungrouped"),
       keys: new Set(ungroupedManualNodes(model).map(nodeKey)),
     },
   ];

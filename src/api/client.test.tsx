@@ -56,7 +56,7 @@ describe("mutation error reporting", () => {
   it("shows validation errors from fire-and-forget mutate as a fallback, without invalidating", async () => {
     vi.mocked(commands.saveListener).mockResolvedValue({
       status: "error",
-      error: [{ DanglingRef: { what: "x" } }],
+      error: [{ DanglingRef: { target: "ExitNotFound" } }],
     });
     const qc = new QueryClient();
     const spy = vi.spyOn(qc, "invalidateQueries");

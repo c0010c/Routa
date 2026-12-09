@@ -1,5 +1,6 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
+import "./i18n";
 import { semiGlobal } from "@douyinfe/semi-ui-19";
 import "@douyinfe/semi-ui-19/dist/css/semi.min.css";
 import "./styles/theme.css";

@@ -1,0 +1,116 @@
+{
+  "title": "代理",
+  "subtitle": "{{running}} / {{total}} 运行中",
+  "addButton": "新增代理",
+  "searchPlaceholder": "搜索代理名称或端口",
+  "emptyFiltered": "未找到匹配代理",
+  "empty": "暂无代理，点击右上角新增",
+  "clearFilters": "清空筛选条件",
+  "strategy": {
+    "UrlTest": "自动测速",
+    "Fallback": "故障转移",
+    "LoadBalance": "负载均衡",
+    "Select": "手动选择"
+  },
+  "memberSelect": {
+    "subGroups": "订阅整组",
+    "customGroups": "自建分组",
+    "manualNodes": "手动节点",
+    "groupItem": "{{name}}（整组 · {{count}}）",
+    "placeholder": "选择节点或整组作为策略成员"
+  },
+  "form": {
+    "editTitle": "编辑代理",
+    "addTitle": "新增代理",
+    "cancel": "取消",
+    "save": "保存",
+    "name": "名称",
+    "namePlaceholder": "例如：日常混合",
+    "port": "端口",
+    "protocol": "协议",
+    "protocolMixed": "Mixed（HTTP + SOCKS5）",
+    "trafficMode": "流量处理",
+    "modeRules": "规则分流",
+    "modeForward": "统一转发",
+    "modeDirect": "直连",
+    "destType": "去向类型",
+    "destNode": "单个节点",
+    "destGroup": "策略组",
+    "targetNode": "目标节点",
+    "strategy": "策略",
+    "members": "策略成员",
+    "selectedNode": "当前选中节点",
+    "selectNode": "选择节点",
+    "advanced": "高级选项",
+    "advLan": "0.0.0.0 局域网",
+    "advLocal": "仅本机",
+    "advAuth": "账号认证",
+    "advNoAuth": "无认证",
+    "enableProxy": "启用代理",
+    "allowLan": "允许局域网设备连接（0.0.0.0）",
+    "outboundInterface": "出站网卡",
+    "defaultInterface": "系统默认网卡",
+    "ifaceDownSuffix": "（未连接）",
+    "enableAuth": "启用账号密码认证",
+    "usernamePlaceholder": "用户名",
+    "passwordPlaceholder": "密码",
+    "pickTargetTitle": "选择目标节点",
+    "pickGroupDefaultTitle": "选择策略组默认节点",
+    "errors": {
+      "nameRequired": "请输入代理名称",
+      "portRange": "端口需在 1–65535 之间",
+      "portUsedBySystem": "端口 {{port}} 已被系统代理占用",
+      "portUsedByOther": "端口 {{port}} 已被其他代理占用",
+      "nodeRequired": "请选择一个出口节点",
+      "membersRequired": "请至少添加一个策略组成员"
+    }
+  },
+  "endpoint": {
+    "copyTooltip": "点击复制本地监听地址",
+    "copied": "已复制地址 {{endpoint}}"
+  },
+  "menu": {
+    "edit": "编辑代理",
+    "delete": "删除代理",
+    "moreAria": "{{name}} 更多操作"
+  },
+  "exit": {
+    "direct": "直连",
+    "fixedNode": "固定节点",
+    "unset": "未设置",
+    "notSelected": "尚未选择",
+    "autoByCore": "由内核自动选择",
+    "manualNode": "手动节点",
+    "ifaceUnavailable": "网卡不可用"
+  },
+  "columns": {
+    "entry": "代理入口",
+    "exit": "出口路由",
+    "traffic": "实时流量",
+    "actions": "操作"
+  },
+  "card": {
+    "iface": "网卡：{{name}}",
+    "routingTag": "分流",
+    "exitInvalid": "出口已失效，未启用",
+    "uploadRateTitle": "上传速率",
+    "downloadRateTitle": "下载速率",
+    "totalTrafficTitle": "累计流量",
+    "totalTraffic": "累计 {{value}}",
+    "enableAria": "启用 {{name}}"
+  },
+  "picker": {
+    "title": "切换节点 · {{name}}",
+    "hint": "单击卡片立即切换"
+  },
+  "deleteModal": {
+    "title": "删除代理",
+    "text": "确定删除代理「{{name}}」吗？引用它的订阅备用连接将取消；进程分流引用需先解除。"
+  },
+  "toast": {
+    "updated": "已更新代理「{{name}}」",
+    "created": "已新增代理「{{name}}」",
+    "switchedNode": "已切换节点为「{{name}}」",
+    "deleted": "已删除代理「{{name}}」"
+  }
+}

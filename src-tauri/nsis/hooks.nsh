@@ -47,9 +47,13 @@
   Pop $R7
 !macroend
 
-; 卸载时没能删除组件：说明残留了什么、怎样手动删除。
-!define ROUTA_PROCSVC_LEFTOVER "进程分流组件未能删除。服务和防护规则可能仍在，启用防泄漏的应用可能无法联网。"
-!define ROUTA_PROCSVC_MANUAL "以后可以以管理员身份运行下面的命令删除服务和防护规则（它删不掉 routa-procsvc.exe 本身，之后手动删除 ProcessRouting 文件夹即可）："
+; 卸载时没能删除组件：说明残留了什么、怎样手动删除（支持简体中文 / English）。
+LangString ROUTA_PROCSVC_LEFTOVER ${LANG_SIMPCHINESE} "进程分流组件未能删除。服务和防护规则可能仍在，启用防泄漏的应用可能无法联网。"
+LangString ROUTA_PROCSVC_LEFTOVER ${LANG_ENGLISH} "Failed to remove the Process Routing component. The service and firewall guard rules may remain active, and leak-protected apps may lose connectivity."
+LangString ROUTA_PROCSVC_MANUAL ${LANG_SIMPCHINESE} "以后可以以管理员身份运行下面的命令删除服务和防护规则（它删不掉 routa-procsvc.exe 本身，之后手动删除 ProcessRouting 文件夹即可）："
+LangString ROUTA_PROCSVC_MANUAL ${LANG_ENGLISH} "You can later run the following command as Administrator to remove the service and guard rules (then delete the ProcessRouting folder manually):"
+LangString ROUTA_PROCSVC_RETRY_HINT ${LANG_SIMPCHINESE} "点“重试”再次以管理员身份删除；点“取消”继续卸载 Routa。"
+LangString ROUTA_PROCSVC_RETRY_HINT ${LANG_ENGLISH} "Click Retry to try removing as Administrator again, or Cancel to continue uninstalling Routa."
 !define ROUTA_PROCSVC_MANUAL_CMD "$\"${ROUTA_PROCSVC_DIR}\${ROUTA_PROCSVC_EXE}$\" --uninstall"
 
 ; 当前（安装程序所属）用户的 SID 放入 $R8；取不到或格式不对时为空。
@@ -176,12 +180,12 @@
           ${ExitDo}
         ${EndIf}
         ${If} ${Silent}
-          DetailPrint "${ROUTA_PROCSVC_LEFTOVER}"
-          DetailPrint "${ROUTA_PROCSVC_MANUAL}"
+          DetailPrint "$(ROUTA_PROCSVC_LEFTOVER)"
+          DetailPrint "$(ROUTA_PROCSVC_MANUAL)"
           DetailPrint "${ROUTA_PROCSVC_MANUAL_CMD}"
           ${ExitDo}
         ${EndIf}
-        ${IfNot} ${Cmd} `MessageBox MB_ICONEXCLAMATION|MB_RETRYCANCEL "${ROUTA_PROCSVC_LEFTOVER}$\r$\n$\r$\n${ROUTA_PROCSVC_MANUAL}$\r$\n$\r$\n${ROUTA_PROCSVC_MANUAL_CMD}$\r$\n$\r$\n点“重试”再次以管理员身份删除；点“取消”继续卸载 Routa。" /SD IDCANCEL IDRETRY`
+        ${IfNot} ${Cmd} `MessageBox MB_ICONEXCLAMATION|MB_RETRYCANCEL "$(ROUTA_PROCSVC_LEFTOVER)$\r$\n$\r$\n$(ROUTA_PROCSVC_MANUAL)$\r$\n$\r$\n${ROUTA_PROCSVC_MANUAL_CMD}$\r$\n$\r$\n$(ROUTA_PROCSVC_RETRY_HINT)" /SD IDCANCEL IDRETRY`
           ${ExitDo}
         ${EndIf}
       ${Loop}

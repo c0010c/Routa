@@ -435,6 +435,14 @@ async saveUiPreferences(input: UiPreferences) : Promise<Result<UiPreferences, st
     else return { status: "error", error: e  as any };
 }
 },
+async setLanguage(lang: Language) : Promise<Result<ResolvedLanguage, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("set_language", { lang }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async setDesktopConnection(mode: CaptureMode | null) : Promise<Result<DesktopState, string>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("set_desktop_connection", { mode }) };
@@ -673,8 +681,9 @@ uncut: number } } | { FailedCoreStopped: { error: string } } |
 /**
  * No core is running: the model was saved but nothing was applied; it
  * takes effect when mihomo starts. Never produced by `Applier`.
+ * `start_error == None` means saved offline; `Some(err)` means core start failed.
  */
-{ NotRunning: { error: string } }
+{ NotRunning: { start_error: string | null } }
 export type Auth = { username: string; password: string }
 export type AutoTun = { apps: number }
 export type Bytes = { up: number; down: number }
@@ -699,6 +708,7 @@ export type CoreStopReason =
  * An apply failed and even the empty config could not be loaded.
  */
 "FailClosed"
+export type DanglingTarget = { ManualNodeGroup: { node: string; group_id: string } } | { ListenerExit: { listener: string; exit_id: string } } | { SubscriptionFallbackListener: { subscription: string } } | { SubscriptionFallbackExit: { subscription: string; exit_id: string } } | "ExitNotFound" | "NotGroupMember" | "ExitNotGroup" | "ReplacementIsDeletedNode" | "ShuttingDown" | "SubscriptionPreviewStale" | "SubscriptionUrlDuplicate" | "ReplacementRequired" | "ReplacementUnavailable" | "ReplacementFromOtherSource" | "SubscriptionRestoreExpired"
 /**
  * Latest delay result per proxy name.
  */
@@ -742,8 +752,10 @@ error?: DelayError | null;
  * The measured path/test settings changed after this result was produced.
  */
 stale?: boolean }
-export type DesktopState = { preferences: UiPreferences; connection: CaptureMode | null; requested: CaptureMode | null; error: string | null; auto_tun: AutoTun | null; tun_block_reason: string | null; core_service_available: boolean; taskbar_status_supported: boolean }
+export type DesktopState = { preferences: UiPreferences; resolved_language: ResolvedLanguage; connection: CaptureMode | null; requested: CaptureMode | null; error: string | null; auto_tun: AutoTun | null; tun_block_reason: string | null; core_service_available: boolean; taskbar_status_supported: boolean }
 export type DnsMode = "FakeIp" | "System"
+export type DuplicateKind = "ManualNode" | "NodeGroup" | "Subscription" | "Exit" | "ExitOrSubscription" | "Listener"
+export type ExePathProblem = "Empty" | "InvalidChars" | "NetworkOrDevicePath" | "NotAbsoluteLocalPath" | "NotExe" | "ProcessNameEmpty" | "ProcessNameContainsPath" | "ProcessNameInvalidChars" | "ControlChars" | "ForbiddenSelfOrCore" | { GuardFileNameMismatch: { expected: string } }
 export type Exit = { id: ExitId; name: string; kind: ExitKind; interface: InterfaceGuid | null }
 export type ExitHealth = { status: ExitStatus; effective_members: NodeRef[]; missing_members: ExitMember[]; 
 /**
@@ -804,8 +816,14 @@ auto_exits: string[] }
  * Windows 网卡标识（GUID）。
  */
 export type InterfaceGuid = string
-export type InterruptionView = { at_unix: number; reason: string }
+export type InterruptionReason = "RoutaCrashed" | "ServiceRestarted"
+export type InterruptionView = { at_unix: number; reason: InterruptionReason }
+export type IntervalField = "DelayTestIntervalMins" | { SubscriptionUpdateIntervalMins: { subscription: string } } | "NodeMonitorIntervalSecs" | "NodeMonitorFailThreshold" | "NodeMonitorLatencyLimitMs"
 export type JsonValue = null | boolean | number | string | JsonValue[] | Partial<{ [key in string]: JsonValue }>
+/**
+ * User-selected language preference persisted in `ui-preferences.json`.
+ */
+export type Language = "Auto" | "ZhCn" | "EnUs"
 export type LaunchOutcome = "Launched" | "Focused"
 export type Listener = { id: ListenerId; name: string; listener_type: ListenerType; listen: string; port: number; auth: Auth | null; exit: ExitId | null; user_enabled: boolean; routing?: ListenerRouting | null; 
 /**
@@ -867,6 +885,7 @@ probed: boolean;
  * mihomo has no proxy by that name (exit not applied).
  */
 not_applied: boolean }
+export type NameProblem = "Empty" | "ReservedDoubleUnderscore" | "ContainsSlash" | "ReservedManualPrefix" | "ReservedMihomoBuiltin" | "InvalidGroupId" | "DuplicateGroupId" | "DirectFaultPolicyMustBeDirect" | "AppRuleEditInAppsPage"
 export type NetInterface = { 
 /**
  * Adapter GUID exactly as Windows reports it, e.g. `{XXXXXXXX-...}`.
@@ -908,6 +927,7 @@ export type ParsedProxy = { raw: JsonValue;
  */
 stripped: string[] }
 export type PickedExe = { path: string; name: string; icon: string | null }
+export type PortConflictTarget = "Controller" | { Listener: string }
 export type PortRule = { matcher: RuleMatch; value: string; action: RuleAction }
 export type ProcRouteStatus = { component: ComponentState; tun_ready: boolean; guard_state: GuardState; 
 /**
@@ -977,10 +997,15 @@ export type ProxyMode =
  * Everything goes direct; the saved exit and rules are kept.
  */
 "Direct"
+export type ProxyProblem = "InvalidNodeId" | "DuplicateNodeId" | "MustBeObject" | "MissingType" | "TailscaleUseTailscalePage" | "MissingName" | "HostnameEmpty" | { InvalidDomainOrCidr: { value: string } }
 /**
  * Bytes per second.
  */
 export type Rate = { up: number; down: number }
+/**
+ * Concrete UI/service display language resolved from user preference and OS locale.
+ */
+export type ResolvedLanguage = "ZhCn" | "EnUs"
 export type RuleAction = "Proxy" | "Direct" | "Reject"
 export type RuleMatch = "Domain" | "DomainSuffix" | "Ipv4Cidr"
 /**
@@ -1054,7 +1079,8 @@ core_recovering: boolean;
  */
 monitor: MonitorStatus }
 export type Settings = { dns_mode: DnsMode; autostart: boolean; core_path: string | null; controller_port: number; delay_test_interval_mins: number | null; delay_test_url: string; node_monitor: NodeMonitorSettings }
-export type SettingsSaveError = ValidationError[] | string
+export type SettingsOpError = "ShuttingDown" | "AutostartFailed" | "WriteFailed" | "WriteAndRollbackFailed"
+export type SettingsSaveError = ValidationError[] | SettingsOpError
 export type Subscription = { id: SubscriptionId; name: string; url: string; update_interval_mins: number | null; fallback_exit: ExitId | null; fallback_listener?: ListenerId | null; 
 /**
  * unix 秒
@@ -1114,7 +1140,11 @@ export type UiPreferences = { listener_id: ListenerId | null; exit_id: ExitId | 
 /**
  * The apps page no longer asks before resetting an app's connections.
  */
-skip_app_reset_prompt?: boolean }
+skip_app_reset_prompt?: boolean; 
+/**
+ * UI language preference; updated exclusively via `set_language`.
+ */
+language?: Language }
 export type UpdateState = 
 /**
  * Not an NSIS install (dev build or unpacked exe): no updates.
@@ -1125,11 +1155,11 @@ export type UpdateState =
  */
 { kind: "Ready"; version: string; notes: string | null } | { kind: "Failed"; message: string }
 export type UpdateView = { current_version: string; state: UpdateState; last_checked_unix: number | null }
-export type ValidationError = { DuplicateName: { kind: string; name: string } } | { PortConflict: { port: number; with: string } } | { InvalidName: { name: string; reason: string } } | { IntervalOutOfRange: { field: string; value: number } } | { DanglingRef: { what: string } } | 
+export type ValidationError = { DuplicateName: { kind: DuplicateKind; name: string } } | { PortConflict: { port: number; with: PortConflictTarget } } | { InvalidName: { name: string; reason: NameProblem } } | { IntervalOutOfRange: { field: IntervalField; value: number } } | { DanglingRef: { target: DanglingTarget } } | 
 /**
  * A Tailscale instance used by the exit is bound to a different interface than the exit.
  */
-{ InterfaceMismatch: { exit: string; node: string } } | { RuleInterfaceMismatch: { rule: string; node: string } } | { InvalidProxy: { name: string; reason: string } } | 
+{ InterfaceMismatch: { exit: string; node: string } } | { RuleInterfaceMismatch: { rule: string; node: string } } | { InvalidProxy: { name: string; reason: ProxyProblem } } | 
 /**
  * The generated config was rejected by `mihomo -t`.
  */
@@ -1137,7 +1167,7 @@ export type ValidationError = { DuplicateName: { kind: string; name: string } } 
 /**
  * 同一个进程名或同一条路径出现在多处：同类条目只能属于一条规则。
  */
-{ DuplicateProcessRule: { exe_path: string } } | { InvalidExePath: { exe_path: string; reason: string } } | { EmptyProcessRule: { rule: string } } | 
+{ DuplicateProcessRule: { exe_path: string } } | { InvalidExePath: { exe_path: string; reason: ExePathProblem } } | { EmptyProcessRule: { rule: string } } | 
 /**
  * 手动规则里的进程已由应用页管理；`app` 是应用规则的名称（应用显示名）。
  */

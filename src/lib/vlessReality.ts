@@ -1,4 +1,5 @@
 import type { JsonValue, ManualNode } from "../bindings";
+import i18n from "../i18n";
 
 type Raw = Partial<{ [key in string]: JsonValue }>;
 
@@ -40,13 +41,13 @@ export const isSupportedFingerprint = (fp: string) => MIHOMO_FINGERPRINTS.includ
 export function publicKeyError(s: string): string | undefined {
   const v = s.trim();
   if (v === "" || /^[A-Za-z0-9_-]{43}$/.test(v)) return undefined;
-  return "应为 43 位字符（xray x25519 输出的 Public key）";
+  return i18n.t("common:vlessReality.publicKeyError");
 }
 
 export function shortIdError(s: string): string | undefined {
   const v = s.trim();
   if (v === "" || (/^[0-9a-fA-F]+$/.test(v) && v.length % 2 === 0 && v.length <= 16)) return undefined;
-  return "只能是十六进制，长度为偶数且不超过 16 位";
+  return i18n.t("common:vlessReality.shortIdError");
 }
 
 /** `host:port` or `[v6]:port` pasted into the server field. */

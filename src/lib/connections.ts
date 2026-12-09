@@ -1,4 +1,5 @@
 import type { ConnectionInfo } from "../bindings";
+import i18n from "../i18n";
 
 export type LiveConnection = ConnectionInfo & {
   uploadRate: number | null;
@@ -33,7 +34,7 @@ export function connectionApp(process: string) {
   const path = process.trim();
   return {
     key: path.replace(/\\/g, "/").toLowerCase(),
-    name: path.split(/[\\/]/).pop() || "未识别应用",
+    name: path.split(/[\\/]/).pop() || i18n.t("common:connectionsLib.unknownApp"),
   };
 }
 

@@ -54,15 +54,22 @@ pub type LauncherFor = Arc<dyn Fn(&Settings) -> Arc<dyn CoreLauncher> + Send + S
 /// `(controller_port, secret)` -> API client for that core instance.
 pub type ApiFor = Box<dyn Fn(u16, String) -> Arc<dyn MihomoApi> + Send + Sync>;
 
+#[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq, specta::Type)]
+pub enum SettingsOpError {
+    ShuttingDown,
+    AutostartFailed,
+    WriteFailed,
+    WriteAndRollbackFailed,
+}
+
 #[derive(Serialize, Debug, specta::Type)]
 #[serde(untagged)]
 pub enum SettingsSaveError {
     Validation(Vec<ValidationError>),
-    Operation(String),
+    Operation(SettingsOpError),
 }
 
 const READY_TIMEOUT: Duration = Duration::from_secs(5);
-const CONTROLLER_BUSY_PREFIX: &str = "控制端口";
 /// Stands in for the real secret in configs that are only checked (`mihomo -t`).
 const CHECK_SECRET: &str = "config-check";
 
@@ -235,6 +242,8 @@ struct Inner {
     save_errors: Mutex<(Option<String>, Option<String>)>,
     /// Set by `shutdown`: nothing may launch a core or start work afterwards.
     shut_down: AtomicBool,
+    /// True when `status.startup_error` was set due to controller port occupation.
+    controller_port_busy: AtomicBool,
     tasks: Mutex<Vec<JoinHandle<()>>>,
     subscription_undo: Mutex<Option<subscriptions::DeletedSnapshot>>,
 }
@@ -365,9 +374,7 @@ fn uncut(o: &ApplyOutcome) -> usize {
 const SHUT_DOWN: &str = "程序已退出，操作未执行";
 
 fn core_not_running() -> ApplyOutcome {
-    ApplyOutcome::NotRunning {
-        error: "mihomo 未运行，配置将在内核启动后生效".into(),
-    }
+    ApplyOutcome::NotRunning { start_error: None }
 }
 
 impl Inner {
@@ -557,7 +564,7 @@ impl Inner {
         if restart {
             return Ok(match self.start_core(eng).await {
                 Ok(()) => self.status.lock().unwrap().last_apply.clone().unwrap_or_else(core_not_running),
-                Err(error) => ApplyOutcome::NotRunning { error },
+                Err(error) => ApplyOutcome::NotRunning { start_error: Some(error) },
             });
         }
         Ok(self.apply(eng).await)
@@ -742,11 +749,7 @@ impl Inner {
                     let mut st = self.status.lock().unwrap();
                     set_core(&mut st, CoreState::Running);
                     st.core_stop_reason = None;
-                    if st
-                        .startup_error
-                        .as_deref()
-                        .is_some_and(|e| e.starts_with(CONTROLLER_BUSY_PREFIX))
-                    {
+                    if self.controller_port_busy.swap(false, Ordering::Relaxed) {
                         st.startup_error = None;
                     }
                 }
@@ -790,9 +793,9 @@ impl Inner {
             match self.ports.listening_owners(&[port]).get(&port) {
                 Some(&owner) if owner != pid => {
                     let _ = started.handle.stop().await;
-                    let msg =
-                        format!("{CONTROLLER_BUSY_PREFIX} {port} 已被其他程序占用，请在设置中更换");
+                    let msg = format!("控制端口 {port} 已被其他程序占用，请在设置中更换");
                     self.status.lock().unwrap().startup_error = Some(msg.clone());
+                    self.controller_port_busy.store(true, Ordering::Relaxed);
                     return Err(msg);
                 }
                 Some(_) => break,
@@ -1291,6 +1294,7 @@ impl Runtime {
             persist_totals,
             save_errors: Mutex::new((None, None)),
             shut_down: AtomicBool::new(false),
+            controller_port_busy: AtomicBool::new(false),
             tasks: Mutex::new(Vec::new()),
             subscription_undo: Mutex::new(None),
         };
@@ -1372,7 +1376,7 @@ impl Runtime {
     ) -> Result<ApplyOutcome, SettingsSaveError> {
         let mut eng = self.inner.engine.lock().await;
         if self.inner.is_shut_down() {
-            return Err(SettingsSaveError::Operation("程序正在退出，设置未保存".into()));
+            return Err(SettingsSaveError::Operation(SettingsOpError::ShuttingDown));
         }
         settings.core_path = None;
         let old_autostart = eng.model.settings.autostart;
@@ -1392,7 +1396,7 @@ impl Runtime {
         }
         if autostart_changed {
             set_autostart(model.settings.autostart).map_err(|_| {
-                SettingsSaveError::Operation("开机自启未能保存，请重试".into())
+                SettingsSaveError::Operation(SettingsOpError::AutostartFailed)
             })?;
         }
         if self.inner.persist_model {
@@ -1402,9 +1406,9 @@ impl Runtime {
             if failed {
                 let rollback_failed = autostart_changed && set_autostart(old_autostart).is_err();
                 return Err(SettingsSaveError::Operation(if rollback_failed {
-                    "设置未能保存，开机自启未能恢复，请检查系统启动项".into()
+                    SettingsOpError::WriteAndRollbackFailed
                 } else {
-                    "设置未能写入磁盘，请重试".into()
+                    SettingsOpError::WriteFailed
                 }));
             }
         }
@@ -1418,7 +1422,7 @@ impl Runtime {
         if restart_needed && eng.supervise {
             return Ok(match self.inner.start_core(&mut eng).await {
                 Ok(()) => self.inner.status.lock().unwrap().last_apply.clone().unwrap_or_else(core_not_running),
-                Err(error) => ApplyOutcome::NotRunning { error },
+                Err(error) => ApplyOutcome::NotRunning { start_error: Some(error) },
             });
         }
         Ok(self.inner.apply(&mut eng).await)

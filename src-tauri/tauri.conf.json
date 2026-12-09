@@ -41,7 +41,10 @@
     "externalBin": ["binaries/mihomo", "binaries/routa-procsvc"],
     "icon": ["icons/icon.ico"],
     "windows": {
-      "nsis": { "installerHooks": "nsis/hooks.nsh" }
+      "nsis": {
+        "installerHooks": "nsis/hooks.nsh",
+        "languages": ["SimpChinese", "English"]
+      }
     }
   }
 }

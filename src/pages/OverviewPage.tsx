@@ -16,6 +16,7 @@ import {
 import { IconChevronRight, IconRefresh } from "@douyinfe/semi-icons";
 import { useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useTranslation } from "react-i18next";
 import {
   commands,
   type AppConflict,
@@ -47,7 +48,7 @@ import {
 } from "../api/procroute";
 import { delayText, delayTone, delayToneColor, formatBytes, formatRate } from "../lib/format";
 import { summarizeMonitorTargets } from "../lib/monitor";
-import { NODE_MISSING_BADGE, NODE_MISSING_HINT, nodeLabel, nodeMissing, proxyNameOf } from "../lib/refs";
+import { nodeLabel, nodeMissing, proxyNameOf } from "../lib/refs";
 import {
   collectOverviewProblems,
   getHeroStateMeta,
@@ -79,6 +80,7 @@ interface PendingAppModalState {
 }
 
 export function OverviewPage() {
+  const { t } = useTranslation("overview");
   const navigate = useNavigate();
   const qc = useQueryClient();
   const { showError } = useApplyResult();
@@ -161,7 +163,7 @@ export function OverviewPage() {
         defaultListenerId,
         defaultExitId,
       }),
-    [model, status, defaultListenerId, defaultExitId],
+    [model, status, defaultListenerId, defaultExitId, t],
   );
 
   const connectionMode = desktop?.connection ?? null;
@@ -176,7 +178,7 @@ export function OverviewPage() {
         status,
         component: procroute?.component,
       }),
-    [model, status, procroute?.component],
+    [model, status, procroute?.component, t],
   );
 
   const installedApps = useMemo(
@@ -257,7 +259,7 @@ export function OverviewPage() {
             await enableApp.mutateAsync(app.id, target);
             await qc.invalidateQueries({ queryKey: ["apps"] });
             if (target !== "Direct") probeAppDelay(target.Node);
-            Toast.success({ content: `已启用 ${app.name} 分流`, duration: 1.6, showClose: false });
+            Toast.success({ content: t("toast.appEnabled", { name: app.name }), duration: 1.6, showClose: false });
           } finally {
             setAppBusy(app.id, false);
           }
@@ -284,7 +286,7 @@ export function OverviewPage() {
         try {
           await disableApp.mutateAsync(app.id);
           await qc.invalidateQueries({ queryKey: ["apps"] });
-          Toast.info({ content: `已关闭 ${app.name} 代理`, duration: 1.6, showClose: false });
+          Toast.info({ content: t("toast.appDisabled", { name: app.name }), duration: 1.6, showClose: false });
         } finally {
           setAppBusy(app.id, false);
         }
@@ -370,7 +372,7 @@ export function OverviewPage() {
         await qc.invalidateQueries({ queryKey: ["model"] });
         if (model) {
           Toast.success({
-            content: `已切换节点为「${nodeLabel(model, node)}」`,
+            content: t("toast.switchedNode", { name: nodeLabel(model, node) }),
             duration: 1.6,
             showClose: false,
           });
@@ -392,7 +394,7 @@ export function OverviewPage() {
       }
       if (model) {
         Toast.success({
-          content: `已切换节点为「${nodeLabel(model, node)}」`,
+          content: t("toast.switchedNode", { name: nodeLabel(model, node) }),
           duration: 1.6,
           showClose: false,
         });
@@ -411,7 +413,7 @@ export function OverviewPage() {
     try {
       await commands.monitorProbeNow();
       void qc.invalidateQueries({ queryKey: ["status"] });
-      Toast.success({ content: "已完成一轮节点监测探测", duration: 1.6, showClose: false });
+      Toast.success({ content: t("toast.monitorProbed"), duration: 1.6, showClose: false });
     } finally {
       setProbingMonitor(false);
     }
@@ -425,7 +427,7 @@ export function OverviewPage() {
     try {
       await saveListener.mutateAsync({ ...target, port: nextPort });
       Toast.success({
-        content: `已为「${target.name}」自动切换至端口 :${nextPort}`,
+        content: t("toast.portSwitched", { name: target.name, port: nextPort }),
         duration: 1.8,
         showClose: false,
       });
@@ -446,11 +448,11 @@ export function OverviewPage() {
           try {
             const res = await refreshSub.mutateAsync(id);
             if (!res) {
-              showError("订阅不存在");
+              showError(t("toast.subNotFound"));
             } else if ("Failed" in res) {
               showError(res.Failed.reason);
             } else {
-              Toast.success({ content: "订阅已更新", duration: 1.6, showClose: false });
+              Toast.success({ content: t("toast.subUpdated"), duration: 1.6, showClose: false });
             }
           } catch (e) {
             showError(errorMessage(e));
@@ -464,7 +466,7 @@ export function OverviewPage() {
         type="tertiary"
         onClick={() => navigate("/diagnostics")}
       >
-        故障诊断
+        {t("diagnostics")}
       </Button>
     </>
   );
@@ -475,7 +477,7 @@ export function OverviewPage() {
     : { borderRight: "1px solid var(--semi-color-border)" };
 
   return (
-    <PageFrame title="首页" maxWidth={1060} extra={headerExtra}>
+    <PageFrame title={t("title")} maxWidth={1060} extra={headerExtra}>
       {status && status.tun_mode !== "Off" && status.tun_route_warning && (
         <div style={{ marginBottom: 12 }}>
           <InlineAlert type="warning" description={status.tun_route_warning} />
@@ -523,7 +525,7 @@ export function OverviewPage() {
                 >
                   <Tag size="small" color={coreRunning ? "amber" : "grey"} className="tabular-nums">
                     {coreRunning
-                      ? `待配置节点 · 端口 :${summary.listener?.port ?? 7881} 未监听`
+                      ? t("onboarding.pendingTag", { port: summary.listener?.port ?? 7881 })
                       : hero.title}
                   </Tag>
                   {coreRunning ? (
@@ -545,7 +547,7 @@ export function OverviewPage() {
                           backgroundColor: "var(--semi-color-success)",
                         }}
                       />
-                      内核已就绪
+                      {t("onboarding.coreReady")}
                     </span>
                   ) : (
                     <Button
@@ -557,7 +559,7 @@ export function OverviewPage() {
                         coreCrashed ? coreCtrl.restart.mutate() : coreCtrl.start.mutate()
                       }
                     >
-                      {coreStarting ? <Spin size="small" /> : "启动内核"}
+                      {coreStarting ? <Spin size="small" /> : t("onboarding.startCore")}
                     </Button>
                   )}
                 </div>
@@ -571,11 +573,11 @@ export function OverviewPage() {
                       letterSpacing: "-0.02em",
                     }}
                   >
-                    粘贴订阅链接，立即开始
+                    {t("onboarding.title")}
                   </Typography.Title>
                   <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                     <Input
-                      placeholder="https://example.com/subscribe?token=..."
+                      placeholder={t("onboarding.urlPlaceholder")}
                       value={quickSubUrl}
                       onChange={setQuickSubUrl}
                       onEnterPress={handleQuickImportSub}
@@ -592,7 +594,7 @@ export function OverviewPage() {
                       style={{ flexShrink: 0 }}
                       onClick={handleQuickImportSub}
                     >
-                      导入订阅
+                      {t("onboarding.importBtn")}
                     </Button>
                   </div>
                 </div>
@@ -608,7 +610,7 @@ export function OverviewPage() {
                 >
                   <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
                     <Typography.Text type="tertiary" size="small">
-                      没有订阅链接？
+                      {t("onboarding.noSubHint")}
                     </Typography.Text>
                     <Button
                       size="small"
@@ -616,12 +618,12 @@ export function OverviewPage() {
                       style={{ padding: "0 4px" }}
                       onClick={() => navigate("/nodes")}
                     >
-                      手动添加节点 →
+                      {t("onboarding.manualAddBtn")}
                     </Button>
                   </div>
                   <InfoButton
-                    label="查看系统接管与端口说明"
-                    content="导入节点后，系统代理与 TUN 将共用本地端口 :7881；端口可在「设置」中修改。"
+                    label={t("onboarding.infoLabel")}
+                    content={t("onboarding.infoContent")}
                   />
                 </div>
               </div>
@@ -673,7 +675,7 @@ export function OverviewPage() {
                       whiteSpace: "nowrap",
                     }}
                   >
-                    {coreRunning ? "系统接管" : hero.title}
+                    {coreRunning ? t("takeover.label") : hero.title}
                   </span>
                   <AppRoutingIndicator
                     autoTun={desktop?.auto_tun ?? null}
@@ -732,10 +734,10 @@ export function OverviewPage() {
                       {summary.nodeLabel}
                     </Typography.Text>
                     {summary.nodeMissing && (
-                      <Tooltip content={NODE_MISSING_HINT}>
+                      <Tooltip content={t("takeover.nodeMissingHint")}>
                         <span style={{ display: "inline-flex", flexShrink: 0 }}>
                           <Tag size="small" color="amber">
-                            ⚠ {NODE_MISSING_BADGE}
+                            ⚠ {t("takeover.nodeMissingBadge")}
                           </Tag>
                         </span>
                       </Tooltip>
@@ -743,7 +745,12 @@ export function OverviewPage() {
                   </div>
                   <Typography.Text
                     ellipsis={{ showTooltip: false }}
-                    title={summary.sourceLabel || (!summary.portListening && coreRunning ? "尚未配置出口节点" : "当前出口")}
+                    title={
+                      summary.sourceLabel ||
+                      (!summary.portListening && coreRunning
+                        ? t("takeover.noExitConfigured")
+                        : t("takeover.currentExit"))
+                    }
                     style={{
                       display: "block",
                       fontSize: 12.5,
@@ -754,12 +761,14 @@ export function OverviewPage() {
                     }}
                   >
                     {summary.nodeMissing
-                      ? "订阅中已找不到此节点 · 请重新选择"
-                      : summary.sourceLabel || (!summary.portListening && coreRunning ? "尚未配置出口节点" : "当前出口")}
+                      ? t("takeover.nodeMissingSub")
+                      : summary.sourceLabel ||
+                        (!summary.portListening && coreRunning
+                          ? t("takeover.noExitConfigured")
+                          : t("takeover.currentExit"))}
                     {!summary.nodeMissing &&
-                    summary.strategyLabel &&
-                    summary.strategyLabel !== "固定节点" &&
-                    summary.strategyLabel !== "直连出口"
+                    summary.strategyKind === "group" &&
+                    summary.strategyLabel
                       ? ` · ${summary.strategyLabel}`
                       : ""}
                     {!summary.nodeMissing &&
@@ -768,8 +777,8 @@ export function OverviewPage() {
                     !connectionMode &&
                     summary.portListening
                       ? status?.tun_mode === "Auto"
-                        ? " · 未开启系统接管"
-                        : " · 仅本地端口生效"
+                        ? t("takeover.noTakeoverSuffix")
+                        : t("takeover.localOnlySuffix")
                       : ""}
                   </Typography.Text>
                 </div>
@@ -796,14 +805,14 @@ export function OverviewPage() {
                         coreCrashed ? coreCtrl.restart.mutate() : coreCtrl.start.mutate()
                       }
                     >
-                      {coreStarting ? <Spin size="small" /> : "启动内核"}
+                      {coreStarting ? <Spin size="small" /> : t("onboarding.startCore")}
                     </Button>
                   ) : (
                     <Tooltip
                       content={
                         summary.listener
-                          ? `切换「${summary.listener.name}」的出口节点`
-                          : "切换出口节点"
+                          ? t("takeover.switchTooltipNamed", { name: summary.listener.name })
+                          : t("takeover.switchTooltipDefault")
                       }
                     >
                       <span style={{ display: "inline-flex", flexShrink: 0 }}>
@@ -814,7 +823,7 @@ export function OverviewPage() {
                           disabled={!summary.switchable}
                           onClick={() => setPickingNode(true)}
                         >
-                          切换节点
+                          {t("takeover.switchNodeBtn")}
                         </Button>
                       </span>
                     </Tooltip>
@@ -837,7 +846,7 @@ export function OverviewPage() {
                   {coreRunning ? (
                     <>
                       <Typography.Text type="tertiary" size="small" style={{ whiteSpace: "nowrap" }}>
-                        分流
+                        {t("takeover.routingLabel")}
                       </Typography.Text>
                       <ProxyModeSegment
                         mode={summary.proxyMode}
@@ -848,7 +857,7 @@ export function OverviewPage() {
                     </>
                   ) : (
                     <Typography.Text type="tertiary" size="small">
-                      启动内核后可切换分流模式
+                      {t("takeover.startCoreForMode")}
                     </Typography.Text>
                   )}
                 </div>
@@ -868,16 +877,16 @@ export function OverviewPage() {
                             : undefined,
                     }}
                   >
-                    端口 :{summary.listener?.port ?? "—"}
+                    {t("takeover.portLabel", { port: summary.listener?.port ?? "—" })}
                     {summary.listener && failedIds.has(summary.listener.id)
-                      ? "（端口冲突）"
+                      ? t("takeover.portConflictSuffix")
                       : summary.listener && coreRunning && !summary.portListening
-                        ? "（待配置）"
+                        ? t("takeover.portPendingSuffix")
                         : ""}
                   </Typography.Text>
                   <InfoButton
-                    label="查看系统接管与端口说明"
-                    content="系统代理与 TUN 共用此本地端口；分流模式仅对系统接管生效，不影响「代理」页的独立端口；端口可在「设置」中修改。"
+                    label={t("onboarding.infoLabel")}
+                    content={t("takeover.infoContent")}
                   />
                 </div>
               </div>
@@ -976,7 +985,7 @@ export function OverviewPage() {
                   }}
                 >
                   <Typography.Text type="tertiary" size="small" className="tabular-nums">
-                    累计{" "}
+                    {t("traffic.totalLabel")}{" "}
                     <Typography.Text strong size="small">
                       {formatBytes(totalTraffic.up + totalTraffic.down)}
                     </Typography.Text>
@@ -998,11 +1007,11 @@ export function OverviewPage() {
                         }}
                       >
                         <Typography.Text strong style={{ fontSize: 12.5 }}>
-                          清零累计流量统计？
+                          {t("traffic.clearConfirmTitle")}
                         </Typography.Text>
                         <div style={{ display: "flex", justifyContent: "flex-end", gap: 6 }}>
                           <Button size="small" onClick={() => setConfirmClearOpen(false)}>
-                            取消
+                            {t("traffic.cancel")}
                           </Button>
                           <Button
                             size="small"
@@ -1014,7 +1023,7 @@ export function OverviewPage() {
                                 .mutateAsync()
                                 .then(() => {
                                   Toast.success({
-                                    content: "累计流量已清零",
+                                    content: t("toast.trafficCleared"),
                                     duration: 1.6,
                                     showClose: false,
                                   });
@@ -1022,7 +1031,7 @@ export function OverviewPage() {
                                 .catch(() => {});
                             }}
                           >
-                            确认清零
+                            {t("traffic.confirmClear")}
                           </Button>
                         </div>
                       </div>
@@ -1035,7 +1044,7 @@ export function OverviewPage() {
                         type="tertiary"
                         style={{ height: 22, padding: "0 7px", fontSize: 11.5 }}
                       >
-                        清零
+                        {t("traffic.clearBtn")}
                       </Button>
                     </span>
                   </Popover>
@@ -1097,14 +1106,17 @@ export function OverviewPage() {
                   }}
                 >
                   <Typography.Text strong style={{ fontSize: 13.5 }}>
-                    应用{" "}
+                    {t("appsCard.title")}{" "}
                     <Typography.Text
                       type="tertiary"
                       size="small"
                       className="tabular-nums"
                       style={{ fontWeight: 500 }}
                     >
-                      {effectiveAppCount}/{installedApps.length} 已生效
+                      {t("appsCard.effectiveCount", {
+                        effective: effectiveAppCount,
+                        total: installedApps.length,
+                      })}
                     </Typography.Text>
                   </Typography.Text>
                   {issueAppCount > 0 && (
@@ -1115,7 +1127,7 @@ export function OverviewPage() {
                       onClick={() => navigate("/apps")}
                       style={{ cursor: "pointer" }}
                     >
-                      {issueAppCount} 待处理
+                      {t("appsCard.issuesBadge", { count: issueAppCount })}
                     </Tag>
                   )}
                 </div>
@@ -1127,7 +1139,7 @@ export function OverviewPage() {
                   style={{ height: 22, padding: 0, fontSize: 12, flexShrink: 0 }}
                   onClick={() => navigate("/apps")}
                 >
-                  管理
+                  {t("appsCard.manage")}
                 </Button>
               </div>
 
@@ -1145,17 +1157,17 @@ export function OverviewPage() {
               >
                 {appEntries.length === 0 ? (
                   <Typography.Text type="tertiary" size="small" style={{ padding: "12px 0" }}>
-                    暂未检测到已安装的应用
+                    {t("appsCard.empty")}
                   </Typography.Text>
                 ) : (
                   appEntries.map(({ app, status: appStatus }) => {
                     const busy = busyAppIds.has(app.id);
                     const nName =
                       app.target === "Direct"
-                        ? "直连"
+                        ? t("appsCard.direct")
                         : model && app.node
                           ? nodeLabel(model, app.node)
-                          : "未选节点";
+                          : t("appsCard.noNode");
                     const nMissing =
                       app.target !== "Direct" &&
                       Boolean(model && app.node && nodeMissing(model, app.node));
@@ -1240,7 +1252,7 @@ export function OverviewPage() {
                             </Typography.Text>
                             {dotColor && !hasIssue && (
                               <Tooltip
-                                content={`${appStatus.detail}${app.running ? "（进程运行中）" : ""}`}
+                                content={`${appStatus.detail}${app.running ? t("appsCard.processRunningSuffix") : ""}`}
                               >
                                 <span
                                   style={{
@@ -1276,7 +1288,7 @@ export function OverviewPage() {
                             )}
                           </div>
                           <Tooltip
-                            content={nMissing ? `${nName} · ${NODE_MISSING_HINT}` : nName}
+                            content={nMissing ? `${nName} · ${t("takeover.nodeMissingHint")}` : nName}
                             position="bottomLeft"
                           >
                             <Typography.Text
@@ -1316,7 +1328,7 @@ export function OverviewPage() {
                           }}
                         >
                           {hasIssue
-                            ? "未生效"
+                            ? t("appsCard.notEffective")
                             : hasFreshDelay && appDelay
                               ? delayText(appDelay)
                               : appStatus.label}
@@ -1330,7 +1342,7 @@ export function OverviewPage() {
                                 ? { backgroundColor: "var(--semi-color-warning)" }
                                 : undefined
                             }
-                            aria-label={`${app.name} 分流开关`}
+                            aria-label={t("appsCard.switchAria", { name: app.name })}
                             checked={app.enabled}
                             disabled={busy || !coreRunning}
                             onChange={(checked) => void handleToggleApp(app, checked)}
@@ -1365,7 +1377,7 @@ export function OverviewPage() {
                 }}
               >
                 <Typography.Text strong style={{ fontSize: 13.5 }}>
-                  代理{" "}
+                  {t("listenersCard.title")}{" "}
                   <Typography.Text
                     type="tertiary"
                     size="small"
@@ -1383,7 +1395,7 @@ export function OverviewPage() {
                   style={{ height: 22, padding: 0, fontSize: 12, flexShrink: 0 }}
                   onClick={() => navigate("/listeners")}
                 >
-                  管理
+                  {t("listenersCard.manage")}
                 </Button>
               </div>
 
@@ -1401,7 +1413,7 @@ export function OverviewPage() {
               >
                 {listeners.length === 0 ? (
                   <Typography.Text type="tertiary" size="small" style={{ padding: "12px 0" }}>
-                    暂无本地代理端口
+                    {t("listenersCard.empty")}
                   </Typography.Text>
                 ) : (
                   listeners.map((l) => {
@@ -1467,11 +1479,15 @@ export function OverviewPage() {
                               whiteSpace: "nowrap",
                             }}
                           >
-                            {isFailed ? "端口冲突" : active ? formatRate(rate.down) : "停用"}
+                            {isFailed
+                              ? t("listenersCard.portConflict")
+                              : active
+                                ? formatRate(rate.down)
+                                : t("listenersCard.disabled")}
                           </span>
                           <Switch
                             size="small"
-                            aria-label={`启用 ${l.name}`}
+                            aria-label={t("listenersCard.enableAria", { name: l.name })}
                             checked={l.user_enabled}
                             onChange={(checked) =>
                               saveListener.mutate({ ...l, user_enabled: checked })
@@ -1507,7 +1523,7 @@ export function OverviewPage() {
                   }}
                 >
                   <Typography.Text strong style={{ fontSize: 13.5, whiteSpace: "nowrap" }}>
-                    订阅配额
+                    {t("quotaCard.title")}
                   </Typography.Text>
                   <Button
                     size="small"
@@ -1517,13 +1533,13 @@ export function OverviewPage() {
                     style={{ height: 22, padding: 0, fontSize: 12, flexShrink: 0 }}
                     onClick={() => navigate("/subscriptions")}
                   >
-                    全部
+                    {t("quotaCard.all")}
                   </Button>
                 </div>
 
                 {quotaSubs.length === 0 ? (
                   <Typography.Text type="tertiary" size="small" style={{ padding: "8px 0" }}>
-                    暂无带流量配额信息的订阅
+                    {t("quotaCard.empty")}
                   </Typography.Text>
                 ) : (
                   quotaSubs.map((sub) => {
@@ -1571,7 +1587,7 @@ export function OverviewPage() {
                               whiteSpace: "nowrap",
                             }}
                           >
-                            {pct}%{days !== null ? ` · ${days} 天` : ""}
+                            {pct}%{days !== null ? t("quotaCard.daysSuffix", { days }) : ""}
                           </span>
                         </div>
                         <Progress
@@ -1606,29 +1622,30 @@ export function OverviewPage() {
                   }}
                 >
                   <Typography.Text type="tertiary" size="small" style={{ whiteSpace: "nowrap" }}>
-                    节点监测
+                    {t("stats.monitor")}
                   </Typography.Text>
                   <div
                     style={{ display: "flex", alignItems: "center", gap: 5, whiteSpace: "nowrap" }}
                   >
                     <Typography.Text strong size="small" className="tabular-nums">
-                      {monOk} 正常
+                      {t("stats.monitorOk", { count: monOk })}
                       {monPending > 0 && (
                         <span style={{ color: "var(--semi-color-warning)" }}>
-                          {" "}
-                          · {monPending} 待确认
+                          {t("stats.monitorPending", { count: monPending })}
                         </span>
                       )}
                       {monDown > 0 && (
-                        <span style={{ color: "var(--semi-color-danger)" }}> · {monDown} 不可用</span>
+                        <span style={{ color: "var(--semi-color-danger)" }}>
+                          {t("stats.monitorDown", { count: monDown })}
+                        </span>
                       )}
                     </Typography.Text>
-                    <Tooltip content="立即探测">
+                    <Tooltip content={t("stats.probeTooltip")}>
                       <span style={{ display: "inline-flex" }}>
                         <Button
                           size="small"
                           theme="borderless"
-                          aria-label="立即探测节点监测"
+                          aria-label={t("stats.probeAria")}
                           icon={<IconRefresh size="extra-small" />}
                           loading={probingMonitor}
                           disabled={!coreRunning}
@@ -1649,7 +1666,7 @@ export function OverviewPage() {
                   }}
                 >
                   <Typography.Text type="tertiary" size="small" style={{ whiteSpace: "nowrap" }}>
-                    活动连接
+                    {t("stats.activeConnections")}
                   </Typography.Text>
                   <Button
                     size="small"
@@ -1658,7 +1675,9 @@ export function OverviewPage() {
                     onClick={() => navigate("/connections")}
                   >
                     <span className="tabular-nums" style={{ whiteSpace: "nowrap" }}>
-                      {coreRunning ? (connectionsQuery.data?.length ?? 0) : 0} 个 →
+                      {t("stats.connectionsCount", {
+                        count: coreRunning ? (connectionsQuery.data?.length ?? 0) : 0,
+                      })}
                     </span>
                   </Button>
                 </div>
@@ -1671,11 +1690,11 @@ export function OverviewPage() {
       {pickingNode && (summary.exit || summary.listener) && (
         <NodePickerModal
           visible
-          title={`切换节点 · ${summary.listener?.name ?? "系统代理"}`}
+          title={t("picker.title", { name: summary.listener?.name ?? t("picker.defaultName") })}
           value={summary.selectedRef}
           currentValue={summary.selectedRef}
           members={summary.groupMembers}
-          hintText="单击卡片立即切换并生效"
+          hintText={t("picker.hint")}
           onCancel={() => setPickingNode(false)}
           onPick={(node) => void handlePickNode(node)}
         />

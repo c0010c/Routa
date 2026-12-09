@@ -38,9 +38,13 @@ fn unavailable(message: impl ToString) -> ApiError {
 }
 
 fn operation_error(message: String) -> ApiError {
-    match routa_procsvc_proto::controller_http_status(&message) {
-        Some(status) => ApiError::Rejected { status, message },
-        None => unavailable(message),
+    unavailable(message)
+}
+
+fn http_rejected(status: u16) -> ApiError {
+    ApiError::Rejected {
+        status,
+        message: format!("内核拒绝请求（HTTP {status}）"),
     }
 }
 
@@ -77,6 +81,7 @@ impl ManagedCore {
     async fn state(&self, op: Op) -> Result<CoreState, ApiError> {
         match self.request(op).await? {
             Response::CoreState(s) => Ok(s),
+            Response::CoreHttpRejected { status } => Err(http_rejected(status)),
             Response::Error(e) => Err(operation_error(e)),
             _ => Err(unavailable("服务返回的内核状态无效")),
         }
@@ -84,6 +89,7 @@ impl ManagedCore {
     async fn data<T: serde::de::DeserializeOwned>(&self, op: Op) -> Result<T, ApiError> {
         match self.request(op).await? {
             Response::CoreData(v) => serde_json::from_value(v).map_err(unavailable),
+            Response::CoreHttpRejected { status } => Err(http_rejected(status)),
             Response::Error(e) => Err(operation_error(e)),
             _ => Err(unavailable("服务返回的内核操作结果无效")),
         }
@@ -133,6 +139,14 @@ impl MihomoApi for ManagedCore {
         })?;
         match self.request(Op::ApplyConfig { config }).await? {
             Response::CoreState(s) if s.pid == Some(self.pid) => Ok(()),
+            Response::CoreHttpRejected { status } => {
+                let message = format!("内核拒绝请求（HTTP {status}）");
+                if self.state(Op::State).await?.pid == Some(self.pid) {
+                    Err(ApiError::Rejected { status, message })
+                } else {
+                    Err(unavailable(message))
+                }
+            }
             Response::Error(message) => {
                 // The service stops the instance on an ambiguous reload. A live,
                 // unchanged PID confirms rejection before committing the config.
@@ -170,16 +184,7 @@ impl MihomoApi for ManagedCore {
         };
         let ticket = match self.request(begin).await? {
             Response::CoreData(value) => serde_json::from_value(value).map_err(unavailable)?,
-            // Earlier v8 helpers only implement synchronous Delay.
-            Response::Error(message) if message.starts_with("无法解析请求") => {
-                return self
-                    .data(Op::Delay {
-                        proxy: proxy.into(),
-                        url: url.into(),
-                        timeout_ms,
-                    })
-                    .await
-            }
+            Response::CoreHttpRejected { status } => return Err(http_rejected(status)),
             Response::Error(message) => return Err(operation_error(message)),
             _ => return Err(unavailable("无效的测速回复")),
         };

@@ -1,6 +1,7 @@
 import { Button, Checkbox, Modal, Typography } from "@douyinfe/semi-ui-19";
 import { listen } from "@tauri-apps/api/event";
 import { useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { commands } from "../bindings";
 import { useDisableRoutingAndQuit, useSetExitPrompt } from "../api/procroute";
 import { useApplyResult } from "./ApplyResultSnackbar";
@@ -13,6 +14,7 @@ import { modalFixedProps } from "./Primitives";
  * and automatically resume on next launch.
  */
 export function ExitConfirmDialog() {
+  const { t } = useTranslation("common");
   const [names, setNames] = useState<string[] | null>(null);
   const [dontAsk, setDontAsk] = useState(false);
   const disableAndQuit = useDisableRoutingAndQuit();
@@ -73,16 +75,16 @@ export function ExitConfirmDialog() {
     <Modal
       {...modalFixedProps("delete")}
       visible
-      title="退出 Routa？"
+      title={t("exitDialog.title")}
       onCancel={close}
       width={480}
       footer={
         <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
           <Button onClick={close}>
-            取消
+            {t("exitDialog.cancel")}
           </Button>
           <Button disabled={busy} onClick={() => void quit()}>
-            保持阻断并退出
+            {t("exitDialog.quitDirectly")}
           </Button>
           <Button
             theme="solid"
@@ -91,23 +93,23 @@ export function ExitConfirmDialog() {
             loading={busy}
             onClick={() => void disableThenQuit()}
           >
-            本次退出解除阻断
+            {t("exitDialog.disableAndQuit")}
           </Button>
         </div>
       }
     >
       <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
         <Typography.Text style={{ lineHeight: 1.65 }}>
-          以下规则开启了故障阻断，退出后对应程序会断网直到 Routa 再次运行：
-          <strong>{(names ?? []).join("、")}</strong>
+          {t("exitDialog.body")}
+          <strong>{(names ?? []).join(t("exitDialog.listSep"))}</strong>
         </Typography.Text>
         <Typography.Text type="secondary" size="small">
-          选择「本次退出解除阻断」后，退出期间相关程序可正常直连，下次启动 Routa 时自动恢复阻断保护。
+          {t("exitDialog.hint")}
         </Typography.Text>
         <Checkbox checked={dontAsk} onChange={(e) => setDontAsk(Boolean(e.target.checked))}>
-          不再提示
+          {t("exitDialog.dontAskAgain")}
         </Checkbox>
-        {dontAsk && <Typography.Text type="secondary" size="small">可在设置的「进程分流」中重新开启「退出时提示」。</Typography.Text>}
+        {dontAsk && <Typography.Text type="secondary" size="small">{t("exitDialog.dontAskHint")}</Typography.Text>}
       </div>
     </Modal>
   );

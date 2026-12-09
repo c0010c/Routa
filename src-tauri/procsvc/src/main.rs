@@ -25,6 +25,7 @@ use std::os::windows::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+use routa_procsvc_proto::ResolvedLanguage;
 use windows_sys::Win32::Storage::FileSystem::FILE_FLAG_OPEN_REPARSE_POINT;
 
 const USAGE: &str = "用法：
@@ -42,6 +43,25 @@ enum Command {
     Uninstall,
     Cleanup,
     CheckInstall { source: PathBuf, owner_sid: String },
+}
+
+/// 取出 `--lang <zh-CN|en-US>`（可在任意位置，最多一次），其余参数原样返回。
+fn take_lang(args: Vec<OsString>) -> (Vec<OsString>, ResolvedLanguage) {
+    let mut rest = Vec::with_capacity(args.len());
+    let mut lang = ResolvedLanguage::ZhCn;
+    let mut iter = args.into_iter();
+    while let Some(a) = iter.next() {
+        if a == "--lang" {
+            if let Some(val) = iter.next().and_then(|v| v.into_string().ok()) {
+                if let Some(parsed) = ResolvedLanguage::from_tag(&val) {
+                    lang = parsed;
+                }
+            }
+        } else {
+            rest.push(a);
+        }
+    }
+    (rest, lang)
 }
 
 /// 取出 `--error-file <路径>`（可在任意位置，最多一次），其余参数原样返回。
@@ -147,7 +167,8 @@ fn main() -> ExitCode {
         println!("{}", serde_json::json!({ "format": "ROUTA_BUILD_INFO_V1", "protocolVersion": routa_procsvc_proto::PROTO_VERSION }));
         return ExitCode::SUCCESS;
     }
-    let (args, error_file) = take_error_file(std::env::args_os().skip(1).collect());
+    let (args, lang) = take_lang(std::env::args_os().skip(1).collect());
+    let (args, error_file) = take_error_file(args);
     let fail = |code: u8, msg: &str| {
         eprintln!("{msg}");
         if let Ok(Some(path)) = &error_file {
@@ -188,7 +209,13 @@ fn main() -> ExitCode {
         };
     }
     if !install::is_elevated() {
-        return fail(2, "需要管理员权限");
+        return fail(
+            2,
+            match lang {
+                ResolvedLanguage::ZhCn => "需要管理员权限",
+                ResolvedLanguage::EnUs => "Administrator privileges required",
+            },
+        );
     }
     let result = match cmd {
         Command::Install { owner_sid, source } => install::install(&owner_sid, &source),

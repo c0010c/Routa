@@ -9,6 +9,7 @@ import {
   IconStop,
 } from "@douyinfe/semi-icons";
 import { Link, useNavigate } from "react-router-dom";
+import { useTranslation } from "react-i18next";
 import type { CaptureMode, CoreState, DesktopState, ProxyMode, RuntimeStatus } from "../bindings";
 import type { OverviewProblem } from "../lib/overviewModel";
 import { getWindowBodyContainer } from "./Primitives";
@@ -26,6 +27,7 @@ export function ProblemsCapsule({
   onRetrySubscription: (id: string) => Promise<void>;
   onResolvePortConflict?: (listenerId: string) => Promise<void>;
 }) {
+  const { t } = useTranslation("overview");
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -46,7 +48,7 @@ export function ProblemsCapsule({
           flexShrink: 0,
         }}
       >
-        {compact ? "运行健康" : "运行健康 · 无异常"}
+        {compact ? t("problemsCapsule.healthyCompact") : t("problemsCapsule.healthyFull")}
       </Tag>
     );
   }
@@ -94,7 +96,7 @@ export function ProblemsCapsule({
         <div style={{ width: 350, padding: 14, display: "flex", flexDirection: "column", gap: 10 }}>
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
             <Typography.Text strong style={{ fontSize: 13.5 }}>
-              运行提醒（{problems.length}）
+              {t("problemsCapsule.popoverTitle", { count: problems.length })}
             </Typography.Text>
             <Button
               size="small"
@@ -104,7 +106,7 @@ export function ProblemsCapsule({
                 navigate("/diagnostics");
               }}
             >
-              故障诊断
+              {t("problemsCapsule.diagnostics")}
             </Button>
           </div>
 
@@ -207,9 +209,9 @@ export function ProblemsCapsule({
             <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
               {problems.length === 1
                 ? compact
-                  ? "1 项注意"
-                  : `1 项注意 · ${primary.title}`
-                : `${problems.length} 项提醒`}
+                  ? t("problemsCapsule.singleCompact")
+                  : t("problemsCapsule.singleFull", { title: primary.title })
+                : t("problemsCapsule.multi", { count: problems.length })}
             </span>
             <IconChevronDown size="extra-small" style={{ flexShrink: 0, opacity: 0.7 }} />
           </span>
@@ -234,15 +236,16 @@ export function CoreActionGroup({
   onRestart: () => void;
   onStop: () => void;
 }) {
+  const { t } = useTranslation("overview");
   const [confirmStop, setConfirmStop] = useState(false);
 
   const statusLabel =
     core === "Starting" || pendingAction === "start"
-      ? "启动中…"
+      ? t("coreActions.starting")
       : pendingAction === "stop"
-        ? "停止中…"
+        ? t("coreActions.stopping")
         : pendingAction === "restart"
-          ? "重启中…"
+          ? t("coreActions.restarting")
           : null;
 
   if (statusLabel) {
@@ -266,11 +269,11 @@ export function CoreActionGroup({
           icon={<IconPlay size="small" />}
           onClick={onStart}
         >
-          启动内核
+          {t("coreActions.startCore")}
         </Button>
       )}
       {(core === "Running" || typeof core === "object") && (
-        <Tooltip content="重启 mihomo 内核">
+        <Tooltip content={t("coreActions.restartTooltip")}>
           <span style={{ display: "inline-flex" }}>
             <Button
               size="small"
@@ -278,7 +281,7 @@ export function CoreActionGroup({
               icon={<IconRefresh size="small" />}
               onClick={onRestart}
             >
-              重启
+              {t("coreActions.restart")}
             </Button>
           </span>
         </Tooltip>
@@ -293,10 +296,10 @@ export function CoreActionGroup({
           content={
             <div style={{ width: 284, padding: 12, display: "flex", flexDirection: "column", gap: 10 }}>
               <Typography.Text strong style={{ fontSize: 13 }}>
-                确认停止 mihomo 内核？
+                {t("coreActions.stopConfirmTitle")}
               </Typography.Text>
               <Typography.Text type="secondary" size="small" style={{ lineHeight: 1.5 }}>
-                停止后，系统接管、本地代理端口及应用分流规则将暂停转发。
+                {t("coreActions.stopConfirmDesc")}
               </Typography.Text>
               {blockingCount > 0 && (
                 <div
@@ -310,13 +313,14 @@ export function CoreActionGroup({
                     lineHeight: 1.45,
                   }}
                 >
-                  当前有 <strong>{blockingCount} 项</strong>
-                  应用/分流规则启用了「故障阻断」，内核停止期间对应程序将被拦截断网以防裸连。
+                  {t("coreActions.stopBlockingBefore")}
+                  <strong>{t("coreActions.stopBlockingCount", { count: blockingCount })}</strong>
+                  {t("coreActions.stopBlockingAfter")}
                 </div>
               )}
               <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
                 <Button size="small" onClick={() => setConfirmStop(false)}>
-                  取消
+                  {t("coreActions.cancel")}
                 </Button>
                 <Button
                   size="small"
@@ -327,7 +331,7 @@ export function CoreActionGroup({
                     onStop();
                   }}
                 >
-                  确认停止
+                  {t("coreActions.confirmStop")}
                 </Button>
               </div>
             </div>
@@ -340,7 +344,7 @@ export function CoreActionGroup({
               type="danger"
               icon={<IconStop size="small" />}
             >
-              停止
+              {t("coreActions.stop")}
             </Button>
           </span>
         </Popover>
@@ -358,11 +362,12 @@ export function AppRoutingIndicator({
   mode?: RuntimeStatus["tun_mode"];
   count: number;
 }) {
+  const { t } = useTranslation("overview");
   const label =
     mode === "Auto" && autoTun?.apps
-      ? `应用分流 · ${autoTun.apps} ›`
+      ? t("appRoutingIndicator.auto", { apps: autoTun.apps })
       : mode && typeof mode === "object" && count > 0
-        ? `含 ${count} 个应用分流 ›`
+        ? t("appRoutingIndicator.count", { count })
         : null;
   if (!label) return null;
   return (
@@ -406,14 +411,15 @@ export function CaptureModeSegment({
   showTun?: boolean;
   onSelect: (mode: CaptureMode | null) => void;
 }) {
+  const { t } = useTranslation("overview");
   const items: { key: "Off" | "System" | "Tun"; label: string; reason: string }[] = [
-    { key: "Off", label: "关闭", reason: "" },
-    { key: "System", label: "系统代理", reason: connectionMode === "System" ? "" : systemReason },
-    { key: "Tun", label: "TUN", reason: tunReason },
+    { key: "Off", label: t("captureMode.off"), reason: "" },
+    { key: "System", label: t("captureMode.system"), reason: connectionMode === "System" ? "" : systemReason },
+    { key: "Tun", label: t("captureMode.tun"), reason: tunReason },
   ];
 
   return (
-    <div role="group" aria-label="系统接管方式" style={SEGMENT_BAR_STYLE}>
+    <div role="group" aria-label={t("captureMode.ariaLabel")} style={SEGMENT_BAR_STYLE}>
       {items
         .filter((item) => showTun || item.key !== "Tun")
         .map((item) => {
@@ -482,15 +488,16 @@ export function ProxyModeSegment({
   dimmed?: boolean;
   onSelect: (mode: ProxyMode) => void;
 }) {
+  const { t } = useTranslation("overview");
   const items: { key: ProxyMode; label: string }[] = [
-    { key: "Rule", label: "规则" },
-    { key: "Global", label: "全局" },
-    { key: "Direct", label: "直连" },
+    { key: "Rule", label: t("proxyMode.rule") },
+    { key: "Global", label: t("proxyMode.global") },
+    { key: "Direct", label: t("proxyMode.direct") },
   ];
   return (
     <div
       role="group"
-      aria-label="分流模式"
+      aria-label={t("proxyMode.ariaLabel")}
       style={{
         ...SEGMENT_BAR_STYLE,
         opacity: dimmed ? 0.6 : 1,

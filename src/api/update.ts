@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { commands, type UpdateView } from "../bindings";
+import i18n from "../i18n";
 
 export function useUpdate() {
   return useQuery({ queryKey: ["update"], queryFn: () => commands.updateStatus() });
@@ -7,7 +8,7 @@ export function useUpdate() {
 
 export async function checkUpdate(): Promise<UpdateView> {
   const r = await commands.updateCheck();
-  if (r.status === "error") throw new Error("检查更新失败");
+  if (r.status === "error") throw new Error(i18n.t("common:update.checkFailed"));
   return r.data;
 }
 

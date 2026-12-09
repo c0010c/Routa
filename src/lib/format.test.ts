@@ -87,8 +87,8 @@ describe("applyOutcomeMessages", () => {
     ]));
   it("failure variants", () => {
     expect(applyOutcomeMessages({ FailedKeptPrevious: { error: "x" } })).toEqual(["已保存，但未生效，目前仍使用原配置"]);
-    expect(applyOutcomeMessages({ NotRunning: { error: "x" } })).toEqual(["已保存，但内核未能启动，请检查设置后手动重试"]);
-    expect(applyOutcomeMessages({ NotRunning: { error: "mihomo 未运行，配置将在内核启动后生效" } })).toEqual(["已保存，启动内核后生效"]);
+    expect(applyOutcomeMessages({ NotRunning: { start_error: "x" } })).toEqual(["已保存，但内核未能启动，请检查设置后手动重试"]);
+    expect(applyOutcomeMessages({ NotRunning: { start_error: null } })).toEqual(["已保存，启动内核后生效"]);
     expect(applyOutcomeMessages({ FailedClosed: { error: "x", uncut: 1 } })).toEqual([
       "已保存，但未生效，代理端口已关闭，请检查配置后手动重试",
       "部分连接未能关闭，请检查内核运行状态",

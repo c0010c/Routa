@@ -10,6 +10,7 @@ import {
   type ValidationError,
 } from "../bindings";
 import { fieldErrors } from "../lib/validation";
+import i18n from "../i18n";
 import { useApplyResult } from "../components/ApplyResultSnackbar";
 import { getTraffic, getTrafficHistory, subscribeTraffic, type TrafficHistory } from "./trafficStore";
 
@@ -28,7 +29,7 @@ export function unwrap<T>(r: Result<T, ValidationError[] | string | null>): T {
   if (Array.isArray(r.error)) {
     throw { kind: "validation", errors: r.error } satisfies ApiValidationError;
   }
-  throw new Error(typeof r.error === "string" ? r.error : "操作失败");
+  throw new Error(typeof r.error === "string" ? r.error : i18n.t("common:errors.operationFailed"));
 }
 
 export function useModel() {
@@ -76,7 +77,7 @@ function useApiMutation<A extends unknown[], T>(
 export function errorMessage(e: unknown): string {
   if (e instanceof Error) return e.message;
   const t = String(e ?? "");
-  return t === "" ? "操作失败" : t;
+  return t === "" ? i18n.t("common:errors.operationFailed") : t;
 }
 
 export function validationText(errors: ValidationError[]): string {

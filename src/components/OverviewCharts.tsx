@@ -1,4 +1,5 @@
 import { useId, useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 import type { TrafficHistory } from "../api/trafficStore";
 import { formatRate } from "../lib/format";
 
@@ -24,6 +25,7 @@ export function DualSparklineChart({
   running: boolean;
   height?: number;
 }) {
+  const { t } = useTranslation("common");
   const uid = useId().replace(/[^a-zA-Z0-9_-]/g, "");
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
   const W = 540;
@@ -176,7 +178,7 @@ export function DualSparklineChart({
       >
         {hovered
           ? `↓ ${formatRate(hovered.down)} · ↑ ${formatRate(hovered.up)}`
-          : `峰值 ${formatRate(maxVal)}`}
+          : t("charts.peak", { rate: formatRate(maxVal) })}
       </div>
     </div>
   );

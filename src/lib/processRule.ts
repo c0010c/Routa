@@ -1,4 +1,5 @@
 import type { NodeRef, ProcessEntry, ProcessKind, ProcessRule } from "../bindings";
+import i18n from "../i18n";
 
 /** 进程（进程名或完整路径）的文件名部分。 */
 export function fileName(path: string): string {
@@ -62,16 +63,20 @@ export function groupsOf(entries: ProcessEntry[]): ProcessGroup[] {
 
 export function chipLabel(g: ProcessGroup): string {
   if (g.paths.length === 0) return g.name;
-  if (g.hasName) return `${g.name} + ${g.paths.length} 个位置`;
-  return g.paths.length > 1 ? `${g.name} · ${g.paths.length} 个位置` : g.name;
+  if (g.hasName) return i18n.t("common:processRule.chipNameAndPaths", { name: g.name, count: g.paths.length });
+  return g.paths.length > 1
+    ? i18n.t("common:processRule.chipPaths", { name: g.name, count: g.paths.length })
+    : g.name;
 }
 
 /** 规则的显示名：名称为空时按程序分组，多个程序时写成「a.exe 等 3 个」。 */
 export function ruleLabel(rule: Pick<ProcessRule, "name" | "processes">): string {
   if (rule.name.trim()) return rule.name.trim();
   const gs = groupsOf(rule.processes);
-  if (gs.length === 0) return "未命名规则";
-  return gs.length === 1 ? gs[0].name : `${gs[0].name} 等 ${gs.length} 个`;
+  if (gs.length === 0) return i18n.t("common:processRule.unnamedRule");
+  return gs.length === 1
+    ? gs[0].name
+    : i18n.t("common:processRule.multiProcessLabel", { first: gs[0].name, count: gs.length });
 }
 
 /** 冲突：进程名和进程名、同一个路径和同一个路径。进程名和路径不冲突（路径优先）。 */
@@ -82,14 +87,14 @@ const overlaps = (a: ProcessEntry, b: ProcessEntry) =>
 export function entryError(e: ProcessEntry, entries: ProcessEntry[], others: ProcessRule[]): string | undefined {
   const v = e.value.trim();
   // 只收本地盘符路径：UNC（\\server\share）与 \\?\ 之类的设备路径服务端也会拒收。
-  if (e.kind === "Path" && !/^[a-zA-Z]:\\/.test(v)) return "不是完整路径（应以 C:\\ 之类的盘符开头）";
-  if (!/\.exe$/i.test(v)) return `${fileName(v)} 不是 .exe 程序`;
-  if (entries.some((x) => x !== e && overlaps(x, e))) return "已经在这条规则里";
+  if (e.kind === "Path" && !/^[a-zA-Z]:\\/.test(v)) return i18n.t("common:processRule.notFullPath");
+  if (!/\.exe$/i.test(v)) return i18n.t("common:processRule.notExe", { name: fileName(v) });
+  if (entries.some((x) => x !== e && overlaps(x, e))) return i18n.t("common:processRule.alreadyInRule");
   const owner = others.find((r) => r.processes.some((x) => overlaps(x, e)));
   if (owner)
     return e.kind === "Name"
-      ? `已在规则「${ruleLabel(owner)}」中按进程名匹配；要单独分流某个位置，请勾选它的路径`
-      : `这个位置已在规则「${ruleLabel(owner)}」中`;
+      ? i18n.t("common:processRule.nameConflict", { rule: ruleLabel(owner) })
+      : i18n.t("common:processRule.pathConflict", { rule: ruleLabel(owner) });
   return undefined;
 }
 

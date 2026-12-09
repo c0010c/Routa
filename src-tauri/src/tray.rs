@@ -12,6 +12,7 @@ use tauri::{AppHandle, Emitter, Manager};
 use crate::core::apply::ApplyOutcome;
 use crate::core::process::CoreState;
 use crate::desktop::{CaptureMode, Desktop, DesktopState};
+use crate::i18n::{self, ResolvedLanguage};
 use crate::model::health::{ExitStatus, ListenerStatus};
 use crate::model::resolve::{self, Resolved};
 use crate::model::{ExitId, ExitKind, FaultPolicy, GroupStrategy, Listener, ListenerId, Model, NodeRef, ProcessRule};
@@ -165,6 +166,7 @@ pub enum ExitSwitchTarget {
 /// refreshes do not rebuild the OS menu.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TrayMenuView {
+    pub lang: ResolvedLanguage,
     pub status_label: String,
     pub capture_mode: Option<CaptureMode>,
     pub default_port: Option<u16>,
@@ -176,7 +178,7 @@ pub struct TrayMenuView {
     pub can_test_delay: bool,
 }
 
-fn node_display_name(model: &Model, r: &NodeRef) -> String {
+fn node_display_name(model: &Model, r: &NodeRef, lang: ResolvedLanguage) -> String {
     match r {
         NodeRef::Subscription { name, .. } => name.clone(),
         NodeRef::Manual { manual_id } => model
@@ -184,7 +186,7 @@ fn node_display_name(model: &Model, r: &NodeRef) -> String {
             .iter()
             .find(|n| &n.id == manual_id)
             .map(|n| n.name.clone())
-            .unwrap_or_else(|| "未知节点".into()),
+            .unwrap_or_else(|| i18n::t_in(lang, "未知节点", "Unknown node").into()),
     }
 }
 
@@ -228,10 +230,12 @@ fn cap_nodes(mut candidates: Vec<NodeRef>, selected: Option<&NodeRef>, max: usiz
     candidates
 }
 
-fn format_delay_suffix(delay: Option<&DelayResult>) -> String {
+fn format_delay_suffix(delay: Option<&DelayResult>, lang: ResolvedLanguage) -> String {
     match delay {
         Some(DelayResult { ms: Some(ms), .. }) => format!("  ({ms}ms)"),
-        Some(DelayResult { ms: None, error: Some(_), .. }) => "  (超时)".into(),
+        Some(DelayResult { ms: None, error: Some(_), .. }) => {
+            format!("  ({})", i18n::t_in(lang, "超时", "Timeout"))
+        }
         _ => String::new(),
     }
 }
@@ -252,6 +256,7 @@ pub fn build_menu_view(
     pr: &ProcRouteStatus,
     desktop: Option<&DesktopState>,
 ) -> TrayMenuView {
+    let lang = i18n::current_lang();
     let state = tray_state(status, pr);
     let listener = resolve_default_listener(model, desktop);
     let exit = listener
@@ -267,7 +272,7 @@ pub fn build_menu_view(
     ) = match exit {
         Some(e) => match &e.kind {
             ExitKind::Node { node } => (
-                node_display_name(model, node),
+                node_display_name(model, node, lang),
                 Some(node.clone()),
                 Some(ExitSwitchTarget::NodeExit(e.id.clone())),
                 all_model_nodes(model),
@@ -277,8 +282,8 @@ pub fn build_menu_view(
                 let expanded = resolve::expand(model, members).nodes;
                 let label = selected
                     .as_ref()
-                    .map(|r| node_display_name(model, r))
-                    .unwrap_or_else(|| "尚未选择节点".into());
+                    .map(|r| node_display_name(model, r, lang))
+                    .unwrap_or_else(|| i18n::t_in(lang, "尚未选择节点", "No node selected").into());
                 (
                     label,
                     selected.clone(),
@@ -290,12 +295,12 @@ pub fn build_menu_view(
             ExitKind::Group { strategy, members, .. } => {
                 let expanded = resolve::expand(model, members).nodes;
                 let label = match strategy {
-                    GroupStrategy::LoadBalance => "按连接均衡分配".into(),
-                    _ => "由内核自动优选".into(),
+                    GroupStrategy::LoadBalance => i18n::t_in(lang, "按连接均衡分配", "Load balanced").into(),
+                    _ => i18n::t_in(lang, "由内核自动优选", "Auto-selected").into(),
                 };
                 (label, None, None, vec![], expanded)
             }
-            ExitKind::Direct => ("直连".into(), None, None, vec![], vec![]),
+            ExitKind::Direct => (i18n::t_in(lang, "直连", "Direct").into(), None, None, vec![], vec![]),
         },
         None => {
             let can_desktop_default = desktop
@@ -305,7 +310,7 @@ pub fn build_menu_view(
             } else {
                 (None, vec![])
             };
-            ("未选择出口".into(), None, target, candidates, vec![])
+            (i18n::t_in(lang, "未选择出口", "No exit selected").into(), None, target, candidates, vec![])
         }
     };
 
@@ -323,10 +328,10 @@ pub fn build_menu_view(
     };
 
     let status_label = match state {
-        TrayState::Disconnected => "核心已停 · 已断开".into(),
-        TrayState::Idle => "启动中 · 准备本地代理".into(),
-        TrayState::Warning => format!("存在告警 · {active_label}{active_delay_inline}"),
-        TrayState::Connected => format!("运行中 · {active_label}{active_delay_inline}"),
+        TrayState::Disconnected => i18n::t_in(lang, "核心已停 · 已断开", "Core stopped · Disconnected").into(),
+        TrayState::Idle => i18n::t_in(lang, "启动中 · 准备本地代理", "Starting · Preparing proxy").into(),
+        TrayState::Warning => format!("{} · {active_label}{active_delay_inline}", i18n::t_in(lang, "存在告警", "Warning")),
+        TrayState::Connected => format!("{} · {active_label}{active_delay_inline}", i18n::t_in(lang, "运行中", "Running")),
     };
 
     let capped = cap_nodes(candidate_refs, selected_ref.as_ref(), MAX_TRAY_NODES);
@@ -335,7 +340,7 @@ pub fn build_menu_view(
     for r in capped {
         let Some(proxy_name) = proxy_name_of(model, &r) else { continue };
         let delay = status.delays.get(&proxy_name);
-        let label = format!("{}{}", node_display_name(model, &r), format_delay_suffix(delay));
+        let label = format!("{}{}", node_display_name(model, &r, lang), format_delay_suffix(delay, lang));
         let selected = selected_ref.as_ref() == Some(&r);
         testable_proxies.push(proxy_name.clone());
         nodes.push(TrayNodeItem { node: r, label, proxy_name, selected });
@@ -353,6 +358,7 @@ pub fn build_menu_view(
     let core_running = matches!(status.core, CoreState::Running);
 
     TrayMenuView {
+        lang,
         status_label,
         capture_mode,
         default_port: listener.map(|l| l.port),
@@ -380,9 +386,12 @@ pub fn rule_label(r: &ProcessRule) -> String {
         }
     }
     match programs.as_slice() {
-        [] => "未命名规则".into(),
+        [] => i18n::t("未命名规则", "Untitled rule").into(),
         [one] => (*one).into(),
-        [first, ..] => format!("{first} 等 {} 个", programs.len()),
+        [first, ..] => match i18n::current_lang() {
+            ResolvedLanguage::ZhCn => format!("{first} 等 {} 个", programs.len()),
+            ResolvedLanguage::EnUs => format!("{first} +{} more", programs.len() - 1),
+        },
     }
 }
 
@@ -422,18 +431,31 @@ pub fn disable_exit_decision(component: &ComponentState, confirmed: bool, timed_
         // in place: only the service's confirmation makes exiting safe.
         ComponentState::Running | ComponentState::Stopped if confirmed => DisableExit::ExitNow,
         ComponentState::Running | ComponentState::Stopped if !timed_out => DisableExit::Wait,
-        ComponentState::Running => DisableExit::Fail("分流服务没有确认新的规则".into()),
-        ComponentState::Stopped => DisableExit::Fail(
-            "分流服务没有运行，之前的阻断规则可能还在生效。可以在「设置 → 进程分流 → 清理残留阻断规则」中清理".into(),
-        ),
-        ComponentState::NeedsUpdate => DisableExit::Fail("分流服务需要更新".into()),
-        ComponentState::OwnedByOtherUser => DisableExit::Fail("分流服务属于其他 Windows 用户".into()),
+        ComponentState::Running => DisableExit::Fail(i18n::t(
+            "分流服务没有确认新的规则",
+            "Routing service did not confirm the updated rules",
+        ).into()),
+        ComponentState::Stopped => DisableExit::Fail(i18n::t(
+            "分流服务没有运行，之前的阻断规则可能还在生效。可以在「设置 → 进程分流 → 清理残留阻断规则」中清理",
+            "Routing service is not running; previous block rules may still be active. You can clean them under Settings → Process Routing → Clean Up Residual Rules",
+        ).into()),
+        ComponentState::NeedsUpdate => DisableExit::Fail(i18n::t(
+            "分流服务需要更新",
+            "Routing service needs an update",
+        ).into()),
+        ComponentState::OwnedByOtherUser => DisableExit::Fail(i18n::t(
+            "分流服务属于其他 Windows 用户",
+            "Routing service belongs to another Windows user",
+        ).into()),
         ComponentState::Error { message } => DisableExit::Fail(message.clone()),
     }
 }
 
 fn not_disabled(reason: &str) -> String {
-    format!("进程分流还没有停用成功，暂不退出：{reason}")
+    match i18n::current_lang() {
+        ResolvedLanguage::ZhCn => format!("进程分流还没有停用成功，暂不退出：{reason}"),
+        ResolvedLanguage::EnUs => format!("Failed to disable process routing; exit cancelled: {reason}"),
+    }
 }
 
 /// Temporarily withdraws process routing rules on the service (without disabling
@@ -520,18 +542,20 @@ fn current_menu_view(app: &AppHandle) -> Option<TrayMenuView> {
 }
 
 fn build_menu(app: &AppHandle, view: &TrayMenuView) -> tauri::Result<Menu<tauri::Wry>> {
+    let lang = view.lang;
     let menu = Menu::new(app)?;
 
     // Group 1: read-only status + open main window
     menu.append(&MenuItem::with_id(app, "status", &view.status_label, false, None::<&str>)?)?;
-    menu.append(&MenuItem::with_id(app, "open", "打开主窗口", true, None::<&str>)?)?;
+    menu.append(&MenuItem::with_id(app, "open", i18n::t_in(lang, "打开主窗口", "Open Routa"), true, None::<&str>)?)?;
     menu.append(&PredefinedMenuItem::separator(app)?)?;
 
     // Group 2: capture mode single-select
+    let system_base = i18n::t_in(lang, "系统代理", "System Proxy");
     let system_label = view
         .default_port
-        .map(|p| format!("系统代理 (:{p})"))
-        .unwrap_or_else(|| "系统代理".into());
+        .map(|p| format!("{system_base} (:{p})"))
+        .unwrap_or_else(|| system_base.into());
     menu.append(&CheckMenuItem::with_id(
         app,
         "capture-system",
@@ -544,7 +568,7 @@ fn build_menu(app: &AppHandle, view: &TrayMenuView) -> tauri::Result<Menu<tauri:
     menu.append(&CheckMenuItem::with_id(
         app,
         "capture-tun",
-        "虚拟网卡 (TUN)",
+        i18n::t_in(lang, "虚拟网卡 (TUN)", "TUN Mode"),
         view.can_tun,
         view.capture_mode == Some(CaptureMode::Tun),
         None::<&str>,
@@ -552,7 +576,7 @@ fn build_menu(app: &AppHandle, view: &TrayMenuView) -> tauri::Result<Menu<tauri:
     menu.append(&CheckMenuItem::with_id(
         app,
         "capture-off",
-        "关闭系统接管",
+        i18n::t_in(lang, "关闭系统接管", "Disable Capture"),
         true,
         view.capture_mode.is_none(),
         None::<&str>,
@@ -560,9 +584,15 @@ fn build_menu(app: &AppHandle, view: &TrayMenuView) -> tauri::Result<Menu<tauri:
     menu.append(&PredefinedMenuItem::separator(app)?)?;
 
     // Group 3: switch default exit submenu + delay test
-    let exit_submenu = Submenu::with_id(app, "switch-exit", "切换默认出口", true)?;
+    let exit_submenu = Submenu::with_id(app, "switch-exit", i18n::t_in(lang, "切换默认出口", "Switch Default Exit"), true)?;
     if view.nodes.is_empty() {
-        exit_submenu.append(&MenuItem::with_id(app, "node-empty", "暂无可切换节点", false, None::<&str>)?)?;
+        exit_submenu.append(&MenuItem::with_id(
+            app,
+            "node-empty",
+            i18n::t_in(lang, "暂无可切换节点", "No nodes available"),
+            false,
+            None::<&str>,
+        )?)?;
     } else {
         for (idx, item) in view.nodes.iter().enumerate() {
             exit_submenu.append(&CheckMenuItem::with_id(
@@ -579,7 +609,7 @@ fn build_menu(app: &AppHandle, view: &TrayMenuView) -> tauri::Result<Menu<tauri:
     exit_submenu.append(&MenuItem::with_id(
         app,
         "test-delays",
-        "立即测速",
+        i18n::t_in(lang, "立即测速", "Test Latency"),
         view.can_test_delay,
         None::<&str>,
     )?)?;
@@ -587,11 +617,11 @@ fn build_menu(app: &AppHandle, view: &TrayMenuView) -> tauri::Result<Menu<tauri:
 
     // Group 4: exit
     menu.append(&PredefinedMenuItem::separator(app)?)?;
-    menu.append(&MenuItem::with_id(app, "quit", "退出", true, None::<&str>)?)?;
+    menu.append(&MenuItem::with_id(app, "quit", i18n::t_in(lang, "退出", "Quit"), true, None::<&str>)?)?;
     Ok(menu)
 }
 
-/// Rebuilds the menu when runtime, capture mode, exit selection, or delays changed.
+/// Rebuilds the menu when runtime, capture mode, exit selection, delays, or language changed.
 fn refresh_menu(app: &AppHandle) {
     let Some(tray) = app.tray_by_id(TRAY_ID) else { return };
     let Some(view) = current_menu_view(app) else { return };
@@ -599,6 +629,7 @@ fn refresh_menu(app: &AppHandle) {
     if shown.as_ref() == Some(&view) {
         return;
     }
+    let _ = tray.set_tooltip(Some(format!("Routa — {}", view.status_label)));
     match build_menu(app, &view).and_then(|menu| tray.set_menu(Some(menu))) {
         Ok(()) => *shown = Some(view),
         Err(e) => eprintln!("set tray menu failed: {e}"),
@@ -640,7 +671,7 @@ fn switch_node(app: &AppHandle, idx: usize) {
             }
             ExitSwitchTarget::DesktopDefault => match dt {
                 Some(dt) => dt.select_node(&rt, node).await,
-                None => Err("默认代理服务未就绪".into()),
+                None => Err(i18n::t("默认代理服务未就绪", "Default proxy service is not ready").into()),
             },
             ExitSwitchTarget::NodeExit(exit_id) => {
                 let managed_by_desktop = dt
@@ -703,8 +734,10 @@ pub fn show_main_window(app: &AppHandle) {
 }
 
 pub fn setup(app: &AppHandle) -> tauri::Result<()> {
+    let lang = i18n::current_lang();
     let view = current_menu_view(app).unwrap_or_else(|| TrayMenuView {
-        status_label: "启动中 · 准备本地代理".into(),
+        lang,
+        status_label: i18n::t_in(lang, "启动中 · 准备本地代理", "Starting · Preparing proxy").into(),
         capture_mode: None,
         default_port: None,
         can_system: false,
@@ -947,6 +980,7 @@ mod tests {
                 listener_id,
                 ..Default::default()
             },
+            resolved_language: crate::i18n::ResolvedLanguage::ZhCn,
             connection: conn,
             requested: conn,
             error: None,

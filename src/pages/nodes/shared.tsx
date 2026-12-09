@@ -37,6 +37,7 @@ import {
   IconRefresh,
 } from "@douyinfe/semi-icons";
 import { useQueryClient } from "@tanstack/react-query";
+import { useTranslation } from "react-i18next";
 import {
   commands,
   type DelayResult,
@@ -78,6 +79,7 @@ import {
   scrollExpandedIntoView,
 } from "../../components/Primitives";
 import { useApplyResult } from "../../components/ApplyResultSnackbar";
+import i18n from "../../i18n";
 
 export interface NodeVM {
   ref: NodeRef;
@@ -141,9 +143,11 @@ export interface NodeModalCallbacks {
 }
 
 export function tsStateMeta(state?: "LoggedIn" | "NeedsLogin" | "Failed") {
-  if (state === "LoggedIn") return { text: "已登录", cls: "ok" as const, color: "green" as const };
-  if (state === "Failed") return { text: "异常", cls: "err" as const, color: "red" as const };
-  return { text: "待登录", cls: "warn" as const, color: "amber" as const };
+  if (state === "LoggedIn")
+    return { text: i18n.t("nodes:tailscale.loggedIn"), cls: "ok" as const, color: "green" as const };
+  if (state === "Failed")
+    return { text: i18n.t("nodes:tailscale.failed"), cls: "err" as const, color: "red" as const };
+  return { text: i18n.t("nodes:tailscale.needsLogin"), cls: "warn" as const, color: "amber" as const };
 }
 
 function parseTailscaleState(st?: TailscaleState): {
@@ -183,21 +187,28 @@ export function manualNodeUsages(model: Model, manualNode: ManualNode): string[]
         : k.Group.members.some(isManualMem) ||
           (!!k.Group.selected && isManual(k.Group.selected)))
     ) {
-      listeners.filter((l) => l.exit === exit.id).forEach((l) => used.add(`代理「${l.name}」`));
+      listeners
+        .filter((l) => l.exit === exit.id)
+        .forEach((l) => used.add(i18n.t("nodes:usage.proxy", { name: l.name })));
     }
   }
   for (const r of model.process_routing.rules) {
     const node = ruleNode(r);
     if (node && isManual(node)) {
-      used.add(isAppRule(r) ? `应用「${ruleLabel(r)}」` : `规则「${ruleLabel(r)}」`);
+      used.add(
+        isAppRule(r)
+          ? i18n.t("nodes:usage.app", { name: ruleLabel(r) })
+          : i18n.t("nodes:usage.rule", { name: ruleLabel(r) }),
+      );
     }
   }
   model.node_groups
     .filter(
       (g) => (g.members ?? []).some(isManual) || Boolean(manualNode.groups.includes(g.id)),
     )
-    .forEach((g) => used.add(`分组「${g.name}」`));
-  if (model.settings.node_monitor.members.some(isManualMem)) used.add("节点监测");
+    .forEach((g) => used.add(i18n.t("nodes:usage.group", { name: g.name })));
+  if (model.settings.node_monitor.members.some(isManualMem))
+    used.add(i18n.t("nodes:usage.nodeMonitor"));
 
   return Array.from(used);
 }
@@ -214,10 +225,13 @@ export function nodeGroupUsages(model: Model, groupId: string): string[] {
       "Group" in exit.kind &&
       exit.kind.Group.members.some(isCustomGrp)
     ) {
-      listeners.filter((l) => l.exit === exit.id).forEach((l) => used.add(`代理「${l.name}」`));
+      listeners
+        .filter((l) => l.exit === exit.id)
+        .forEach((l) => used.add(i18n.t("nodes:usage.proxy", { name: l.name })));
     }
   }
-  if (model.settings.node_monitor.members.some(isCustomGrp)) used.add("节点监测");
+  if (model.settings.node_monitor.members.some(isCustomGrp))
+    used.add(i18n.t("nodes:usage.nodeMonitor"));
 
   return Array.from(used);
 }
@@ -228,6 +242,7 @@ export function useNodeInventory(params: {
   waiting?: (proxy: string, result?: DelayResult) => boolean;
   testing?: boolean;
 }) {
+  const { t } = useTranslation("nodes");
   const { model, status, waiting, testing } = params;
   const delays = status?.delays ?? {};
   const monitorTargets = status?.monitor.targets ?? [];
@@ -384,7 +399,7 @@ export function useNodeInventory(params: {
         name: n.name,
         sourceKind: isTs ? "tailscale" : "manual",
         sourceId: isTs ? "tailscale" : "manual",
-        sourceName: isTs ? "Tailscale" : "手动节点",
+        sourceName: isTs ? "Tailscale" : t("source.manual"),
         protocol: proto,
         endpoint: isTs
           ? tsParsed?.ip || ts?.hostname || "Tailnet"
@@ -392,7 +407,7 @@ export function useNodeInventory(params: {
             ? port
               ? `${server}:${port}`
               : server
-            : "YAML 自定义",
+            : t("source.yamlCustom"),
         proxy,
         delay,
         delayPending: waiting ? waiting(proxy, delay) : false,
@@ -417,7 +432,7 @@ export function useNodeInventory(params: {
     });
 
     return [...subVms, ...manualVms];
-  }, [model, status, delays, waiting, monitoredKeys, monitorMap, groupMemberships, usageMap]);
+  }, [model, status, delays, waiting, monitoredKeys, monitorMap, groupMemberships, usageMap, t]);
 
   const countFailures = (list: NodeVM[]) => list.filter((n) => n.isIssue).length;
 
@@ -489,12 +504,14 @@ export function NodeDelayButton({
   onTest: () => void;
   onTailscaleSetup?: () => void;
 }) {
+  const { t } = useTranslation("nodes");
   if (
     node.sourceKind === "tailscale" &&
     (node.tsLoginState === "NeedsLogin" || node.tsLoginState === "Failed")
   ) {
     if (!onTailscaleSetup) {
-      const label = node.tsLoginState === "Failed" ? "授权异常" : "未登录";
+      const label =
+        node.tsLoginState === "Failed" ? t("delay.authError") : t("delay.notLoggedIn");
       return (
         <span style={{ display: "inline-flex", flexShrink: 0 }} onClick={(e) => e.stopPropagation()}>
           <Tag size="small" color="grey" aria-label={`${node.name} ${label}`}>
@@ -509,11 +526,11 @@ export function NodeDelayButton({
           size="small"
           theme="light"
           type="primary"
-          aria-label={`前往完成 ${node.name} 登录授权`}
+          aria-label={t("delay.ariaLogin", { name: node.name })}
           style={{ height: 22, padding: "0 8px", fontSize: 12 }}
           onClick={onTailscaleSetup}
         >
-          去登录
+          {t("delay.goLogin")}
         </Button>
       </span>
     );
@@ -522,8 +539,8 @@ export function NodeDelayButton({
   if (node.tsLocalOnly) {
     return (
       <span style={{ display: "inline-flex", flexShrink: 0 }} onClick={(e) => e.stopPropagation()}>
-        <Tag size="small" color="grey" aria-label={`${node.name} 仅内网访问`}>
-          仅内网
+        <Tag size="small" color="grey" aria-label={t("delay.ariaLocalOnly", { name: node.name })}>
+          {t("delay.localOnly")}
         </Tag>
       </span>
     );
@@ -532,14 +549,14 @@ export function NodeDelayButton({
   const d = node.delay;
   const pending = node.delayPending;
   const text = pending
-    ? "测速中"
+    ? t("delay.testing")
     : !running
-      ? "未运行"
+      ? t("delay.stopped")
       : d?.stale
-        ? "待重测"
+        ? t("delay.stale")
         : d
           ? delayText(d)
-          : "未测试";
+          : t("delay.untested");
   const tone = pending || !running || !d || d.stale ? "muted" : delayTone(d.ms);
   const color = delayToneColor(tone);
   const pillBg = variant === "pill" ? delayToneBgColor(tone) : undefined;
@@ -565,7 +582,9 @@ export function NodeDelayButton({
           fontWeight: 600,
         }}
         aria-label={
-          canClick ? `重新测量 ${node.name} 延迟，当前 ${text}` : `${node.name} 延迟 ${text}`
+          canClick
+            ? t("delay.ariaRetest", { name: node.name, text })
+            : t("delay.ariaCurrent", { name: node.name, text })
         }
         onClick={() => {
           if (canClick) onTest();
@@ -586,21 +605,22 @@ export function NodeMonitorBadge({
   node: NodeVM;
   size?: "extra-small" | "small";
 }) {
+  const { t } = useTranslation("nodes");
   if (!node.monitored) return null;
   if (node.monitorDown) {
     const fails = Math.max(1, node.monitorFails);
     return (
-      <Tooltip content={`不可用 · 连续失败 ${fails} 次`}>
+      <Tooltip content={t("monitor.downTooltip", { count: fails })}>
         <span style={{ display: "inline-flex", flexShrink: 0, cursor: "help" }}>
           <Tag size="small" color="red" prefixIcon={<IconAlertTriangle size="extra-small" />}>
-            不可用
+            {t("monitor.downTag")}
           </Tag>
         </span>
       </Tooltip>
     );
   }
   return (
-    <Tooltip content="已加入节点监测">
+    <Tooltip content={t("monitor.monitoredTooltip")}>
       <span
         style={{
           display: "inline-flex",
@@ -655,7 +675,7 @@ export function buildRawNodeSections({
       ? [
           {
             id: "manual",
-            name: "手动节点",
+            name: i18n.t("nodes:source.manual"),
             kind: "manual" as const,
             nodes: manualNodes,
           },
@@ -680,6 +700,7 @@ export function NodeFilterChips({
   sourcePills: { id: string; name: string; matched: NodeVM[] }[];
   onSelect: (id: string) => void;
 }) {
+  const { t } = useTranslation("nodes");
   const renderChip = (
     id: string,
     label: string,
@@ -740,13 +761,13 @@ export function NodeFilterChips({
   );
 
   return (
-    <div role="tablist" aria-label="按自定义分组与订阅筛选">
+    <div role="tablist" aria-label={t("filter.ariaLabel")}>
       <Space wrap spacing={6} align="center">
-        {renderChip("all", "全部", allCount)}
+        {renderChip("all", t("filter.all"), allCount)}
 
         {customPills.map((sec) =>
           renderChip(sec.id, sec.name, sec.matched.length, {
-            title: `自建分组（引用节点）：${sec.name}`,
+            title: t("filter.customGroupTitle", { name: sec.name }),
             icon: groupIcon,
           }),
         )}
@@ -778,6 +799,7 @@ export function NodeSectionHeader({
   onTestGroup: (proxies: string[]) => void;
   extraTool?: ReactNode;
 }) {
+  const { t } = useTranslation("nodes");
   const { data: status } = useStatus();
   const accent =
     section.kind === "custom"
@@ -847,7 +869,7 @@ export function NodeSectionHeader({
           </Typography.Text>
           {subFailed && (
             <Tag size="small" color="amber" style={{ flexShrink: 0 }}>
-              同步失败
+              {t("page.syncFailed")}
             </Tag>
           )}
         </span>
@@ -860,11 +882,11 @@ export function NodeSectionHeader({
           type="tertiary"
           icon={<IconRefresh size="extra-small" />}
           loading={secPending}
-          aria-label={`测量 ${section.name} 延迟`}
+          aria-label={t("section.ariaTestGroup", { name: section.name })}
           disabled={!coreRunning || secProxies.length === 0}
           onClick={() => onTestGroup(secProxies)}
         >
-          {secPending ? "测速中" : "测本组"}
+          {secPending ? t("delay.testing") : t("section.testGroup")}
         </Button>
 
         {extraTool !== undefined && (
@@ -919,6 +941,7 @@ export function NodeGlowCard({
   onContextMenu?: (e: MouseEvent<HTMLElement>) => void;
   actions?: ReactNode;
 }) {
+  useTranslation("nodes");
   const isTs = node.sourceKind === "tailscale";
   const tsMeta = tsStateMeta(node.tsLoginState);
 
@@ -1089,6 +1112,7 @@ export function AddNodeMenu({
   NodeModalCallbacks,
   "onNewManual" | "onNewTailscale" | "onImportYaml" | "onNewGroup"
 >) {
+  const { t } = useTranslation("nodes");
   return (
     <Dropdown
       trigger="click"
@@ -1096,17 +1120,17 @@ export function AddNodeMenu({
       position="bottomRight"
       render={
         <Dropdown.Menu>
-          <Dropdown.Item onClick={onNewManual}>新增手动节点</Dropdown.Item>
-          <Dropdown.Item onClick={onNewTailscale}>新增 Tailscale 实例</Dropdown.Item>
-          <Dropdown.Item onClick={onImportYaml}>导入 YAML</Dropdown.Item>
+          <Dropdown.Item onClick={onNewManual}>{t("addMenu.manual")}</Dropdown.Item>
+          <Dropdown.Item onClick={onNewTailscale}>{t("addMenu.tailscale")}</Dropdown.Item>
+          <Dropdown.Item onClick={onImportYaml}>{t("addMenu.importYaml")}</Dropdown.Item>
           <Dropdown.Divider />
-          <Dropdown.Item onClick={onNewGroup}>新建分组</Dropdown.Item>
+          <Dropdown.Item onClick={onNewGroup}>{t("addMenu.newGroup")}</Dropdown.Item>
         </Dropdown.Menu>
       }
     >
       <span style={{ display: "inline-flex" }}>
         <Button theme="solid" type="primary" icon={<IconPlus />}>
-          新增
+          {t("addMenu.button")}
         </Button>
       </span>
     </Dropdown>
@@ -1169,6 +1193,7 @@ export function ManualNodeModal({
   node: ManualNode | null;
   onClose: () => void;
 }) {
+  const { t } = useTranslation("nodes");
   const { data: model } = useModel();
   const saveManual = useSaveManualNode({ errorFeedback: "local" });
   const saveGroup = useSaveNodeGroup({ errorFeedback: "local" });
@@ -1271,19 +1296,21 @@ export function ManualNodeModal({
     if (isRawMap(res.data.raw)) {
       const strippedSuffix =
         res.data.stripped.length > 0
-          ? `（已忽略不支持的字段：${res.data.stripped.join("、")}）`
+          ? t("manualModal.strippedSuffix", {
+              fields: res.data.stripped.join(t("listSep")),
+            })
           : "";
       const filledForm = applyRawToForm(res.data.raw);
       if (filledForm) {
         Toast.success({
-          content: `已从分享链接解析节点参数${strippedSuffix}`,
+          content: t("manualModal.parsedShareLink", { suffix: strippedSuffix }),
           duration: res.data.stripped.length > 0 ? 2.4 : 1.5,
           showClose: false,
         });
       } else {
         setMode("yaml");
         Toast.info({
-          content: `已解析该协议分享链接并切换至 YAML 模式${strippedSuffix}`,
+          content: t("manualModal.parsedShareLinkYaml", { suffix: strippedSuffix }),
           duration: res.data.stripped.length > 0 ? 2.6 : 2,
           showClose: false,
         });
@@ -1318,41 +1345,41 @@ export function ManualNodeModal({
 
     if (mode === "form") {
       if (!finalName) {
-        setNameErr("请输入节点名称");
+        setNameErr(t("manualModal.errNameRequired"));
         nameRef.current?.focus();
         return;
       }
       if (!server.trim()) {
-        setServerErr("请输入服务器地址（域名或 IP）");
+        setServerErr(t("manualModal.errServerRequired"));
         serverRef.current?.focus();
         return;
       }
       const p = Number(port);
       if (!Number.isInteger(p) || p < 1 || p > 65535) {
-        setError("端口需为 1–65535 的整数");
+        setError(t("manualModal.errPortRange"));
         return;
       }
       if (protocol === "vless") {
         if (!uuid.trim()) {
-          setError("VLESS + REALITY 节点需填写 UUID");
+          setError(t("manualModal.errUuidRequired"));
           return;
         }
         if (!sni.trim()) {
-          setError("VLESS + REALITY 节点需填写 SNI");
+          setError(t("manualModal.errSniRequired"));
           return;
         }
         if (!pbk.trim()) {
-          setError("VLESS + REALITY 节点需填写 Public Key");
+          setError(t("manualModal.errPbkRequired"));
           return;
         }
         const pbkErr = publicKeyError(pbk);
         if (pbkErr) {
-          setError(`Public Key 格式错误：${pbkErr}`);
+          setError(t("manualModal.errPbkInvalid", { error: pbkErr }));
           return;
         }
         const sidErr = shortIdError(sid);
         if (sidErr) {
-          setError(`Short ID 格式错误：${sidErr}`);
+          setError(t("manualModal.errSidInvalid", { error: sidErr }));
           return;
         }
         rawToSave = {
@@ -1386,7 +1413,7 @@ export function ManualNodeModal({
       }
     } else {
       if (!yamlText.trim()) {
-        setError("请粘贴节点 YAML 内容");
+        setError(t("manualModal.errYamlRequired"));
         return;
       }
       const parsed = await commands.parseProxyYaml(yamlText);
@@ -1398,7 +1425,7 @@ export function ManualNodeModal({
         finalName = String(parsed.data.raw.name).trim();
       }
       if (!finalName) {
-        setNameErr("请输入节点名称");
+        setNameErr(t("manualModal.errNameRequired"));
         nameRef.current?.focus();
         return;
       }
@@ -1417,15 +1444,19 @@ export function ManualNodeModal({
       if (isEdit) {
         await syncCustomGroupRemovals(nextId, groups);
       }
+      const baseToast = isEdit ? t("manualModal.toastUpdated") : t("manualModal.toastAdded");
       if (strippedKeys.length > 0) {
         Toast.warning({
-          content: `${isEdit ? "节点已更新" : "手动节点已添加"}（已忽略不支持的字段：${strippedKeys.join("、")}）`,
+          content: t("manualModal.toastWithStripped", {
+            message: baseToast,
+            fields: strippedKeys.join(t("listSep")),
+          }),
           duration: 2.6,
           showClose: false,
         });
       } else {
         Toast.success({
-          content: isEdit ? "节点已更新" : "手动节点已添加",
+          content: baseToast,
           duration: 1.6,
           showClose: false,
         });
@@ -1441,7 +1472,7 @@ export function ManualNodeModal({
       visible
       title={
         <div style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
-          <span>{isEdit ? "编辑节点" : "新增节点"}</span>
+          <span>{isEdit ? t("manualModal.titleEdit") : t("manualModal.titleAdd")}</span>
         </div>
       }
       onCancel={saveManual.isPending ? undefined : onClose}
@@ -1453,7 +1484,7 @@ export function ManualNodeModal({
             disabled={saveManual.isPending}
             onClick={onClose}
           >
-            取消
+            {t("commonActions.cancel")}
           </Button>
           <Button
             theme="solid"
@@ -1461,7 +1492,7 @@ export function ManualNodeModal({
             loading={saveManual.isPending}
             onClick={() => void submit()}
           >
-            保存
+            {t("commonActions.save")}
           </Button>
         </div>
       }
@@ -1471,7 +1502,7 @@ export function ManualNodeModal({
 
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
           <Typography.Text strong size="small">
-            配置方式
+            {t("manualModal.configMode")}
           </Typography.Text>
           <RadioGroup
             type="button"
@@ -1483,7 +1514,7 @@ export function ManualNodeModal({
                 const previewObj: RawMap =
                   protocol === "vless"
                     ? {
-                        name: name.trim() || "未命名节点",
+                        name: name.trim() || t("manualModal.unnamedNode"),
                         type: "vless",
                         server: server.trim(),
                         port: p,
@@ -1500,7 +1531,7 @@ export function ManualNodeModal({
                         },
                       }
                     : {
-                        name: name.trim() || "未命名节点",
+                        name: name.trim() || t("manualModal.unnamedNode"),
                         type: protocol,
                         server: server.trim(),
                         port: p,
@@ -1510,7 +1541,7 @@ export function ManualNodeModal({
               setMode(nextMode);
             }}
           >
-            <Radio value="form">表单配置</Radio>
+            <Radio value="form">{t("manualModal.modeForm")}</Radio>
             <Radio value="yaml">YAML</Radio>
           </RadioGroup>
         </div>
@@ -1518,10 +1549,10 @@ export function ManualNodeModal({
         {mode === "form" && (
           <div>
             <Typography.Text strong size="small" style={{ display: "block", marginBottom: 4 }}>
-              分享链接自动填写（支持 vless://）
+              {t("manualModal.shareLinkLabel")}
             </Typography.Text>
             <Input
-              placeholder="粘贴 vless://... 分享链接可自动填入表单"
+              placeholder={t("manualModal.shareLinkPlaceholder")}
               value={linkInput}
               onChange={(v) => void handleShareLinkChange(v)}
             />
@@ -1539,11 +1570,11 @@ export function ManualNodeModal({
 
         <div>
           <Typography.Text strong size="small" style={{ display: "block", marginBottom: 4 }}>
-            名称
+            {t("manualModal.nameLabel")}
           </Typography.Text>
           <Input
             ref={nameRef}
-            placeholder="例如：日本备用 VLESS"
+            placeholder={t("manualModal.namePlaceholder")}
             value={name}
             validateStatus={nameErr ? "error" : "default"}
             onChange={(v) => {
@@ -1573,7 +1604,7 @@ export function ManualNodeModal({
             >
               <div>
                 <Typography.Text size="small" style={{ display: "block", marginBottom: 4 }}>
-                  协议类型
+                  {t("manualModal.protocolLabel")}
                 </Typography.Text>
                 <Select
                   style={{ width: "100%" }}
@@ -1588,7 +1619,7 @@ export function ManualNodeModal({
               </div>
               <div>
                 <Typography.Text size="small" style={{ display: "block", marginBottom: 4 }}>
-                  服务器
+                  {t("manualModal.serverLabel")}
                 </Typography.Text>
                 <Input
                   ref={serverRef}
@@ -1618,7 +1649,7 @@ export function ManualNodeModal({
               </div>
               <div>
                 <Typography.Text size="small" style={{ display: "block", marginBottom: 4 }}>
-                  端口
+                  {t("manualModal.portLabel")}
                 </Typography.Text>
                 <Input value={port} onChange={setPort} />
               </div>
@@ -1647,7 +1678,7 @@ export function ManualNodeModal({
                     <Typography.Text size="small" style={{ display: "block", marginBottom: 4 }}>
                       Short ID
                     </Typography.Text>
-                    <Input value={sid} onChange={setSid} placeholder="可留空" />
+                    <Input value={sid} onChange={setSid} placeholder={t("manualModal.optionalPlaceholder")} />
                   </div>
                 </div>
                 <div>
@@ -1667,8 +1698,13 @@ export function ManualNodeModal({
                     alignItems: "center",
                   }}
                 >
-                  <Typography.Text size="small">转发 UDP</Typography.Text>
-                  <Switch size="small" aria-label="转发 UDP" checked={udp} onChange={setUdp} />
+                  <Typography.Text size="small">{t("manualModal.forwardUdp")}</Typography.Text>
+                  <Switch
+                    size="small"
+                    aria-label={t("manualModal.forwardUdp")}
+                    checked={udp}
+                    onChange={setUdp}
+                  />
                 </div>
               </>
             ) : (
@@ -1676,37 +1712,42 @@ export function ManualNodeModal({
                 <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
                   <div>
                     <Typography.Text size="small" style={{ display: "block", marginBottom: 4 }}>
-                      用户名（可选）
+                      {t("manualModal.usernameLabel")}
                     </Typography.Text>
                     <Input
                       value={username}
                       onChange={setUsername}
-                      placeholder="留空表示无认证"
+                      placeholder={t("manualModal.usernamePlaceholder")}
                     />
                   </div>
                   <div>
                     <Typography.Text size="small" style={{ display: "block", marginBottom: 4 }}>
-                      密码（可选）
+                      {t("manualModal.passwordLabel")}
                     </Typography.Text>
                     <Input
                       mode="password"
                       value={password}
                       onChange={setPassword}
-                      placeholder="可选"
+                      placeholder={t("manualModal.passwordPlaceholder")}
                     />
                   </div>
                 </div>
                 <div style={{ display: "flex", gap: 24, alignItems: "center", paddingTop: 2 }}>
                   <div style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
-                    <Typography.Text size="small">TLS 加密</Typography.Text>
-                    <Switch size="small" aria-label="TLS 加密" checked={tls} onChange={setTls} />
+                    <Typography.Text size="small">{t("manualModal.tlsLabel")}</Typography.Text>
+                    <Switch
+                      size="small"
+                      aria-label={t("manualModal.tlsLabel")}
+                      checked={tls}
+                      onChange={setTls}
+                    />
                   </div>
                   {protocol === "socks5" && (
                     <div style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
-                      <Typography.Text size="small">转发 UDP</Typography.Text>
+                      <Typography.Text size="small">{t("manualModal.forwardUdp")}</Typography.Text>
                       <Switch
                         size="small"
-                        aria-label="转发 UDP"
+                        aria-label={t("manualModal.forwardUdp")}
                         checked={udp}
                         onChange={setUdp}
                       />
@@ -1719,13 +1760,13 @@ export function ManualNodeModal({
         ) : (
           <div>
             <Typography.Text size="small" style={{ display: "block", marginBottom: 4 }}>
-              mihomo 节点 YAML
+              {t("manualModal.yamlLabel")}
             </Typography.Text>
             <TextArea
               rows={8}
               value={yamlText}
               onChange={setYamlText}
-              placeholder={"- name: 示例节点\n  type: vless\n  server: example.com\n  port: 443"}
+              placeholder={t("manualModal.yamlPlaceholder")}
               style={{ fontFamily: "Consolas, monospace" }}
             />
           </div>
@@ -1734,7 +1775,7 @@ export function ManualNodeModal({
         {nodeGroups.length > 0 && (
           <div>
             <Typography.Text strong size="small" style={{ display: "block", marginBottom: 6 }}>
-              所属分组
+              {t("manualModal.groupsLabel")}
             </Typography.Text>
             <div style={{ display: "flex", flexWrap: "wrap", gap: 12 }}>
               {nodeGroups.map((g) => (
@@ -1765,6 +1806,7 @@ export function NodeGroupModal({
   group: NodeGroup | null;
   onClose: () => void;
 }) {
+  const { t } = useTranslation("nodes");
   const { data: model } = useModel();
   const saveGroup = useSaveNodeGroup({ errorFeedback: "local" });
   const saveManual = useSaveManualNode({ errorFeedback: "local" });
@@ -1794,16 +1836,16 @@ export function NodeGroupModal({
       ),
       ...manualNodes.map((n) => ({
         ref: { manual_id: n.id } as NodeRef,
-        label: `${n.name} · 手动`,
+        label: t("groupModal.manualOption", { name: n.name }),
       })),
     ],
-    [subscriptions, manualNodes],
+    [subscriptions, manualNodes, t],
   );
 
   const submit = async () => {
     setError("");
     if (!name.trim()) {
-      setNameErr("请输入分组名称");
+      setNameErr(t("groupModal.errNameRequired"));
       nameRef.current?.focus();
       return;
     }
@@ -1833,7 +1875,7 @@ export function NodeGroupModal({
         }
       }
       Toast.success({
-        content: isEdit ? "分组已更新" : "分组已创建",
+        content: isEdit ? t("groupModal.toastUpdated") : t("groupModal.toastCreated"),
         duration: 1.6,
         showClose: false,
       });
@@ -1846,7 +1888,7 @@ export function NodeGroupModal({
   return (
     <Modal
       visible
-      title={isEdit ? "编辑分组" : "新建分组"}
+      title={isEdit ? t("groupModal.titleEdit") : t("groupModal.titleAdd")}
       onCancel={saveGroup.isPending ? undefined : onClose}
       width={480}
       {...modalFixedProps("sm")}
@@ -1856,7 +1898,7 @@ export function NodeGroupModal({
             disabled={saveGroup.isPending}
             onClick={onClose}
           >
-            取消
+            {t("commonActions.cancel")}
           </Button>
           <Button
             theme="solid"
@@ -1864,7 +1906,7 @@ export function NodeGroupModal({
             loading={saveGroup.isPending}
             onClick={() => void submit()}
           >
-            保存
+            {t("commonActions.save")}
           </Button>
         </div>
       }
@@ -1873,11 +1915,11 @@ export function NodeGroupModal({
         {error && <InlineAlert type="danger" description={error} />}
         <div>
           <Typography.Text strong size="small" style={{ display: "block", marginBottom: 6 }}>
-            分组名称
+            {t("groupModal.nameLabel")}
           </Typography.Text>
           <Input
             ref={nameRef}
-            placeholder="例如：低延迟备用组"
+            placeholder={t("groupModal.namePlaceholder")}
             value={name}
             validateStatus={nameErr ? "error" : "default"}
             onChange={(v) => {
@@ -1897,12 +1939,12 @@ export function NodeGroupModal({
         </div>
         <div>
           <Typography.Text strong size="small" style={{ display: "block", marginBottom: 6 }}>
-            分组成员
+            {t("groupModal.membersLabel")}
           </Typography.Text>
           <Select
             multiple
             filter
-            placeholder="选择节点加入分组"
+            placeholder={t("groupModal.membersPlaceholder")}
             style={{ width: "100%" }}
             value={members.map(nodeKey)}
             onChange={(vals) => {
@@ -1928,6 +1970,7 @@ export function TailscaleModal({
   node: ManualNode | null;
   onClose: () => void;
 }) {
+  const { t } = useTranslation("nodes");
   const qc = useQueryClient();
   const { data: model } = useModel();
   const { data: status } = useStatus();
@@ -1987,19 +2030,19 @@ export function TailscaleModal({
   // Auto-advance wizard Step 1 -> Step 2 once backend reports LoggedIn
   useEffect(() => {
     if (isWizard && step === 1 && loggedIn) {
-      Toast.success({ content: "Tailscale 登录授权成功", duration: 1.6, showClose: false });
+      Toast.success({ content: t("tsModal.toastAuthSuccess"), duration: 1.6, showClose: false });
       setStep(2);
     }
-  }, [isWizard, step, loggedIn]);
+  }, [isWizard, step, loggedIn, t]);
 
   const validateStep0 = () => {
     if (!name.trim()) {
-      setNameErr("请输入实例名称");
+      setNameErr(t("tsModal.errNameRequired"));
       nameRef.current?.focus();
       return false;
     }
     if (loginMethod === "key" && !authKey.trim()) {
-      setKeyErr("请输入 Tailscale Auth Key");
+      setKeyErr(t("tsModal.errKeyRequired"));
       keyRef.current?.focus();
       return false;
     }
@@ -2010,7 +2053,7 @@ export function TailscaleModal({
 
   const buildNode = (): ManualNode => ({
     id: nodeId,
-    name: name.trim() || "Tailscale 实例",
+    name: name.trim() || t("tsModal.defaultName"),
     groups,
     kind: {
       Tailscale: {
@@ -2058,8 +2101,8 @@ export function TailscaleModal({
         Toast.info({
           content:
             loginMethod === "key"
-              ? "已提交 Auth Key，正在等待内核连接 Tailnet…"
-              : "已通知内核请求授权链接，请确保内核处于运行状态",
+              ? t("tsModal.toastKeySubmitted")
+              : t("tsModal.toastRequestedUrl"),
           duration: 2.2,
           showClose: false,
         });
@@ -2096,9 +2139,9 @@ export function TailscaleModal({
       const pair = res.find(([k]) => k === pk);
       if (pair && pair[1].ms != null) {
         setProbeMs(pair[1].ms);
-        Toast.success({ content: "出口节点连通性验证通过", duration: 1.6, showClose: false });
+        Toast.success({ content: t("tsModal.toastProbeOk"), duration: 1.6, showClose: false });
       } else {
-        setError("出口节点探测超时，请检查对端设备是否在线且开启了 Exit Node");
+        setError(t("tsModal.errProbeTimeout"));
       }
     } catch (e) {
       setError(isValidationError(e) ? validationText(e.errors) : errorMessage(e));
@@ -2109,7 +2152,7 @@ export function TailscaleModal({
 
   const handleFinalSave = async () => {
     if (!name.trim()) {
-      setNameErr("请输入实例名称");
+      setNameErr(t("tsModal.errNameRequired"));
       nameRef.current?.focus();
       return;
     }
@@ -2117,7 +2160,7 @@ export function TailscaleModal({
     try {
       await saveManual.mutateAsync(buildNode());
       Toast.success({
-        content: isWizard ? "Tailscale 实例已创建" : "Tailscale 设置已保存",
+        content: isWizard ? t("tsModal.toastCreated") : t("tsModal.toastSaved"),
         duration: 1.6,
         showClose: false,
       });
@@ -2127,14 +2170,14 @@ export function TailscaleModal({
     }
   };
 
-  const tsAdvSummary = `${hostname.trim() || "mihomo-ts"} · ${udp ? "UDP 开启" : "仅 TCP"}`;
+  const tsAdvSummary = `${hostname.trim() || "mihomo-ts"} · ${udp ? t("tsModal.udpOn") : t("tsModal.tcpOnly")}`;
 
   return (
     <Modal
       visible
       title={
         <div style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
-          <span>{isWizard ? "新建 Tailscale 实例" : "Tailscale 登录与出口设置"}</span>
+          <span>{isWizard ? t("tsModal.titleNew") : t("tsModal.titleEdit")}</span>
         </div>
       }
       onCancel={saveManual.isPending || authBusy ? undefined : () => void handleCancelModal()}
@@ -2148,7 +2191,7 @@ export function TailscaleModal({
                 disabled={saveManual.isPending || authBusy}
                 onClick={() => setStep(step - 1)}
               >
-                上一步
+                {t("tsModal.prevStep")}
               </Button>
             )}
           </div>
@@ -2157,7 +2200,7 @@ export function TailscaleModal({
               disabled={saveManual.isPending || authBusy}
               onClick={() => void handleCancelModal()}
             >
-              取消
+              {t("commonActions.cancel")}
             </Button>
             {isWizard && step === 0 && (
               <Button
@@ -2166,7 +2209,7 @@ export function TailscaleModal({
                 loading={authBusy || saveManual.isPending}
                 onClick={() => void handleStep0Next()}
               >
-                下一步：登录授权
+                {t("tsModal.nextAuth")}
               </Button>
             )}
             {isWizard && step === 1 && (
@@ -2175,14 +2218,14 @@ export function TailscaleModal({
                   disabled={authBusy}
                   onClick={() => {
                     Toast.info({
-                      content: "已保存实例，稍后可点击卡片「去登录」完成授权",
+                      content: t("tsModal.toastDeferAuth"),
                       duration: 2,
                       showClose: false,
                     });
                     onClose();
                   }}
                 >
-                  稍后授权
+                  {t("tsModal.deferAuth")}
                 </Button>
                 <Button
                   theme="solid"
@@ -2191,10 +2234,10 @@ export function TailscaleModal({
                   onClick={() => void handleTriggerAuth()}
                 >
                   {loginMethod === "key"
-                    ? "重试 Auth Key 登录"
+                    ? t("tsModal.retryKeyLogin")
                     : loginUrl
-                      ? "打开浏览器授权"
-                      : "请求授权链接"}
+                      ? t("tsModal.openBrowserAuth")
+                      : t("tsModal.requestAuthUrl")}
                 </Button>
               </>
             )}
@@ -2205,7 +2248,7 @@ export function TailscaleModal({
                 loading={saveManual.isPending}
                 onClick={() => void handleFinalSave()}
               >
-                保存完成
+                {t("tsModal.saveDone")}
               </Button>
             )}
           </div>
@@ -2217,9 +2260,9 @@ export function TailscaleModal({
 
         {isWizard && (
           <Steps type="basic" size="small" current={step} style={{ marginBottom: 4 }}>
-            <Steps.Step title="命名配置" />
-            <Steps.Step title="登录授权" />
-            <Steps.Step title="出口与验证" />
+            <Steps.Step title={t("tsModal.step0")} />
+            <Steps.Step title={t("tsModal.step1")} />
+            <Steps.Step title={t("tsModal.step2")} />
           </Steps>
         )}
 
@@ -2237,11 +2280,13 @@ export function TailscaleModal({
             }}
           >
             <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-              <Tag color={loggedIn ? "green" : "amber"}>{loggedIn ? "已登录" : "待登录"}</Tag>
+              <Tag color={loggedIn ? "green" : "amber"}>
+                {loggedIn ? t("tailscale.loggedIn") : t("tailscale.needsLogin")}
+              </Tag>
               <Typography.Text size="small" type="secondary" className="tabular-nums">
                 {loggedIn
-                  ? `Tailnet IP · ${loggedInIp ?? "已分配"}`
-                  : "完成授权后可使用出口节点"}
+                  ? t("tsModal.tailnetIp", { ip: loggedInIp ?? t("tsModal.assigned") })
+                  : t("tsModal.authHint")}
               </Typography.Text>
             </div>
             {!loggedIn && (
@@ -2250,7 +2295,7 @@ export function TailscaleModal({
                 loading={authBusy}
                 onClick={() => void handleTriggerAuth()}
               >
-                立即授权
+                {t("tsModal.authNow")}
               </Button>
             )}
           </div>
@@ -2260,11 +2305,11 @@ export function TailscaleModal({
           <>
             <div>
               <Typography.Text strong size="small" style={{ display: "block", marginBottom: 4 }}>
-                名称
+                {t("manualModal.nameLabel")}
               </Typography.Text>
               <Input
                 ref={nameRef}
-                placeholder="例如：家里 NAS、公司内网"
+                placeholder={t("tsModal.namePlaceholder")}
                 value={name}
                 validateStatus={nameErr ? "error" : "default"}
                 onChange={(v) => {
@@ -2285,7 +2330,7 @@ export function TailscaleModal({
             </div>
             <div>
               <Typography.Text strong size="small" style={{ display: "block", marginBottom: 6 }}>
-                登录方式
+                {t("tsModal.loginMethodLabel")}
               </Typography.Text>
               <RadioGroup
                 value={loginMethod}
@@ -2294,8 +2339,8 @@ export function TailscaleModal({
                   setKeyErr("");
                 }}
               >
-                <Radio value="browser">浏览器授权（推荐）</Radio>
-                <Radio value="key">使用 auth key</Radio>
+                <Radio value="browser">{t("tsModal.methodBrowser")}</Radio>
+                <Radio value="key">{t("tsModal.methodKey")}</Radio>
               </RadioGroup>
             </div>
             {loginMethod === "key" && (
@@ -2341,7 +2386,7 @@ export function TailscaleModal({
                         paddingRight: 8,
                       }}
                     >
-                      <span>高级选项</span>
+                      <span>{t("tsModal.advancedOptions")}</span>
                       <span style={{ fontSize: 12, fontWeight: 400, color: "var(--semi-color-text-2)" }}>
                         {tsAdvSummary}
                       </span>
@@ -2350,13 +2395,17 @@ export function TailscaleModal({
                   itemKey="ts-adv"
                 >
                   <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-                    <Input addonBefore="机器名" value={hostname} onChange={setHostname} />
+                    <Input
+                      addonBefore={t("tsModal.hostnameAddon")}
+                      value={hostname}
+                      onChange={setHostname}
+                    />
                     <Select
                       style={{ width: "100%" }}
                       value={iface ?? ""}
                       onChange={(v) => setIface(v ? String(v) : null)}
                       optionList={[
-                        { value: "", label: "系统默认网卡" },
+                        { value: "", label: t("tsModal.defaultInterface") },
                         ...interfaces.map((i) => ({
                           value: i.guid,
                           label: i.friendly_name,
@@ -2364,11 +2413,11 @@ export function TailscaleModal({
                       ]}
                     />
                     <div style={{ display: "flex", justifyContent: "space-between" }}>
-                      <span>转发 UDP</span>
+                      <span>{t("manualModal.forwardUdp")}</span>
                       <Switch checked={udp} onChange={setUdp} />
                     </div>
                     <div style={{ display: "flex", justifyContent: "space-between" }}>
-                      <span>临时节点（ephemeral）</span>
+                      <span>{t("tsModal.ephemeralLabel")}</span>
                       <Switch checked={ephemeral} onChange={setEphemeral} />
                     </div>
                   </div>
@@ -2392,22 +2441,28 @@ export function TailscaleModal({
           >
             <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
               <Tag color={loggedIn ? "green" : "amber"}>
-                {loggedIn ? "已登录" : "等待授权"}
+                {loggedIn ? t("tailscale.loggedIn") : t("tsModal.waitingAuth")}
               </Tag>
               <Typography.Text type="secondary" size="small">
-                实例「{name}」· {loginMethod === "key" ? "Auth Key 验证" : "浏览器 OAuth 授权"}
+                {t("tsModal.instanceAuthSummary", {
+                  name,
+                  method:
+                    loginMethod === "key"
+                      ? t("tsModal.methodKeyShort")
+                      : t("tsModal.methodBrowserShort"),
+                })}
               </Typography.Text>
             </div>
             {loginMethod === "browser" && loginUrl && (
               <Typography.Text size="small" style={{ wordBreak: "break-all" }}>
-                授权地址：
+                {t("tsModal.authUrlLabel")}
                 <span style={{ fontFamily: "Consolas, monospace", color: "var(--semi-color-primary)" }}>
                   {loginUrl}
                 </span>
               </Typography.Text>
             )}
             <Typography.Text type="tertiary" size="small">
-              授权完成后将自动进入下一步；中途取消不会产生孤儿节点。
+              {t("tsModal.step1Hint")}
             </Typography.Text>
           </div>
         )}
@@ -2415,7 +2470,7 @@ export function TailscaleModal({
         {(!isWizard || step === 2) && (
           <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
             <Typography.Text strong size="small">
-              选择 Tailnet 出口节点（Exit Node）
+              {t("tsModal.exitNodeTitle")}
             </Typography.Text>
             <RadioGroup
               direction="vertical"
@@ -2439,12 +2494,12 @@ export function TailscaleModal({
                       {p.ips[0]}
                     </span>
                     <Tag size="small" color={p.online ? "green" : "grey"}>
-                      {p.online ? "在线" : "离线"}
+                      {p.online ? t("tsModal.online") : t("tsModal.offline")}
                     </Tag>
                   </span>
                 </Radio>
               ))}
-              <Radio value="">不使用出口节点（只访问 tailnet 内设备）</Radio>
+              <Radio value="">{t("tsModal.noExitNode")}</Radio>
             </RadioGroup>
 
             {exitNode.trim() ? (
@@ -2455,13 +2510,15 @@ export function TailscaleModal({
                   disabled={status?.core !== "Running"}
                   onClick={() => void handleApplyAndProbe()}
                 >
-                  应用并测速
+                  {t("tsModal.applyAndProbe")}
                 </Button>
-                {probeMs !== null && <Tag color="green">出口节点已生效 · {probeMs} ms</Tag>}
+                {probeMs !== null && (
+                  <Tag color="green">{t("tsModal.probeResult", { ms: probeMs })}</Tag>
+                )}
               </div>
             ) : (
               <Typography.Text type="tertiary" size="small">
-                仅转发 Tailnet 内网流量，卡片将标记为「仅内网」且不参与公网延迟测试。
+                {t("tsModal.localOnlyHint")}
               </Typography.Text>
             )}
 
@@ -2472,7 +2529,7 @@ export function TailscaleModal({
                   size="small"
                   style={{ display: "block", marginBottom: 6 }}
                 >
-                  所属分组
+                  {t("manualModal.groupsLabel")}
                 </Typography.Text>
                 <div style={{ display: "flex", flexWrap: "wrap", gap: 12 }}>
                   {nodeGroups.map((g) => (
@@ -2498,10 +2555,8 @@ export function TailscaleModal({
   );
 }
 
-const YAML_IMPORT_PLACEHOLDER =
-  "proxies:\n  - name: 新加坡专线\n    type: vless\n    server: sg-demo.example.com\n    port: 443\n  - name: 东京调试\n    type: socks5\n    server: 127.0.0.1\n    port: 10809";
-
 export function BatchYamlModal({ onClose }: { onClose: () => void }) {
+  const { t } = useTranslation("nodes");
   const qc = useQueryClient();
   const { show: showOutcome } = useApplyResult();
 
@@ -2522,7 +2577,7 @@ export function BatchYamlModal({ onClose }: { onClose: () => void }) {
       }
       if (res.data.length === 0) {
         setParsed(null);
-        setParseErr("未识别到有效节点定义，请检查 YAML 格式");
+        setParseErr(t("batchModal.errEmpty"));
         return;
       }
       setParsed(res.data);
@@ -2541,7 +2596,7 @@ export function BatchYamlModal({ onClose }: { onClose: () => void }) {
         const rawName = rawObj.name != null ? String(rawObj.name).trim() : "";
         return {
           id: `man-${Date.now()}-${idx}`,
-          name: rawName || `导入节点 ${idx + 1}`,
+          name: rawName || t("batchModal.defaultNodeName", { index: idx + 1 }),
           groups: [],
           kind: { Proxy: { raw: p.raw } },
         };
@@ -2557,7 +2612,7 @@ export function BatchYamlModal({ onClose }: { onClose: () => void }) {
         qc.invalidateQueries({ queryKey: ["status"] }),
       ]);
       Toast.success({
-        content: `已批量导入 ${nodes.length} 个手动节点`,
+        content: t("batchModal.toastImported", { count: nodes.length }),
         duration: 1.8,
         showClose: false,
       });
@@ -2572,7 +2627,7 @@ export function BatchYamlModal({ onClose }: { onClose: () => void }) {
       visible
       title={
         <div style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
-          <span>导入 YAML</span>
+          <span>{t("batchModal.title")}</span>
         </div>
       }
       onCancel={busy ? undefined : onClose}
@@ -2581,7 +2636,7 @@ export function BatchYamlModal({ onClose }: { onClose: () => void }) {
       footer={
         <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
           <Button disabled={busy} onClick={onClose}>
-            取消
+            {t("commonActions.cancel")}
           </Button>
           <Button
             theme="solid"
@@ -2590,7 +2645,7 @@ export function BatchYamlModal({ onClose }: { onClose: () => void }) {
             disabled={!parsed?.length}
             onClick={() => void handleSave()}
           >
-            全部保存
+            {t("batchModal.saveAll")}
           </Button>
         </div>
       }
@@ -2600,7 +2655,7 @@ export function BatchYamlModal({ onClose }: { onClose: () => void }) {
         <TextArea
           rows={9}
           value={text}
-          placeholder={YAML_IMPORT_PLACEHOLDER}
+          placeholder={t("batchModal.placeholder")}
           onChange={(v) => {
             setText(v);
             setParsed(null);
@@ -2614,7 +2669,7 @@ export function BatchYamlModal({ onClose }: { onClose: () => void }) {
             disabled={!text.trim()}
             onClick={() => void handleParse()}
           >
-            解析预览
+            {t("batchModal.parsePreview")}
           </Button>
         </div>
         {parsed && (
@@ -2627,11 +2682,13 @@ export function BatchYamlModal({ onClose }: { onClose: () => void }) {
             }}
           >
             <Typography.Text strong size="small" style={{ display: "block", marginBottom: 6 }}>
-              共解析 {parsed.length} 个节点
+              {t("batchModal.parsedCount", { count: parsed.length })}
             </Typography.Text>
             {parsed.map((p, i) => {
               const rawObj = isRawMap(p.raw) ? p.raw : {};
-              const pName = String(rawObj.name ?? `节点 ${i + 1}`);
+              const pName = String(
+                rawObj.name ?? t("batchModal.fallbackNodeName", { index: i + 1 }),
+              );
               const pType = String(rawObj.type ?? "proxy");
               const pServer = String(rawObj.server ?? "");
               const pPort = rawObj.port != null ? `:${rawObj.port}` : "";

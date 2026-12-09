@@ -38,10 +38,14 @@ impl Verdict {
 }
 
 fn reason(f: &MonitorFailure) -> String {
-    match f {
-        MonitorFailure::Timeout => "超时".into(),
-        MonitorFailure::Failed => "连接失败".into(),
-        MonitorFailure::OverLimit(ms) => format!("延迟 {ms} ms 超过上限"),
+    let lang = crate::i18n::current_lang();
+    match (lang, f) {
+        (crate::i18n::ResolvedLanguage::ZhCn, MonitorFailure::Timeout) => "超时".into(),
+        (crate::i18n::ResolvedLanguage::ZhCn, MonitorFailure::Failed) => "连接失败".into(),
+        (crate::i18n::ResolvedLanguage::ZhCn, MonitorFailure::OverLimit(ms)) => format!("延迟 {ms} ms 超过上限"),
+        (crate::i18n::ResolvedLanguage::EnUs, MonitorFailure::Timeout) => "Timeout".into(),
+        (crate::i18n::ResolvedLanguage::EnUs, MonitorFailure::Failed) => "Connection failed".into(),
+        (crate::i18n::ResolvedLanguage::EnUs, MonitorFailure::OverLimit(ms)) => format!("Latency {ms} ms exceeded limit"),
     }
 }
 
@@ -52,31 +56,71 @@ fn focus_of(t: &MonitorTarget) -> MonitorFocus {
 /// "不到 1 分钟" / "约 15 分钟" / "约 2 小时 5 分钟".
 pub fn format_down_for(secs: i64) -> String {
     let mins = secs.max(0) / 60;
-    match mins {
-        0 => "不到 1 分钟".into(),
-        1..=59 => format!("约 {mins} 分钟"),
-        _ if mins % 60 == 0 => format!("约 {} 小时", mins / 60),
-        _ => format!("约 {} 小时 {} 分钟", mins / 60, mins % 60),
+    match crate::i18n::current_lang() {
+        crate::i18n::ResolvedLanguage::ZhCn => match mins {
+            0 => "不到 1 分钟".into(),
+            1..=59 => format!("约 {mins} 分钟"),
+            _ if mins % 60 == 0 => format!("约 {} 小时", mins / 60),
+            _ => format!("约 {} 小时 {} 分钟", mins / 60, mins % 60),
+        },
+        crate::i18n::ResolvedLanguage::EnUs => match mins {
+            0 => "under 1 min".into(),
+            1..=59 => format!("~{mins} min"),
+            _ if mins % 60 == 0 => format!("~{} hr", mins / 60),
+            _ => format!("~{} hr {} min", mins / 60, mins % 60),
+        },
     }
 }
 
 fn down_notice(t: &MonitorTarget) -> MonitorNotice {
-    let mut body = format!("连续 {} 次探测失败（{}）", t.fails, t.last_failure.as_ref().map(reason).unwrap_or_default());
+    let lang = crate::i18n::current_lang();
+    let r = t.last_failure.as_ref().map(reason).unwrap_or_default();
+    let (title, mut body) = match lang {
+        crate::i18n::ResolvedLanguage::ZhCn => (
+            format!("节点不可用：{}", t.label),
+            format!("连续 {} 次探测失败（{r}）", t.fails),
+        ),
+        crate::i18n::ResolvedLanguage::EnUs => (
+            format!("Node unavailable: {}", t.label),
+            format!("{} consecutive probe failures ({r})", t.fails),
+        ),
+    };
     if !t.used_by.is_empty() {
-        let users: Vec<String> = t.used_by.iter().map(|u| format!("「{u}」")).collect();
-        body.push_str(&format!(" · 正在被{}使用", users.join("、")));
+        match lang {
+            crate::i18n::ResolvedLanguage::ZhCn => {
+                let users: Vec<String> = t.used_by.iter().map(|u| format!("「{u}」")).collect();
+                body.push_str(&format!(" · 正在被{}使用", users.join("、")));
+            }
+            crate::i18n::ResolvedLanguage::EnUs => {
+                let users: Vec<String> = t.used_by.iter().map(|u| format!("\"{u}\"")).collect();
+                body.push_str(&format!(" · Used by {}", users.join(", ")));
+            }
+        }
     }
-    MonitorNotice { title: format!("节点不可用：{}", t.label), body, focus: focus_of(t) }
+    MonitorNotice { title, body, focus: focus_of(t) }
 }
 
 fn merged_down_notice(downs: &[&MonitorTarget]) -> MonitorNotice {
+    let lang = crate::i18n::current_lang();
     let names: Vec<&str> = downs.iter().take(MERGED_NAMES).map(|t| t.label.as_str()).collect();
-    let mut body = names.join("、");
-    if downs.len() > MERGED_NAMES {
-        body.push('等');
-    }
+    let (title, body) = match lang {
+        crate::i18n::ResolvedLanguage::ZhCn => {
+            let mut body = names.join("、");
+            if downs.len() > MERGED_NAMES {
+                body.push('等');
+            }
+            (format!("{} 个节点不可用", downs.len()), body)
+        }
+        crate::i18n::ResolvedLanguage::EnUs => {
+            let mut body = names.join(", ");
+            if downs.len() > MERGED_NAMES {
+                body.push_str(", etc.");
+            }
+            (format!("{} nodes unavailable", downs.len()), body)
+        }
+    };
     let focus = downs.iter().find(|t| t.node.is_some()).map_or(MonitorFocus::Listeners, |t| focus_of(t));
-    MonitorNotice { title: format!("{} 个节点不可用", downs.len()), body, focus }
+    MonitorNotice { title, body, focus }
 }
 
 impl MonitorBook {
@@ -183,12 +227,29 @@ impl MonitorBook {
             self.network_fails += 1;
             if self.network_fails >= cfg.fail_threshold && !self.network_down {
                 self.network_down = true;
+                let lang = crate::i18n::current_lang();
                 let body = if internet == Some(false) {
-                    "Windows 显示本机未连接互联网，节点状态暂不更新。".to_string()
+                    crate::i18n::t_in(
+                        lang,
+                        "Windows 显示本机未连接互联网，节点状态暂不更新。",
+                        "Windows reports no internet connection; node status updates paused.",
+                    )
+                    .to_string()
                 } else {
-                    format!("{} 个监测节点同时探测失败，请检查本机网络。", verdicts.len())
+                    match lang {
+                        crate::i18n::ResolvedLanguage::ZhCn => {
+                            format!("{} 个监测节点同时探测失败，请检查本机网络。", verdicts.len())
+                        }
+                        crate::i18n::ResolvedLanguage::EnUs => {
+                            format!("{} monitored nodes failed simultaneously; check your network.", verdicts.len())
+                        }
+                    }
                 };
-                notices.push(MonitorNotice { title: "网络可能不可用".into(), body, focus: MonitorFocus::Settings });
+                notices.push(MonitorNotice {
+                    title: crate::i18n::t_in(lang, "网络可能不可用", "Network may be offline").into(),
+                    body,
+                    focus: MonitorFocus::Settings,
+                });
             }
             return RoundOutcome::Applied(notices);
         }
@@ -199,8 +260,17 @@ impl MonitorBook {
             return RoundOutcome::Applied(notices);
         }
         if self.network_down && cfg.notify_recovery {
-            let body = if all_no_latency { "本机已重新连上互联网。" } else { "监测节点重新可以连通。" };
-            notices.push(MonitorNotice { title: "网络已恢复".into(), body: body.into(), focus: MonitorFocus::Settings });
+            let lang = crate::i18n::current_lang();
+            let body = if all_no_latency {
+                crate::i18n::t_in(lang, "本机已重新连上互联网。", "Internet connection restored.")
+            } else {
+                crate::i18n::t_in(lang, "监测节点重新可以连通。", "Monitored nodes are reachable again.")
+            };
+            notices.push(MonitorNotice {
+                title: crate::i18n::t_in(lang, "网络已恢复", "Network restored").into(),
+                body: body.into(),
+                focus: MonitorFocus::Settings,
+            });
         }
         self.network_down = false;
         self.network_fails = 0;
@@ -218,9 +288,20 @@ impl MonitorBook {
                         t.down = false;
                         let since = t.down_since.take().unwrap_or(now);
                         if cfg.notify_recovery {
+                            let down_for = format_down_for(now - since);
+                            let (title, body) = match crate::i18n::current_lang() {
+                                crate::i18n::ResolvedLanguage::ZhCn => (
+                                    format!("节点已恢复：{}", t.label),
+                                    format!("不可用{down_for}，当前延迟 {ms} ms"),
+                                ),
+                                crate::i18n::ResolvedLanguage::EnUs => (
+                                    format!("Node recovered: {}", t.label),
+                                    format!("Down for {down_for}, current latency {ms} ms"),
+                                ),
+                            };
                             notices.push(MonitorNotice {
-                                title: format!("节点已恢复：{}", t.label),
-                                body: format!("不可用{}，当前延迟 {ms} ms", format_down_for(now - since)),
+                                title,
+                                body,
                                 focus: focus_of(t),
                             });
                         }

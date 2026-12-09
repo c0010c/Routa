@@ -6,6 +6,9 @@ pub mod validate;
 
 pub use resolve::*;
 pub use types::*;
-pub use validate::{validate, ValidationError};
+pub use validate::{
+    validate, DanglingTarget, DuplicateKind, ExePathProblem, IntervalField, NameProblem,
+    PortConflictTarget, ProxyProblem, ValidationError,
+};
 
 pub mod migrate;

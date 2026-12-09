@@ -1,4 +1,13 @@
-import type { ValidationError } from "../bindings";
+import type {
+  DanglingTarget,
+  ExePathProblem,
+  IntervalField,
+  NameProblem,
+  PortConflictTarget,
+  ProxyProblem,
+  ValidationError,
+} from "../bindings";
+import i18n from "../i18n";
 
 export interface FieldErrors {
   name?: string;
@@ -6,38 +15,121 @@ export interface FieldErrors {
   form: string[];
 }
 
+function formatPortConflictTarget(withTarget: PortConflictTarget): string {
+  return withTarget === "Controller" ? i18n.t("validation:controllerPort") : withTarget.Listener;
+}
+
+function formatNameProblem(reason: NameProblem): string {
+  return i18n.t(`validation:nameProblem.${reason}`);
+}
+
+function formatProxyProblem(reason: ProxyProblem): string {
+  if (typeof reason === "object") {
+    return i18n.t("validation:proxyProblem.InvalidDomainOrCidr", { value: reason.InvalidDomainOrCidr.value });
+  }
+  return i18n.t(`validation:proxyProblem.${reason}`);
+}
+
+function formatExePathProblem(reason: ExePathProblem): string {
+  if (typeof reason === "object") {
+    return i18n.t("validation:exePathProblem.GuardFileNameMismatch", {
+      expected: reason.GuardFileNameMismatch.expected,
+    });
+  }
+  return i18n.t(`validation:exePathProblem.${reason}`);
+}
+
+function formatIntervalField(field: IntervalField): string {
+  if (typeof field === "object") {
+    return i18n.t("validation:intervalField.SubscriptionUpdateIntervalMins", {
+      subscription: field.SubscriptionUpdateIntervalMins.subscription,
+    });
+  }
+  return i18n.t(`validation:intervalField.${field}`);
+}
+
+function formatDanglingTarget(target: DanglingTarget): string {
+  if (typeof target === "object") {
+    if ("ManualNodeGroup" in target) {
+      return i18n.t("validation:danglingTarget.ManualNodeGroup", { node: target.ManualNodeGroup.node });
+    }
+    if ("ListenerExit" in target) {
+      return i18n.t("validation:danglingTarget.ListenerExit", { listener: target.ListenerExit.listener });
+    }
+    if ("SubscriptionFallbackListener" in target) {
+      return i18n.t("validation:danglingTarget.SubscriptionFallbackListener", {
+        subscription: target.SubscriptionFallbackListener.subscription,
+      });
+    }
+    return i18n.t("validation:danglingTarget.SubscriptionFallbackExit", {
+      subscription: target.SubscriptionFallbackExit.subscription,
+    });
+  }
+  return i18n.t(`validation:danglingTarget.${target}`);
+}
+
 /** Maps backend validation errors onto form fields; anything unplaceable goes to `form`. */
 export function fieldErrors(errors: ValidationError[]): FieldErrors {
   const out: FieldErrors = { form: [] };
   for (const e of errors) {
     if ("PortConflict" in e) {
-      out.port ??= `端口 ${e.PortConflict.port} 已被「${e.PortConflict.with}」占用`;
+      out.port ??= i18n.t("validation:portConflict", {
+        port: e.PortConflict.port,
+        target: formatPortConflictTarget(e.PortConflict.with),
+      });
     } else if ("DuplicateName" in e) {
-      out.name ??= `名称「${e.DuplicateName.name}」已存在`;
+      out.name ??= i18n.t("validation:duplicateName", { name: e.DuplicateName.name });
     } else if ("InvalidName" in e) {
-      out.name ??= e.InvalidName.reason;
+      out.name ??= formatNameProblem(e.InvalidName.reason);
     } else if ("DanglingRef" in e) {
-      out.form.push(`仍被引用：${e.DanglingRef.what}`);
+      out.form.push(i18n.t("validation:danglingRef", { target: formatDanglingTarget(e.DanglingRef.target) }));
     } else if ("TunUnavailable" in e) {
       out.form.push(e.TunUnavailable.message);
     } else if ("CoreRejected" in e) {
-      out.form.push(`mihomo 拒绝了该配置：${e.CoreRejected.message}`);
+      out.form.push(i18n.t("validation:coreRejected", { message: e.CoreRejected.message }));
     } else if ("RuleInterfaceMismatch" in e) {
-      out.form.push(`规则「${e.RuleInterfaceMismatch.rule}」的网卡需要与 Tailscale 节点「${e.RuleInterfaceMismatch.node}」一致`);
+      out.form.push(
+        i18n.t("validation:ruleInterfaceMismatch", {
+          rule: e.RuleInterfaceMismatch.rule,
+          node: e.RuleInterfaceMismatch.node,
+        }),
+      );
     } else if ("InterfaceMismatch" in e) {
-      out.form.push(`出口「${e.InterfaceMismatch.exit}」与 Tailscale「${e.InterfaceMismatch.node}」的网卡不一致`);
+      out.form.push(
+        i18n.t("validation:interfaceMismatch", {
+          exit: e.InterfaceMismatch.exit,
+          node: e.InterfaceMismatch.node,
+        }),
+      );
     } else if ("InvalidProxy" in e) {
-      out.form.push(`节点「${e.InvalidProxy.name}」：${e.InvalidProxy.reason}`);
+      out.form.push(
+        i18n.t("validation:invalidProxy", {
+          name: e.InvalidProxy.name,
+          reason: formatProxyProblem(e.InvalidProxy.reason),
+        }),
+      );
     } else if ("DuplicateProcessRule" in e) {
-      out.form.push(`${e.DuplicateProcessRule.exe_path} 已在其他规则中，同一个进程名或路径只能属于一条规则`);
+      out.form.push(i18n.t("validation:duplicateProcessRule", { exePath: e.DuplicateProcessRule.exe_path }));
     } else if ("InvalidExePath" in e) {
-      out.form.push(`「${e.InvalidExePath.exe_path}」无效：${e.InvalidExePath.reason}`);
+      out.form.push(
+        i18n.t("validation:invalidExePath", {
+          exePath: e.InvalidExePath.exe_path,
+          reason: formatExePathProblem(e.InvalidExePath.reason),
+        }),
+      );
     } else if ("EmptyProcessRule" in e) {
-      out.form.push("至少添加一个进程");
+      out.form.push(i18n.t("validation:emptyProcessRule"));
     } else if ("AppProcess" in e) {
-      out.form.push(`${e.AppProcess.exe_path} 已由应用「${e.AppProcess.app}」管理，请在应用页操作`);
+      out.form.push(
+        i18n.t("validation:appProcess", { exePath: e.AppProcess.exe_path, app: e.AppProcess.app }),
+      );
     } else {
-      out.form.push(`${e.IntervalOutOfRange.field} 的值 ${e.IntervalOutOfRange.value} 超出允许范围`);
+      out.form.push(
+        i18n.t("validation:intervalOutOfRange", {
+          field: formatIntervalField(e.IntervalOutOfRange.field),
+          value: e.IntervalOutOfRange.value,
+        }),
+      );
     }
   }
   return out;

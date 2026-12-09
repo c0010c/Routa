@@ -1,0 +1,116 @@
+{
+  "title": "Proxies",
+  "subtitle": "{{running}} / {{total}} running",
+  "addButton": "Add Proxy",
+  "searchPlaceholder": "Search proxy name or port",
+  "emptyFiltered": "No matching proxies",
+  "empty": "No proxies yet. Click Add Proxy to create one.",
+  "clearFilters": "Clear filters",
+  "strategy": {
+    "UrlTest": "Auto (URL Test)",
+    "Fallback": "Fallback",
+    "LoadBalance": "Load Balance",
+    "Select": "Manual Select"
+  },
+  "memberSelect": {
+    "subGroups": "Subscription Groups",
+    "customGroups": "Custom Groups",
+    "manualNodes": "Manual Nodes",
+    "groupItem": "{{name}} (Group · {{count}})",
+    "placeholder": "Select nodes or groups as members"
+  },
+  "form": {
+    "editTitle": "Edit Proxy",
+    "addTitle": "Add Proxy",
+    "cancel": "Cancel",
+    "save": "Save",
+    "name": "Name",
+    "namePlaceholder": "e.g. Daily Mixed",
+    "port": "Port",
+    "protocol": "Protocol",
+    "protocolMixed": "Mixed (HTTP + SOCKS5)",
+    "trafficMode": "Traffic Mode",
+    "modeRules": "Rules",
+    "modeForward": "Forward",
+    "modeDirect": "Direct",
+    "destType": "Destination Type",
+    "destNode": "Single Node",
+    "destGroup": "Proxy Group",
+    "targetNode": "Target Node",
+    "strategy": "Strategy",
+    "members": "Group Members",
+    "selectedNode": "Selected Node",
+    "selectNode": "Select node",
+    "advanced": "Advanced",
+    "advLan": "0.0.0.0 LAN",
+    "advLocal": "Local only",
+    "advAuth": "Auth on",
+    "advNoAuth": "No auth",
+    "enableProxy": "Enable proxy",
+    "allowLan": "Allow LAN connections (0.0.0.0)",
+    "outboundInterface": "Outbound Interface",
+    "defaultInterface": "System Default",
+    "ifaceDownSuffix": " (Disconnected)",
+    "enableAuth": "Require authentication",
+    "usernamePlaceholder": "Username",
+    "passwordPlaceholder": "Password",
+    "pickTargetTitle": "Select Target Node",
+    "pickGroupDefaultTitle": "Select Default Group Node",
+    "errors": {
+      "nameRequired": "Please enter a proxy name",
+      "portRange": "Port must be between 1 and 65535",
+      "portUsedBySystem": "Port {{port}} is already used by system proxy",
+      "portUsedByOther": "Port {{port}} is already used by another proxy",
+      "nodeRequired": "Please select an exit node",
+      "membersRequired": "Please add at least one group member"
+    }
+  },
+  "endpoint": {
+    "copyTooltip": "Click to copy local listen address",
+    "copied": "Copied {{endpoint}}"
+  },
+  "menu": {
+    "edit": "Edit Proxy",
+    "delete": "Delete Proxy",
+    "moreAria": "More actions for {{name}}"
+  },
+  "exit": {
+    "direct": "Direct",
+    "fixedNode": "Fixed Node",
+    "unset": "Not set",
+    "notSelected": "Not selected",
+    "autoByCore": "Auto-selected by core",
+    "manualNode": "Manual Node",
+    "ifaceUnavailable": "Interface unavailable"
+  },
+  "columns": {
+    "entry": "Proxy Entry",
+    "exit": "Exit Route",
+    "traffic": "Live Traffic",
+    "actions": "Actions"
+  },
+  "card": {
+    "iface": "NIC: {{name}}",
+    "routingTag": "Rules",
+    "exitInvalid": "Exit invalid, inactive",
+    "uploadRateTitle": "Upload rate",
+    "downloadRateTitle": "Download rate",
+    "totalTrafficTitle": "Total traffic",
+    "totalTraffic": "Total {{value}}",
+    "enableAria": "Enable {{name}}"
+  },
+  "picker": {
+    "title": "Switch Node · {{name}}",
+    "hint": "Click a card to switch immediately"
+  },
+  "deleteModal": {
+    "title": "Delete Proxy",
+    "text": "Delete proxy \"{{name}}\"? Subscription fallback references will be cleared; process routing references must be removed first."
+  },
+  "toast": {
+    "updated": "Updated proxy \"{{name}}\"",
+    "created": "Added proxy \"{{name}}\"",
+    "switchedNode": "Switched node to \"{{name}}\"",
+    "deleted": "Deleted proxy \"{{name}}\""
+  }
+}

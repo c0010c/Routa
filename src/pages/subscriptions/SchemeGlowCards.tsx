@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 import { Button, Card, Empty, Space, Spin, Tag, Typography } from "@douyinfe/semi-ui-19";
 import { IconChevronRight, IconRefresh } from "@douyinfe/semi-icons";
 import { formatBytes } from "../../lib/format";
@@ -17,8 +18,9 @@ export function SchemeGlowCards({
   onEditAdvanced,
   onDelete,
 }: SchemeViewProps) {
+  const { t } = useTranslation("subscriptions");
   if (items.length === 0) {
-    return <Empty description="暂无订阅" />;
+    return <Empty description={t("cards.empty")} />;
   }
 
   return (
@@ -41,6 +43,7 @@ export function SchemeGlowCards({
           total,
           remaining,
           pct,
+          days,
           daysLabel,
           quotaTone,
           cardTone,
@@ -115,9 +118,9 @@ export function SchemeGlowCards({
                   style={{ minWidth: 0 }}
                 >
                   {busy
-                    ? "正在更新订阅…"
+                    ? t("cards.updatingSubtitle")
                     : failedReason
-                      ? `同步失败 · ${relativeUpdated}`
+                      ? t("cards.syncFailedSubtitle", { time: relativeUpdated })
                       : `${host} · ${relativeUpdated}`}
                 </Typography.Text>
               </div>
@@ -128,10 +131,10 @@ export function SchemeGlowCards({
                 <ActionMenu
                   label={s.name}
                   items={[
-                    { label: "编辑订阅", onClick: () => onEdit(s) },
-                    { label: "设置备用代理", onClick: () => onEditAdvanced(s) },
+                    { label: t("cards.menuEdit"), onClick: () => onEdit(s) },
+                    { label: t("cards.menuFallback"), onClick: () => onEditAdvanced(s) },
                     {
-                      label: "删除订阅",
+                      label: t("cards.menuDelete"),
                       danger: true,
                       dividerBefore: true,
                       onClick: () => onDelete(s),
@@ -176,7 +179,9 @@ export function SchemeGlowCards({
                       ellipsis={{ showTooltip: false }}
                       style={{ minWidth: 0 }}
                     >
-                      {fallbackLabel ? `备用：${fallbackLabel}` : "未设置备用代理"}
+                      {fallbackLabel
+                        ? t("cards.fallbackSet", { label: fallbackLabel })
+                        : t("cards.fallbackUnset")}
                     </Typography.Text>
                     <Button
                       size="small"
@@ -185,7 +190,7 @@ export function SchemeGlowCards({
                       style={{ height: 22, padding: "0 4px", fontSize: 12, flexShrink: 0 }}
                       onClick={() => onEditAdvanced(s)}
                     >
-                      设置备用代理 →
+                      {t("cards.setFallbackCta")}
                     </Button>
                   </div>
                 </div>
@@ -204,7 +209,7 @@ export function SchemeGlowCards({
                       className="tabular-nums"
                       style={{ fontSize: 17, lineHeight: 1.2 }}
                     >
-                      剩余 {formatBytes(remaining)}
+                      {t("cards.remaining", { amount: formatBytes(remaining) })}
                     </Typography.Text>
                     {daysLabel && (
                       <Tag
@@ -218,7 +223,7 @@ export function SchemeGlowCards({
                         }
                         className="tabular-nums"
                       >
-                        {daysLabel === "今日到期" ? daysLabel : `${daysLabel}到期`}
+                        {days === 0 ? daysLabel : t("cards.expiresIn", { days: daysLabel })}
                       </Tag>
                     )}
                   </div>
@@ -234,7 +239,10 @@ export function SchemeGlowCards({
                     }}
                   >
                     <Typography.Text type="tertiary" size="small">
-                      已用 {formatBytes(used)} / {formatBytes(total)}
+                      {t("cards.usedOfTotal", {
+                        used: formatBytes(used),
+                        total: formatBytes(total),
+                      })}
                     </Typography.Text>
                     <Typography.Text
                       size="small"
@@ -262,7 +270,7 @@ export function SchemeGlowCards({
                     }}
                   >
                     <Typography.Text type="secondary" size="small">
-                      未提供流量配额
+                      {t("cards.noQuota")}
                     </Typography.Text>
                     <Typography.Text type="tertiary" size="small">
                       {intervalLabel}
@@ -302,7 +310,7 @@ export function SchemeGlowCards({
                 style={{ padding: "0 6px" }}
                 onClick={() => onViewNodes(s.id)}
               >
-                查看 {s.nodes.length} 个节点
+                {t("cards.viewNodes", { count: s.nodes.length })}
               </Button>
 
               <Button
@@ -313,7 +321,11 @@ export function SchemeGlowCards({
                 loading={busy}
                 onClick={() => onUpdate(s)}
               >
-                {busy ? "更新中" : failedReason ? "重试" : "更新"}
+                {busy
+                  ? t("cards.updatingBtn")
+                  : failedReason
+                    ? t("cards.retryBtn")
+                    : t("cards.updateBtn")}
               </Button>
             </div>
           </Card>

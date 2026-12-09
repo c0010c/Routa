@@ -6,7 +6,7 @@ mod logs;
 use routa_procsvc_proto::netroute;
 
 use crate::localfile;
-use controller::Endpoint;
+use controller::{ControllerError, Endpoint};
 use routa_procsvc_proto::{CoreRequest, CoreState, Response};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -48,7 +48,7 @@ fn write_file(path: &Path, data: &[u8]) -> Result<(), String> {
 struct DelayJob {
     started: std::time::Instant,
     task: tokio::task::JoinHandle<()>,
-    result: tokio::sync::oneshot::Receiver<Result<Value, String>>,
+    result: tokio::sync::oneshot::Receiver<Result<Value, ControllerError>>,
 }
 impl Drop for DelayJob {
     fn drop(&mut self) {
@@ -78,7 +78,7 @@ pub(crate) enum Work {
     Query(Endpoint, CoreRequest),
 }
 impl Work {
-    pub(crate) async fn execute(&self) -> Result<Value, String> {
+    pub(crate) async fn execute(&self) -> Result<Value, ControllerError> {
         let time = match self {
             Self::Query(_, CoreRequest::Delay { timeout_ms, .. }) => {
                 Duration::from_millis(u64::from((*timeout_ms).min(30_000)) + 1500)
@@ -93,7 +93,7 @@ impl Work {
             }
         })
         .await
-        .map_err(|_| "托管内核响应超时".to_string())?
+        .map_err(|_| ControllerError::Other("托管内核响应超时".to_string()))?
     }
     fn endpoint(&self) -> &Endpoint {
         match self {
@@ -254,10 +254,13 @@ impl CoreHost {
                     Err(TryRecvError::Empty) => {
                         return Ok(Prepared::Immediate(Response::CoreData(Value::Null)))
                     }
-                    Err(TryRecvError::Closed) => Err("测速任务中断".into()),
+                    Err(TryRecvError::Closed) => Err(ControllerError::Other("测速任务中断".into())),
                 };
                 run.delays.remove(&ticket);
-                return Ok(Prepared::Immediate(Response::CoreData(result?)));
+                return Ok(Prepared::Immediate(match result {
+                    Ok(v) => Response::CoreData(v),
+                    Err(e) => e.into_response(),
+                }));
             }
             CoreRequest::State => {
                 return Ok(Prepared::Immediate(Response::CoreState(self.state())))
@@ -300,21 +303,26 @@ impl CoreHost {
     pub(crate) fn finish(
         &mut self,
         work: Work,
-        result: Result<Value, String>,
-    ) -> Result<Response, String> {
+        result: Result<Value, ControllerError>,
+    ) -> Response {
         self.refresh();
-        let live = self
+        let Some(live) = self
             .live
             .as_mut()
             .filter(|r| Arc::ptr_eq(&r.endpoint._process, &work.endpoint()._process))
-            .ok_or("托管内核已停止")?;
+        else {
+            return Response::Error("托管内核已停止".into());
+        };
         if matches!(work, Work::Query(..)) {
-            return result.map(Response::CoreData);
+            return match result {
+                Ok(v) => Response::CoreData(v),
+                Err(e) => e.into_response(),
+            };
         }
-        let applied = result.and_then(|_| {
+        let applied: Result<(), ControllerError> = result.and_then(|_| {
             if let Work::Reload(_, _, enable_tun) = work {
                 fs::rename(live.dir.join("pending.json"), live.dir.join("config.yaml"))
-                    .map_err(|e| e.to_string())?;
+                    .map_err(|e| ControllerError::Other(e.to_string()))?;
                 live.tun_active = enable_tun;
             }
             Ok(())
@@ -322,9 +330,9 @@ impl CoreHost {
         // 重载失败或回复丢失时无法确认内核的实际配置。保留上次提交文件并停止该内核。
         if let Err(error) = applied {
             self.stop();
-            return Err(error);
+            return error.into_response();
         }
-        Ok(Response::CoreState(self.state()))
+        Response::CoreState(self.state())
     }
 }
 impl Drop for CoreHost {

@@ -1,26 +1,210 @@
 use super::normalize::normalize_exe_path;
 use super::types::*;
+pub use routa_procsvc_proto::ExePathProblem;
+
+#[derive(serde::Serialize, Clone, Copy, Debug, PartialEq, Eq, specta::Type)]
+pub enum DuplicateKind {
+    ManualNode,
+    NodeGroup,
+    Subscription,
+    Exit,
+    ExitOrSubscription,
+    Listener,
+}
+
+#[derive(serde::Serialize, Clone, Debug, PartialEq, Eq, specta::Type)]
+pub enum PortConflictTarget {
+    Controller,
+    Listener(String),
+}
+
+#[derive(serde::Serialize, Clone, Copy, Debug, PartialEq, Eq, specta::Type)]
+pub enum NameProblem {
+    Empty,
+    ReservedDoubleUnderscore,
+    ContainsSlash,
+    ReservedManualPrefix,
+    ReservedMihomoBuiltin,
+    InvalidGroupId,
+    DuplicateGroupId,
+    DirectFaultPolicyMustBeDirect,
+    AppRuleEditInAppsPage,
+}
+
+impl NameProblem {
+    pub fn message_in(self, lang: routa_procsvc_proto::ResolvedLanguage) -> &'static str {
+        use routa_procsvc_proto::ResolvedLanguage::*;
+        match (lang, self) {
+            (ZhCn, Self::Empty) => "名称不能为空",
+            (ZhCn, Self::ReservedDoubleUnderscore) => "名称不能以 \"__\" 开头（保留给内部使用）",
+            (ZhCn, Self::ContainsSlash) => "名称不能包含 \"/\"",
+            (ZhCn, Self::ReservedManualPrefix) => "「手动」保留给手动节点",
+            (ZhCn, Self::ReservedMihomoBuiltin) => "与 mihomo 内置名称冲突",
+            (ZhCn, Self::InvalidGroupId) => "分组 id 无效",
+            (ZhCn, Self::DuplicateGroupId) => "分组 id 重复",
+            (ZhCn, Self::DirectFaultPolicyMustBeDirect) => "直连目标的故障策略必须为直连",
+            (ZhCn, Self::AppRuleEditInAppsPage) => "应用的规则请在应用页修改",
+            (EnUs, Self::Empty) => "Name cannot be empty",
+            (EnUs, Self::ReservedDoubleUnderscore) => "Name cannot start with \"__\" (reserved)",
+            (EnUs, Self::ContainsSlash) => "Name cannot contain \"/\"",
+            (EnUs, Self::ReservedManualPrefix) => "\"手动\" is reserved for manual nodes",
+            (EnUs, Self::ReservedMihomoBuiltin) => "Conflicts with a built-in mihomo name",
+            (EnUs, Self::InvalidGroupId) => "Invalid group ID",
+            (EnUs, Self::DuplicateGroupId) => "Duplicate group ID",
+            (EnUs, Self::DirectFaultPolicyMustBeDirect) => "Fault policy for a direct target must be Direct",
+            (EnUs, Self::AppRuleEditInAppsPage) => "Please edit app rules on the Apps page",
+        }
+    }
+
+    pub fn message_zh(self) -> &'static str {
+        self.message_in(routa_procsvc_proto::ResolvedLanguage::ZhCn)
+    }
+}
+
+#[derive(serde::Serialize, Clone, Debug, PartialEq, Eq, specta::Type)]
+pub enum ProxyProblem {
+    InvalidNodeId,
+    DuplicateNodeId,
+    MustBeObject,
+    MissingType,
+    TailscaleUseTailscalePage,
+    MissingName,
+    HostnameEmpty,
+    InvalidDomainOrCidr { value: String },
+}
+
+impl ProxyProblem {
+    pub fn message_in(&self, lang: routa_procsvc_proto::ResolvedLanguage) -> String {
+        use routa_procsvc_proto::ResolvedLanguage::*;
+        match (lang, self) {
+            (ZhCn, Self::InvalidNodeId) => "节点 id 无效".into(),
+            (ZhCn, Self::DuplicateNodeId) => "节点 id 重复".into(),
+            (ZhCn, Self::MustBeObject) => "代理配置必须是对象".into(),
+            (ZhCn, Self::MissingType) => "缺少 type".into(),
+            (ZhCn, Self::TailscaleUseTailscalePage) => "Tailscale 节点请在 Tailscale 页创建".into(),
+            (ZhCn, Self::MissingName) => "缺少 name".into(),
+            (ZhCn, Self::HostnameEmpty) => "hostname 不能为空".into(),
+            (ZhCn, Self::InvalidDomainOrCidr { value }) => format!("无效的域名 / IPv4 CIDR 规则：{value}"),
+            (EnUs, Self::InvalidNodeId) => "Invalid node ID".into(),
+            (EnUs, Self::DuplicateNodeId) => "Duplicate node ID".into(),
+            (EnUs, Self::MustBeObject) => "Proxy config must be an object".into(),
+            (EnUs, Self::MissingType) => "Missing type".into(),
+            (EnUs, Self::TailscaleUseTailscalePage) => "Create Tailscale nodes on the Tailscale page".into(),
+            (EnUs, Self::MissingName) => "Missing name".into(),
+            (EnUs, Self::HostnameEmpty) => "Hostname cannot be empty".into(),
+            (EnUs, Self::InvalidDomainOrCidr { value }) => format!("Invalid domain / IPv4 CIDR rule: {value}"),
+        }
+    }
+
+    pub fn message_zh(&self) -> String {
+        self.message_in(routa_procsvc_proto::ResolvedLanguage::ZhCn)
+    }
+}
+
+#[derive(serde::Serialize, Clone, Debug, PartialEq, Eq, specta::Type)]
+pub enum IntervalField {
+    DelayTestIntervalMins,
+    SubscriptionUpdateIntervalMins { subscription: String },
+    NodeMonitorIntervalSecs,
+    NodeMonitorFailThreshold,
+    NodeMonitorLatencyLimitMs,
+}
+
+#[derive(serde::Serialize, Clone, Debug, PartialEq, Eq, specta::Type)]
+pub enum DanglingTarget {
+    ManualNodeGroup { node: String, group_id: String },
+    ListenerExit { listener: String, exit_id: String },
+    SubscriptionFallbackListener { subscription: String },
+    SubscriptionFallbackExit { subscription: String, exit_id: String },
+    ExitNotFound,
+    NotGroupMember,
+    ExitNotGroup,
+    ReplacementIsDeletedNode,
+    ShuttingDown,
+    SubscriptionPreviewStale,
+    SubscriptionUrlDuplicate,
+    ReplacementRequired,
+    ReplacementUnavailable,
+    ReplacementFromOtherSource,
+    SubscriptionRestoreExpired,
+}
 
 #[derive(serde::Serialize, Clone, Debug, PartialEq, specta::Type)]
 pub enum ValidationError {
-    DuplicateName { kind: &'static str, name: String },
-    PortConflict { port: u16, with: String },
-    InvalidName { name: String, reason: String },
-    IntervalOutOfRange { field: String, value: u32 },
-    DanglingRef { what: String },
+    DuplicateName { kind: DuplicateKind, name: String },
+    PortConflict { port: u16, with: PortConflictTarget },
+    InvalidName { name: String, reason: NameProblem },
+    IntervalOutOfRange { field: IntervalField, value: u32 },
+    DanglingRef { target: DanglingTarget },
     /// A Tailscale instance used by the exit is bound to a different interface than the exit.
     InterfaceMismatch { exit: String, node: String },
     RuleInterfaceMismatch { rule: String, node: String },
-    InvalidProxy { name: String, reason: String },
+    InvalidProxy { name: String, reason: ProxyProblem },
     /// The generated config was rejected by `mihomo -t`.
     CoreRejected { message: String },
     TunUnavailable { message: String },
     /// 同一个进程名或同一条路径出现在多处：同类条目只能属于一条规则。
     DuplicateProcessRule { exe_path: String },
-    InvalidExePath { exe_path: String, reason: String },
+    InvalidExePath { exe_path: String, reason: ExePathProblem },
     EmptyProcessRule { rule: String },
     /// 手动规则里的进程已由应用页管理；`app` 是应用规则的名称（应用显示名）。
     AppProcess { exe_path: String, app: String },
+}
+
+impl ValidationError {
+    pub fn message_in(&self, lang: routa_procsvc_proto::ResolvedLanguage) -> String {
+        use routa_procsvc_proto::ResolvedLanguage::*;
+        match (lang, self) {
+            (ZhCn, Self::DuplicateName { name, .. }) => format!("名称「{name}」已存在"),
+            (EnUs, Self::DuplicateName { name, .. }) => format!("Name \"{name}\" already exists"),
+            (lang, Self::PortConflict { port, with }) => {
+                let target = match with {
+                    PortConflictTarget::Controller => crate::i18n::t_in(lang, "控制端口", "Controller port"),
+                    PortConflictTarget::Listener(name) => name.as_str(),
+                };
+                match lang {
+                    ZhCn => format!("端口 {port} 已被「{target}」占用"),
+                    EnUs => format!("Port {port} is already used by \"{target}\""),
+                }
+            }
+            (lang, Self::InvalidName { reason, .. }) => reason.message_in(lang).to_string(),
+            (lang, Self::InvalidProxy { reason, .. }) => reason.message_in(lang),
+            (lang, Self::InvalidExePath { reason, .. }) => reason.message_in(lang),
+            (ZhCn, Self::IntervalOutOfRange { .. }) => "更新间隔不在允许范围内".into(),
+            (EnUs, Self::IntervalOutOfRange { .. }) => "Interval is out of allowed range".into(),
+            (ZhCn, Self::DanglingRef { .. }) => "引用的监听器、出口或节点已不存在，请重新选择".into(),
+            (EnUs, Self::DanglingRef { .. }) => "Referenced proxy, exit, or node no longer exists; please re-select".into(),
+            (ZhCn, Self::InterfaceMismatch { exit, node }) => {
+                format!("出口「{exit}」与 Tailscale 节点「{node}」绑定的网卡不一致")
+            }
+            (EnUs, Self::InterfaceMismatch { exit, node }) => {
+                format!("Exit \"{exit}\" and Tailscale node \"{node}\" use different network interfaces")
+            }
+            (ZhCn, Self::RuleInterfaceMismatch { rule, node }) => {
+                format!("规则「{rule}」与 Tailscale 节点「{node}」绑定的网卡不一致")
+            }
+            (EnUs, Self::RuleInterfaceMismatch { rule, node }) => {
+                format!("Rule \"{rule}\" and Tailscale node \"{node}\" use different network interfaces")
+            }
+            (_, Self::TunUnavailable { message }) => message.clone(),
+            (ZhCn, Self::CoreRejected { message }) => format!("内核未接受配置：{message}"),
+            (EnUs, Self::CoreRejected { message }) => format!("Core rejected config: {message}"),
+            (ZhCn, Self::DuplicateProcessRule { exe_path }) => format!("{exe_path} 已有分流规则"),
+            (EnUs, Self::DuplicateProcessRule { exe_path }) => format!("{exe_path} already has a routing rule"),
+            (ZhCn, Self::EmptyProcessRule { rule }) => format!("规则「{rule}」至少要有一个进程"),
+            (EnUs, Self::EmptyProcessRule { rule }) => format!("Rule \"{rule}\" must have at least one process"),
+            (ZhCn, Self::AppProcess { exe_path, app }) => {
+                format!("{exe_path} 已由应用「{app}」管理，请在应用页操作")
+            }
+            (EnUs, Self::AppProcess { exe_path, app }) => {
+                format!("{exe_path} is managed by app \"{app}\"; edit it on the Apps page")
+            }
+        }
+    }
+
+    pub fn message_zh(&self) -> String {
+        self.message_in(routa_procsvc_proto::ResolvedLanguage::ZhCn)
+    }
 }
 
 /// 规则的显示名：名称为空时用第一个进程的文件名。
@@ -36,14 +220,14 @@ pub fn process_file_name(p: &str) -> &str {
     p.rsplit(['\\', '/']).next().unwrap_or(p)
 }
 
-pub(crate) fn process_entry_problem(kind: ProcessKind, value: &str) -> Option<String> {
+pub(crate) fn process_entry_problem(kind: ProcessKind, value: &str) -> Option<ExePathProblem> {
     if value.chars().any(char::is_control) {
-        return Some("进程名或路径不能包含控制字符".into());
+        return Some(ExePathProblem::ControlChars);
     }
     match kind {
         ProcessKind::Path => routa_procsvc_proto::exe_path_problem(value),
         ProcessKind::Name if !routa_procsvc_proto::is_process_name(value) =>
-            Some("按进程名匹配时只填写进程名，如 app.exe".into()),
+            Some(ExePathProblem::ProcessNameContainsPath),
         ProcessKind::Name => routa_procsvc_proto::process_name_problem(value),
     }
 }
@@ -64,7 +248,10 @@ fn validate_process_routing(model: &Model, errors: &mut Vec<ValidationError>) {
     let mut index: std::collections::HashMap<(ProcessKind, String), usize> = std::collections::HashMap::new();
     for r in &pr.rules {
         if matches!(r.target, Some(RuleTarget::Direct)) && r.on_fault != FaultPolicy::Direct {
-            errors.push(ValidationError::InvalidName { name: process_rule_label(r), reason: "直连目标的故障策略必须为直连".into() });
+            errors.push(ValidationError::InvalidName {
+                name: process_rule_label(r),
+                reason: NameProblem::DirectFaultPolicyMustBeDirect,
+            });
         }
         if r.processes.is_empty() {
             errors.push(ValidationError::EmptyProcessRule { rule: process_rule_label(r) });
@@ -123,7 +310,7 @@ pub fn validate_forbidden_exes(pr: &ProcessRouting, forbidden: &[std::path::Path
         .flat_map(|r| r.processes.iter().filter(|p| hits(p)))
         .map(|p| ValidationError::InvalidExePath {
             exe_path: p.value.clone(),
-            reason: "不能对 Routa 自身或 mihomo 内核做进程分流".to_string(),
+            reason: ExePathProblem::ForbiddenSelfOrCore,
         })
         .collect();
     if errors.is_empty() {
@@ -140,7 +327,7 @@ pub fn is_plain_id(id: &str) -> bool {
 
 const MAX_INTERVAL_MINS: u32 = 525_600;
 
-fn check_interval(field: String, v: Option<u32>, errors: &mut Vec<ValidationError>) {
+fn check_interval(field: IntervalField, v: Option<u32>, errors: &mut Vec<ValidationError>) {
     if let Some(value) = v {
         if !(1..=MAX_INTERVAL_MINS).contains(&value) {
             errors.push(ValidationError::IntervalOutOfRange { field, value });
@@ -150,42 +337,42 @@ fn check_interval(field: String, v: Option<u32>, errors: &mut Vec<ValidationErro
 
 /// 监测成员引用不存在的节点不算错误（订阅更新后节点可能消失），只校验数值范围。
 fn check_node_monitor(m: &NodeMonitorSettings, errors: &mut Vec<ValidationError>) {
-    let mut bad = |field: &str, value: u32| {
-        errors.push(ValidationError::IntervalOutOfRange { field: field.to_string(), value })
+    let mut bad = |field: IntervalField, value: u32| {
+        errors.push(ValidationError::IntervalOutOfRange { field, value })
     };
     if !MONITOR_INTERVALS.contains(&m.interval_secs) {
-        bad("node_monitor.interval_secs", m.interval_secs);
+        bad(IntervalField::NodeMonitorIntervalSecs, m.interval_secs);
     }
     if !MONITOR_THRESHOLDS.contains(&m.fail_threshold) {
-        bad("node_monitor.fail_threshold", m.fail_threshold);
+        bad(IntervalField::NodeMonitorFailThreshold, m.fail_threshold);
     }
     if let Some(v) = m.latency_limit_ms {
         if !(1..=60_000).contains(&v) {
-            bad("node_monitor.latency_limit_ms", v);
+            bad(IntervalField::NodeMonitorLatencyLimitMs, v);
         }
     }
 }
 
 fn check_name(name: &str, forbid_slash: bool, errors: &mut Vec<ValidationError>) {
-    let mut invalid = |reason: &str| {
+    let mut invalid = |reason: NameProblem| {
         errors.push(ValidationError::InvalidName {
             name: name.to_string(),
-            reason: reason.to_string(),
+            reason,
         })
     };
     if name.trim().is_empty() {
-        invalid("名称不能为空");
+        invalid(NameProblem::Empty);
     }
     if name.starts_with("__") {
-        invalid("名称不能以 \"__\" 开头（保留给内部使用）");
+        invalid(NameProblem::ReservedDoubleUnderscore);
     }
     if forbid_slash && name.contains('/') {
-        invalid("名称不能包含 \"/\"");
+        invalid(NameProblem::ContainsSlash);
     }
 }
 
 fn check_unique<'a>(
-    kind: &'static str,
+    kind: DuplicateKind,
     names: impl Iterator<Item = &'a str>,
     errors: &mut Vec<ValidationError>,
 ) {
@@ -202,8 +389,8 @@ fn check_unique<'a>(
 }
 
 fn validate_manual(model: &Model, errors: &mut Vec<ValidationError>) {
-    check_unique("manual node", model.manual_nodes.iter().map(|n| n.name.as_str()), errors);
-    check_unique("node group", model.node_groups.iter().map(|g| g.name.as_str()), errors);
+    check_unique(DuplicateKind::ManualNode, model.manual_nodes.iter().map(|n| n.name.as_str()), errors);
+    check_unique(DuplicateKind::NodeGroup, model.node_groups.iter().map(|g| g.name.as_str()), errors);
 
     // Exit and subscription names share the proxy-name namespace with manual nodes ("手动/...").
     let reserved = model.subscriptions.iter().map(|s| &s.name).chain(model.exits.iter().map(|e| &e.name));
@@ -211,7 +398,7 @@ fn validate_manual(model: &Model, errors: &mut Vec<ValidationError>) {
         if name == super::resolve::MANUAL_PREFIX {
             errors.push(ValidationError::InvalidName {
                 name: name.clone(),
-                reason: "「手动」保留给手动节点".to_string(),
+                reason: NameProblem::ReservedManualPrefix,
             });
         }
     }
@@ -220,18 +407,18 @@ fn validate_manual(model: &Model, errors: &mut Vec<ValidationError>) {
         if g.name.trim().is_empty() {
             errors.push(ValidationError::InvalidName {
                 name: g.name.clone(),
-                reason: "名称不能为空".to_string(),
+                reason: NameProblem::Empty,
             });
         }
         let reason = if !is_plain_id(&g.id.0) {
-            Some("分组 id 无效")
+            Some(NameProblem::InvalidGroupId)
         } else if !seen_group_ids.insert(&g.id.0) {
-            Some("分组 id 重复")
+            Some(NameProblem::DuplicateGroupId)
         } else {
             None
         };
         if let Some(reason) = reason {
-            errors.push(ValidationError::InvalidName { name: g.name.clone(), reason: reason.to_string() });
+            errors.push(ValidationError::InvalidName { name: g.name.clone(), reason });
         }
     }
 
@@ -240,41 +427,44 @@ fn validate_manual(model: &Model, errors: &mut Vec<ValidationError>) {
     let mut seen_node_ids = std::collections::HashSet::new();
     for n in &model.manual_nodes {
         check_name(&n.name, false, errors);
-        let mut bad: Vec<&str> = Vec::new();
+        let mut bad: Vec<ProxyProblem> = Vec::new();
         // The id names the Tailscale state dir (`tailscale/<id>`).
         if !is_plain_id(&n.id.0) {
-            bad.push("节点 id 无效");
+            bad.push(ProxyProblem::InvalidNodeId);
         } else if !seen_node_ids.insert(&n.id.0) {
-            bad.push("节点 id 重复");
+            bad.push(ProxyProblem::DuplicateNodeId);
         }
         match &n.kind {
             ManualNodeKind::Proxy { raw } => match raw.as_object() {
-                None => bad.push("代理配置必须是对象"),
+                None => bad.push(ProxyProblem::MustBeObject),
                 Some(o) => {
                     let non_empty = |k: &str| o.get(k).and_then(|v| v.as_str()).is_some_and(|v| !v.trim().is_empty());
                     if !non_empty("type") {
-                        bad.push("缺少 type");
+                        bad.push(ProxyProblem::MissingType);
                     } else if o["type"].as_str().is_some_and(|t| t.trim().eq_ignore_ascii_case("tailscale")) {
-                        bad.push("Tailscale 节点请在 Tailscale 页创建");
+                        bad.push(ProxyProblem::TailscaleUseTailscalePage);
                     }
                     if !non_empty("name") {
-                        bad.push("缺少 name");
+                        bad.push(ProxyProblem::MissingName);
                     }
                 }
             },
             ManualNodeKind::Tailscale(o) => {
                 if o.hostname.trim().is_empty() {
-                    bad.push("hostname 不能为空");
+                    bad.push(ProxyProblem::HostnameEmpty);
                 }
             }
         }
         for reason in bad {
-            errors.push(ValidationError::InvalidProxy { name: n.name.clone(), reason: reason.to_string() });
+            errors.push(ValidationError::InvalidProxy { name: n.name.clone(), reason });
         }
         for g in &n.groups {
             if !group_ids.contains(g) {
                 errors.push(ValidationError::DanglingRef {
-                    what: format!("manual node[{}].groups -> {}", n.name, g.0),
+                    target: DanglingTarget::ManualNodeGroup {
+                        node: n.name.clone(),
+                        group_id: g.0.clone(),
+                    },
                 });
             }
         }
@@ -302,17 +492,22 @@ pub fn validate(model: &Model) -> Result<(), Vec<ValidationError>> {
                     RuleMatch::Domain | RuleMatch::DomainSuffix => !r.value.is_empty() && r.value.len() <= 253 && r.value.split('.').all(|part| !part.is_empty() && part.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')),
                     RuleMatch::Ipv4Cidr => r.value.split_once('/').is_some_and(|(ip, bits)| ip.parse::<std::net::Ipv4Addr>().is_ok() && bits.parse::<u8>().is_ok_and(|n| n <= 32)),
                 };
-                if !valid { errors.push(ValidationError::InvalidProxy { name: l.name.clone(), reason: format!("无效的域名 / IPv4 CIDR 规则：{}", r.value) }); }
+                if !valid {
+                    errors.push(ValidationError::InvalidProxy {
+                        name: l.name.clone(),
+                        reason: ProxyProblem::InvalidDomainOrCidr { value: r.value.clone() },
+                    });
+                }
             }
         }
     }
 
-    check_unique("subscription", model.subscriptions.iter().map(|s| s.name.as_str()), &mut errors);
-    check_unique("exit", model.exits.iter().map(|e| e.name.as_str()), &mut errors);
+    check_unique(DuplicateKind::Subscription, model.subscriptions.iter().map(|s| s.name.as_str()), &mut errors);
+    check_unique(DuplicateKind::Exit, model.exits.iter().map(|e| e.name.as_str()), &mut errors);
     // 出口名与订阅名共用一个命名空间：节点名可含 "/"，
     // "{订阅}/{节点}" 可能等于 "{出口}/{订阅}/{节点}"。
     check_unique(
-        "出口/订阅",
+        DuplicateKind::ExitOrSubscription,
         model
             .exits
             .iter()
@@ -320,7 +515,7 @@ pub fn validate(model: &Model) -> Result<(), Vec<ValidationError>> {
             .chain(model.subscriptions.iter().map(|s| s.name.as_str())),
         &mut errors,
     );
-    check_unique("listener", model.listeners.iter().map(|l| l.name.as_str()), &mut errors);
+    check_unique(DuplicateKind::Listener, model.listeners.iter().map(|l| l.name.as_str()), &mut errors);
 
     for s in &model.subscriptions {
         check_name(&s.name, true, &mut errors);
@@ -331,7 +526,7 @@ pub fn validate(model: &Model) -> Result<(), Vec<ValidationError>> {
         if BUILTIN.iter().any(|b| b.eq_ignore_ascii_case(&e.name)) {
             errors.push(ValidationError::InvalidName {
                 name: e.name.clone(),
-                reason: "与 mihomo 内置名称冲突".to_string(),
+                reason: NameProblem::ReservedMihomoBuiltin,
             });
         }
     }
@@ -346,13 +541,13 @@ pub fn validate(model: &Model) -> Result<(), Vec<ValidationError>> {
         if l.port == controller {
             errors.push(ValidationError::PortConflict {
                 port: l.port,
-                with: "控制端口".to_string(),
+                with: PortConflictTarget::Controller,
             });
         }
         match port_owner.get(&l.port) {
             Some(other) => errors.push(ValidationError::PortConflict {
                 port: l.port,
-                with: other.to_string(),
+                with: PortConflictTarget::Listener((*other).to_string()),
             }),
             None => {
                 port_owner.insert(l.port, l.name.as_str());
@@ -361,13 +556,13 @@ pub fn validate(model: &Model) -> Result<(), Vec<ValidationError>> {
     }
 
     check_interval(
-        "delay_test_interval_mins".to_string(),
+        IntervalField::DelayTestIntervalMins,
         model.settings.delay_test_interval_mins,
         &mut errors,
     );
     for s in &model.subscriptions {
         check_interval(
-            format!("subscriptions[{}].update_interval_mins", s.name),
+            IntervalField::SubscriptionUpdateIntervalMins { subscription: s.name.clone() },
             s.update_interval_mins,
             &mut errors,
         );
@@ -380,19 +575,29 @@ pub fn validate(model: &Model) -> Result<(), Vec<ValidationError>> {
         if let Some(id) = &l.exit {
             if !exit_ids.contains(id) {
                 errors.push(ValidationError::DanglingRef {
-                    what: format!("listener[{}].exit -> {}", l.name, id.0),
+                    target: DanglingTarget::ListenerExit {
+                        listener: l.name.clone(),
+                        exit_id: id.0.clone(),
+                    },
                 });
             }
         }
     }
     for s in &model.subscriptions {
         if let Some(id) = &s.fallback_listener {
-            if !model.listeners.iter().any(|l| &l.id == id) { errors.push(ValidationError::DanglingRef { what: format!("订阅 {} 的备用代理不存在", s.name) }); }
+            if !model.listeners.iter().any(|l| &l.id == id) {
+                errors.push(ValidationError::DanglingRef {
+                    target: DanglingTarget::SubscriptionFallbackListener { subscription: s.name.clone() },
+                });
+            }
         }
         if let Some(id) = &s.fallback_exit {
             if !exit_ids.contains(id) {
                 errors.push(ValidationError::DanglingRef {
-                    what: format!("subscriptions[{}].fallback_exit -> {}", s.name, id.0),
+                    target: DanglingTarget::SubscriptionFallbackExit {
+                        subscription: s.name.clone(),
+                        exit_id: id.0.clone(),
+                    },
                 });
             }
         }
@@ -470,7 +675,7 @@ mod tests {
     #[test]
     fn kind_must_match_value() {
         let e = errs(&pmodel(|l| vec![nrule(&[r"C:\a\b.exe"], l)]));
-        assert!(matches!(&e[..], [ValidationError::InvalidExePath { reason, .. }] if reason.contains("进程名")), "{e:?}");
+        assert!(matches!(&e[..], [ValidationError::InvalidExePath { reason: ExePathProblem::ProcessNameContainsPath, .. }]), "{e:?}");
         let e = errs(&pmodel(|l| vec![prule("b.exe", l)]));
         assert!(matches!(&e[..], [ValidationError::InvalidExePath { .. }]), "{e:?}");
     }
@@ -573,7 +778,7 @@ mod tests {
 
     #[test]
     fn process_rule_without_node_or_with_missing_node_is_valid() {
-        let dangling = |e: &[ValidationError]| e.iter().any(|x| matches!(x, ValidationError::DanglingRef { what } if what.contains("process rule")));
+        let dangling = |e: &[ValidationError]| e.iter().any(|x| matches!(x, ValidationError::DanglingRef { .. }));
         // node = None.
         let mut m = pmodel(|l| vec![prule(r"C:\a.exe", l)]);
         assert!(!dangling(&errs(&m)), "{:?}", errs(&m));
@@ -636,7 +841,7 @@ mod tests {
         m.listeners.push(Listener::new_default("b".into(), 7891));
         let e = errs(&m);
         assert!(
-            e.iter().any(|x| matches!(x, ValidationError::PortConflict { port: 7891, with } if with == "a")),
+            e.iter().any(|x| matches!(x, ValidationError::PortConflict { port: 7891, with: PortConflictTarget::Listener(w) } if w == "a")),
             "{e:?}"
         );
     }
@@ -647,7 +852,7 @@ mod tests {
         m.listeners.push(Listener::new_default("a".into(), 19097));
         let e = errs(&m);
         assert!(
-            e.contains(&ValidationError::PortConflict { port: 19097, with: "控制端口".into() }),
+            e.contains(&ValidationError::PortConflict { port: 19097, with: PortConflictTarget::Controller }),
             "{e:?}"
         );
     }
@@ -657,7 +862,7 @@ mod tests {
         let mut m = Model::default();
         m.exits.push(exit("x"));
         m.exits.push(exit("x"));
-        assert!(errs(&m).contains(&ValidationError::DuplicateName { kind: "exit", name: "x".into() }));
+        assert!(errs(&m).contains(&ValidationError::DuplicateName { kind: DuplicateKind::Exit, name: "x".into() }));
     }
 
     #[test]
@@ -665,7 +870,7 @@ mod tests {
         let mut m = Model::default();
         m.exits.push(exit("x"));
         m.subscriptions.push(sub("x"));
-        assert!(errs(&m).contains(&ValidationError::DuplicateName { kind: "出口/订阅", name: "x".into() }));
+        assert!(errs(&m).contains(&ValidationError::DuplicateName { kind: DuplicateKind::ExitOrSubscription, name: "x".into() }));
     }
 
     #[test]
@@ -674,7 +879,7 @@ mod tests {
             let mut m = Model::default();
             m.exits.push(exit(n));
             assert!(
-                errs(&m).contains(&ValidationError::InvalidName { name: n.into(), reason: "与 mihomo 内置名称冲突".into() }),
+                errs(&m).contains(&ValidationError::InvalidName { name: n.into(), reason: NameProblem::ReservedMihomoBuiltin }),
                 "{n}"
             );
         }
@@ -688,7 +893,7 @@ mod tests {
         let mut m = Model::default();
         m.listeners.push(Listener::new_default("x".into(), 7891));
         m.listeners.push(Listener::new_default("x".into(), 7892));
-        assert!(errs(&m).contains(&ValidationError::DuplicateName { kind: "listener", name: "x".into() }));
+        assert!(errs(&m).contains(&ValidationError::DuplicateName { kind: DuplicateKind::Listener, name: "x".into() }));
     }
 
     #[test]
@@ -696,7 +901,7 @@ mod tests {
         let mut m = Model::default();
         m.subscriptions.push(sub("x"));
         m.subscriptions.push(sub("x"));
-        assert!(errs(&m).contains(&ValidationError::DuplicateName { kind: "subscription", name: "x".into() }));
+        assert!(errs(&m).contains(&ValidationError::DuplicateName { kind: DuplicateKind::Subscription, name: "x".into() }));
     }
 
     #[test]
@@ -726,7 +931,7 @@ mod tests {
             let e = errs(&m);
             let empty = e
                 .iter()
-                .filter(|x| matches!(x, ValidationError::InvalidName { reason, .. } if reason == "名称不能为空"))
+                .filter(|x| matches!(x, ValidationError::InvalidName { reason: NameProblem::Empty, .. }))
                 .count();
             assert_eq!(empty, 3, "{n:?} {e:?}");
         }
@@ -735,19 +940,19 @@ mod tests {
     #[test]
     fn validate_rejects_bad_monitor_values() {
         type Edit = fn(&mut NodeMonitorSettings);
-        let cases: [(Edit, &str, u32); 4] = [
-            (|n| n.interval_secs = 5, "node_monitor.interval_secs", 5),
-            (|n| n.fail_threshold = 4, "node_monitor.fail_threshold", 4),
-            (|n| n.latency_limit_ms = Some(0), "node_monitor.latency_limit_ms", 0),
-            (|n| n.latency_limit_ms = Some(60001), "node_monitor.latency_limit_ms", 60001),
+        let cases: [(Edit, IntervalField, u32); 4] = [
+            (|n| n.interval_secs = 5, IntervalField::NodeMonitorIntervalSecs, 5),
+            (|n| n.fail_threshold = 4, IntervalField::NodeMonitorFailThreshold, 4),
+            (|n| n.latency_limit_ms = Some(0), IntervalField::NodeMonitorLatencyLimitMs, 0),
+            (|n| n.latency_limit_ms = Some(60001), IntervalField::NodeMonitorLatencyLimitMs, 60001),
         ];
         for (edit, field, value) in cases {
             let mut m = Model::default();
             edit(&mut m.settings.node_monitor);
             let e = errs(&m);
             assert!(
-                e.contains(&ValidationError::IntervalOutOfRange { field: field.into(), value }),
-                "{field} {e:?}"
+                e.contains(&ValidationError::IntervalOutOfRange { field: field.clone(), value }),
+                "{field:?} {e:?}"
             );
         }
         for v in [None, Some(60000)] {
@@ -786,11 +991,11 @@ mod tests {
             if !ok {
                 let value = v.unwrap();
                 assert!(e.contains(&ValidationError::IntervalOutOfRange {
-                    field: "delay_test_interval_mins".into(),
+                    field: IntervalField::DelayTestIntervalMins,
                     value
                 }));
                 assert!(e.contains(&ValidationError::IntervalOutOfRange {
-                    field: "subscriptions[s].update_interval_mins".into(),
+                    field: IntervalField::SubscriptionUpdateIntervalMins { subscription: "s".into() },
                     value
                 }));
             }
@@ -845,8 +1050,8 @@ mod tests {
         m.node_groups.push(NodeGroup {members: vec![],  id: NodeGroupId("g1".into()), name: "g".into() });
         m.node_groups.push(NodeGroup {members: vec![],  id: NodeGroupId("g2".into()), name: "g".into() });
         let e = errs(&m);
-        assert!(e.contains(&ValidationError::DuplicateName { kind: "manual node", name: "x".into() }), "{e:?}");
-        assert!(e.contains(&ValidationError::DuplicateName { kind: "node group", name: "g".into() }), "{e:?}");
+        assert!(e.contains(&ValidationError::DuplicateName { kind: DuplicateKind::ManualNode, name: "x".into() }), "{e:?}");
+        assert!(e.contains(&ValidationError::DuplicateName { kind: DuplicateKind::NodeGroup, name: "g".into() }), "{e:?}");
         let mut m = Model::default();
         m.manual_nodes.push(mnode("a", "", ss()));
         m.manual_nodes.push(mnode("b", "__x", ss()));
@@ -859,7 +1064,7 @@ mod tests {
         m.subscriptions.push(sub("手动"));
         assert!(errs(&m).contains(&ValidationError::InvalidName {
             name: "手动".into(),
-            reason: "「手动」保留给手动节点".into()
+            reason: NameProblem::ReservedManualPrefix
         }));
     }
 
@@ -869,7 +1074,7 @@ mod tests {
         m.exits.push(exit("手动"));
         assert!(errs(&m).contains(&ValidationError::InvalidName {
             name: "手动".into(),
-            reason: "「手动」保留给手动节点".into()
+            reason: NameProblem::ReservedManualPrefix
         }));
     }
 
@@ -879,7 +1084,7 @@ mod tests {
             let mut m = Model::default();
             m.manual_nodes.push(mnode(bad, "n", ss()));
             assert!(
-                errs(&m).contains(&ValidationError::InvalidProxy { name: "n".into(), reason: "节点 id 无效".into() }),
+                errs(&m).contains(&ValidationError::InvalidProxy { name: "n".into(), reason: ProxyProblem::InvalidNodeId }),
                 "{bad:?}: {:?}",
                 errs(&m)
             );
@@ -887,7 +1092,7 @@ mod tests {
         let mut m = Model::default();
         m.manual_nodes.push(mnode("a", "n1", ss()));
         m.manual_nodes.push(mnode("a", "n2", ss()));
-        assert!(errs(&m).contains(&ValidationError::InvalidProxy { name: "n2".into(), reason: "节点 id 重复".into() }));
+        assert!(errs(&m).contains(&ValidationError::InvalidProxy { name: "n2".into(), reason: ProxyProblem::DuplicateNodeId }));
         let mut m = Model::default();
         m.manual_nodes.push(ManualNode { id: ManualNodeId::new(), name: "n".into(), groups: vec![], kind: ss() });
         m.manual_nodes.push(mnode("0f8fad5b-d9cb-469f-a165-70867728950e", "n2", ss()));
@@ -901,8 +1106,8 @@ mod tests {
         m.node_groups.push(NodeGroup {members: vec![],  id: NodeGroupId("g1".into()), name: "g1".into() });
         m.node_groups.push(NodeGroup {members: vec![],  id: NodeGroupId("g1".into()), name: "g2".into() });
         let e = errs(&m);
-        assert!(e.contains(&ValidationError::InvalidName { name: "g0".into(), reason: "分组 id 无效".into() }), "{e:?}");
-        assert!(e.contains(&ValidationError::InvalidName { name: "g2".into(), reason: "分组 id 重复".into() }), "{e:?}");
+        assert!(e.contains(&ValidationError::InvalidName { name: "g0".into(), reason: NameProblem::InvalidGroupId }), "{e:?}");
+        assert!(e.contains(&ValidationError::InvalidName { name: "g2".into(), reason: NameProblem::DuplicateGroupId }), "{e:?}");
         let mut m = Model::default();
         m.node_groups.push(NodeGroup {members: vec![],  id: NodeGroupId::new(), name: "g".into() });
         assert!(validate(&m).is_ok(), "{:?}", errs(&m));

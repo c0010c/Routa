@@ -24,7 +24,9 @@ import {
   type TaskbarTraffic,
 } from "../bindings";
 import { errorMessage, useModel, useOpenLogDir, useStatus } from "../api/client";
-import { desktopApi, useDesktopMutation, useDesktopState } from "../api/desktop";
+import { useTranslation } from "react-i18next";
+import { syncResolvedLanguage } from "../i18n";
+import { desktopApi, type Language, useDesktopMutation, useDesktopState } from "../api/desktop";
 import {
   useProcRouteCleanup,
   useProcRouteStatus,
@@ -57,6 +59,7 @@ export function SettingsRow({
   below?: ReactNode;
   children?: ReactNode;
 }) {
+  const { t } = useTranslation("settings");
   return (
     <div style={{ padding: "13px 18px" }}>
       <div
@@ -84,7 +87,9 @@ export function SettingsRow({
             {hint && (
               <InfoButton
                 content={hint}
-                label={`${typeof label === "string" ? label : "设置项"}说明`}
+                label={t("rowHintLabel", {
+                  label: typeof label === "string" ? label : t("rowHintFallback"),
+                })}
               />
             )}
           </div>
@@ -147,6 +152,7 @@ function NodeMonitorSection({
 }: {
   savePatch: (patch: Partial<Settings>) => Promise<unknown>;
 }) {
+  const { t } = useTranslation("settings");
   const qc = useQueryClient();
   const { data: model } = useModel();
   const { data: status } = useStatus();
@@ -173,10 +179,10 @@ function NodeMonitorSection({
       ),
       ...model.manual_nodes.map((n) => ({
         ref: { manual_id: n.id } as NodeRef,
-        label: `${n.name} · 手动`,
+        label: t("nodeMonitor.manualNodeLabel", { name: n.name }),
       })),
     ];
-  }, [model]);
+  }, [model, t]);
 
   if (!nm || !model) return null;
 
@@ -186,10 +192,10 @@ function NodeMonitorSection({
   const shownTargets = showAll ? monitorTargets : monitorTargets.slice(0, 5);
 
   const baseIntervals = [
-    { value: 60, label: "1 分钟" },
-    { value: 300, label: "5 分钟" },
-    { value: 600, label: "10 分钟" },
-    { value: 1800, label: "30 分钟" },
+    { value: 60, label: t("monitor.intervalMin", { n: 1 }) },
+    { value: 300, label: t("monitor.intervalMin", { n: 5 }) },
+    { value: 600, label: t("monitor.intervalMin", { n: 10 }) },
+    { value: 1800, label: t("monitor.intervalMin", { n: 30 }) },
   ];
   const intervalOptions = baseIntervals.some((o) => o.value === nm.interval_secs)
     ? baseIntervals
@@ -199,8 +205,8 @@ function NodeMonitorSection({
           value: nm.interval_secs,
           label:
             nm.interval_secs < 60
-              ? `${nm.interval_secs} 秒`
-              : `${Math.round(nm.interval_secs / 60)} 分钟`,
+              ? t("monitor.intervalSec", { n: nm.interval_secs })
+              : t("monitor.intervalMin", { n: Math.round(nm.interval_secs / 60) }),
         },
       ].sort((a, b) => a.value - b.value);
 
@@ -226,7 +232,7 @@ function NodeMonitorSection({
     const n = Number(trimmed);
     if (!Number.isInteger(n) || n < 1 || n > 60_000) {
       setLimitDraft(nm.latency_limit_ms == null ? "" : String(nm.latency_limit_ms));
-      Toast.warning({ content: "延迟上限需在 1–60000 ms 之间，留空表示不限", duration: 2 });
+      Toast.warning({ content: t("nodeMonitor.limitValidationError"), duration: 2 });
       return;
     }
     if (n !== nm.latency_limit_ms) {
@@ -239,7 +245,7 @@ function NodeMonitorSection({
     try {
       await commands.monitorProbeNow();
       void qc.invalidateQueries({ queryKey: ["status"] });
-      Toast.success({ content: "已完成一轮节点监测探测", duration: 1.6, showClose: false });
+      Toast.success({ content: t("nodeMonitor.probeDone"), duration: 1.6, showClose: false });
     } finally {
       setProbing(false);
     }
@@ -247,7 +253,7 @@ function NodeMonitorSection({
 
   return (
     <SettingsSection
-      title="节点监测"
+      title={t("nodeMonitor.title")}
       footer={
         nm.enabled ? (
           <div
@@ -270,13 +276,17 @@ function NodeMonitorSection({
             >
               <Typography.Text type="secondary" size="small" className="tabular-nums">
                 {monitorTargets.length === 0
-                  ? "尚未选择监测节点"
+                  ? t("nodeMonitor.emptyTargets")
                   : monSummary.ok === 0 && monSummary.pending === 0 && monSummary.down === 0
-                    ? `等待探测（共 ${monitorTargets.length} 个节点）`
+                    ? t("nodeMonitor.waitingSummary", { count: monitorTargets.length })
                     : [
-                        `${monSummary.ok} 正常`,
-                        monSummary.pending > 0 ? `${monSummary.pending} 待确认` : null,
-                        monSummary.down > 0 ? `${monSummary.down} 不可用` : null,
+                        t("nodeMonitor.summaryOk", { count: monSummary.ok }),
+                        monSummary.pending > 0
+                          ? t("nodeMonitor.summaryPending", { count: monSummary.pending })
+                          : null,
+                        monSummary.down > 0
+                          ? t("nodeMonitor.summaryDown", { count: monSummary.down })
+                          : null,
                       ]
                         .filter(Boolean)
                         .join(" · ")}
@@ -287,17 +297,17 @@ function NodeMonitorSection({
                 disabled={!monitorTargets.length || status?.core !== "Running"}
                 onClick={() => void handleProbeNow()}
               >
-                {probing ? "探测中…" : "立即探测"}
+                {probing ? t("nodeMonitor.probing") : t("nodeMonitor.probeNow")}
               </Button>
             </div>
 
             {shownTargets.length > 0 && (
               <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                {shownTargets.map((t) => {
-                  const display = describeMonitorTarget(t, nm.fail_threshold);
+                {shownTargets.map((target) => {
+                  const display = describeMonitorTarget(target, nm.fail_threshold);
                   return (
                     <div
-                      key={t.proxy}
+                      key={target.proxy}
                       style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13 }}
                     >
                       <span
@@ -309,9 +319,9 @@ function NodeMonitorSection({
                           flexShrink: 0,
                         }}
                       />
-                      <span style={{ fontWeight: 500 }}>{t.label}</span>
+                      <span style={{ fontWeight: 500 }}>{target.label}</span>
                       <Typography.Text type="tertiary" size="small" style={{ flex: 1 }}>
-                        {t.used_by.join(" · ")}
+                        {target.used_by.join(" · ")}
                       </Typography.Text>
                       <Typography.Text
                         size="small"
@@ -330,7 +340,9 @@ function NodeMonitorSection({
                     style={{ alignSelf: "flex-start", padding: 0 }}
                     onClick={() => setShowAll(!showAll)}
                   >
-                    {showAll ? "收起" : `查看全部 ${monitorTargets.length} 个`}
+                    {showAll
+                      ? t("nodeMonitor.collapse")
+                      : t("nodeMonitor.showAll", { count: monitorTargets.length })}
                   </Button>
                 )}
               </div>
@@ -342,11 +354,11 @@ function NodeMonitorSection({
       {[
         <SettingsRow
           key="mon-enable"
-          label="节点监测"
-          hint="定时探测节点，不可用时发送系统通知"
+          label={t("nodeMonitor.title")}
+          hint={t("nodeMonitor.enableHint")}
         >
           <Switch
-            aria-label="节点监测"
+            aria-label={t("nodeMonitor.title")}
             checked={nm.enabled}
             onChange={(v) => void handleToggleEnable(v)}
           />
@@ -354,13 +366,13 @@ function NodeMonitorSection({
         nm.enabled ? (
           <SettingsRow
             key="mon-members"
-            label={`监测节点（${monitorTargets.length}）`}
+            label={t("nodeMonitor.membersLabel", { count: monitorTargets.length })}
             below={
               <Select
                 multiple
                 filter
                 style={{ width: "100%" }}
-                placeholder="选择需要定时监测的节点"
+                placeholder={t("nodeMonitor.membersPlaceholder")}
                 value={selectedKeys}
                 onChange={(vals) => {
                   const keys = Array.isArray(vals) ? vals.map(String) : [];
@@ -392,7 +404,7 @@ function NodeMonitorSection({
           />
         ) : null,
         nm.enabled ? (
-          <SettingsRow key="mon-interval" label="探测间隔">
+          <SettingsRow key="mon-interval" label={t("nodeMonitor.intervalLabel")}>
             <Select
               style={{ width: 160 }}
               value={nm.interval_secs}
@@ -406,8 +418,8 @@ function NodeMonitorSection({
         nm.enabled ? (
           <SettingsRow
             key="mon-threshold"
-            label="判定为不可用"
-            hint="连续失败达到次数才通知，避免偶发抖动误报"
+            label={t("nodeMonitor.thresholdLabel")}
+            hint={t("nodeMonitor.thresholdHint")}
           >
             <Select
               style={{ width: 160 }}
@@ -416,10 +428,10 @@ function NodeMonitorSection({
                 void savePatch({ node_monitor: { ...nm, fail_threshold: Number(v) } })
               }
               optionList={[
-                { value: 1, label: "失败 1 次即通知" },
-                { value: 2, label: "连续失败 2 次" },
-                { value: 3, label: "连续失败 3 次" },
-                { value: 5, label: "连续失败 5 次" },
+                { value: 1, label: t("nodeMonitor.thresholdOnce") },
+                { value: 2, label: t("nodeMonitor.thresholdConsecutive", { count: 2 }) },
+                { value: 3, label: t("nodeMonitor.thresholdConsecutive", { count: 3 }) },
+                { value: 5, label: t("nodeMonitor.thresholdConsecutive", { count: 5 }) },
               ]}
             />
           </SettingsRow>
@@ -427,12 +439,12 @@ function NodeMonitorSection({
         nm.enabled ? (
           <SettingsRow
             key="mon-limit"
-            label="延迟上限"
-            hint="超过上限也算异常；留空只检查能否连通"
+            label={t("nodeMonitor.limitLabel")}
+            hint={t("nodeMonitor.limitHint")}
           >
             <Input
               type="number"
-              placeholder="不限"
+              placeholder={t("nodeMonitor.limitPlaceholder")}
               suffix="ms"
               style={{ width: 160 }}
               value={limitDraft}
@@ -448,11 +460,11 @@ function NodeMonitorSection({
         nm.enabled ? (
           <SettingsRow
             key="mon-recovery"
-            label="恢复时通知"
-            hint="不可用的节点重新连通后再通知一次"
+            label={t("nodeMonitor.recoveryLabel")}
+            hint={t("nodeMonitor.recoveryHint")}
           >
             <Switch
-              aria-label="恢复时通知"
+              aria-label={t("nodeMonitor.recoveryLabel")}
               checked={nm.notify_recovery}
               onChange={(v) =>
                 void savePatch({ node_monitor: { ...nm, notify_recovery: v } })
@@ -466,6 +478,7 @@ function NodeMonitorSection({
 }
 
 export function UpdateSection() {
+  const { t } = useTranslation("settings");
   const qc = useQueryClient();
   const { data: update } = useUpdate();
   const { showError } = useApplyResult();
@@ -484,29 +497,31 @@ export function UpdateSection() {
       : null;
 
   const desc = !st || st.kind === "Idle"
-    ? "已是最新版本"
+    ? t("update.upToDate")
     : st.kind === "Unsupported"
-      ? "当前为开发版或解压版，不支持自动更新"
+      ? t("update.unsupported")
       : st.kind === "Checking"
-        ? "正在检查新版本…"
+        ? t("update.checking")
         : st.kind === "Downloading"
-          ? `正在下载 v${st.version}${dlPct != null ? ` (${dlPct}%)` : "…"}`
+          ? dlPct != null
+            ? t("update.downloadingPct", { version: st.version, pct: dlPct })
+            : t("update.downloading", { version: st.version })
           : st.kind === "Failed"
-            ? `检查更新失败：${st.message}`
-            : `v${st.version} 已就绪（也可在顶部标题栏一键升级）`;
+            ? t("update.checkFailed", { message: st.message })
+            : t("update.ready", { version: st.version });
 
   return (
     <SettingsSection
-      title="更新"
+      title={t("update.title")}
       action={
         <InfoButton
-          label="查看自动更新说明"
-          content="仅安装版（NSIS）支持自动更新；安装前会校验签名"
+          label={t("update.infoLabel")}
+          content={t("update.infoContent")}
         />
       }
     >
       {[
-        <SettingsRow key="ver" label={`当前版本 v${appVersion}`} description={desc}>
+        <SettingsRow key="ver" label={t("update.currentVersion", { version: appVersion })} description={desc}>
           <Button
             loading={busy && st?.kind !== "Ready"}
             disabled={unsupported}
@@ -516,15 +531,15 @@ export function UpdateSection() {
                 const view = await checkUpdate();
                 void qc.invalidateQueries({ queryKey: ["update"] });
                 if (view.state.kind === "Idle") {
-                  Toast.info({ content: "当前已是最新版本", duration: 1.6, showClose: false });
+                  Toast.info({ content: t("update.alreadyLatest"), duration: 1.6, showClose: false });
                 } else if (view.state.kind === "Ready" || view.state.kind === "Downloading") {
                   Toast.success({
-                    content: `发现新版本 v${view.state.version}`,
+                    content: t("update.foundNew", { version: view.state.version }),
                     duration: 1.8,
                     showClose: false,
                   });
                 } else if (view.state.kind === "Failed") {
-                  showError(`检查更新失败：${view.state.message}`);
+                  showError(t("update.checkFailed", { message: view.state.message }));
                 }
               } catch (e) {
                 showError(errorMessage(e));
@@ -533,7 +548,7 @@ export function UpdateSection() {
               }
             }}
           >
-            检查更新
+            {t("update.checkNow")}
           </Button>
           {st?.kind === "Ready" && (
             <Button
@@ -550,7 +565,7 @@ export function UpdateSection() {
                 }
               }}
             >
-              立即升级
+              {t("update.installNow")}
             </Button>
           )}
         </SettingsRow>,
@@ -560,6 +575,7 @@ export function UpdateSection() {
 }
 
 export function SettingsPage() {
+  const { t } = useTranslation("settings");
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const { show: showOutcome, showError } = useApplyResult();
@@ -645,14 +661,14 @@ export function SettingsPage() {
       valid = false;
     }
     if (!valid) {
-      setUrlErr("请输入有效的 http:// 或 https:// 测速地址");
+      setUrlErr(t("network.invalidDelayUrl"));
       return;
     }
     setUrlErr("");
     if (trimmed !== settings.delay_test_url) {
       void saveSettingsPatch({ delay_test_url: trimmed }).then((ok) => {
         if (ok) {
-          Toast.success({ content: "测速 URL 已更新", duration: 1.5, showClose: false });
+          Toast.success({ content: t("network.delayUrlUpdated"), duration: 1.5, showClose: false });
         }
       });
     }
@@ -666,13 +682,13 @@ export function SettingsPage() {
       return;
     }
     if (!Number.isInteger(p) || p < 1 || p > 65535) {
-      showError("端口必须在 1–65535 之间");
+      showError(t("errors.portRange"));
       setSysPortDraft(managed.port);
       return;
     }
     try {
       await desktopMut.mutateAsync(() => desktopApi.setProxyPort(p));
-      Toast.success({ content: "系统代理端口已更新", duration: 1.6, showClose: false });
+      Toast.success({ content: t("general.sysPortUpdated"), duration: 1.6, showClose: false });
     } catch (e) {
       showError(errorMessage(e));
       setSysPortDraft(managed.port);
@@ -683,18 +699,18 @@ export function SettingsPage() {
     if (!settings) return;
     const p = Number(portDraft);
     if (!Number.isInteger(p) || p < 1 || p > 65535) {
-      setPortErr("端口必须在 1–65535 之间");
+      setPortErr(t("errors.portRange"));
       return;
     }
     const conflict = listeners.find((l) => l.port === p);
     if (conflict) {
-      setPortErr(`控制端口 ${p} 与代理「${conflict.name}」冲突`);
+      setPortErr(t("network.portConflict", { port: p, name: conflict.name }));
       return;
     }
     setPortErr("");
     const ok = await saveSettingsPatch({ controller_port: p }, true);
     if (ok) {
-      Toast.success({ content: "控制端口已更新", duration: 1.6, showClose: false });
+      Toast.success({ content: t("network.portUpdated"), duration: 1.6, showClose: false });
     }
   };
 
@@ -707,15 +723,15 @@ export function SettingsPage() {
   const connectionMode = desktop?.connection ?? null;
 
   const baseDelayIntervals = [
-    { value: 0, label: "关闭" },
-    { value: 5, label: "每 5 分钟" },
-    { value: 10, label: "每 10 分钟" },
-    { value: 30, label: "每 30 分钟" },
+    { value: 0, label: t("network.delayIntervalOff") },
+    { value: 5, label: t("network.delayIntervalEveryMins", { mins: 5 }) },
+    { value: 10, label: t("network.delayIntervalEveryMins", { mins: 10 }) },
+    { value: 30, label: t("network.delayIntervalEveryMins", { mins: 30 }) },
   ];
   const curDelayMins = settings?.delay_test_interval_mins;
   const delayIntervalOptions =
     curDelayMins != null && !baseDelayIntervals.some((o) => o.value === curDelayMins)
-      ? [...baseDelayIntervals, { value: curDelayMins, label: `每 ${curDelayMins} 分钟` }]
+      ? [...baseDelayIntervals, { value: curDelayMins, label: t("network.delayIntervalEveryMins", { mins: curDelayMins }) }]
       : baseDelayIntervals;
 
   return (
@@ -723,7 +739,7 @@ export function SettingsPage() {
       title={
         <div style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
           <Typography.Title heading={3} style={{ margin: 0, lineHeight: 1.25 }}>
-            设置
+            {t("pageTitle")}
           </Typography.Title>
         </div>
       }
@@ -736,10 +752,10 @@ export function SettingsPage() {
           onChange={(k) => setSearchParams({ tab: k })}
           contentStyle={{ display: "none" }}
         >
-          <Tabs.TabPane tab="常规" itemKey="general" />
-          <Tabs.TabPane tab="网络与内核" itemKey="network" />
-          <Tabs.TabPane tab="进程分流" itemKey="procroute" />
-          <Tabs.TabPane tab="关于" itemKey="about" />
+          <Tabs.TabPane tab={t("tabs.general")} itemKey="general" />
+          <Tabs.TabPane tab={t("tabs.network")} itemKey="network" />
+          <Tabs.TabPane tab={t("tabs.procroute")} itemKey="procroute" />
+          <Tabs.TabPane tab={t("tabs.about")} itemKey="about" />
         </Tabs>
       }
     >
@@ -748,15 +764,15 @@ export function SettingsPage() {
       >
         {activeTab === "general" && (
           <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
-            <SettingsSection title="系统代理">
+            <SettingsSection title={t("general.sysProxySection")}>
               {[
                 <SettingsRow
                   key="sys-port"
-                  label="系统代理端口"
-                  hint="系统代理和 TUN 使用的本地混合端口（HTTP + SOCKS5），不会出现在「代理」页"
+                  label={t("general.sysPortLabel")}
+                  hint={t("general.sysPortHint")}
                 >
                   <InputNumber
-                    aria-label="系统代理端口"
+                    aria-label={t("general.sysPortLabel")}
                     style={{ width: 130 }}
                     min={1}
                     max={65535}
@@ -768,34 +784,56 @@ export function SettingsPage() {
                     onEnterPress={() => void commitSysPort()}
                   />
                 </SettingsRow>,
-                <SettingsRow key="sys-rules" label="分流规则" hint="仅在「规则」模式下生效">
+                <SettingsRow key="sys-rules" label={t("general.sysRulesLabel")} hint={t("general.sysRulesHint")}>
                   <div style={{ display: "inline-flex", alignItems: "center", gap: 10 }}>
                     <span style={{ fontSize: 12.5, color: "#647082" }}>
-                      {managed?.routing?.rules.length ?? 0} 条规则
+                      {t("general.sysRulesCount", { count: managed?.routing?.rules.length ?? 0 })}
                     </span>
                     <Button size="small" disabled={!managed} onClick={() => setEditingSysRules(true)}>
-                      编辑规则
+                      {t("general.editRules")}
                     </Button>
                   </div>
                 </SettingsRow>,
               ]}
             </SettingsSection>
 
-            <SettingsSection title="启动与窗口">
+            <SettingsSection title={t("general.startupSection")}>
               {[
+                <SettingsRow key="language" label={t("language.label")}>
+                  <Select
+                    style={{ width: 150 }}
+                    value={prefs?.language ?? "Auto"}
+                    onChange={(v) => {
+                      const nextLang = v as Language;
+                      void desktopMut
+                        .mutateAsync(() => desktopApi.setLanguage(nextLang))
+                        .then((resolved) => {
+                          if (resolved === "ZhCn" || resolved === "EnUs") {
+                            syncResolvedLanguage(resolved);
+                          }
+                        })
+                        .catch((e) => showError(errorMessage(e)));
+                    }}
+                    optionList={[
+                      { value: "Auto", label: t("language.auto") },
+                      { value: "ZhCn", label: t("language.zhCn") },
+                      { value: "EnUs", label: t("language.enUs") },
+                    ]}
+                  />
+                </SettingsRow>,
                 <SettingsRow
                   key="autostart"
-                  label="开机自启"
-                  hint="登录 Windows 后自动启动 Routa"
+                  label={t("general.autostartLabel")}
+                  hint={t("general.autostartHint")}
                 >
                   <Switch
-                    aria-label="开机自启"
+                    aria-label={t("general.autostartLabel")}
                     checked={settings?.autostart ?? false}
                     onChange={(v) => {
                       void saveSettingsPatch({ autostart: v }).then((ok) => {
                         if (ok) {
                           Toast.success({
-                            content: "已保存开机自启设置",
+                            content: t("general.autostartSaved"),
                             duration: 1.5,
                             showClose: false,
                           });
@@ -804,29 +842,29 @@ export function SettingsPage() {
                     }}
                   />
                 </SettingsRow>,
-                <SettingsRow key="tray" label="关闭窗口时">
+                <SettingsRow key="tray" label={t("general.closeWindowLabel")}>
                   <Select
                     style={{ width: 150 }}
                     value={prefs?.close_to_tray ? "tray" : "exit"}
                     onChange={(v) => void savePrefsPatch({ close_to_tray: v === "tray" })}
                     optionList={[
-                      { value: "tray", label: "最小化到托盘" },
-                      { value: "exit", label: "退出程序" },
+                      { value: "tray", label: t("general.closeToTray") },
+                      { value: "exit", label: t("general.closeToExit") },
                     ]}
                   />
                 </SettingsRow>,
               ]}
             </SettingsSection>
 
-            <SettingsSection title="任务栏">
+            <SettingsSection title={t("general.taskbarSection")}>
               {[
                 <SettingsRow
                   key="taskbar"
-                  label="任务栏状态栏"
-                  hint="在 Windows 11 托盘旁显示实时速率、节点与延迟，空间不足时自动隐藏"
+                  label={t("general.taskbarLabel")}
+                  hint={t("general.taskbarHint")}
                   description={
                     desktop && !desktop.taskbar_status_supported
-                      ? "当前系统环境不支持嵌入任务栏状态栏"
+                      ? t("general.taskbarUnsupported")
                       : undefined
                   }
                   below={
@@ -845,8 +883,8 @@ export function SettingsPage() {
                               })
                             }
                             optionList={[
-                              { value: "Values", label: "数值" },
-                              { value: "Chart", label: "折线图" },
+                              { value: "Values", label: t("general.taskbarTrafficValues") },
+                              { value: "Chart", label: t("general.taskbarTrafficChart") },
                             ]}
                           />
                           <Select
@@ -861,8 +899,8 @@ export function SettingsPage() {
                               });
                             }}
                             optionList={[
-                              { value: "rotate", label: "轮播" },
-                              { value: "fixed", label: "固定" },
+                              { value: "rotate", label: t("general.taskbarModeRotate") },
+                              { value: "fixed", label: t("general.taskbarModeFixed") },
                             ]}
                           />
                           {modeVal === "fixed" && (
@@ -879,15 +917,16 @@ export function SettingsPage() {
                               }
                               optionList={taskbarCandidates.map((l) => ({
                                 value: l.id,
-                                label: `${l.name}（${l.port}）`,
+                                label: t("general.taskbarListenerOption", { name: l.name, port: l.port }),
                               }))}
                             />
                           )}
                         </div>
                         {connectionMode && (
                           <Typography.Text type="tertiary" size="small">
-                            已开启{connectionMode === "System" ? "系统代理" : "TUN"}
-                            ，状态栏优先显示接管流量
+                            {connectionMode === "System"
+                              ? t("general.taskbarPrioritySystem")
+                              : t("general.taskbarPriorityTun")}
                           </Typography.Text>
                         )}
                       </div>
@@ -895,7 +934,7 @@ export function SettingsPage() {
                   }
                 >
                   <Switch
-                    aria-label="任务栏状态栏"
+                    aria-label={t("general.taskbarLabel")}
                     disabled={desktop ? !desktop.taskbar_status_supported : false}
                     checked={taskbar?.enabled ?? false}
                     onChange={(v) =>
@@ -913,12 +952,12 @@ export function SettingsPage() {
 
         {activeTab === "network" && (
           <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
-            <SettingsSection title="测速">
+            <SettingsSection title={t("network.delaySection")}>
               {[
                 <SettingsRow
                   key="interval"
-                  label="自动测速"
-                  hint="按间隔自动对所有出口测量延迟"
+                  label={t("network.autoDelayLabel")}
+                  hint={t("network.autoDelayHint")}
                 >
                   <Select
                     style={{ width: 160 }}
@@ -933,7 +972,7 @@ export function SettingsPage() {
                 </SettingsRow>,
                 <SettingsRow
                   key="url"
-                  label="测速 URL"
+                  label={t("network.delayUrlLabel")}
                   below={
                     urlErr ? <InlineAlert type="danger" description={urlErr} /> : undefined
                   }
@@ -961,29 +1000,29 @@ export function SettingsPage() {
               savePatch={(patch) => saveSettingsPatch(patch)}
             />
 
-            <SettingsSection title="内核">
+            <SettingsSection title={t("network.coreSection")}>
               {[
-                procStatus && procStatus.guard_state !== "Unsupported" && <SettingsRow key="dns-mode" label="TUN DNS 模式"
-                  hint="系统 DNS 会向本地 DNS 服务器发送查询，包括防泄漏应用访问的域名。">
-                  <Select aria-label="TUN DNS 模式" style={{ width: 160 }} disabled={!settings || coreStarting}
+                procStatus && procStatus.guard_state !== "Unsupported" && <SettingsRow key="dns-mode" label={t("network.dnsModeLabel")}
+                  hint={t("network.dnsModeHint")}>
+                  <Select aria-label={t("network.dnsModeLabel")} style={{ width: 160 }} disabled={!settings || coreStarting}
                     value={settings?.dns_mode ?? "FakeIp"}
-                    optionList={[{ value: "FakeIp", label: "Fake-IP（默认）" }, { value: "System", label: "系统 DNS" }]}
+                    optionList={[{ value: "FakeIp", label: t("network.dnsFakeIp") }, { value: "System", label: t("network.dnsSystem") }]}
                     onChange={(v) => void saveSettingsPatch({ dns_mode: v === "System" ? "System" : "FakeIp" }, true)} />
                 </SettingsRow>,
-                <SettingsRow key="bin" label="内置 mihomo">
-                  <Typography.Text type="secondary">v1.19.33 · 随 Routa 提供</Typography.Text>
+                <SettingsRow key="bin" label={t("network.bundledCoreLabel")}>
+                  <Typography.Text type="secondary">{t("network.bundledCoreValue")}</Typography.Text>
                 </SettingsRow>,
                 <SettingsRow
                   key="port"
-                  label="控制端口"
-                  hint="mihomo RESTful 控制接口监听端口（127.0.0.1），默认 9090"
+                  label={t("network.controllerPortLabel")}
+                  hint={t("network.controllerPortHint")}
                   below={
                     portErr ? (
                       <InlineAlert type="danger" description={portErr} />
                     ) : portDirty ? (
                       <InlineAlert
                         type="warning"
-                        description="保存修改后 mihomo 内核将自动重启（现有代理连接会短暂重连）；若有外部面板连接旧端口需同步调整。"
+                        description={t("network.controllerPortRestartWarn")}
                       />
                     ) : undefined
                   }
@@ -1012,7 +1051,7 @@ export function SettingsPage() {
                             setPortErr("");
                           }}
                         >
-                          取消
+                          {t("network.cancelPort")}
                         </Button>
                         <Button
                           size="small"
@@ -1021,17 +1060,17 @@ export function SettingsPage() {
                           loading={coreStarting}
                           onClick={() => void savePort()}
                         >
-                          保存并重启
+                          {t("network.saveAndRestart")}
                         </Button>
                       </>
                     )}
                   </div>
                 </SettingsRow>,
-                <SettingsRow key="log" label="日志">
+                <SettingsRow key="log" label={t("network.logLabel")}>
                   <Button
                     onClick={() => openLogDir.mutate()}
                   >
-                    打开日志目录
+                    {t("network.openLogDir")}
                   </Button>
                 </SettingsRow>,
               ]}
@@ -1041,26 +1080,26 @@ export function SettingsPage() {
 
         {activeTab === "procroute" && (
           <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
-            <SettingsSection title="确认提示">
+            <SettingsSection title={t("procroute.promptsSection")}>
               {[
                 <SettingsRow
                   key="exit-prompt"
-                  label="退出时提示"
-                  hint="退出 Routa 时，询问是否为本次退出解除阻断"
+                  label={t("procroute.exitPromptLabel")}
+                  hint={t("procroute.exitPromptHint")}
                 >
                   <Switch
-                    aria-label="退出时提示"
+                    aria-label={t("procroute.exitPromptLabel")}
                     checked={model?.process_routing.exit_prompt ?? true}
                     onChange={(v) => setExitPrompt.mutate(v)}
                   />
                 </SettingsRow>,
                 <SettingsRow
                   key="ai-reset"
-                  label="应用断开连接前提示"
-                  hint="开启、关闭代理或换节点会断开运行中应用的现有连接，操作前先询问"
+                  label={t("procroute.appResetPromptLabel")}
+                  hint={t("procroute.appResetPromptHint")}
                 >
                   <Switch
-                    aria-label="应用断开连接前提示"
+                    aria-label={t("procroute.appResetPromptLabel")}
                     checked={!(prefs?.skip_app_reset_prompt ?? false)}
                     onChange={(v) => void savePrefsPatch({ skip_app_reset_prompt: !v })}
                   />
@@ -1068,15 +1107,15 @@ export function SettingsPage() {
               ]}
             </SettingsSection>
 
-            <SettingsSection title="服务组件">
+            <SettingsSection title={t("procroute.serviceSection")}>
               {[
-                <SettingsRow key="service" label="服务状态">{serviceLabel(procStatus?.component)}</SettingsRow>,
-                <SettingsRow key="tun" label="TUN 网卡">{tunLabel(procStatus)}</SettingsRow>,
-                <SettingsRow key="guard" label="系统级阻断">{guardLabel(procStatus?.guard_state)}</SettingsRow>,
+                <SettingsRow key="service" label={t("procroute.serviceStatusLabel")}>{serviceLabel(procStatus?.component)}</SettingsRow>,
+                <SettingsRow key="tun" label={t("procroute.tunLabel")}>{tunLabel(procStatus)}</SettingsRow>,
+                <SettingsRow key="guard" label={t("procroute.guardLabel")}>{guardLabel(procStatus?.guard_state)}</SettingsRow>,
                 procStatus && procStatus.guard_state !== "Unsupported" && <SettingsRow
                   key="cleanup"
-                  label="清理残留阻断规则"
-                  description="解除系统防火墙中所有 Routa 阻断规则，被保护程序将立即恢复直接联网。"
+                  label={t("procroute.cleanupLabel")}
+                  description={t("procroute.cleanupDesc")}
                 >
                   <Button
                     type="warning"
@@ -1084,13 +1123,13 @@ export function SettingsPage() {
                     loading={cleanupRules.isPending}
                     onClick={() => setConfirmAction("cleanup")}
                   >
-                    清理规则
+                    {t("procroute.cleanupBtn")}
                   </Button>
                 </SettingsRow>,
                 procStatus && procStatus.guard_state !== "Unsupported" && <SettingsRow
                   key="uninstall"
-                  label="卸载组件"
-                  description="停止并删除分流服务，需要管理员授权。"
+                  label={t("procroute.uninstallLabel")}
+                  description={t("procroute.uninstallDesc")}
                 >
                   <Button
                     type="danger"
@@ -1099,7 +1138,7 @@ export function SettingsPage() {
                     disabled={procStatus?.component === "NotInstalled"}
                     onClick={() => setConfirmAction("uninstall")}
                   >
-                    卸载
+                    {t("procroute.uninstallBtn")}
                   </Button>
                 </SettingsRow>,
               ]}
@@ -1111,22 +1150,22 @@ export function SettingsPage() {
           <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
             <UpdateSection />
 
-            <SettingsSection title="支持">
+            <SettingsSection title={t("about.supportSection")}>
               {[
                 <SettingsRow
                   key="diag"
-                  label="故障诊断"
-                  hint="查看内核、监听端口、系统代理和服务组件状态"
+                  label={t("about.diagnosticsLabel")}
+                  hint={t("about.diagnosticsHint")}
                 >
                   <Button
                     icon={<IconChevronRight />}
                     iconPosition="right"
                     onClick={() => navigate("/diagnostics")}
                   >
-                    打开
+                    {t("about.openBtn")}
                   </Button>
                 </SettingsRow>,
-                <SettingsRow key="web" label="官网" description="www.routa.cn">
+                <SettingsRow key="web" label={t("about.websiteLabel")} description="www.routa.cn">
                   <Button
                     icon={<IconExternalOpen />}
                     iconPosition="right"
@@ -1136,7 +1175,7 @@ export function SettingsPage() {
                       })
                     }
                   >
-                    打开
+                    {t("about.openBtn")}
                   </Button>
                 </SettingsRow>,
                 <SettingsRow
@@ -1153,7 +1192,7 @@ export function SettingsPage() {
                       })
                     }
                   >
-                    打开
+                    {t("about.openBtn")}
                   </Button>
                 </SettingsRow>,
               ]}
@@ -1165,15 +1204,15 @@ export function SettingsPage() {
       {confirmAction === "cleanup" && (
         <ConfirmDeleteModal
           visible
-          title="清理残留阻断规则？"
-          confirmLabel="确认清理并放行"
+          title={t("procroute.cleanupModalTitle")}
+          confirmLabel={t("procroute.cleanupModalConfirm")}
           danger
           loading={cleanupRules.isPending}
-          text="将移除系统防火墙中所有由 Routa 写入的断网阻断规则（可能需要管理员授权）。"
-          warningNote="清理后，原本处于「故障阻断」保护下的程序将立即允许直接裸连联网，可能暴露真实网络 IP。"
+          text={t("procroute.cleanupModalText")}
+          warningNote={t("procroute.cleanupModalWarning")}
           onConfirm={async () => {
             await cleanupRules.mutateAsync();
-            Toast.success({ content: "已清理残留阻断规则", duration: 1.8, showClose: false });
+            Toast.success({ content: t("procroute.cleanupSuccess"), duration: 1.8, showClose: false });
             setConfirmAction(null);
           }}
           onCancel={() => setConfirmAction(null)}
@@ -1187,13 +1226,13 @@ export function SettingsPage() {
       {confirmAction === "uninstall" && (
         <ConfirmDeleteModal
           visible
-          title="卸载组件"
-          confirmLabel="卸载"
+          title={t("procroute.uninstallModalTitle")}
+          confirmLabel={t("procroute.uninstallBtn")}
           loading={uninstallComp.isPending}
-          text="将停止并删除分流服务，并清除它的所有阻断规则。需要管理员授权。"
+          text={t("procroute.uninstallModalText")}
           onConfirm={async () => {
             await uninstallComp.mutateAsync();
-            Toast.success({ content: "已卸载服务组件", duration: 1.8, showClose: false });
+            Toast.success({ content: t("procroute.uninstallSuccess"), duration: 1.8, showClose: false });
             setConfirmAction(null);
           }}
           onCancel={() => setConfirmAction(null)}

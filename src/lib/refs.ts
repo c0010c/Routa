@@ -1,5 +1,10 @@
 import type { ExitMember, Model, NodeRef } from "../bindings";
+import i18n from "../i18n";
 
+/**
+ * Internal protocol constant matching `src-tauri/src/model/resolve.rs::MANUAL_PREFIX`.
+ * Used as mihomo YAML proxy name prefix (`手动/<name>`) and DelayBook key. MUST NOT be localized.
+ */
 export const MANUAL_PREFIX = "手动";
 
 export type ExitUsage =
@@ -36,7 +41,7 @@ export function memberKey(m: ExitMember): string {
 /** Plain node name; pair with `nodeMissing` to show an "invalid" state. */
 export function nodeLabel(model: Model, r: NodeRef): string {
   if (isSubRef(r)) return r.name;
-  return model.manual_nodes.find((x) => x.id === r.manual_id)?.name ?? "未知节点";
+  return model.manual_nodes.find((x) => x.id === r.manual_id)?.name ?? i18n.t("common:errors.unknownNode");
 }
 
 /** The referenced node no longer exists (e.g. dropped by a subscription update). */

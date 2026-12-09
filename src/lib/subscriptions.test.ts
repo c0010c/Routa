@@ -6,7 +6,7 @@ it("never exposes credentials or token paths in the source label", () => {
 it("does not claim the previous configuration survived a fail-closed outcome", () => {
   expect(applicationProblem({ FailedClosed: { error: "reload failed", uncut: 0 } })).toContain("相关代理已关闭");
   expect(applicationProblem({ FailedKeptPrevious: { error: "reload failed" } })).toContain("仍使用原配置");
-  expect(applicationProblem({ NotRunning: { error: "stopped" } })).toBeNull();
+  expect(applicationProblem({ NotRunning: { start_error: "stopped" } })).toBeNull();
 });
 
 it("only clears historical apply failures after a complete reload on a running core", () => {

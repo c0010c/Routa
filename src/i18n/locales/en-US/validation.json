@@ -1,0 +1,73 @@
+﻿{
+  "portConflict": "Port {{port}} is already used by \"{{target}}\"",
+  "controllerPort": "Controller port",
+  "duplicateName": "Name \"{{name}}\" already exists",
+  "danglingRef": "Still referenced: {{target}}",
+  "coreRejected": "mihomo rejected this config: {{message}}",
+  "ruleInterfaceMismatch": "Rule \"{{rule}}\" must use the same network interface as Tailscale node \"{{node}}\"",
+  "interfaceMismatch": "Exit \"{{exit}}\" and Tailscale \"{{node}}\" use different network interfaces",
+  "invalidProxy": "Node \"{{name}}\": {{reason}}",
+  "duplicateProcessRule": "{{exePath}} is already in another rule; each process name or path can belong to only one rule",
+  "invalidExePath": "\"{{exePath}}\" is invalid: {{reason}}",
+  "emptyProcessRule": "Add at least one process",
+  "appProcess": "{{exePath}} is managed by app \"{{app}}\"; edit it on the Apps page",
+  "intervalOutOfRange": "Value {{value}} for {{field}} is out of allowed range",
+  "nameProblem": {
+    "Empty": "Name cannot be empty",
+    "ReservedDoubleUnderscore": "Name cannot start with \"__\" (reserved)",
+    "ContainsSlash": "Name cannot contain \"/\"",
+    "ReservedManualPrefix": "\"手动\" is reserved for manual nodes",
+    "ReservedMihomoBuiltin": "Conflicts with a built-in mihomo name",
+    "InvalidGroupId": "Invalid group ID",
+    "DuplicateGroupId": "Duplicate group ID",
+    "DirectFaultPolicyMustBeDirect": "Fault policy for a direct target must be Direct",
+    "AppRuleEditInAppsPage": "Please edit app rules on the Apps page"
+  },
+  "proxyProblem": {
+    "InvalidNodeId": "Invalid node ID",
+    "DuplicateNodeId": "Duplicate node ID",
+    "MustBeObject": "Proxy config must be an object",
+    "MissingType": "Missing type",
+    "TailscaleUseTailscalePage": "Create Tailscale nodes on the Tailscale page",
+    "MissingName": "Missing name",
+    "HostnameEmpty": "Hostname cannot be empty",
+    "InvalidDomainOrCidr": "Invalid domain / IPv4 CIDR rule: {{value}}"
+  },
+  "exePathProblem": {
+    "Empty": "Path cannot be empty",
+    "InvalidChars": "Path cannot contain \",\" or \";\"",
+    "NetworkOrDevicePath": "Network (UNC) or device paths are not supported; choose a program on a local drive",
+    "NotAbsoluteLocalPath": "Must be an absolute local path (e.g. C:\\...)",
+    "NotExe": "Must be an .exe file",
+    "ProcessNameEmpty": "Process name cannot be empty",
+    "ProcessNameContainsPath": "Enter only the process name when matching by name, e.g. app.exe",
+    "ProcessNameInvalidChars": "Process name cannot contain , ; * ? \"",
+    "ControlChars": "Process name or path cannot contain control characters",
+    "ForbiddenSelfOrCore": "Cannot route Routa itself or the mihomo core",
+    "GuardFileNameMismatch": "File name does not match process name {{expected}}"
+  },
+  "intervalField": {
+    "DelayTestIntervalMins": "Latency test interval",
+    "SubscriptionUpdateIntervalMins": "Update interval for subscription \"{{subscription}}\"",
+    "NodeMonitorIntervalSecs": "Node monitor interval",
+    "NodeMonitorFailThreshold": "Node monitor failure threshold",
+    "NodeMonitorLatencyLimitMs": "Node monitor latency limit"
+  },
+  "danglingTarget": {
+    "ManualNodeGroup": "Group referenced by manual node \"{{node}}\" does not exist",
+    "ListenerExit": "Exit referenced by listener \"{{listener}}\" does not exist",
+    "SubscriptionFallbackListener": "Fallback proxy for subscription \"{{subscription}}\" does not exist",
+    "SubscriptionFallbackExit": "Fallback exit for subscription \"{{subscription}}\" does not exist",
+    "ExitNotFound": "Exit does not exist",
+    "NotGroupMember": "This node is not a member of the exit group",
+    "ExitNotGroup": "This exit is not an exit group",
+    "ReplacementIsDeletedNode": "Replacement node cannot be the deleted node itself",
+    "ShuttingDown": "Application is exiting; please try again later",
+    "SubscriptionPreviewStale": "Subscription changed; please preview again",
+    "SubscriptionUrlDuplicate": "This URL is already added; update the existing subscription instead",
+    "ReplacementRequired": "Select a replacement node for active references first",
+    "ReplacementUnavailable": "Replacement node is unavailable; please choose another",
+    "ReplacementFromOtherSource": "Choose a replacement node from another subscription or manual nodes",
+    "SubscriptionRestoreExpired": "Config changed or undo expired; please add the subscription again"
+  }
+}

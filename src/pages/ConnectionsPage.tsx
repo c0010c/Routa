@@ -21,6 +21,7 @@ import {
   IconSearch,
 } from "@douyinfe/semi-icons";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useTranslation } from "react-i18next";
 import { desktopApi } from "../api/desktop";
 import { errorMessage, useStatus } from "../api/client";
 import { createConnectionSampler, type LiveConnection } from "../lib/connections";
@@ -28,11 +29,11 @@ import { formatBytes, formatRate } from "../lib/format";
 import { getWindowBodyContainer, InlineAlert, PageFrame } from "../components/Primitives";
 import { useApplyResult } from "../components/ApplyResultSnackbar";
 
-function appNameOf(processPath: string): { key: string; name: string } {
+function appNameOf(processPath: string, unknownAppLabel: string): { key: string; name: string } {
   const clean = processPath.trim();
   return {
     key: clean.replace(/\\/g, "/").toLowerCase(),
-    name: clean.split(/[\\/]/).pop() || "未识别应用",
+    name: clean.split(/[\\/]/).pop() || unknownAppLabel,
   };
 }
 
@@ -45,6 +46,7 @@ function ConnectionRow({
   grouped: boolean;
   onClose: () => void;
 }) {
+  const { t } = useTranslation("connections");
   return (
     <tr style={{ borderBottom: "1px solid var(--semi-color-border)", fontSize: 13 }}>
       <td style={{ padding: grouped ? "9px 14px 9px 32px" : "9px 14px", overflow: "hidden" }}>
@@ -55,7 +57,7 @@ function ConnectionRow({
             ellipsis={{ showTooltip: false }}
             style={{ display: "block", color: "var(--semi-color-text-1)", marginBottom: 2 }}
           >
-            {appNameOf(row.process).name}
+            {appNameOf(row.process, t("unknownApp")).name}
           </Typography.Text>
         )}
         <Typography.Text
@@ -95,7 +97,7 @@ function ConnectionRow({
       >
         <div style={{ fontWeight: 500 }}>{formatRate(row.uploadRate ?? 0)}</div>
         <Typography.Text type="tertiary" size="small" style={{ fontSize: 11 }}>
-          累计 {formatBytes(row.uploaded)}
+          {t("total", { value: formatBytes(row.uploaded) })}
         </Typography.Text>
       </td>
       <td
@@ -104,17 +106,17 @@ function ConnectionRow({
       >
         <div style={{ fontWeight: 500 }}>{formatRate(row.downloadRate ?? 0)}</div>
         <Typography.Text type="tertiary" size="small" style={{ fontSize: 11 }}>
-          累计 {formatBytes(row.downloaded)}
+          {t("total", { value: formatBytes(row.downloaded) })}
         </Typography.Text>
       </td>
       <td style={{ padding: "9px 10px", textAlign: "right" }}>
-        <Tooltip content="断开此连接">
+        <Tooltip content={t("closeOneTooltip")}>
           <span style={{ display: "inline-flex" }}>
             <Button
               size="small"
               theme="borderless"
               type="danger"
-              aria-label={`断开 ${row.target}`}
+              aria-label={t("closeOneAria", { target: row.target })}
               icon={<IconClose size="small" />}
               onClick={onClose}
             />
@@ -144,13 +146,18 @@ function FragmentGroup({
   onToggle: () => void;
   onCloseRow: (id: string) => void;
 }) {
+  const { t } = useTranslation("connections");
   return (
     <>
       <tr
         role="button"
         tabIndex={0}
         aria-expanded={open}
-        aria-label={`${group.name}，${group.rows.length} 个连接，点击${open ? "收起" : "展开"}`}
+        aria-label={
+          open
+            ? t("groupAriaCollapse", { name: group.name, count: group.rows.length })
+            : t("groupAriaExpand", { name: group.name, count: group.rows.length })
+        }
         onClick={onToggle}
         onKeyDown={(e) => {
           if (e.key === "Enter" || e.key === " ") {
@@ -171,7 +178,7 @@ function FragmentGroup({
               {group.name}
             </Typography.Text>
             <Typography.Text type="tertiary" size="small" style={{ flexShrink: 0 }}>
-              {group.rows.length} 个连接
+              {t("count", { count: group.rows.length })}
             </Typography.Text>
           </div>
         </td>
@@ -181,7 +188,7 @@ function FragmentGroup({
         >
           <div style={{ fontSize: 13, fontWeight: 500 }}>{formatRate(sumUpRate)}</div>
           <Typography.Text type="tertiary" size="small" style={{ fontSize: 11 }}>
-            累计 {formatBytes(sumUp)}
+            {t("total", { value: formatBytes(sumUp) })}
           </Typography.Text>
         </td>
         <td
@@ -190,7 +197,7 @@ function FragmentGroup({
         >
           <div style={{ fontSize: 13, fontWeight: 500 }}>{formatRate(sumDownRate)}</div>
           <Typography.Text type="tertiary" size="small" style={{ fontSize: 11 }}>
-            累计 {formatBytes(sumDown)}
+            {t("total", { value: formatBytes(sumDown) })}
           </Typography.Text>
         </td>
         <td />
@@ -215,6 +222,7 @@ const stickyHeaderCellStyle: CSSProperties = {
 };
 
 export function ConnectionsPage() {
+  const { t } = useTranslation("connections");
   const qc = useQueryClient();
   const { showError } = useApplyResult();
   const { data: status } = useStatus();
@@ -257,7 +265,7 @@ export function ConnectionsPage() {
   const handleCloseOne = async (id: string) => {
     try {
       await desktopApi.closeConnection(id);
-      Toast.info({ content: "连接已断开", duration: 1.4, showClose: false });
+      Toast.info({ content: t("toast.closedOne"), duration: 1.4, showClose: false });
       void qc.invalidateQueries({ queryKey: ["connections"] });
     } catch (e) {
       showError(errorMessage(e));
@@ -267,7 +275,7 @@ export function ConnectionsPage() {
   const handleCloseAll = async () => {
     try {
       await desktopApi.closeAllConnections();
-      Toast.success({ content: "已关闭全部活动连接", duration: 1.5, showClose: false });
+      Toast.success({ content: t("toast.closedAll"), duration: 1.5, showClose: false });
       void qc.invalidateQueries({ queryKey: ["connections"] });
     } catch (e) {
       showError(errorMessage(e));
@@ -284,13 +292,13 @@ export function ConnectionsPage() {
     void qc.invalidateQueries({ queryKey: ["connections"] });
     if (failed.length === 0) {
       Toast.success({
-        content: `已断开匹配的 ${succeeded} 个连接`,
+        content: t("toast.closedFiltered", { count: succeeded }),
         duration: 1.6,
         showClose: false,
       });
     } else if (succeeded > 0) {
       Toast.warning({
-        content: `已断开 ${succeeded} 个连接，${failed.length} 个断开失败`,
+        content: t("toast.closedFilteredPartial", { succeeded, failed: failed.length }),
         duration: 2.2,
       });
     } else {
@@ -336,9 +344,10 @@ export function ConnectionsPage() {
   }, [isFiltered]);
 
   const groups = useMemo(() => {
+    const unknownAppLabel = t("unknownApp");
     const map = new Map<string, { key: string; name: string; rows: LiveConnection[] }>();
     for (const row of filtered) {
-      const app = appNameOf(row.process);
+      const app = appNameOf(row.process, unknownAppLabel);
       const g = map.get(app.key) ?? { key: app.key, name: app.name, rows: [] };
       g.rows.push(row);
       map.set(app.key, g);
@@ -356,7 +365,7 @@ export function ConnectionsPage() {
       );
       return sortDesc ? bv - av : av - bv;
     });
-  }, [filtered, sortKey, sortDesc]);
+  }, [filtered, sortKey, sortDesc, t]);
 
   const toggleGroup = (key: string) => {
     setCollapsed((prev) => {
@@ -368,7 +377,7 @@ export function ConnectionsPage() {
   };
 
   return (
-    <PageFrame title="连接" scrollable={false}>
+    <PageFrame title={t("title")} scrollable={false}>
       <Card
         bordered
         bodyStyle={{ padding: 0, display: "flex", flexDirection: "column", height: "100%" }}
@@ -385,10 +394,10 @@ export function ConnectionsPage() {
           <div style={{ padding: "10px 16px 0", flexShrink: 0 }}>
             <InlineAlert
               type="danger"
-              description={`获取连接失败（当前列表可能已过期）：${errorMessage(query.error)}`}
+              description={t("fetchError", { error: errorMessage(query.error) })}
               action={
                 <Button size="small" onClick={() => void query.refetch()}>
-                  重试
+                  {t("retry")}
                 </Button>
               }
             />
@@ -407,23 +416,25 @@ export function ConnectionsPage() {
           }}
         >
           <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-            <Typography.Text strong>当前连接</Typography.Text>
+            <Typography.Text strong>{t("currentConnections")}</Typography.Text>
             <Tag size="small" color="grey" className="tabular-nums">
-              {isFiltered ? `${filtered.length} / ${rows.length} 个连接` : `${rows.length} 个连接`}
+              {isFiltered
+                ? t("countFiltered", { filtered: filtered.length, total: rows.length })
+                : t("count", { count: rows.length })}
             </Tag>
           </div>
 
           <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
             <Input
               prefix={<IconSearch />}
-              placeholder="搜索目标、应用或节点"
+              placeholder={t("searchPlaceholder")}
               value={search}
               onChange={setSearch}
               showClear
               style={{ width: 210 }}
             />
             <Checkbox checked={grouped} onChange={(e) => setGrouped(Boolean(e.target.checked))}>
-              按应用分组
+              {t("groupByApp")}
             </Checkbox>
 
             <Divider layout="vertical" style={{ height: 18, margin: "0 4px" }} />
@@ -447,14 +458,14 @@ export function ConnectionsPage() {
                       }}
                     >
                       <Typography.Text strong style={{ fontSize: 13 }}>
-                        断开当前筛选出的 {filtered.length} 个连接？
+                        {t("confirmCloseFiltered.title", { count: filtered.length })}
                       </Typography.Text>
                       <Typography.Text type="secondary" size="small" style={{ lineHeight: 1.45 }}>
-                        仅中断当前列表中的匹配连接，其余 {unmatchedCount} 个未筛选连接不受影响。
+                        {t("confirmCloseFiltered.desc", { unmatched: unmatchedCount })}
                       </Typography.Text>
                       <div style={{ display: "flex", justifyContent: "flex-end", gap: 6 }}>
                         <Button size="small" onClick={() => setConfirmCloseFiltered(false)}>
-                          取消
+                          {t("cancel")}
                         </Button>
                         <Button
                           size="small"
@@ -466,7 +477,7 @@ export function ConnectionsPage() {
                             void handleCloseFiltered(snapshot);
                           }}
                         >
-                          确认断开
+                          {t("confirmCloseFiltered.confirm")}
                         </Button>
                       </div>
                     </div>
@@ -479,7 +490,7 @@ export function ConnectionsPage() {
                       theme="light"
                       disabled={!filtered.length}
                     >
-                      断开匹配项 ({filtered.length})
+                      {t("closeFilteredBtn", { count: filtered.length })}
                     </Button>
                   </span>
                 </Popover>
@@ -501,14 +512,14 @@ export function ConnectionsPage() {
                       }}
                     >
                       <Typography.Text strong style={{ fontSize: 13 }}>
-                        断开全部 {rows.length} 个活动连接？
+                        {t("confirmCloseAllFiltered.title", { count: rows.length })}
                       </Typography.Text>
                       <Typography.Text type="secondary" size="small" style={{ lineHeight: 1.45 }}>
-                        包括当前未在筛选结果中的 {unmatchedCount} 个连接也会一并中断。
+                        {t("confirmCloseAllFiltered.desc", { unmatched: unmatchedCount })}
                       </Typography.Text>
                       <div style={{ display: "flex", justifyContent: "flex-end", gap: 6 }}>
                         <Button size="small" onClick={() => setConfirmCloseAll(false)}>
-                          取消
+                          {t("cancel")}
                         </Button>
                         <Button
                           size="small"
@@ -519,7 +530,7 @@ export function ConnectionsPage() {
                             void handleCloseAll();
                           }}
                         >
-                          断开全部
+                          {t("confirmCloseAllFiltered.confirm")}
                         </Button>
                       </div>
                     </div>
@@ -532,7 +543,7 @@ export function ConnectionsPage() {
                       theme="light"
                       disabled={!rows.length}
                     >
-                      断开全部 ({rows.length})
+                      {t("closeAllFilteredBtn", { count: rows.length })}
                     </Button>
                   </span>
                 </Popover>
@@ -555,14 +566,14 @@ export function ConnectionsPage() {
                     }}
                   >
                     <Typography.Text strong style={{ fontSize: 13 }}>
-                      关闭全部 {rows.length} 个活动连接？
+                      {t("confirmCloseAll.title", { count: rows.length })}
                     </Typography.Text>
                     <Typography.Text type="secondary" size="small" style={{ lineHeight: 1.45 }}>
-                      正在传输的请求将被立即中断，相关应用可能会短暂重连。
+                      {t("confirmCloseAll.desc")}
                     </Typography.Text>
                     <div style={{ display: "flex", justifyContent: "flex-end", gap: 6 }}>
                       <Button size="small" onClick={() => setConfirmCloseAll(false)}>
-                        取消
+                        {t("cancel")}
                       </Button>
                       <Button
                         size="small"
@@ -573,7 +584,7 @@ export function ConnectionsPage() {
                           void handleCloseAll();
                         }}
                       >
-                        确认关闭
+                        {t("confirmCloseAll.confirm")}
                       </Button>
                     </div>
                   </div>
@@ -586,7 +597,7 @@ export function ConnectionsPage() {
                     theme="light"
                     disabled={!rows.length}
                   >
-                    全部关闭
+                    {t("closeAllBtn")}
                   </Button>
                 </span>
               </Popover>
@@ -606,10 +617,10 @@ export function ConnectionsPage() {
                 gap: 10,
               }}
             >
-              <Empty description={search ? "没有匹配的连接" : "当前没有活动连接"} />
+              <Empty description={search ? t("emptyFiltered") : t("empty")} />
               {search.trim() && (
                 <Button size="small" onClick={() => setSearch("")}>
-                  清空筛选条件
+                  {t("clearFilters")}
                 </Button>
               )}
             </div>
@@ -630,13 +641,13 @@ export function ConnectionsPage() {
                       width: grouped ? "35%" : "32%",
                     }}
                   >
-                    {grouped ? "应用 / 目标" : "应用 · 目标"}
+                    {grouped ? t("columns.appTargetGrouped") : t("columns.appTargetFlat")}
                   </th>
                   <th style={{ ...stickyHeaderCellStyle, padding: "10px 8px", width: "9%" }}>
-                    协议
+                    {t("columns.protocol")}
                   </th>
                   <th style={{ ...stickyHeaderCellStyle, padding: "10px 10px", width: "21%" }}>
-                    节点 / 代理
+                    {t("columns.nodeListener")}
                   </th>
                   <th
                     style={{
@@ -665,7 +676,7 @@ export function ConnectionsPage() {
                         gap: 3,
                       }}
                     >
-                      <span>上传</span>
+                      <span>{t("columns.upload")}</span>
                       {sortKey === "up" ? (
                         sortDesc ? (
                           <IconArrowDown size="extra-small" />
@@ -704,7 +715,7 @@ export function ConnectionsPage() {
                         gap: 3,
                       }}
                     >
-                      <span>下载</span>
+                      <span>{t("columns.download")}</span>
                       {sortKey === "down" ? (
                         sortDesc ? (
                           <IconArrowDown size="extra-small" />
@@ -724,7 +735,7 @@ export function ConnectionsPage() {
                       textAlign: "right",
                     }}
                   >
-                    操作
+                    {t("columns.actions")}
                   </th>
                 </tr>
               </thead>

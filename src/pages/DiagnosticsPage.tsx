@@ -1,6 +1,7 @@
 import { useMemo, useState, type ReactNode } from "react";
 import { Button, Card, Toast, Typography } from "@douyinfe/semi-ui-19";
 import { IconArrowLeft } from "@douyinfe/semi-icons";
+import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCoreControl, useModel, useOpenLogDir, useStatus } from "../api/client";
@@ -17,6 +18,7 @@ import { CoreActionGroup } from "../components/OverviewShared";
 import { PageFrame } from "../components/Primitives";
 
 interface DiagRow {
+  id: string;
   label: string;
   value: string;
   tone: "ok" | "warn" | "err" | "neutral";
@@ -31,6 +33,7 @@ const TONE_STYLES = {
 } as const;
 
 export function DiagnosticsPage() {
+  const { t } = useTranslation("diagnostics");
   const navigate = useNavigate();
   const qc = useQueryClient();
   const { data: model } = useModel();
@@ -63,10 +66,12 @@ export function DiagnosticsPage() {
 
   const captureLabel =
     connectionMode === "System"
-      ? "系统代理已开启"
+      ? t("capture.system")
       : connectionMode === "Tun"
-        ? "TUN 虚拟网卡已开启"
-        : status?.tun_mode === "Auto" ? "应用分流正在使用 TUN" : "未开启（仅本地端口）";
+        ? t("capture.tun")
+        : status?.tun_mode === "Auto"
+          ? t("capture.autoTun")
+          : t("capture.off");
 
   const componentBusy = installComp.isPending || retryComp.isPending;
   const corePendingAction: "start" | "stop" | "restart" | null = coreCtrl.start.isPending
@@ -96,17 +101,22 @@ export function DiagnosticsPage() {
 
   const coreStateText =
     core === "Running"
-      ? "运行正常"
+      ? t("core.running")
       : core === "Starting"
-        ? "启动中…"
+        ? t("core.starting")
         : !core || core === "Stopped"
-          ? "已停止"
-          : "异常退出";
+          ? t("core.stopped")
+          : t("core.crashed");
 
   const rows: DiagRow[] = [
     {
-      label: "mihomo 内核",
-      value: `${coreStateText}（${coreVersionLabel} · :${controllerPort}）`,
+      id: "core",
+      label: t("rows.coreLabel"),
+      value: t("rows.coreValue", {
+        state: coreStateText,
+        version: coreVersionLabel,
+        port: controllerPort,
+      }),
       tone: core === "Running" ? "ok" : core === "Starting" ? "warn" : "err",
       action: (
         <CoreActionGroup
@@ -120,38 +130,64 @@ export function DiagnosticsPage() {
       ),
     },
     {
-      label: "默认接管入口",
-      value: listener ? `${listener.name}（${listener.listen}:${listener.port}）` : "尚未绑定",
+      id: "default-entry",
+      label: t("rows.defaultEntryLabel"),
+      value: listener
+        ? t("rows.defaultEntryValue", {
+            name: listener.name,
+            listen: listener.listen,
+            port: listener.port,
+          })
+        : t("rows.defaultEntryUnbound"),
       tone: listener ? "ok" : "warn",
     },
     {
-      label: "入口监听生效状态",
-      value: listenerEffective ? "已生效" : "未生效",
+      id: "entry-status",
+      label: t("rows.entryStatusLabel"),
+      value: listenerEffective ? t("rows.effective") : t("rows.notEffective"),
       tone: listenerEffective ? "ok" : "warn",
     },
     {
-      label: "本地端口冲突检查",
-      value: conflictListener ? `端口 ${conflictListener.port} 冲突` : "无冲突",
+      id: "port-conflict",
+      label: t("rows.portConflictLabel"),
+      value: conflictListener
+        ? t("rows.portConflictFound", { port: conflictListener.port })
+        : t("rows.portConflictNone"),
       tone: conflictListener ? "err" : "ok",
     },
     {
-      label: "系统代理 / TUN",
+      id: "capture",
+      label: t("rows.captureLabel"),
       value: captureLabel,
       tone: connectionMode ? "ok" : "neutral",
     },
     {
-      label: "TUN 网卡", value: tunLabel(procStatus), tone: procStatus?.tun_ready ? "ok" : "neutral",
+      id: "tun-adapter",
+      label: t("rows.tunAdapterLabel"),
+      value: tunLabel(procStatus),
+      tone: procStatus?.tun_ready ? "ok" : "neutral",
     },
     {
-      label: "系统级阻断", value: guardLabel(procStatus?.guard_state),
+      id: "guard",
+      label: t("rows.guardLabel"),
+      value: guardLabel(procStatus?.guard_state),
       tone: typeof procStatus?.guard_state === "object" ? "warn" : procStatus?.guard_state === "Active" ? "ok" : "neutral",
     },
     {
-      label: "TUN 路由冲突", value: status?.tun_route_warning ?? (procStatus?.guard_state === "Unsupported" ? "本平台不支持" : status ? "未发现冲突" : "检测中…"),
+      id: "tun-route-conflict",
+      label: t("rows.tunRouteConflictLabel"),
+      value:
+        status?.tun_route_warning ??
+        (procStatus?.guard_state === "Unsupported"
+          ? t("rows.unsupported")
+          : status
+            ? t("rows.noRouteConflict")
+            : t("rows.checking")),
       tone: status?.tun_route_warning ? "warn" : "neutral",
     },
     {
-      label: "服务组件",
+      id: "service",
+      label: t("rows.serviceLabel"),
       value: serviceLabel(component),
       tone:
         component === "Running"
@@ -172,7 +208,7 @@ export function DiagnosticsPage() {
                 : installComp.mutate()
             }
           >
-            {component === "Stopped" ? "启动组件" : "立即修复"}
+            {component === "Stopped" ? t("actions.startComponent") : t("actions.repairNow")}
           </Button>
         ) : undefined,
     },
@@ -188,7 +224,7 @@ export function DiagnosticsPage() {
         qc.refetchQueries({ queryKey: ["desktop"] }),
       ]);
       Toast.success({
-        content: "诊断检查已完成，当前状态已更新",
+        content: t("toast.rechecked"),
         duration: 1.6,
         showClose: false,
       });
@@ -207,10 +243,10 @@ export function DiagnosticsPage() {
             icon={<IconArrowLeft size="small" />}
             onClick={() => navigate(backPath)}
           >
-            返回{backName}
+            {t("actions.backTo", { name: backName })}
           </Button>
           <Typography.Title heading={3} style={{ margin: 0, lineHeight: 1.25 }}>
-            故障诊断
+            {t("pageTitle")}
           </Typography.Title>
         </div>
       }
@@ -225,7 +261,7 @@ export function DiagnosticsPage() {
             const isPill = r.tone === "warn" || r.tone === "err";
             return (
               <div
-                key={r.label}
+                key={r.id}
                 style={{
                   padding: "13px 18px",
                   display: "flex",
@@ -280,10 +316,10 @@ export function DiagnosticsPage() {
             loading={checking}
             onClick={() => void handleRecheck()}
           >
-            重新检查
+            {t("actions.recheck")}
           </Button>
           <Button onClick={() => openLogDir.mutate()}>
-            打开内核日志目录
+            {t("actions.openLogDir")}
           </Button>
         </div>
       </div>

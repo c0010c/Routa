@@ -452,22 +452,33 @@ pub async fn reset_builtin_app(
 #[tauri::command]
 #[specta::specta]
 pub async fn pick_exe_file() -> Result<Option<PickedExe>, String> {
+    let lang = crate::i18n::current_lang();
     #[cfg(windows)]
     {
-        tauri::async_runtime::spawn_blocking(|| {
-            let ps = r#"
-Add-Type -AssemblyName System.Windows.Forms
-$d = New-Object System.Windows.Forms.OpenFileDialog
-$d.Filter = 'Executable (*.exe)|*.exe|All files (*.*)|*.*'
-$d.Title = '选择应用程序 (.exe)'
-if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
-    Write-Output $d.FileName
-}
-"#;
+        let title = crate::i18n::t_in(lang, "选择应用程序 (.exe)", "Select Application (.exe)");
+        let filter = crate::i18n::t_in(
+            lang,
+            "可执行文件 (*.exe)|*.exe|所有文件 (*.*)|*.*",
+            "Executable (*.exe)|*.exe|All files (*.*)|*.*",
+        );
+        tauri::async_runtime::spawn_blocking(move || {
+            let ps = format!(
+                "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8\n\
+Add-Type -AssemblyName System.Windows.Forms\n\
+$d = New-Object System.Windows.Forms.OpenFileDialog\n\
+$d.Filter = '{filter}'\n\
+$d.Title = '{title}'\n\
+if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {{\n\
+    Write-Output $d.FileName\n\
+}}\n"
+            );
             let output = std::process::Command::new("powershell")
-                .args(["-NoProfile", "-STA", "-Command", ps])
+                .args(["-NoProfile", "-STA", "-Command", &ps])
                 .output()
-                .map_err(|e| format!("打开文件选择器失败：{e}"))?;
+                .map_err(|e| match lang {
+                    crate::i18n::ResolvedLanguage::ZhCn => format!("打开文件选择器失败：{e}"),
+                    crate::i18n::ResolvedLanguage::EnUs => format!("Failed to open file picker: {e}"),
+                })?;
             let path = String::from_utf8_lossy(&output.stdout).trim().to_string();
             if path.is_empty() {
                 return Ok(None);
@@ -482,10 +493,14 @@ if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
             Ok(Some(PickedExe { path, name, icon }))
         })
         .await
-        .map_err(|e| format!("选择文件失败：{e}"))?
+        .map_err(|e| match lang {
+            crate::i18n::ResolvedLanguage::ZhCn => format!("选择文件失败：{e}"),
+            crate::i18n::ResolvedLanguage::EnUs => format!("Failed to pick file: {e}"),
+        })?
     }
     #[cfg(not(windows))]
     {
+        let _ = lang;
         Ok(None)
     }
 }

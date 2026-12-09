@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { Toast } from "@douyinfe/semi-ui-19";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import type { Listener, ManualNode, NodeGroup, NodeRef } from "../bindings";
@@ -20,6 +21,7 @@ import {
 import { SchemeGlowGrid } from "./nodes/SchemeGlowGrid";
 
 export function NodesPage() {
+  const { t, i18n } = useTranslation("nodes");
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const { data: model } = useModel();
@@ -62,7 +64,8 @@ export function NodesPage() {
     return deletingTarget.kind === "node"
       ? manualNodeUsages(model, deletingTarget.node)
       : nodeGroupUsages(model, deletingTarget.group.id);
-  }, [deletingTarget, model]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [deletingTarget, model, i18n.language]);
 
   const handleConfirmDelete = async () => {
     if (!deletingTarget) return;
@@ -72,7 +75,7 @@ export function NodesPage() {
         await deleteManualNode.mutateAsync(deletingTarget.node.id);
         setDeletingTarget(null);
         Toast.success({
-          content: `已删除节点「${name}」`,
+          content: t("toast.deletedNode", { name }),
           duration: 1.6,
           showClose: false,
         });
@@ -81,7 +84,7 @@ export function NodesPage() {
         await deleteNodeGroup.mutateAsync(deletingTarget.group.id);
         setDeletingTarget(null);
         Toast.success({
-          content: `已删除分组「${name}」`,
+          content: t("toast.deletedGroup", { name }),
           duration: 1.6,
           showClose: false,
         });
@@ -103,7 +106,7 @@ export function NodesPage() {
         .mutateAsync(() => desktopApi.selectNode(node.ref))
         .then(() => {
           Toast.success({
-            content: `已将「${node.name}」设为系统代理节点`,
+            content: t("toast.selectedSystemNode", { name: node.name }),
             duration: 1.6,
             showClose: false,
           });
@@ -161,15 +164,21 @@ export function NodesPage() {
       {batchOpen && <BatchYamlModal onClose={() => setBatchOpen(false)} />}
       <ConfirmDeleteModal
         visible={deletingTarget !== null}
-        title={deletingTarget?.kind === "group" ? "删除分组" : "删除节点"}
+        title={
+          deletingTarget?.kind === "group"
+            ? t("deleteModal.titleGroup")
+            : t("deleteModal.titleNode")
+        }
         text={
           deletingTarget?.kind === "group"
-            ? `确定删除分组「${deletingTarget.group.name}」吗？组内节点本身不会被删除。`
-            : `确定删除节点「${deletingTarget?.node.name ?? ""}」吗？`
+            ? t("deleteModal.textGroup", { name: deletingTarget.group.name })
+            : t("deleteModal.textNode", { name: deletingTarget?.node.name ?? "" })
         }
         warningNote={
           deletingUsages.length > 0
-            ? `当前正被 ${deletingUsages.join("、")} 使用，删除后相关配置将变为节点缺失状态。`
+            ? t("deleteModal.warningNote", {
+                usages: deletingUsages.join(t("listSep")),
+              })
             : undefined
         }
         loading={deleteManualNode.isPending || deleteNodeGroup.isPending}

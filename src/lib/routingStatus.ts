@@ -1,22 +1,28 @@
 import type { ComponentState, GuardState, ProcRouteStatus } from "../bindings";
+import i18n from "../i18n";
 
 export function serviceLabel(component?: ComponentState) {
-  if (!component) return "检测中…";
-  if (typeof component === "object") return `异常 · ${component.Error.message}`;
-  return {
-    Running: "运行中", NotInstalled: "未安装", Stopped: "已停止",
-    NeedsUpdate: "需要更新", OwnedByOtherUser: "被其他用户占用",
-  }[component];
+  if (!component) return i18n.t("common:routingStatus.checking");
+  if (typeof component === "object") {
+    return i18n.t("common:routingStatus.error", { message: component.Error.message });
+  }
+  return i18n.t(`common:routingStatus.${component}`);
 }
 
 export function guardLabel(guard?: GuardState) {
-  if (!guard) return "检测中…";
-  if (typeof guard === "object") return `降级 · ${guard.Degraded.reason}`;
-  return { Active: "生效中", Inactive: "未启用", Unsupported: "本平台不支持" }[guard];
+  if (!guard) return i18n.t("common:routingStatus.checking");
+  if (typeof guard === "object") {
+    return i18n.t("common:routingStatus.guardDegraded", { reason: guard.Degraded.reason });
+  }
+  switch (guard) {
+    case "Active": return i18n.t("common:routingStatus.guardActive");
+    case "Inactive": return i18n.t("common:routingStatus.guardInactive");
+    case "Unsupported": return i18n.t("common:routingStatus.unsupported");
+  }
 }
 
 export function tunLabel(status?: ProcRouteStatus) {
-  if (!status) return "检测中…";
-  if (status.guard_state === "Unsupported") return "本平台不支持";
-  return status.tun_ready ? "已就绪" : "未就绪";
+  if (!status) return i18n.t("common:routingStatus.checking");
+  if (status.guard_state === "Unsupported") return i18n.t("common:routingStatus.unsupported");
+  return status.tun_ready ? i18n.t("common:routingStatus.tunReady") : i18n.t("common:routingStatus.tunNotReady");
 }

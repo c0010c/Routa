@@ -55,6 +55,7 @@ pub mod ops {
             }
             l.managed = None;
             target.id = ExitId(format!("proxy-{}", l.id.0));
+            // Internal private outbound name (also used in mihomo YAML / logs); MUST NOT be localized.
             target.name = format!("代理-{}", l.id.0);
             l.exit = Some(target.id.clone());
             let old = m.listeners.iter().find(|other| other.id == l.id).and_then(|other| other.exit.clone());
@@ -137,9 +138,9 @@ pub mod ops {
     /// `member` is not one of its expanded member nodes.
     pub async fn select_group_member(rt: &Runtime, exit: ExitId, member: NodeRef) -> CmdResult {
         rt.mutate_with(|m| {
-            let bad = |what: &str| Err(vec![ValidationError::DanglingRef { what: what.to_string() }]);
+            let bad = |target: DanglingTarget| Err(vec![ValidationError::DanglingRef { target }]);
             let Some(i) = m.exits.iter().position(|e| e.id == exit) else {
-                return bad("出口不存在");
+                return bad(DanglingTarget::ExitNotFound);
             };
             let is_member = match &m.exits[i].kind {
                 ExitKind::Group { members, .. } => expand(m, members).nodes.contains(&member),
@@ -150,8 +151,8 @@ pub mod ops {
                     *selected = Some(member);
                     Ok(())
                 }
-                ExitKind::Group { .. } => bad("该节点不是此出口组的成员"),
-                _ => bad("该出口不是出口组"),
+                ExitKind::Group { .. } => bad(DanglingTarget::NotGroupMember),
+                _ => bad(DanglingTarget::ExitNotGroup),
             }
         })
         .await
@@ -205,7 +206,7 @@ pub mod ops {
                 if let Some(ref rep) = replacement {
                     if is_target(rep) {
                         return Err(vec![ValidationError::DanglingRef {
-                            what: "替代节点不能是被删除的节点本身".into(),
+                            target: DanglingTarget::ReplacementIsDeletedNode,
                         }]);
                     }
                 }
@@ -350,7 +351,7 @@ pub mod ops {
         if is_app(&rt.model().process_routing) {
             return Err(vec![ValidationError::InvalidName {
                 name: rule.name,
-                reason: "应用的规则请在应用页修改".into(),
+                reason: NameProblem::AppRuleEditInAppsPage,
             }]);
         }
         // 应用规则只由应用页创建，这里保存的一律是手动规则。

@@ -3,6 +3,7 @@ pub mod commands;
 pub mod config_gen;
 pub mod core;
 pub mod desktop;
+pub mod i18n;
 pub mod model;
 pub mod monitor;
 pub mod netif;
@@ -190,6 +191,7 @@ fn specta_builder() -> Builder<tauri::Wry> {
             commands::list_running_processes,
             desktop::desktop_state,
             desktop::save_ui_preferences,
+            desktop::set_language,
             desktop::set_desktop_connection,
             desktop::set_system_proxy_port,
             desktop::set_system_proxy_mode,
@@ -272,6 +274,7 @@ pub fn run() {
                 notify::register_app_id(&app.config().identifier, &data_dir);
             }
             let desktop = Arc::new(desktop::Desktop::open(data_dir.clone()).map_err(std::io::Error::other)?);
+            i18n::set_global(desktop.resolved_language());
             {
                 let dt = desktop.clone();
                 let prev = std::panic::take_hook();

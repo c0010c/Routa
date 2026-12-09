@@ -1,5 +1,6 @@
 import { useDeferredValue, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { useNavigate } from "react-router-dom";
+import { useTranslation } from "react-i18next";
 import { Button, Empty, Input, Modal, Tag, Tooltip, Typography } from "@douyinfe/semi-ui-19";
 import {
   IconCheckCircleStroked,
@@ -34,7 +35,7 @@ export function NodePickerModal({
   value,
   members,
   currentValue,
-  hintText = "单击卡片立即选用",
+  hintText,
   nested = false,
   onCancel,
   onPick,
@@ -49,6 +50,8 @@ export function NodePickerModal({
   onCancel: () => void;
   onPick: (node: NodeRef) => void;
 }) {
+  const { t } = useTranslation("common");
+  const resolvedHint = hintText ?? t("nodePicker.defaultHint");
   const navigate = useNavigate();
   const { data: model } = useModel();
   const { data: status } = useStatus();
@@ -313,7 +316,7 @@ export function NodePickerModal({
               color={isSelected ? "blue" : "grey"}
               prefixIcon={<IconCheckCircleStroked size="extra-small" />}
             >
-              {isCurrent ? "当前" : "已选"}
+              {isCurrent ? t("nodePicker.current") : t("nodePicker.selected")}
             </Tag>
           ) : undefined
         }
@@ -347,14 +350,14 @@ export function NodePickerModal({
         >
           <div style={{ display: "flex", alignItems: "center", gap: 12, minWidth: 0 }}>
             <Typography.Text type="secondary" size="small" className="tabular-nums">
-              {shownCount} / {candidateNodes.length} 个候选节点
+              {t("nodePicker.candidateCount", { shown: shownCount, total: candidateNodes.length })}
             </Typography.Text>
             <Typography.Text type="tertiary" size="small">
-              {hintText}
+              {resolvedHint}
             </Typography.Text>
           </div>
           <Button onClick={onCancel}>
-            关闭
+            {t("actions.close")}
           </Button>
         </div>
       }
@@ -373,7 +376,7 @@ export function NodePickerModal({
             <Input
               ref={searchRef}
               prefix={<IconSearch />}
-              placeholder="搜索节点、来源或协议"
+              placeholder={t("nodePicker.searchPlaceholder")}
               value={search}
               onChange={setSearch}
               showClear
@@ -385,13 +388,13 @@ export function NodePickerModal({
               disabled={!coreRunning || targetProxies.length === 0}
               onClick={() => testDelays.mutate(targetProxies)}
             >
-              {anyPending ? "测量中…" : "测延迟"}
+              {anyPending ? t("delayBadge.testing") : t("nodePicker.testDelay")}
             </Button>
-            <Tooltip content={sortByDelay ? "恢复默认排序" : "按延迟排序"}>
+            <Tooltip content={sortByDelay ? t("nodePicker.resetSort") : t("nodePicker.sortByDelay")}>
               <span style={{ display: "inline-flex" }}>
                 <Button
                   icon={<IconSort />}
-                  aria-label={sortByDelay ? "恢复默认排序" : "按延迟排序"}
+                  aria-label={sortByDelay ? t("nodePicker.resetSort") : t("nodePicker.sortByDelay")}
                   type={sortByDelay ? "primary" : "tertiary"}
                   theme={sortByDelay ? "light" : "borderless"}
                   onClick={() => setSortByDelay((s) => !s)}
@@ -401,16 +404,16 @@ export function NodePickerModal({
             <Tooltip
               content={
                 isSingleSection
-                  ? "单组视图无需展开或折叠"
+                  ? t("nodePicker.singleSectionHint")
                   : anyCollapsed
-                    ? "全部展开"
-                    : "全部折叠"
+                    ? t("nodePicker.expandAll")
+                    : t("nodePicker.collapseAll")
               }
             >
               <span style={{ display: "inline-flex" }}>
                 <Button
                   icon={anyCollapsed ? <IconExpand /> : <IconShrink />}
-                  aria-label={anyCollapsed ? "全部展开" : "全部折叠"}
+                  aria-label={anyCollapsed ? t("nodePicker.expandAll") : t("nodePicker.collapseAll")}
                   type="tertiary"
                   disabled={isSingleSection || sections.length === 0}
                   onClick={() => {
@@ -453,12 +456,12 @@ export function NodePickerModal({
                 <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
                   {activeSingleFailCount > 0 && (
                     <Tag size="small" color="red">
-                      {activeSingleFailCount} 异常
+                      {t("nodePicker.failedCount", { count: activeSingleFailCount })}
                     </Tag>
                   )}
                   {activeSingleSubFailed && (
                     <Tag size="small" color="amber">
-                      同步失败
+                      {t("nodePicker.syncFailed")}
                     </Tag>
                   )}
                 </div>
@@ -489,7 +492,7 @@ export function NodePickerModal({
             >
               {hasSearch || isSingleSection ? (
                 <>
-                  <Empty description="未找到匹配节点" />
+                  <Empty description={t("nodePicker.noMatch")} />
                   <Button
                     size="small"
                     onClick={() => {
@@ -497,7 +500,7 @@ export function NodePickerModal({
                       setGroupFilter("all");
                     }}
                   >
-                    清空筛选条件
+                    {t("nodePicker.clearFilters")}
                   </Button>
                 </>
               ) : (
@@ -516,14 +519,14 @@ export function NodePickerModal({
                 >
                   <div>
                     <Typography.Title heading={6} style={{ margin: 0, fontSize: 15.5 }}>
-                      添加订阅以获取节点
+                      {t("nodePicker.emptySubTitle")}
                     </Typography.Title>
                     <Typography.Text
                       type="secondary"
                       size="small"
                       style={{ display: "block", marginTop: 4 }}
                     >
-                      粘贴订阅地址后将跳转到订阅页完成导入
+                      {t("nodePicker.emptySubDesc")}
                     </Typography.Text>
                   </div>
                   <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
@@ -557,7 +560,7 @@ export function NodePickerModal({
                         );
                       }}
                     >
-                      导入
+                      {t("nodePicker.import")}
                     </Button>
                   </div>
                   <div
@@ -577,7 +580,7 @@ export function NodePickerModal({
                         navigate("/subscriptions");
                       }}
                     >
-                      打开完整订阅页
+                      {t("nodePicker.openSubscriptions")}
                     </Button>
                     <Button
                       size="small"
@@ -587,14 +590,14 @@ export function NodePickerModal({
                         navigate("/nodes");
                       }}
                     >
-                      手动添加节点
+                      {t("nodePicker.addManualNode")}
                     </Button>
                   </div>
                 </div>
               )}
             </div>
           ) : (
-            <div ref={listRef} role="listbox" aria-label="候选节点列表">
+            <div ref={listRef} role="listbox" aria-label={t("nodePicker.listAria")}>
               {isSingleSection ? (
                 <section
                   style={NODE_SECTION_BOX_STYLE}

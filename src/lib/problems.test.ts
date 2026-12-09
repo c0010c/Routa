@@ -69,6 +69,6 @@ describe("collectProblems", () => {
     expect(of({ FailedKeptPrevious: { error: "a" } })).toEqual(["已保存，但未生效，目前仍使用原配置"]);
     expect(of({ FailedClosed: { error: "b", uncut: 0 } })).toEqual(["已保存，但未生效，代理端口已关闭，请检查配置后手动重试"]);
     expect(of({ FailedCoreStopped: { error: "c" } })).toEqual(["已保存，但未生效，内核已停止，请检查配置后手动重试"]);
-    expect(of({ NotRunning: { error: "d" } })).toEqual(["已保存，但内核未能启动，请检查设置后手动重试"]);
+    expect(of({ NotRunning: { start_error: "d" } })).toEqual(["已保存，但内核未能启动，请检查设置后手动重试"]);
   });
 });

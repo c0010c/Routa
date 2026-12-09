@@ -3,6 +3,7 @@ import { Button, Divider, Layout, Popover, Spin, Tag, Tooltip, Typography } from
 import { IconArrowUp } from "@douyinfe/semi-icons";
 import { isTauri } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { useTranslation } from "react-i18next";
 import { BrandLockup } from "./BrandLockup";
 import { installUpdate, useUpdate } from "../api/update";
 import { useDesktopState } from "../api/desktop";
@@ -56,6 +57,7 @@ function CloseIcon() {
 }
 
 function TitleBarUpdatePill() {
+  const { t } = useTranslation("common");
   const { data: update } = useUpdate();
   const { showError } = useApplyResult();
   const [open, setOpen] = useState(false);
@@ -70,7 +72,7 @@ function TitleBarUpdatePill() {
   if (state.kind === "Checking") {
     return (
       <Tag size="large" shape="circle" color="blue" prefixIcon={<Spin size="small" />}>
-        检查更新中…
+        {t("titleBar.checkingUpdate")}
       </Tag>
     );
   }
@@ -83,8 +85,10 @@ function TitleBarUpdatePill() {
     return (
       <Tag size="large" shape="circle" color="blue" prefixIcon={<Spin size="small" />}>
         <span className="tabular-nums">
-          下载 v{state.version}
-          {pct !== null ? ` (${pct}%)` : ""}
+          {t("titleBar.downloading", {
+            version: state.version,
+            pct: pct !== null ? ` (${pct}%)` : "",
+          })}
         </span>
       </Tag>
     );
@@ -93,7 +97,7 @@ function TitleBarUpdatePill() {
   if (installing) {
     return (
       <Tag size="large" shape="circle" color="blue" prefixIcon={<Spin size="small" />}>
-        正在升级 v{state.version}…
+        {t("titleBar.upgrading", { version: state.version })}
       </Tag>
     );
   }
@@ -130,10 +134,10 @@ function TitleBarUpdatePill() {
         <div style={{ width: 324, padding: 16, display: "flex", flexDirection: "column", gap: 10 }}>
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
             <Typography.Text strong style={{ fontSize: 14 }}>
-              新版本 v{state.version} 已就绪
+              {t("titleBar.readyTitle", { version: state.version })}
             </Typography.Text>
             <Tag size="small" color="blue">
-              可升级
+              {t("titleBar.upgradable")}
             </Tag>
           </div>
           {noteLines.length > 0 && (
@@ -157,7 +161,7 @@ function TitleBarUpdatePill() {
             </ul>
           )}
           <Typography.Text type="tertiary" size="small" style={{ lineHeight: 1.5 }}>
-            升级时 Routa 会退出并重启，代理将短暂断开；安装前会自动校验签名。
+            {t("titleBar.upgradeHint")}
           </Typography.Text>
           <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, paddingTop: 4 }}>
             <Button
@@ -167,10 +171,10 @@ function TitleBarUpdatePill() {
                 setOpen(false);
               }}
             >
-              稍后
+              {t("titleBar.later")}
             </Button>
             <Button size="small" theme="solid" type="primary" onClick={() => void handleInstall()}>
-              立即升级
+              {t("titleBar.upgradeNow")}
             </Button>
           </div>
         </div>
@@ -182,7 +186,7 @@ function TitleBarUpdatePill() {
           theme="light"
           type={viewed ? "tertiary" : "primary"}
           icon={!viewed ? <IconArrowUp size="small" /> : undefined}
-          aria-label={`发现新版本 v${state.version}，点击查看详情并升级`}
+          aria-label={t("titleBar.newVersionAria", { version: state.version })}
           style={{ borderRadius: 999 }}
           onClick={(e) => {
             e.stopPropagation();
@@ -191,7 +195,7 @@ function TitleBarUpdatePill() {
           }}
         >
           <span className="tabular-nums">
-            {viewed ? `v${state.version}` : `升级到 v${state.version}`}
+            {viewed ? `v${state.version}` : t("titleBar.upgradeTo", { version: state.version })}
           </span>
         </Button>
       </span>
@@ -200,6 +204,7 @@ function TitleBarUpdatePill() {
 }
 
 export function WindowTitleBar() {
+  const { t } = useTranslation("common");
   const { data: desktop } = useDesktopState();
   const { showError } = useApplyResult();
   const [maximized, setMaximized] = useState(false);
@@ -260,12 +265,12 @@ export function WindowTitleBar() {
 
   const windowControls = (
     <div style={{ display: "flex", alignItems: "stretch", height: "100%" }}>
-      <Tooltip content="最小化" position="bottom">
+      <Tooltip content={t("titleBar.minimize")} position="bottom">
         <span style={{ display: "inline-flex", height: "100%" }}>
           <Button
             theme="borderless"
             type="tertiary"
-            aria-label="最小化"
+            aria-label={t("titleBar.minimize")}
             icon={<MinimizeIcon />}
             onClick={handleMinimize}
             style={{ width: 46, height: "100%", borderRadius: 0 }}
@@ -273,12 +278,12 @@ export function WindowTitleBar() {
         </span>
       </Tooltip>
 
-      <Tooltip content={maximized ? "向下还原窗口" : "最大化"} position="bottom">
+      <Tooltip content={maximized ? t("titleBar.restore") : t("titleBar.maximize")} position="bottom">
         <span style={{ display: "inline-flex", height: "100%" }}>
           <Button
             theme="borderless"
             type="tertiary"
-            aria-label={maximized ? "向下还原窗口" : "最大化"}
+            aria-label={maximized ? t("titleBar.restore") : t("titleBar.maximize")}
             icon={<MaximizeIcon maximized={maximized} />}
             onClick={handleToggleMaximize}
             style={{ width: 46, height: "100%", borderRadius: 0 }}
@@ -287,7 +292,7 @@ export function WindowTitleBar() {
       </Tooltip>
 
       <Tooltip
-        content={closeToTray ? "关闭（最小化到托盘）" : "关闭并退出"}
+        content={closeToTray ? t("titleBar.closeToTray") : t("titleBar.closeAndExit")}
         position={mac ? "bottomLeft" : "bottomRight"}
       >
         <span
@@ -298,7 +303,7 @@ export function WindowTitleBar() {
           <Button
             theme={closeHover ? "solid" : "borderless"}
             type={closeHover ? "danger" : "tertiary"}
-            aria-label="关闭"
+            aria-label={t("titleBar.close")}
             icon={<CloseIcon />}
             onClick={handleClose}
             style={{ width: 46, height: "100%", borderRadius: 0 }}
@@ -311,7 +316,7 @@ export function WindowTitleBar() {
   return (
     <Layout.Header
       tagName="header"
-      aria-label="窗口标题栏"
+      aria-label={t("titleBar.ariaLabel")}
       style={{
         height: 40,
         flexShrink: 0,
@@ -353,13 +358,13 @@ export function WindowTitleBar() {
       <div style={{ display: "flex", alignItems: "center", height: "100%" }}>
         <div style={{ display: "flex", alignItems: "center", gap: 6, paddingRight: mac ? 12 : 8 }}>
           <TitleBarUpdatePill />
-          <Tooltip content="GitHub 仓库 · github.com/c0010c/Routa" position="bottom">
+          <Tooltip content={t("titleBar.githubTooltip")} position="bottom">
             <span style={{ display: "inline-flex" }}>
               <Button
                 size="small"
                 theme="borderless"
                 type="tertiary"
-                aria-label="打开 Routa GitHub 仓库"
+                aria-label={t("titleBar.githubAria")}
                 icon={<GitHubIcon />}
                 onClick={handleOpenGitHub}
               />
