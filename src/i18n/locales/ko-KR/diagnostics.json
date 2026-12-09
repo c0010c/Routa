@@ -1,0 +1,46 @@
+{
+  "pageTitle": "진단",
+  "capture": {
+    "system": "시스템 프록시 활성화됨",
+    "tun": "TUN 가상 어댑터 활성화됨",
+    "autoTun": "앱 라우팅에서 TUN 사용 중",
+    "off": "꺼짐 (로컬 포트만 활성)"
+  },
+  "core": {
+    "running": "정상 실행 중",
+    "starting": "시작 중…",
+    "stopped": "중지됨",
+    "crashed": "예기치 않게 종료됨"
+  },
+  "rows": {
+    "coreLabel": "mihomo 코어",
+    "coreValue": "{{state}} ({{version}} · :{{port}})",
+    "defaultEntryLabel": "기본 제어 진입점",
+    "defaultEntryValue": "{{name}} ({{listen}}:{{port}})",
+    "defaultEntryUnbound": "바인딩 안 됨",
+    "entryStatusLabel": "리스너 상태",
+    "effective": "활성",
+    "notEffective": "비활성",
+    "portConflictLabel": "로컬 포트 충돌 검사",
+    "portConflictFound": "포트 {{port}} 충돌",
+    "portConflictNone": "충돌 없음",
+    "captureLabel": "시스템 프록시 / TUN",
+    "tunAdapterLabel": "TUN 어댑터",
+    "guardLabel": "시스템 수준 차단",
+    "tunRouteConflictLabel": "TUN 라우트 충돌",
+    "unsupported": "이 플랫폼에서는 지원되지 않음",
+    "noRouteConflict": "충돌 없음",
+    "checking": "확인 중…",
+    "serviceLabel": "서비스 구성 요소"
+  },
+  "actions": {
+    "backTo": "{{name}}(으)로 돌아가기",
+    "startComponent": "서비스 시작",
+    "repairNow": "지금 복구",
+    "recheck": "다시 확인",
+    "openLogDir": "코어 로그 폴더 열기"
+  },
+  "toast": {
+    "rechecked": "진단 검사가 완료되어 현재 상태가 업데이트되었습니다"
+  }
+}

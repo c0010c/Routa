@@ -1,7 +1,8 @@
 import { useMemo, useState, type ReactNode } from "react";
 import { Button, Card, Toast, Typography } from "@douyinfe/semi-ui-19";
-import { IconArrowLeft } from "@douyinfe/semi-icons";
+import { IconArrowLeft, IconArrowRight } from "@douyinfe/semi-icons";
 import { useTranslation } from "react-i18next";
+import { isRtlLocale } from "../i18n";
 import { useNavigate } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCoreControl, useModel, useOpenLogDir, useStatus } from "../api/client";
@@ -33,7 +34,8 @@ const TONE_STYLES = {
 } as const;
 
 export function DiagnosticsPage() {
-  const { t } = useTranslation("diagnostics");
+  const { t, i18n } = useTranslation("diagnostics");
+  const rtl = isRtlLocale(i18n.language);
   const navigate = useNavigate();
   const qc = useQueryClient();
   const { data: model } = useModel();
@@ -240,7 +242,7 @@ export function DiagnosticsPage() {
         <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
           <Button
             size="small"
-            icon={<IconArrowLeft size="small" />}
+            icon={rtl ? <IconArrowRight size="small" /> : <IconArrowLeft size="small" />}
             onClick={() => navigate(backPath)}
           >
             {t("actions.backTo", { name: backName })}

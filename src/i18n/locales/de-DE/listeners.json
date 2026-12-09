@@ -1,0 +1,116 @@
+{
+  "title": "Proxys",
+  "subtitle": "{{running}} / {{total}} aktiv",
+  "addButton": "Proxy hinzufügen",
+  "searchPlaceholder": "Nach Proxy-Name oder Port suchen",
+  "emptyFiltered": "Keine passenden Proxys",
+  "empty": "Noch keine Proxys. Klicken Sie auf „Proxy hinzufügen“, um einen zu erstellen.",
+  "clearFilters": "Filter zurücksetzen",
+  "strategy": {
+    "UrlTest": "Auto (URL-Test)",
+    "Fallback": "Fallback",
+    "LoadBalance": "Lastverteilung",
+    "Select": "Manuell"
+  },
+  "memberSelect": {
+    "subGroups": "Abo-Gruppen",
+    "customGroups": "Eigene Gruppen",
+    "manualNodes": "Manuelle Knoten",
+    "groupItem": "{{name}} (Gruppe · {{count}})",
+    "placeholder": "Knoten oder Gruppen als Mitglieder wählen"
+  },
+  "form": {
+    "editTitle": "Proxy bearbeiten",
+    "addTitle": "Proxy hinzufügen",
+    "cancel": "Abbrechen",
+    "save": "Speichern",
+    "name": "Name",
+    "namePlaceholder": "z. B. Alltag Mixed",
+    "port": "Port",
+    "protocol": "Protokoll",
+    "protocolMixed": "Mixed (HTTP + SOCKS5)",
+    "trafficMode": "Traffic-Modus",
+    "modeRules": "Regeln",
+    "modeForward": "Weiterleiten",
+    "modeDirect": "Direkt",
+    "destType": "Zieltyp",
+    "destNode": "Einzelner Knoten",
+    "destGroup": "Proxy-Gruppe",
+    "targetNode": "Zielknoten",
+    "strategy": "Strategie",
+    "members": "Gruppenmitglieder",
+    "selectedNode": "Gewählter Knoten",
+    "selectNode": "Knoten wählen",
+    "advanced": "Erweitert",
+    "advLan": "0.0.0.0 LAN",
+    "advLocal": "Nur lokal",
+    "advAuth": "Mit Auth",
+    "advNoAuth": "Ohne Auth",
+    "enableProxy": "Proxy aktivieren",
+    "allowLan": "LAN-Verbindungen erlauben (0.0.0.0)",
+    "outboundInterface": "Ausgehende Schnittstelle",
+    "defaultInterface": "Systemstandard",
+    "ifaceDownSuffix": " (Getrennt)",
+    "enableAuth": "Authentifizierung verlangen",
+    "usernamePlaceholder": "Benutzername",
+    "passwordPlaceholder": "Passwort",
+    "pickTargetTitle": "Zielknoten wählen",
+    "pickGroupDefaultTitle": "Standardknoten der Gruppe wählen",
+    "errors": {
+      "nameRequired": "Bitte Proxy-Namen eingeben",
+      "portRange": "Port muss zwischen 1 und 65535 liegen",
+      "portUsedBySystem": "Port {{port}} wird bereits vom Systemproxy verwendet",
+      "portUsedByOther": "Port {{port}} wird bereits von einem anderen Proxy verwendet",
+      "nodeRequired": "Bitte Ausgangsknoten wählen",
+      "membersRequired": "Bitte mindestens ein Gruppenmitglied hinzufügen"
+    }
+  },
+  "endpoint": {
+    "copyTooltip": "Klicken zum Kopieren der lokalen Listen-Adresse",
+    "copied": "{{endpoint}} kopiert"
+  },
+  "menu": {
+    "edit": "Proxy bearbeiten",
+    "delete": "Proxy löschen",
+    "moreAria": "Weitere Aktionen für {{name}}"
+  },
+  "exit": {
+    "direct": "Direkt",
+    "fixedNode": "Fester Knoten",
+    "unset": "Nicht festgelegt",
+    "notSelected": "Nicht gewählt",
+    "autoByCore": "Vom Kern gewählt",
+    "manualNode": "Manueller Knoten",
+    "ifaceUnavailable": "Schnittstelle nicht verfügbar"
+  },
+  "columns": {
+    "entry": "Proxy-Eingang",
+    "exit": "Ausgangsroute",
+    "traffic": "Live-Traffic",
+    "actions": "Aktionen"
+  },
+  "card": {
+    "iface": "Schnittstelle: {{name}}",
+    "routingTag": "Regeln",
+    "exitInvalid": "Ausgang ungültig, inaktiv",
+    "uploadRateTitle": "Upload-Rate",
+    "downloadRateTitle": "Download-Rate",
+    "totalTrafficTitle": "Gesamt-Traffic",
+    "totalTraffic": "Gesamt {{value}}",
+    "enableAria": "{{name}} aktivieren"
+  },
+  "picker": {
+    "title": "Knoten wechseln · {{name}}",
+    "hint": "Karte anklicken für sofortigen Wechsel"
+  },
+  "deleteModal": {
+    "title": "Proxy löschen",
+    "text": "Proxy „{{name}}“ löschen? Fallback-Referenzen in Abonnements werden gelöscht; Referenzen im Prozess-Routing müssen zuerst entfernt werden."
+  },
+  "toast": {
+    "updated": "Proxy „{{name}}“ aktualisiert",
+    "created": "Proxy „{{name}}“ hinzugefügt",
+    "switchedNode": "Knoten gewechselt zu „{{name}}“",
+    "deleted": "Proxy „{{name}}“ gelöscht"
+  }
+}

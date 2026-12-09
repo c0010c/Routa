@@ -1,0 +1,73 @@
+{
+  "portConflict": "Port {{port}} sudah digunakan oleh \"{{target}}\"",
+  "controllerPort": "Port pengontrol",
+  "duplicateName": "Nama \"{{name}}\" sudah ada",
+  "danglingRef": "Masih dirujuk: {{target}}",
+  "coreRejected": "mihomo menolak konfigurasi ini: {{message}}",
+  "ruleInterfaceMismatch": "Aturan \"{{rule}}\" harus memakai antarmuka jaringan yang sama dengan node Tailscale \"{{node}}\"",
+  "interfaceMismatch": "Jalur keluar \"{{exit}}\" dan Tailscale \"{{node}}\" memakai antarmuka jaringan yang berbeda",
+  "invalidProxy": "Node \"{{name}}\": {{reason}}",
+  "duplicateProcessRule": "{{exePath}} sudah ada di aturan lain; setiap nama proses atau jalur hanya boleh berada di satu aturan",
+  "invalidExePath": "\"{{exePath}}\" tidak valid: {{reason}}",
+  "emptyProcessRule": "Tambahkan setidaknya satu proses",
+  "appProcess": "{{exePath}} dikelola oleh aplikasi \"{{app}}\"; edit melalui halaman Aplikasi",
+  "intervalOutOfRange": "Nilai {{value}} untuk {{field}} berada di luar rentang yang diizinkan",
+  "nameProblem": {
+    "Empty": "Nama tidak boleh kosong",
+    "ReservedDoubleUnderscore": "Nama tidak boleh diawali \"__\" (direservasi)",
+    "ContainsSlash": "Nama tidak boleh mengandung \"/\"",
+    "ReservedManualPrefix": "\"手动\" dicadangkan untuk node manual",
+    "ReservedMihomoBuiltin": "Bentrok dengan nama bawaan mihomo",
+    "InvalidGroupId": "ID grup tidak valid",
+    "DuplicateGroupId": "ID grup duplikat",
+    "DirectFaultPolicyMustBeDirect": "Kebijakan kegagalan untuk target langsung harus Langsung",
+    "AppRuleEditInAppsPage": "Edit aturan aplikasi melalui halaman Aplikasi"
+  },
+  "proxyProblem": {
+    "InvalidNodeId": "ID node tidak valid",
+    "DuplicateNodeId": "ID node duplikat",
+    "MustBeObject": "Konfigurasi proksi harus berupa objek",
+    "MissingType": "Field type tidak ada",
+    "TailscaleUseTailscalePage": "Buat node Tailscale di halaman Tailscale",
+    "MissingName": "Field name tidak ada",
+    "HostnameEmpty": "Hostname tidak boleh kosong",
+    "InvalidDomainOrCidr": "Aturan domain / IPv4 CIDR tidak valid: {{value}}"
+  },
+  "exePathProblem": {
+    "Empty": "Jalur tidak boleh kosong",
+    "InvalidChars": "Jalur tidak boleh mengandung \",\" atau \";\"",
+    "NetworkOrDevicePath": "Jalur jaringan (UNC) atau perangkat tidak didukung; pilih program di drive lokal",
+    "NotAbsoluteLocalPath": "Harus berupa jalur lokal absolut (mis. C:\\...)",
+    "NotExe": "Harus berupa berkas .exe",
+    "ProcessNameEmpty": "Nama proses tidak boleh kosong",
+    "ProcessNameContainsPath": "Masukkan hanya nama proses saat mencocokkan berdasarkan nama, mis. app.exe",
+    "ProcessNameInvalidChars": "Nama proses tidak boleh mengandung , ; * ? \"",
+    "ControlChars": "Nama proses atau jalur tidak boleh mengandung karakter kontrol",
+    "ForbiddenSelfOrCore": "Tidak dapat merutekan Routa sendiri atau inti mihomo",
+    "GuardFileNameMismatch": "Nama berkas tidak cocok dengan nama proses {{expected}}"
+  },
+  "intervalField": {
+    "DelayTestIntervalMins": "Interval uji latensi",
+    "SubscriptionUpdateIntervalMins": "Interval pembaruan langganan \"{{subscription}}\"",
+    "NodeMonitorIntervalSecs": "Interval pemantau node",
+    "NodeMonitorFailThreshold": "Ambang kegagalan pemantau node",
+    "NodeMonitorLatencyLimitMs": "Batas latensi pemantau node"
+  },
+  "danglingTarget": {
+    "ManualNodeGroup": "Grup yang dirujuk oleh node manual \"{{node}}\" tidak ada",
+    "ListenerExit": "Jalur keluar yang dirujuk oleh listener \"{{listener}}\" tidak ada",
+    "SubscriptionFallbackListener": "Proksi cadangan untuk langganan \"{{subscription}}\" tidak ada",
+    "SubscriptionFallbackExit": "Jalur keluar cadangan untuk langganan \"{{subscription}}\" tidak ada",
+    "ExitNotFound": "Jalur keluar tidak ada",
+    "NotGroupMember": "Node ini bukan anggota grup keluar tersebut",
+    "ExitNotGroup": "Jalur keluar ini bukan grup keluar",
+    "ReplacementIsDeletedNode": "Node pengganti tidak boleh node yang sedang dihapus itu sendiri",
+    "ShuttingDown": "Aplikasi sedang keluar; coba lagi nanti",
+    "SubscriptionPreviewStale": "Langganan berubah; lakukan pratinjau ulang",
+    "SubscriptionUrlDuplicate": "URL ini sudah ditambahkan; perbarui langganan yang ada sebagai gantinya",
+    "ReplacementRequired": "Pilih node pengganti untuk rujukan aktif terlebih dahulu",
+    "ReplacementUnavailable": "Node pengganti tidak tersedia; pilih node lain",
+    "ReplacementFromOtherSource": "Pilih node pengganti dari langganan lain atau node manual",
+    "SubscriptionRestoreExpired": "Konfigurasi berubah atau urungkan kedaluwarsa; tambahkan kembali langganan"
+  }
+}

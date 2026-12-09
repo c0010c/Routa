@@ -1,0 +1,29 @@
+{
+  "levels": {
+    "error": "Error",
+    "warning": "Aviso",
+    "info": "Info",
+    "debug": "Depuración",
+    "unknown": "Desconocido"
+  },
+  "unknownTime": "Hora desconocida",
+  "title": "Registros",
+  "coreLogs": "Registros del núcleo",
+  "rawLog": "Registro sin formato",
+  "copy": "Copiar",
+  "copiedRawLog": "Registro sin formato copiado",
+  "countPaused": "{{count}} entradas · En pausa",
+  "countLive": "{{count}} entradas · Más recientes primero",
+  "resumeWithPending": "Reanudar (+{{count}})",
+  "resume": "Reanudar",
+  "pause": "Pausar",
+  "refresh": "Actualizar",
+  "searchPlaceholder": "Buscar en mensajes de registro",
+  "filter": {
+    "all": "Todos los niveles",
+    "problems": "Avisos y errores"
+  },
+  "emptyFiltered": "No hay registros coincidentes",
+  "empty": "Aún no hay registros del núcleo",
+  "clearFilters": "Limpiar filtros"
+}

@@ -1,0 +1,116 @@
+{
+  "title": "Прокси",
+  "subtitle": "Работает {{running}} / {{total}}",
+  "addButton": "Добавить прокси",
+  "searchPlaceholder": "Поиск по имени или порту",
+  "emptyFiltered": "Подходящие прокси не найдены",
+  "empty": "Прокси пока нет. Нажмите «Добавить прокси», чтобы создать.",
+  "clearFilters": "Сбросить фильтры",
+  "strategy": {
+    "UrlTest": "Авто (тест URL)",
+    "Fallback": "Резерв",
+    "LoadBalance": "Балансировка",
+    "Select": "Вручную"
+  },
+  "memberSelect": {
+    "subGroups": "Группы подписок",
+    "customGroups": "Свои группы",
+    "manualNodes": "Ручные узлы",
+    "groupItem": "{{name}} (Группа · {{count}})",
+    "placeholder": "Выберите узлы или группы в качестве участников"
+  },
+  "form": {
+    "editTitle": "Изменить прокси",
+    "addTitle": "Добавить прокси",
+    "cancel": "Отмена",
+    "save": "Сохранить",
+    "name": "Название",
+    "namePlaceholder": "Напр.: Основной Mixed",
+    "port": "Порт",
+    "protocol": "Протокол",
+    "protocolMixed": "Mixed (HTTP + SOCKS5)",
+    "trafficMode": "Режим трафика",
+    "modeRules": "Правила",
+    "modeForward": "Пересылка",
+    "modeDirect": "Напрямую",
+    "destType": "Тип назначения",
+    "destNode": "Один узел",
+    "destGroup": "Группа прокси",
+    "targetNode": "Целевой узел",
+    "strategy": "Стратегия",
+    "members": "Участники группы",
+    "selectedNode": "Выбранный узел",
+    "selectNode": "Выбрать узел",
+    "advanced": "Дополнительно",
+    "advLan": "0.0.0.0 LAN",
+    "advLocal": "Только локально",
+    "advAuth": "С авторизацией",
+    "advNoAuth": "Без авторизации",
+    "enableProxy": "Включить прокси",
+    "allowLan": "Разрешить подключения из LAN (0.0.0.0)",
+    "outboundInterface": "Исходящий интерфейс",
+    "defaultInterface": "Системный по умолчанию",
+    "ifaceDownSuffix": " (Отключён)",
+    "enableAuth": "Требовать логин и пароль",
+    "usernamePlaceholder": "Имя пользователя",
+    "passwordPlaceholder": "Пароль",
+    "pickTargetTitle": "Выбор целевого узла",
+    "pickGroupDefaultTitle": "Узел группы по умолчанию",
+    "errors": {
+      "nameRequired": "Введите название прокси",
+      "portRange": "Порт должен быть от 1 до 65535",
+      "portUsedBySystem": "Порт {{port}} уже занят системным прокси",
+      "portUsedByOther": "Порт {{port}} уже занят другим прокси",
+      "nodeRequired": "Выберите выходной узел",
+      "membersRequired": "Добавьте хотя бы одного участника группы"
+    }
+  },
+  "endpoint": {
+    "copyTooltip": "Нажмите, чтобы скопировать локальный адрес",
+    "copied": "Скопировано: {{endpoint}}"
+  },
+  "menu": {
+    "edit": "Изменить прокси",
+    "delete": "Удалить прокси",
+    "moreAria": "Дополнительные действия для {{name}}"
+  },
+  "exit": {
+    "direct": "Напрямую",
+    "fixedNode": "Фиксированный узел",
+    "unset": "Не задан",
+    "notSelected": "Не выбран",
+    "autoByCore": "Автовыбор ядром",
+    "manualNode": "Ручной узел",
+    "ifaceUnavailable": "Интерфейс недоступен"
+  },
+  "columns": {
+    "entry": "Вход прокси",
+    "exit": "Маршрут выхода",
+    "traffic": "Трафик",
+    "actions": "Действия"
+  },
+  "card": {
+    "iface": "Интерфейс: {{name}}",
+    "routingTag": "Правила",
+    "exitInvalid": "Выход недействителен, неактивен",
+    "uploadRateTitle": "Скорость отдачи",
+    "downloadRateTitle": "Скорость загрузки",
+    "totalTrafficTitle": "Всего трафика",
+    "totalTraffic": "Всего {{value}}",
+    "enableAria": "Включить {{name}}"
+  },
+  "picker": {
+    "title": "Сменить узел · {{name}}",
+    "hint": "Нажмите на карточку для мгновенного переключения"
+  },
+  "deleteModal": {
+    "title": "Удалить прокси",
+    "text": "Удалить прокси «{{name}}»? Резервные ссылки в подписках будут сброшены; ссылки в правилах процессов нужно убрать заранее."
+  },
+  "toast": {
+    "updated": "Прокси «{{name}}» обновлён",
+    "created": "Прокси «{{name}}» добавлен",
+    "switchedNode": "Выбран узел «{{name}}»",
+    "deleted": "Прокси «{{name}}» удалён"
+  }
+}

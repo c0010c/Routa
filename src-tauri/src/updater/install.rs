@@ -207,9 +207,23 @@ pub async fn startup_gate(
         Ok(exe) => exe,
         Err(e) => {
             eprintln!("updater: preparing installer failed: {e}");
-            updater.report_failure(match crate::i18n::current_lang() {
-                crate::i18n::ResolvedLanguage::ZhCn => format!("准备更新安装包失败：{e}"),
-                crate::i18n::ResolvedLanguage::EnUs => format!("Failed to prepare update installer: {e}"),
+            let lang = crate::i18n::current_lang();
+            use crate::i18n::ResolvedLanguage::*;
+            updater.report_failure(match lang {
+                ZhCn => format!("准备更新安装包失败：{e}"),
+                ZhTw => format!("準備更新安裝程式失敗：{e}"),
+                EnUs => format!("Failed to prepare update installer: {e}"),
+                RuRu => format!("Не удалось подготовить установщик обновления: {e}"),
+                FaIr => format!("آماده‌سازی نصاب به‌روزرسانی ناموفق بود: {e}"),
+                TtRu => format!("Яңарту урнаштыручысын әзерләп булмады: {e}"),
+                IdId => format!("Gagal menyiapkan pemasang pembaruan: {e}"),
+                Ar => format!("تعذر تحضير مثبت التحديث: {e}"),
+                KoKr => format!("업데이트 설치 프로그램을 준비하지 못했습니다: {e}"),
+                TrTr => format!("Güncelleme yükleyicisi hazırlanamadı: {e}"),
+                DeDe => format!("Update-Installationsprogramm konnte nicht vorbereitet werden: {e}"),
+                EsEs => format!("No se pudo preparar el instalador de actualización: {e}"),
+                JaJp => format!("更新インストーラーの準備に失敗しました: {e}"),
+                PtBr => format!("Falha ao preparar o instalador de atualização: {e}"),
             });
             return false;
         }
@@ -220,10 +234,22 @@ pub async fn startup_gate(
     if !may_launch(GoodbyeOutcome::NotSpawned, Some(&settle)) {
         let _ = fs::remove_file(&exe);
         updater.report_failure(
-            crate::i18n::t(
-                "无法通知分流服务，已取消本次安装",
-                "Unable to notify the routing service; installation cancelled",
-            )
+            crate::i18n::t(crate::i18n::Localized {
+                zh_cn: "无法通知分流服务，已取消本次安装",
+                zh_tw: "無法通知分流服務，已取消本次安裝",
+                en_us: "Unable to notify the routing service; installation cancelled",
+                ru_ru: "Не удалось уведомить службу маршрутизации; установка отменена",
+                fa_ir: "امکان اطلاع‌رسانی به سرویس مسیریابی وجود ندارد؛ نصب لغو شد",
+                tt_ru: "Маршрутизация хезмәтенә хәбәр итеп булмады; урнаштыру гамәлдән чыгарылды",
+                id_id: "Tidak dapat memberi tahu layanan perutean; pemasangan dibatalkan",
+                ar: "تعذر إشعار خدمة التوجيه؛ تم إلغاء التثبيت",
+                ko_kr: "라우팅 서비스에 알릴 수 없어 설치가 취소되었습니다",
+                tr_tr: "Yönlendirme hizmetine bildirilemedi; kurulum iptal edildi",
+                de_de: "Routing-Dienst konnte nicht benachrichtigt werden; Installation abgebrochen",
+                es_es: "No se pudo notificar al servicio de enrutamiento; instalación cancelada",
+                ja_jp: "ルーティングサービスに通知できないため、インストールを中止しました",
+                pt_br: "Não foi possível notificar o serviço de roteamento; instalação cancelada",
+            })
             .into(),
         );
         return false;
@@ -257,28 +283,106 @@ pub fn clean_stale_staged(dir: &Path, keep: Option<&Path>) -> usize {
     n
 }
 
+fn install_dialog_copy(lang: crate::i18n::ResolvedLanguage, version: &str) -> (&'static str, String) {
+    use crate::i18n::{t_in, Localized, ResolvedLanguage::*};
+    let title = t_in(lang, Localized {
+        zh_cn: "Routa 更新",
+        zh_tw: "Routa 更新",
+        en_us: "Routa Update",
+        ru_ru: "Обновление Routa",
+        fa_ir: "به‌روزرسانی Routa",
+        tt_ru: "Routa яңартуы",
+        id_id: "Pembaruan Routa",
+        ar: "تحديث Routa",
+        ko_kr: "Routa 업데이트",
+        tr_tr: "Routa Güncellemesi",
+        de_de: "Routa-Update",
+        es_es: "Actualización de Routa",
+        ja_jp: "Routa アップデート",
+        pt_br: "Atualização do Routa",
+    });
+    let uac_note = t_in(lang, Localized {
+        zh_cn: UAC_NOTE,
+        zh_tw: "若處理程序分流元件有更新，安裝時會請求一次系統管理員權限（UAC）。",
+        en_us: "If the process routing component needs an update, Windows will ask for administrator permission (UAC).",
+        ru_ru: "Если компоненту маршрутизации процессов требуется обновление, Windows запросит права администратора (UAC).",
+        fa_ir: "اگر بخش مسیریابی فرآیند نیاز به به‌روزرسانی داشته باشد، Windows درخواست مجوز مدیر (UAC) خواهد کرد.",
+        tt_ru: "Процесс маршрутизациясе компонентын яңартырга кирәк булса, Windows администратор хокукларын (UAC) сораячак.",
+        id_id: "Jika komponen perutean proses memerlukan pembaruan, Windows akan meminta izin administrator (UAC).",
+        ar: "إذا احتاج مكوّن توجيه العمليات إلى تحديث، فسيطلب Windows إذن المسؤول (UAC).",
+        ko_kr: "프로세스 라우팅 구성 요소 업데이트가 필요한 경우 Windows에서 관리자 권한(UAC)을 요청합니다.",
+        tr_tr: "İşlem yönlendirme bileşeninin güncellenmesi gerekiyorsa Windows yönetici izni (UAC) isteyecektir.",
+        de_de: "Wenn die Prozess-Routing-Komponente ein Update benötigt, fragt Windows nach Administratorrechten (UAC).",
+        es_es: "Si el componente de enrutamiento de procesos necesita una actualización, Windows solicitará permisos de administrador (UAC).",
+        ja_jp: "プロセスルーティングコンポーネントの更新が必要な場合、Windows が管理者権限（UAC）を要求します。",
+        pt_br: "Se o componente de roteamento de processos precisar de atualização, o Windows solicitará permissão de administrador (UAC).",
+    });
+    let body = match lang {
+        ZhCn => format!(
+            "新版本 v{version} 已下载，是否现在安装？\n\n安装期间按“Routa 退出时”的分流策略处理。\n\n{uac_note}"
+        ),
+        ZhTw => format!(
+            "新版本 v{version} 已下載，是否現在安裝？\n\n安裝期間將依「Routa 結束時」的分流原則處理。\n\n{uac_note}"
+        ),
+        EnUs => format!(
+            "Version v{version} has been downloaded. Install now?\n\nDuring installation, process routing follows your \"On Routa exit\" policy.\n\n{uac_note}"
+        ),
+        RuRu => format!(
+            "Версия v{version} загружена. Установить сейчас?\n\nВо время установки маршрутизация процессов следует вашей политике «При выходе из Routa».\n\n{uac_note}"
+        ),
+        FaIr => format!(
+            "نسخه v{version} دانلود شده است. اکنون نصب شود؟\n\nدر طول نصب، مسیریابی فرآیندها از سیاست «هنگام خروج از Routa» پیروی می‌کند.\n\n{uac_note}"
+        ),
+        TtRu => format!(
+            "Яңа v{version} версиясе йөкләнде. Хәзер урнаштырыргамы?\n\nУрнаштыру вакытында процесс маршрутизациясе «Routa ябылганда» сәясәте буенча эшли.\n\n{uac_note}"
+        ),
+        IdId => format!(
+            "Versi v{version} telah diunduh. Pasang sekarang?\n\nSelama pemasangan, perutean proses mengikuti kebijakan \"Saat keluar dari Routa\".\n\n{uac_note}"
+        ),
+        Ar => format!(
+            "تم تنزيل الإصدار v{version}. هل تريد التثبيت الآن؟\n\nأثناء التثبيت، يتبع توجيه العمليات سياسة «عند إغلاق Routa».\n\n{uac_note}"
+        ),
+        KoKr => format!(
+            "새 버전 v{version}이(가) 다운로드되었습니다. 지금 설치하시겠습니까?\n\n설치 중 프로세스 라우팅은 \"Routa 종료 시\" 정책을 따릅니다.\n\n{uac_note}"
+        ),
+        TrTr => format!(
+            "Yeni sürüm v{version} indirildi. Şimdi yüklensin mi?\n\nKurulum sırasında işlem yönlendirmesi \"Routa'dan çıkarken\" politikanızı izler.\n\n{uac_note}"
+        ),
+        DeDe => format!(
+            "Version v{version} wurde heruntergeladen. Jetzt installieren?\n\nWährend der Installation folgt das Prozess-Routing Ihrer Richtlinie „Beim Beenden von Routa“.\n\n{uac_note}"
+        ),
+        EsEs => format!(
+            "Se ha descargado la versión v{version}. ¿Instalar ahora?\n\nDurante la instalación, el enrutamiento de procesos sigue su política «Al salir de Routa».\n\n{uac_note}"
+        ),
+        JaJp => format!(
+            "新しいバージョン v{version} をダウンロードしました。今すぐインストールしますか？\n\nインストール中のプロセスルーティングは「Routa 終了時」のポリシーに従います。\n\n{uac_note}"
+        ),
+        PtBr => format!(
+            "A versão v{version} foi baixada. Instalar agora?\n\nDurante a instalação, o roteamento de processos segue a política \"Ao sair do Routa\".\n\n{uac_note}"
+        ),
+    };
+    (title, body)
+}
+
 #[cfg(windows)]
 fn ask_install(version: &str) -> bool {
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        MessageBoxW, IDYES, MB_ICONINFORMATION, MB_SETFOREGROUND, MB_TOPMOST, MB_YESNO,
+        MessageBoxW, IDYES, MB_ICONINFORMATION, MB_RIGHT, MB_RTLREADING, MB_SETFOREGROUND,
+        MB_TOPMOST, MB_YESNO,
     };
     let lang = crate::i18n::current_lang();
     let wide = |s: &str| s.encode_utf16().chain(Some(0)).collect::<Vec<u16>>();
-    let title = wide(crate::i18n::t_in(lang, "Routa 更新", "Routa Update"));
-    let uac_note = crate::i18n::t_in(
-        lang,
-        UAC_NOTE,
-        "If the process routing component needs an update, Windows will ask for administrator permission (UAC).",
-    );
-    let body = match lang {
-        crate::i18n::ResolvedLanguage::ZhCn => format!(
-            "新版本 v{version} 已下载，是否现在安装？\n\n安装期间按“Routa 退出时”的分流策略处理。\n\n{uac_note}"
-        ),
-        crate::i18n::ResolvedLanguage::EnUs => format!(
-            "Version v{version} has been downloaded. Install now?\n\nDuring installation, process routing follows your \"On Routa exit\" policy.\n\n{uac_note}"
-        ),
-    };
+    let (title_str, body) = install_dialog_copy(lang, version);
+    let title = wide(title_str);
     let text = wide(&body);
+    let rtl_flags = if matches!(
+        lang,
+        crate::i18n::ResolvedLanguage::Ar | crate::i18n::ResolvedLanguage::FaIr
+    ) {
+        MB_RTLREADING | MB_RIGHT
+    } else {
+        0
+    };
     // Topmost and foreground: the main window must not hide it while the core
     // waits for the answer.
     let answer = unsafe {
@@ -286,7 +390,7 @@ fn ask_install(version: &str) -> bool {
             std::ptr::null_mut(),
             text.as_ptr(),
             title.as_ptr(),
-            MB_YESNO | MB_ICONINFORMATION | MB_SETFOREGROUND | MB_TOPMOST,
+            MB_YESNO | MB_ICONINFORMATION | MB_SETFOREGROUND | MB_TOPMOST | rtl_flags,
         )
     };
     answer == IDYES
@@ -315,6 +419,11 @@ mod tests {
     #[test]
     fn dialog_text_mentions_uac() {
         assert!(UAC_NOTE.contains("UAC"));
+        for lang in crate::i18n::ResolvedLanguage::ALL {
+            let (title, body) = install_dialog_copy(lang, "1.2.3");
+            assert!(title.contains("Routa"), "{lang:?}");
+            assert!(body.contains("1.2.3") && body.contains("UAC"), "{lang:?}");
+        }
     }
 
     #[test]

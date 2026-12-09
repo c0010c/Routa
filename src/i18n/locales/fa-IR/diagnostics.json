@@ -1,0 +1,46 @@
+{
+  "pageTitle": "عیب‌یابی",
+  "capture": {
+    "system": "پراکسی سیستم فعال است",
+    "tun": "آداپتور مجازی TUN فعال است",
+    "autoTun": "TUN برای مسیریابی برنامه فعال است",
+    "off": "خاموش (فقط پورت‌های محلی)"
+  },
+  "core": {
+    "running": "در حال اجرا",
+    "starting": "در حال شروع…",
+    "stopped": "متوقف",
+    "crashed": "به‌طور غیرمنتظره متوقف شد"
+  },
+  "rows": {
+    "coreLabel": "هسته mihomo",
+    "coreValue": "{{state}} ({{version}} · پورت {{port}})",
+    "defaultEntryLabel": "ورودی پیش‌فرض دریافت ترافیک",
+    "defaultEntryValue": "{{name}} ({{listen}}:{{port}})",
+    "defaultEntryUnbound": "متصل‌نشده",
+    "entryStatusLabel": "وضعیت شنونده",
+    "effective": "فعال",
+    "notEffective": "غیرفعال",
+    "portConflictLabel": "تداخل پورت‌های محلی",
+    "portConflictFound": "تداخل پورت {{port}}",
+    "portConflictNone": "بدون تداخل",
+    "captureLabel": "پراکسی سیستم / TUN",
+    "tunAdapterLabel": "آداپتور TUN",
+    "guardLabel": "مسدودسازی سطح سیستم",
+    "tunRouteConflictLabel": "تداخل مسیرهای TUN",
+    "unsupported": "در این پلتفرم پشتیبانی نمی‌شود",
+    "noRouteConflict": "تداخلی یافت نشد",
+    "checking": "در حال بررسی…",
+    "serviceLabel": "مؤلفه سرویس"
+  },
+  "actions": {
+    "backTo": "بازگشت به {{name}}",
+    "startComponent": "شروع سرویس",
+    "repairNow": "تعمیر اکنون",
+    "recheck": "بررسی مجدد",
+    "openLogDir": "باز کردن پوشه گزارش‌های هسته"
+  },
+  "toast": {
+    "rechecked": "عیب‌یابی تکمیل شد؛ وضعیت به‌روزرسانی گردید"
+  }
+}

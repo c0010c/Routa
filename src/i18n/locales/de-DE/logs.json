@@ -1,0 +1,29 @@
+{
+  "levels": {
+    "error": "Fehler",
+    "warning": "Warnung",
+    "info": "Info",
+    "debug": "Debug",
+    "unknown": "Unbekannt"
+  },
+  "unknownTime": "Unbekannte Zeit",
+  "title": "Protokolle",
+  "coreLogs": "Kernprotokolle",
+  "rawLog": "Rohprotokoll",
+  "copy": "Kopieren",
+  "copiedRawLog": "Rohprotokoll kopiert",
+  "countPaused": "{{count}} Einträge · Pausiert",
+  "countLive": "{{count}} Einträge · Neueste zuerst",
+  "resumeWithPending": "Fortsetzen (+{{count}})",
+  "resume": "Fortsetzen",
+  "pause": "Pausieren",
+  "refresh": "Aktualisieren",
+  "searchPlaceholder": "Protokollmeldungen durchsuchen",
+  "filter": {
+    "all": "Alle Stufen",
+    "problems": "Warnungen & Fehler"
+  },
+  "emptyFiltered": "Keine passenden Protokolle",
+  "empty": "Noch keine Kernprotokolle",
+  "clearFilters": "Filter zurücksetzen"
+}

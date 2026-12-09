@@ -1,0 +1,46 @@
+{
+  "pageTitle": "故障診斷",
+  "capture": {
+    "system": "系統代理已開啟",
+    "tun": "TUN 虛擬網路卡已開啟",
+    "autoTun": "應用分流正在使用 TUN",
+    "off": "未開啟（僅本機通訊埠）"
+  },
+  "core": {
+    "running": "運作正常",
+    "starting": "啟動中…",
+    "stopped": "已停止",
+    "crashed": "異常結束"
+  },
+  "rows": {
+    "coreLabel": "mihomo 核心",
+    "coreValue": "{{state}}（{{version}} · :{{port}}）",
+    "defaultEntryLabel": "預設接管入口",
+    "defaultEntryValue": "{{name}}（{{listen}}:{{port}}）",
+    "defaultEntryUnbound": "尚未綁定",
+    "entryStatusLabel": "入口監聽生效狀態",
+    "effective": "已生效",
+    "notEffective": "未生效",
+    "portConflictLabel": "本機通訊埠衝突檢查",
+    "portConflictFound": "通訊埠 {{port}} 衝突",
+    "portConflictNone": "無衝突",
+    "captureLabel": "系統代理 / TUN",
+    "tunAdapterLabel": "TUN 網路卡",
+    "guardLabel": "系統級阻斷",
+    "tunRouteConflictLabel": "TUN 路由衝突",
+    "unsupported": "本平台不支援",
+    "noRouteConflict": "未發現衝突",
+    "checking": "檢測中…",
+    "serviceLabel": "服務元件"
+  },
+  "actions": {
+    "backTo": "返回{{name}}",
+    "startComponent": "啟動元件",
+    "repairNow": "立即修復",
+    "recheck": "重新檢查",
+    "openLogDir": "開啟核心紀錄資料夾"
+  },
+  "toast": {
+    "rechecked": "診斷檢查已完成，目前狀態已更新"
+  }
+}

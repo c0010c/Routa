@@ -1,0 +1,116 @@
+{
+  "title": "Прокси",
+  "subtitle": "{{running}} / {{total}} эшли",
+  "addButton": "Прокси өстәү",
+  "searchPlaceholder": "Исем яки порт буенча эзләү",
+  "emptyFiltered": "Туры килгән проксилар юк",
+  "empty": "Әлегә прокси юк. Ясау өчен «Прокси өстәү»гә басыгыз.",
+  "clearFilters": "Фильтрларны чистарту",
+  "strategy": {
+    "UrlTest": "Авто (URL тикшерү)",
+    "Fallback": "Резерв",
+    "LoadBalance": "Йөкләнешне бүлү",
+    "Select": "Кулдан сайлау"
+  },
+  "memberSelect": {
+    "subGroups": "Язылу төркемнәре",
+    "customGroups": "Үз төркемнәр",
+    "manualNodes": "Кулдан өстәлгән төеннәр",
+    "groupItem": "{{name}} (Төркем · {{count}})",
+    "placeholder": "Әгъза итеп төеннәр яки төркемнәр сайлагыз"
+  },
+  "form": {
+    "editTitle": "Проксины үзгәртү",
+    "addTitle": "Прокси өстәү",
+    "cancel": "Баш тарту",
+    "save": "Саклау",
+    "name": "Исем",
+    "namePlaceholder": "Мәс.: Көндәлек Mixed",
+    "port": "Порт",
+    "protocol": "Протокол",
+    "protocolMixed": "Mixed (HTTP + SOCKS5)",
+    "trafficMode": "Трафик режимы",
+    "modeRules": "Кагыйдәләр",
+    "modeForward": "Юнәлтү",
+    "modeDirect": "Туры",
+    "destType": "Максат төре",
+    "destNode": "Бер төен",
+    "destGroup": "Прокси төркеме",
+    "targetNode": "Максат төен",
+    "strategy": "Стратегия",
+    "members": "Төркем әгъзалары",
+    "selectedNode": "Сайланган төен",
+    "selectNode": "Төен сайлау",
+    "advanced": "Өстәмә",
+    "advLan": "0.0.0.0 LAN",
+    "advLocal": "Җирле генә",
+    "advAuth": "Авторизация бар",
+    "advNoAuth": "Авторизациясез",
+    "enableProxy": "Проксины кабызу",
+    "allowLan": "LAN тоташуларын рөхсәт итү (0.0.0.0)",
+    "outboundInterface": "Чыгу интерфейсы",
+    "defaultInterface": "Килешү буенча система",
+    "ifaceDownSuffix": " (Тоташмаган)",
+    "enableAuth": "Аутентификация таләп итү",
+    "usernamePlaceholder": "Кулланучы исеме",
+    "passwordPlaceholder": "Серсүз",
+    "pickTargetTitle": "Максат төен сайлау",
+    "pickGroupDefaultTitle": "Төркемнең килешү буенча төене",
+    "errors": {
+      "nameRequired": "Прокси исемен языгыз",
+      "portRange": "Порт 1 белән 65535 арасында булырга тиеш",
+      "portUsedBySystem": "{{port}} порты инде система проксие тарафыннан кулланыла",
+      "portUsedByOther": "{{port}} порты инде башка прокси тарафыннан кулланыла",
+      "nodeRequired": "Чыгу төенен сайлагыз",
+      "membersRequired": "Ким дигәндә бер төркем әгъзасы өстәгез"
+    }
+  },
+  "endpoint": {
+    "copyTooltip": "Җирле тыңлау адресын күчерү өчен басыгыз",
+    "copied": "{{endpoint}} күчерелде"
+  },
+  "menu": {
+    "edit": "Проксины үзгәртү",
+    "delete": "Проксины бетерү",
+    "moreAria": "{{name}} өчен өстәмә гамәлләр"
+  },
+  "exit": {
+    "direct": "Туры",
+    "fixedNode": "Беркетелгән төен",
+    "unset": "Куелмаган",
+    "notSelected": "Сайланмаган",
+    "autoByCore": "Төш тарафыннан автосайлау",
+    "manualNode": "Кулдан өстәлгән төен",
+    "ifaceUnavailable": "Интерфейс эшләми"
+  },
+  "columns": {
+    "entry": "Прокси керүе",
+    "exit": "Чыгу маршруты",
+    "traffic": "Җанлы трафик",
+    "actions": "Гамәлләр"
+  },
+  "card": {
+    "iface": "Интерфейс: {{name}}",
+    "routingTag": "Кагыйдәләр",
+    "exitInvalid": "Чыгу юлы яраксыз, актив түгел",
+    "uploadRateTitle": "Тапшыру тизлеге",
+    "downloadRateTitle": "Йөкләү тизлеге",
+    "totalTrafficTitle": "Гомуми трафик",
+    "totalTraffic": "Барысы {{value}}",
+    "enableAria": "{{name}} кабызу"
+  },
+  "picker": {
+    "title": "Төенне алыштыру · {{name}}",
+    "hint": "Тиз алыштыру өчен карточкага басыгыз"
+  },
+  "deleteModal": {
+    "title": "Проксины бетерү",
+    "text": "«{{name}}» проксиен бетерергәме? Язылулардагы резерв сылтамалары чистартылачак; процесс маршрутизациясе сылтамаларын башта бетерергә кирәк."
+  },
+  "toast": {
+    "updated": "«{{name}}» проксие яңартылды",
+    "created": "«{{name}}» проксие өстәлде",
+    "switchedNode": "Төен «{{name}}» дип үзгәртелде",
+    "deleted": "«{{name}}» проксие бетерелде"
+  }
+}

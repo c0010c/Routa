@@ -1,0 +1,53 @@
+{
+  "title": "連線",
+  "unknownApp": "未識別應用程式",
+  "total": "累計 {{value}}",
+  "closeOneTooltip": "中斷此連線",
+  "closeOneAria": "中斷 {{target}}",
+  "groupAriaCollapse": "{{name}}，{{count}} 個連線，點擊收合",
+  "groupAriaExpand": "{{name}}，{{count}} 個連線，點擊展開",
+  "count": "{{count}} 個連線",
+  "countFiltered": "{{filtered}} / {{total}} 個連線",
+  "fetchError": "取得連線失敗（目前清單可能已過期）：{{error}}",
+  "retry": "重試",
+  "currentConnections": "目前連線",
+  "searchPlaceholder": "搜尋目標、應用程式或節點",
+  "groupByApp": "依應用程式分組",
+  "cancel": "取消",
+  "closeFilteredBtn": "中斷符合項 ({{count}})",
+  "closeAllFilteredBtn": "中斷全部 ({{count}})",
+  "closeAllBtn": "全部關閉",
+  "emptyFiltered": "沒有符合的連線",
+  "empty": "目前沒有活動連線",
+  "clearFilters": "清除篩選條件",
+  "confirmCloseFiltered": {
+    "title": "中斷目前篩選出的 {{count}} 個連線？",
+    "desc": "僅中斷目前清單中符合的連線，其餘 {{unmatched}} 個未篩選連線不受影響。",
+    "confirm": "確認中斷"
+  },
+  "confirmCloseAllFiltered": {
+    "title": "中斷全部 {{count}} 個活動連線？",
+    "desc": "包含目前未顯示在篩選結果中的 {{unmatched}} 個連線也會一併中斷。",
+    "confirm": "中斷全部"
+  },
+  "confirmCloseAll": {
+    "title": "關閉全部 {{count}} 個活動連線？",
+    "desc": "正在傳輸的請求將被立即中斷，相關應用程式可能會短暫重新連線。",
+    "confirm": "確認關閉"
+  },
+  "toast": {
+    "closedOne": "連線已中斷",
+    "closedAll": "已關閉全部活動連線",
+    "closedFiltered": "已中斷符合的 {{count}} 個連線",
+    "closedFilteredPartial": "已中斷 {{succeeded}} 個連線，{{failed}} 個中斷失敗"
+  },
+  "columns": {
+    "appTargetGrouped": "應用程式 / 目標",
+    "appTargetFlat": "應用程式 · 目標",
+    "protocol": "協定",
+    "nodeListener": "節點 / 代理",
+    "upload": "上傳",
+    "download": "下載",
+    "actions": "操作"
+  }
+}

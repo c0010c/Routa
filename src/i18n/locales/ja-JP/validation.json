@@ -1,0 +1,73 @@
+{
+  "portConflict": "ポート {{port}} は「{{target}}」によって使用中です",
+  "controllerPort": "制御ポート",
+  "duplicateName": "名前「{{name}}」は既に存在します",
+  "danglingRef": "参照が残っています: {{target}}",
+  "coreRejected": "mihomo が設定を拒否しました: {{message}}",
+  "ruleInterfaceMismatch": "ルール「{{rule}}」のインターフェースは Tailscale ノード「{{node}}」と一致させる必要があります",
+  "interfaceMismatch": "出口「{{exit}}」と Tailscale「{{node}}」のインターフェースが一致しません",
+  "invalidProxy": "ノード「{{name}}」: {{reason}}",
+  "duplicateProcessRule": "{{exePath}} は別のルールに含まれています。同じプロセス名またはパスは 1 つのルールにのみ登録できます",
+  "invalidExePath": "「{{exePath}}」は無効です: {{reason}}",
+  "emptyProcessRule": "プロセスを 1 つ以上追加してください",
+  "appProcess": "{{exePath}} はアプリ「{{app}}」で管理されています。アプリ画面で編集してください",
+  "intervalOutOfRange": "{{field}} の値 {{value}} は許可範囲外です",
+  "nameProblem": {
+    "Empty": "名前を入力してください",
+    "ReservedDoubleUnderscore": "名前を \"__\" で始めることはできません（内部予約済み）",
+    "ContainsSlash": "名前に \"/\" を含めることはできません",
+    "ReservedManualPrefix": "「手动」は手動ノード用に予約されています",
+    "ReservedMihomoBuiltin": "mihomo の組み込み名と競合しています",
+    "InvalidGroupId": "グループ ID が無効です",
+    "DuplicateGroupId": "グループ ID が重複しています",
+    "DirectFaultPolicyMustBeDirect": "直接接続ターゲットの障害時ポリシーは直接接続である必要があります",
+    "AppRuleEditInAppsPage": "アプリのルールはアプリ画面で変更してください"
+  },
+  "proxyProblem": {
+    "InvalidNodeId": "ノード ID が無効です",
+    "DuplicateNodeId": "ノード ID が重複しています",
+    "MustBeObject": "プロキシ設定はオブジェクトである必要があります",
+    "MissingType": "type が不足しています",
+    "TailscaleUseTailscalePage": "Tailscale ノードは Tailscale 画面で作成してください",
+    "MissingName": "name が不足しています",
+    "HostnameEmpty": "hostname を入力してください",
+    "InvalidDomainOrCidr": "無効なドメイン / IPv4 CIDR ルール: {{value}}"
+  },
+  "exePathProblem": {
+    "Empty": "パスを入力してください",
+    "InvalidChars": "パスに \",\" や \";\" を含めることはできません",
+    "NetworkOrDevicePath": "ネットワーク（UNC）パスやデバイスパスは非対応です。ローカルドライブ上のプログラムを選択してください",
+    "NotAbsoluteLocalPath": "ローカルドライブ上の絶対パスを指定してください（例: C:\\…）",
+    "NotExe": ".exe ファイルである必要があります",
+    "ProcessNameEmpty": "プロセス名を入力してください",
+    "ProcessNameContainsPath": "プロセス名で一致させる場合は app.exe のように名前のみを入力してください",
+    "ProcessNameInvalidChars": "プロセス名に , ; * ? \" は使用できません",
+    "ControlChars": "プロセス名またはパスに制御文字を含めることはできません",
+    "ForbiddenSelfOrCore": "Routa 本体や mihomo コアをプロセス振り分けの対象にすることはできません",
+    "GuardFileNameMismatch": "ファイル名がプロセス名 {{expected}} と一致しません"
+  },
+  "intervalField": {
+    "DelayTestIntervalMins": "遅延測定間隔",
+    "SubscriptionUpdateIntervalMins": "サブスクリプション「{{subscription}}」の更新間隔",
+    "NodeMonitorIntervalSecs": "ノード監視間隔",
+    "NodeMonitorFailThreshold": "ノード監視の失敗しきい値",
+    "NodeMonitorLatencyLimitMs": "ノード監視の遅延上限"
+  },
+  "danglingTarget": {
+    "ManualNodeGroup": "手動ノード「{{node}}」が参照するグループが存在しません",
+    "ListenerExit": "リスナー「{{listener}}」が参照する出口が存在しません",
+    "SubscriptionFallbackListener": "サブスクリプション「{{subscription}}」のフォールバックプロキシが存在しません",
+    "SubscriptionFallbackExit": "サブスクリプション「{{subscription}}」のフォールバック出口が存在しません",
+    "ExitNotFound": "出口が存在しません",
+    "NotGroupMember": "このノードはこの出口グループのメンバーではありません",
+    "ExitNotGroup": "この出口は出口グループではありません",
+    "ReplacementIsDeletedNode": "代替ノードに削除対象のノード自身は指定できません",
+    "ShuttingDown": "アプリを終了しています。しばらくしてから再試行してください",
+    "SubscriptionPreviewStale": "サブスクリプションが変更されました。再度プレビューしてください",
+    "SubscriptionUrlDuplicate": "この URL は既に追加されています。既存のサブスクリプションを更新してください",
+    "ReplacementRequired": "使用中のノードに対して先に代替ノードを選択してください",
+    "ReplacementUnavailable": "代替ノードが利用できません。別のノードを選択してください",
+    "ReplacementFromOtherSource": "他のサブスクリプションまたは手動ノードから代替ノードを選択してください",
+    "SubscriptionRestoreExpired": "設定が変更されたか元に戻す期限が切れました。上書きを防ぐため、再度サブスクリプションを追加してください"
+  }
+}

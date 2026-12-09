@@ -1,0 +1,29 @@
+{
+  "levels": {
+    "error": "錯誤",
+    "warning": "警告",
+    "info": "資訊",
+    "debug": "偵錯",
+    "unknown": "未知"
+  },
+  "unknownTime": "時間未知",
+  "title": "紀錄",
+  "coreLogs": "核心紀錄",
+  "rawLog": "原始紀錄",
+  "copy": "複製",
+  "copiedRawLog": "已複製原始紀錄",
+  "countPaused": "{{count}} 筆 · 已暫停更新",
+  "countLive": "{{count}} 筆 · 最新在前",
+  "resumeWithPending": "繼續更新 (+{{count}})",
+  "resume": "繼續更新",
+  "pause": "暫停更新",
+  "refresh": "重新整理",
+  "searchPlaceholder": "搜尋紀錄訊息",
+  "filter": {
+    "all": "全部層級",
+    "problems": "警告與錯誤"
+  },
+  "emptyFiltered": "沒有符合的紀錄",
+  "empty": "暫無核心紀錄",
+  "clearFilters": "清除篩選條件"
+}

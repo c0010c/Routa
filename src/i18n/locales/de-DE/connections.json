@@ -1,0 +1,53 @@
+{
+  "title": "Verbindungen",
+  "unknownApp": "Unbekannte App",
+  "total": "Gesamt {{value}}",
+  "closeOneTooltip": "Verbindung trennen",
+  "closeOneAria": "{{target}} trennen",
+  "groupAriaCollapse": "{{name}}, {{count}} Verbindungen, klicken zum Einklappen",
+  "groupAriaExpand": "{{name}}, {{count}} Verbindungen, klicken zum Ausklappen",
+  "count": "{{count}} Verbindungen",
+  "countFiltered": "{{filtered}} / {{total}} Verbindungen",
+  "fetchError": "Verbindungen konnten nicht abgerufen werden (Liste evtl. veraltet): {{error}}",
+  "retry": "Wiederholen",
+  "currentConnections": "Aktive Verbindungen",
+  "searchPlaceholder": "Ziel, App oder Knoten suchen",
+  "groupByApp": "Nach App gruppieren",
+  "cancel": "Abbrechen",
+  "closeFilteredBtn": "Treffer trennen ({{count}})",
+  "closeAllFilteredBtn": "Alle trennen ({{count}})",
+  "closeAllBtn": "Alle trennen",
+  "emptyFiltered": "Keine passenden Verbindungen",
+  "empty": "Keine aktiven Verbindungen",
+  "clearFilters": "Filter zurücksetzen",
+  "confirmCloseFiltered": {
+    "title": "{{count}} gefilterte Verbindungen trennen?",
+    "desc": "Nur passende Verbindungen werden getrennt. {{unmatched}} andere Verbindungen bleiben aktiv.",
+    "confirm": "Trennen"
+  },
+  "confirmCloseAllFiltered": {
+    "title": "Alle {{count}} aktiven Verbindungen trennen?",
+    "desc": "Schließt auch {{unmatched}} Verbindungen ein, die im aktuellen Filter nicht angezeigt werden.",
+    "confirm": "Alle trennen"
+  },
+  "confirmCloseAll": {
+    "title": "Alle {{count}} aktiven Verbindungen trennen?",
+    "desc": "Aktive Übertragungen werden sofort unterbrochen; Apps verbinden sich eventuell kurz neu.",
+    "confirm": "Alle trennen"
+  },
+  "toast": {
+    "closedOne": "Verbindung getrennt",
+    "closedAll": "Alle aktiven Verbindungen getrennt",
+    "closedFiltered": "{{count}} passende Verbindungen getrennt",
+    "closedFilteredPartial": "{{succeeded}} getrennt, {{failed}} fehlgeschlagen"
+  },
+  "columns": {
+    "appTargetGrouped": "App / Ziel",
+    "appTargetFlat": "App · Ziel",
+    "protocol": "Protokoll",
+    "nodeListener": "Knoten / Proxy",
+    "upload": "Upload",
+    "download": "Download",
+    "actions": "Aktion"
+  }
+}

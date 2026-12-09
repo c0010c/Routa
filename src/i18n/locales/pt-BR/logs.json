@@ -1,0 +1,29 @@
+{
+  "levels": {
+    "error": "Erro",
+    "warning": "Aviso",
+    "info": "Info",
+    "debug": "Depuração",
+    "unknown": "Desconhecido"
+  },
+  "unknownTime": "Horário desconhecido",
+  "title": "Logs",
+  "coreLogs": "Logs do Núcleo",
+  "rawLog": "Log bruto",
+  "copy": "Copiar",
+  "copiedRawLog": "Log bruto copiado",
+  "countPaused": "{{count}} entradas · Pausado",
+  "countLive": "{{count}} entradas · Mais recentes primeiro",
+  "resumeWithPending": "Retomar (+{{count}})",
+  "resume": "Retomar",
+  "pause": "Pausar",
+  "refresh": "Atualizar",
+  "searchPlaceholder": "Buscar mensagens de log",
+  "filter": {
+    "all": "Todos os níveis",
+    "problems": "Avisos e Erros"
+  },
+  "emptyFiltered": "Nenhum log correspondente",
+  "empty": "Ainda não há logs do núcleo",
+  "clearFilters": "Limpar filtros"
+}

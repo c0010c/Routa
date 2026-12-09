@@ -146,7 +146,7 @@ export function deriveSubscriptionVM(
         ? i18n.t("subscriptions:quota.expiresToday")
         : i18n.t("subscriptions:quota.days", { count: days })
       : null;
-  const dateLocale = i18n.language === "en-US" ? "en-US" : "zh-CN";
+  const dateLocale = i18n.language || "zh-CN";
   const expireDateText = usage?.expire
     ? new Date(usage.expire * 1000).toLocaleDateString(dateLocale)
     : null;
@@ -315,7 +315,7 @@ export function SubscriptionInfoPopover({
                 <Typography.Text
                   size="small"
                   ellipsis={{ showTooltip: true }}
-                  style={{ textAlign: "right", fontWeight: 500, minWidth: 0 }}
+                  style={{ textAlign: "end", fontWeight: 500, minWidth: 0 }}
                 >
                   {row.v}
                 </Typography.Text>
@@ -577,7 +577,7 @@ export function SubscriptionFormModal({
               gap: 10,
             }}
           >
-            <div style={{ minWidth: 0, flex: 1, textAlign: "left" }}>
+            <div style={{ minWidth: 0, flex: 1, textAlign: "start" }}>
               {submitErr && (
                 <Typography.Text role="alert" type="danger" size="small" strong>
                   {submitErr}
@@ -746,7 +746,7 @@ export function SubscriptionFormModal({
                       alignItems: "center",
                       justifyContent: "space-between",
                       width: "100%",
-                      paddingRight: 8,
+                      paddingInlineEnd: 8,
                     }}
                   >
                     <span>{t("form.advancedOptions")}</span>

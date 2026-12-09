@@ -1,0 +1,46 @@
+{
+  "pageTitle": "Диагностика",
+  "capture": {
+    "system": "Системный прокси включён",
+    "tun": "Виртуальный адаптер TUN включён",
+    "autoTun": "TUN активен для маршрутизации приложений",
+    "off": "Выкл (только локальные порты)"
+  },
+  "core": {
+    "running": "Работает",
+    "starting": "Запуск…",
+    "stopped": "Остановлено",
+    "crashed": "Аварийный выход"
+  },
+  "rows": {
+    "coreLabel": "Ядро mihomo",
+    "coreValue": "{{state}} ({{version}} · :{{port}})",
+    "defaultEntryLabel": "Точка перехвата по умолчанию",
+    "defaultEntryValue": "{{name}} ({{listen}}:{{port}})",
+    "defaultEntryUnbound": "Не привязана",
+    "entryStatusLabel": "Состояние слушателя",
+    "effective": "Активен",
+    "notEffective": "Неактивен",
+    "portConflictLabel": "Конфликты локальных портов",
+    "portConflictFound": "Конфликт порта {{port}}",
+    "portConflictNone": "Конфликтов нет",
+    "captureLabel": "Системный прокси / TUN",
+    "tunAdapterLabel": "Адаптер TUN",
+    "guardLabel": "Системная блокировка",
+    "tunRouteConflictLabel": "Конфликты маршрутов TUN",
+    "unsupported": "Не поддерживается на этой платформе",
+    "noRouteConflict": "Конфликтов не обнаружено",
+    "checking": "Проверка…",
+    "serviceLabel": "Сервисный компонент"
+  },
+  "actions": {
+    "backTo": "Назад: {{name}}",
+    "startComponent": "Запустить службу",
+    "repairNow": "Исправить",
+    "recheck": "Перепроверить",
+    "openLogDir": "Открыть папку журналов ядра"
+  },
+  "toast": {
+    "rechecked": "Диагностика завершена; статус обновлён"
+  }
+}

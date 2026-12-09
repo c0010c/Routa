@@ -1,0 +1,29 @@
+{
+  "levels": {
+    "error": "خطأ",
+    "warning": "تحذير",
+    "info": "معلومات",
+    "debug": "تصحيح",
+    "unknown": "غير معروف"
+  },
+  "unknownTime": "وقت غير معروف",
+  "title": "السجلات",
+  "coreLogs": "سجلات النواة",
+  "rawLog": "السجل الخام",
+  "copy": "نسخ",
+  "copiedRawLog": "تم نسخ السجل الخام",
+  "countPaused": "{{count}} سجلًا · متوقف مؤقتًا",
+  "countLive": "{{count}} سجلًا · الأحدث أولًا",
+  "resumeWithPending": "استئناف (+{{count}})",
+  "resume": "استئناف",
+  "pause": "إيقاف مؤقت",
+  "refresh": "تحديث",
+  "searchPlaceholder": "ابحث في رسائل السجل",
+  "filter": {
+    "all": "جميع المستويات",
+    "problems": "التحذيرات والأخطاء"
+  },
+  "emptyFiltered": "لا توجد سجلات مطابقة",
+  "empty": "لا توجد سجلات للنواة بعد",
+  "clearFilters": "مسح الفلاتر"
+}

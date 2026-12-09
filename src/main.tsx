@@ -1,6 +1,6 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
-import "./i18n";
+import { ensureInitialLocaleLoaded, initialLocale, isLocaleLoaded } from "./i18n";
 import { semiGlobal } from "@douyinfe/semi-ui-19";
 import "@douyinfe/semi-ui-19/dist/css/semi.min.css";
 import "./styles/theme.css";
@@ -15,8 +15,16 @@ if (import.meta.env.PROD) {
   });
 }
 
-ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
-  <React.StrictMode>
-    <App />
-  </React.StrictMode>,
-);
+function mountApp() {
+  ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
+    <React.StrictMode>
+      <App />
+    </React.StrictMode>,
+  );
+}
+
+if (isLocaleLoaded(initialLocale)) {
+  mountApp();
+} else {
+  void ensureInitialLocaleLoaded().finally(mountApp);
+}

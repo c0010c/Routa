@@ -12,7 +12,7 @@ use tauri::{AppHandle, Emitter, Manager};
 use crate::core::apply::ApplyOutcome;
 use crate::core::process::CoreState;
 use crate::desktop::{CaptureMode, Desktop, DesktopState};
-use crate::i18n::{self, ResolvedLanguage};
+use crate::i18n::{self, Localized, ResolvedLanguage};
 use crate::model::health::{ExitStatus, ListenerStatus};
 use crate::model::resolve::{self, Resolved};
 use crate::model::{ExitId, ExitKind, FaultPolicy, GroupStrategy, Listener, ListenerId, Model, NodeRef, ProcessRule};
@@ -178,6 +178,57 @@ pub struct TrayMenuView {
     pub can_test_delay: bool,
 }
 
+const UNKNOWN_NODE: Localized = Localized {
+    zh_cn: "未知节点",
+    zh_tw: "未知節點",
+    en_us: "Unknown node",
+    ru_ru: "Неизвестный узел",
+    fa_ir: "گره ناشناس",
+    tt_ru: "Билгесез төен",
+    id_id: "Node tidak dikenal",
+    ar: "عقدة غير معروفة",
+    ko_kr: "알 수 없는 노드",
+    tr_tr: "Bilinmeyen düğüm",
+    de_de: "Unbekannter Knoten",
+    es_es: "Nodo desconocido",
+    ja_jp: "不明なノード",
+    pt_br: "Nó desconhecido",
+};
+
+const TIMEOUT_LABEL: Localized = Localized {
+    zh_cn: "超时",
+    zh_tw: "逾時",
+    en_us: "Timeout",
+    ru_ru: "Тайм-аут",
+    fa_ir: "اتمام زمان",
+    tt_ru: "Вакыт чыкты",
+    id_id: "Waktu habis",
+    ar: "انتهت المهلة",
+    ko_kr: "시간 초과",
+    tr_tr: "Zaman aşımı",
+    de_de: "Zeitüberschreitung",
+    es_es: "Tiempo agotado",
+    ja_jp: "タイムアウト",
+    pt_br: "Tempo esgotado",
+};
+
+const STARTING_STATUS: Localized = Localized {
+    zh_cn: "启动中 · 准备本地代理",
+    zh_tw: "啟動中 · 準備本機代理",
+    en_us: "Starting · Preparing proxy",
+    ru_ru: "Запуск · Подготовка прокси",
+    fa_ir: "در حال راه‌اندازی · آماده‌سازی پروکسی",
+    tt_ru: "Эшләтеп җибәрү · Прокси әзерләнә",
+    id_id: "Memulai · Menyiapkan proksi",
+    ar: "جارٍ البدء · تجهيز الوكيل",
+    ko_kr: "시작 중 · 프록시 준비 중",
+    tr_tr: "Başlatılıyor · Vekil hazırlanıyor",
+    de_de: "Wird gestartet · Proxy wird vorbereitet",
+    es_es: "Iniciando · Preparando proxy",
+    ja_jp: "起動中 · プロキシ準備中",
+    pt_br: "Iniciando · Preparando proxy",
+};
+
 fn node_display_name(model: &Model, r: &NodeRef, lang: ResolvedLanguage) -> String {
     match r {
         NodeRef::Subscription { name, .. } => name.clone(),
@@ -186,7 +237,7 @@ fn node_display_name(model: &Model, r: &NodeRef, lang: ResolvedLanguage) -> Stri
             .iter()
             .find(|n| &n.id == manual_id)
             .map(|n| n.name.clone())
-            .unwrap_or_else(|| i18n::t_in(lang, "未知节点", "Unknown node").into()),
+            .unwrap_or_else(|| i18n::t_in(lang, UNKNOWN_NODE).into()),
     }
 }
 
@@ -234,7 +285,7 @@ fn format_delay_suffix(delay: Option<&DelayResult>, lang: ResolvedLanguage) -> S
     match delay {
         Some(DelayResult { ms: Some(ms), .. }) => format!("  ({ms}ms)"),
         Some(DelayResult { ms: None, error: Some(_), .. }) => {
-            format!("  ({})", i18n::t_in(lang, "超时", "Timeout"))
+            format!("  ({})", i18n::t_in(lang, TIMEOUT_LABEL))
         }
         _ => String::new(),
     }
@@ -283,7 +334,28 @@ pub fn build_menu_view(
                 let label = selected
                     .as_ref()
                     .map(|r| node_display_name(model, r, lang))
-                    .unwrap_or_else(|| i18n::t_in(lang, "尚未选择节点", "No node selected").into());
+                    .unwrap_or_else(|| {
+                        i18n::t_in(
+                            lang,
+                            Localized {
+                                zh_cn: "尚未选择节点",
+                                zh_tw: "尚未選擇節點",
+                                en_us: "No node selected",
+                                ru_ru: "Узел не выбран",
+                                fa_ir: "گره‌ای انتخاب نشده",
+                                tt_ru: "Төен сайланмаган",
+                                id_id: "Belum ada node dipilih",
+                                ar: "لم يتم تحديد عقدة",
+                                ko_kr: "선택된 노드 없음",
+                                tr_tr: "Düğüm seçilmedi",
+                                de_de: "Kein Knoten ausgewählt",
+                                es_es: "Sin nodo seleccionado",
+                                ja_jp: "ノード未選択",
+                                pt_br: "Nenhum nó selecionado",
+                            },
+                        )
+                        .into()
+                    });
                 (
                     label,
                     selected.clone(),
@@ -295,12 +367,75 @@ pub fn build_menu_view(
             ExitKind::Group { strategy, members, .. } => {
                 let expanded = resolve::expand(model, members).nodes;
                 let label = match strategy {
-                    GroupStrategy::LoadBalance => i18n::t_in(lang, "按连接均衡分配", "Load balanced").into(),
-                    _ => i18n::t_in(lang, "由内核自动优选", "Auto-selected").into(),
+                    GroupStrategy::LoadBalance => i18n::t_in(
+                        lang,
+                        Localized {
+                            zh_cn: "按连接均衡分配",
+                            zh_tw: "依連線均衡分配",
+                            en_us: "Load balanced",
+                            ru_ru: "Балансировка нагрузки",
+                            fa_ir: "توزیع متوازن بار",
+                            tt_ru: "Йөкләнеш буенча бүлү",
+                            id_id: "Penyeimbangan beban",
+                            ar: "موازنة الحمل",
+                            ko_kr: "부하 분산",
+                            tr_tr: "Yük dengeleme",
+                            de_de: "Lastausgleich",
+                            es_es: "Balanceo de carga",
+                            ja_jp: "負荷分散",
+                            pt_br: "Balanceamento de carga",
+                        },
+                    )
+                    .into(),
+                    _ => i18n::t_in(
+                        lang,
+                        Localized {
+                            zh_cn: "由内核自动优选",
+                            zh_tw: "由核心自動優選",
+                            en_us: "Auto-selected",
+                            ru_ru: "Автовыбор ядром",
+                            fa_ir: "انتخاب خودکار",
+                            tt_ru: "Автоматик сайлау",
+                            id_id: "Dipilih otomatis",
+                            ar: "اختيار تلقائي",
+                            ko_kr: "자동 선택",
+                            tr_tr: "Otomatik seçim",
+                            de_de: "Automatisch gewählt",
+                            es_es: "Selección automática",
+                            ja_jp: "自動選択",
+                            pt_br: "Seleção automática",
+                        },
+                    )
+                    .into(),
                 };
                 (label, None, None, vec![], expanded)
             }
-            ExitKind::Direct => (i18n::t_in(lang, "直连", "Direct").into(), None, None, vec![], vec![]),
+            ExitKind::Direct => (
+                i18n::t_in(
+                    lang,
+                    Localized {
+                        zh_cn: "直连",
+                        zh_tw: "直連",
+                        en_us: "Direct",
+                        ru_ru: "Напрямую",
+                        fa_ir: "مستقیم",
+                        tt_ru: "Турыдан-туры",
+                        id_id: "Langsung",
+                        ar: "مباشر",
+                        ko_kr: "직접 연결",
+                        tr_tr: "Doğrudan",
+                        de_de: "Direkt",
+                        es_es: "Directo",
+                        ja_jp: "直接接続",
+                        pt_br: "Direto",
+                    },
+                )
+                .into(),
+                None,
+                None,
+                vec![],
+                vec![],
+            ),
         },
         None => {
             let can_desktop_default = desktop
@@ -310,7 +445,32 @@ pub fn build_menu_view(
             } else {
                 (None, vec![])
             };
-            (i18n::t_in(lang, "未选择出口", "No exit selected").into(), None, target, candidates, vec![])
+            (
+                i18n::t_in(
+                    lang,
+                    Localized {
+                        zh_cn: "未选择出口",
+                        zh_tw: "未選擇出口",
+                        en_us: "No exit selected",
+                        ru_ru: "Выход не выбран",
+                        fa_ir: "خروجی انتخاب نشده",
+                        tt_ru: "Чыгу ноктасы сайланмаган",
+                        id_id: "Keluar belum dipilih",
+                        ar: "لم يتم تحديد مخرج",
+                        ko_kr: "선택된 출구 없음",
+                        tr_tr: "Çıkış seçilmedi",
+                        de_de: "Kein Ausgang ausgewählt",
+                        es_es: "Sin salida seleccionada",
+                        ja_jp: "出口未選択",
+                        pt_br: "Nenhuma saída selecionada",
+                    },
+                )
+                .into(),
+                None,
+                target,
+                candidates,
+                vec![],
+            )
         }
     };
 
@@ -328,10 +488,71 @@ pub fn build_menu_view(
     };
 
     let status_label = match state {
-        TrayState::Disconnected => i18n::t_in(lang, "核心已停 · 已断开", "Core stopped · Disconnected").into(),
-        TrayState::Idle => i18n::t_in(lang, "启动中 · 准备本地代理", "Starting · Preparing proxy").into(),
-        TrayState::Warning => format!("{} · {active_label}{active_delay_inline}", i18n::t_in(lang, "存在告警", "Warning")),
-        TrayState::Connected => format!("{} · {active_label}{active_delay_inline}", i18n::t_in(lang, "运行中", "Running")),
+        TrayState::Disconnected => i18n::t_in(
+            lang,
+            Localized {
+                zh_cn: "核心已停 · 已断开",
+                zh_tw: "核心已停 · 已中斷",
+                en_us: "Core stopped · Disconnected",
+                ru_ru: "Ядро остановлено · Отключено",
+                fa_ir: "هسته متوقف · قطع شده",
+                tt_ru: "Төш туктатылган · Өзелгән",
+                id_id: "Core berhenti · Terputus",
+                ar: "توقفت النواة · غير متصل",
+                ko_kr: "코어 중지됨 · 연결 끊김",
+                tr_tr: "Çekirdek durdu · Bağlantı kesildi",
+                de_de: "Kern gestoppt · Getrennt",
+                es_es: "Núcleo detenido · Desconectado",
+                ja_jp: "コア停止 · 未接続",
+                pt_br: "Núcleo parado · Desconectado",
+            },
+        )
+        .into(),
+        TrayState::Idle => i18n::t_in(lang, STARTING_STATUS).into(),
+        TrayState::Warning => format!(
+            "{} · {active_label}{active_delay_inline}",
+            i18n::t_in(
+                lang,
+                Localized {
+                    zh_cn: "存在告警",
+                    zh_tw: "存在警告",
+                    en_us: "Warning",
+                    ru_ru: "Предупреждение",
+                    fa_ir: "هشدار",
+                    tt_ru: "Кисәтү",
+                    id_id: "Peringatan",
+                    ar: "تحذير",
+                    ko_kr: "경고",
+                    tr_tr: "Uyarı",
+                    de_de: "Warnung",
+                    es_es: "Advertencia",
+                    ja_jp: "警告あり",
+                    pt_br: "Aviso",
+                },
+            )
+        ),
+        TrayState::Connected => format!(
+            "{} · {active_label}{active_delay_inline}",
+            i18n::t_in(
+                lang,
+                Localized {
+                    zh_cn: "运行中",
+                    zh_tw: "執行中",
+                    en_us: "Running",
+                    ru_ru: "Работает",
+                    fa_ir: "در حال اجرا",
+                    tt_ru: "Эшли",
+                    id_id: "Berjalan",
+                    ar: "يعمل",
+                    ko_kr: "실행 중",
+                    tr_tr: "Çalışıyor",
+                    de_de: "Läuft",
+                    es_es: "En ejecución",
+                    ja_jp: "実行中",
+                    pt_br: "Em execução",
+                },
+            )
+        ),
     };
 
     let capped = cap_nodes(candidate_refs, selected_ref.as_ref(), MAX_TRAY_NODES);
@@ -340,7 +561,13 @@ pub fn build_menu_view(
     for r in capped {
         let Some(proxy_name) = proxy_name_of(model, &r) else { continue };
         let delay = status.delays.get(&proxy_name);
-        let label = format!("{}{}", node_display_name(model, &r, lang), format_delay_suffix(delay, lang));
+        let name = node_display_name(model, &r, lang);
+        let suffix = format_delay_suffix(delay, lang);
+        let label = if matches!(lang, ResolvedLanguage::Ar | ResolvedLanguage::FaIr) {
+            format!("\u{2068}{name}\u{2069}{suffix}")
+        } else {
+            format!("{name}{suffix}")
+        };
         let selected = selected_ref.as_ref() == Some(&r);
         testable_proxies.push(proxy_name.clone());
         nodes.push(TrayNodeItem { node: r, label, proxy_name, selected });
@@ -386,12 +613,44 @@ pub fn rule_label(r: &ProcessRule) -> String {
         }
     }
     match programs.as_slice() {
-        [] => i18n::t("未命名规则", "Untitled rule").into(),
+        [] => i18n::t(Localized {
+            zh_cn: "未命名规则",
+            zh_tw: "未命名規則",
+            en_us: "Untitled rule",
+            ru_ru: "Правило без названия",
+            fa_ir: "قانون بی‌نام",
+            tt_ru: "Исемсез кагыйдә",
+            id_id: "Aturan tanpa nama",
+            ar: "قاعدة بدون اسم",
+            ko_kr: "이름 없는 규칙",
+            tr_tr: "Adsız kural",
+            de_de: "Unbenannte Regel",
+            es_es: "Regla sin nombre",
+            ja_jp: "無題のルール",
+            pt_br: "Regra sem nome",
+        })
+        .into(),
         [one] => (*one).into(),
-        [first, ..] => match i18n::current_lang() {
-            ResolvedLanguage::ZhCn => format!("{first} 等 {} 个", programs.len()),
-            ResolvedLanguage::EnUs => format!("{first} +{} more", programs.len() - 1),
-        },
+        [first, ..] => {
+            let n = programs.len();
+            let more = n - 1;
+            match i18n::current_lang() {
+                ResolvedLanguage::ZhCn => format!("{first} 等 {n} 个"),
+                ResolvedLanguage::ZhTw => format!("{first} 等 {n} 個"),
+                ResolvedLanguage::EnUs => format!("{first} +{more} more"),
+                ResolvedLanguage::RuRu => format!("{first} и ещё {more}"),
+                ResolvedLanguage::FaIr => format!("\u{2068}{first}\u{2069} و {more} مورد دیگر"),
+                ResolvedLanguage::TtRu => format!("{first} һ.б. (+{more})"),
+                ResolvedLanguage::IdId => format!("{first} +{more} lainnya"),
+                ResolvedLanguage::Ar => format!("\u{2068}{first}\u{2069} و{more} أخرى"),
+                ResolvedLanguage::KoKr => format!("{first} 외 {more}개"),
+                ResolvedLanguage::TrTr => format!("{first} ve {more} diğer"),
+                ResolvedLanguage::DeDe => format!("{first} +{more} weitere"),
+                ResolvedLanguage::EsEs => format!("{first} y {more} más"),
+                ResolvedLanguage::JaJp => format!("{first} ほか{more}件"),
+                ResolvedLanguage::PtBr => format!("{first} e mais {more}"),
+            }
+        }
     }
 }
 
@@ -431,22 +690,82 @@ pub fn disable_exit_decision(component: &ComponentState, confirmed: bool, timed_
         // in place: only the service's confirmation makes exiting safe.
         ComponentState::Running | ComponentState::Stopped if confirmed => DisableExit::ExitNow,
         ComponentState::Running | ComponentState::Stopped if !timed_out => DisableExit::Wait,
-        ComponentState::Running => DisableExit::Fail(i18n::t(
-            "分流服务没有确认新的规则",
-            "Routing service did not confirm the updated rules",
-        ).into()),
-        ComponentState::Stopped => DisableExit::Fail(i18n::t(
-            "分流服务没有运行，之前的阻断规则可能还在生效。可以在「设置 → 进程分流 → 清理残留阻断规则」中清理",
-            "Routing service is not running; previous block rules may still be active. You can clean them under Settings → Process Routing → Clean Up Residual Rules",
-        ).into()),
-        ComponentState::NeedsUpdate => DisableExit::Fail(i18n::t(
-            "分流服务需要更新",
-            "Routing service needs an update",
-        ).into()),
-        ComponentState::OwnedByOtherUser => DisableExit::Fail(i18n::t(
-            "分流服务属于其他 Windows 用户",
-            "Routing service belongs to another Windows user",
-        ).into()),
+        ComponentState::Running => DisableExit::Fail(
+            i18n::t(Localized {
+                zh_cn: "分流服务没有确认新的规则",
+                zh_tw: "分流服務未確認新的規則",
+                en_us: "Routing service did not confirm the updated rules",
+                ru_ru: "Служба маршрутизации не подтвердила обновлённые правила",
+                fa_ir: "سرویس مسیریابی قوانین جدید را تأیید نکرد",
+                tt_ru: "Юнәлтү хезмәте яңартылган кагыйдәләрне расламады",
+                id_id: "Layanan perutean tidak mengonfirmasi aturan yang diperbarui",
+                ar: "لم تؤكد خدمة التوجيه القواعد المحدثة",
+                ko_kr: "라우팅 서비스가 새 규칙을 확인하지 않았습니다",
+                tr_tr: "Yönlendirme hizmeti güncellenmiş kuralları doğrulamadı",
+                de_de: "Der Routing-Dienst hat die aktualisierten Regeln nicht bestätigt",
+                es_es: "El servicio de enrutamiento no confirmó las reglas actualizadas",
+                ja_jp: "ルーティングサービスが更新されたルールを確認できませんでした",
+                pt_br: "O serviço de roteamento não confirmou as regras atualizadas",
+            })
+            .into(),
+        ),
+        ComponentState::Stopped => DisableExit::Fail(
+            i18n::t(Localized {
+                zh_cn: "分流服务没有运行，之前的阻断规则可能还在生效。可以在「设置 → 进程分流 → 清理残留阻断规则」中清理",
+                zh_tw: "分流服務未執行，先前的阻斷規則可能仍在生效。可在「設定 → 處理程序分流 → 清理殘留阻斷規則」中清理",
+                en_us: "Routing service is not running; previous block rules may still be active. You can clean them under Settings → Process Routing → Clean Up Residual Rules",
+                ru_ru: "Служба маршрутизации не запущена; предыдущие правила блокировки могут ещё действовать. Очистить их можно в «Настройки → Маршрутизация процессов → Очистить остаточные правила»",
+                fa_ir: "سرویس مسیریابی در حال اجرا نیست؛ قوانین مسدودسازی قبلی ممکن است همچنان فعال باشند. می‌توانید از مسیر «تنظیمات ← مسیریابی فرآیند ← پاک‌سازی قوانین باقیمانده» آن‌ها را پاک کنید",
+                tt_ru: "Юнәлтү хезмәте эшләми; алдагы блоклау кагыйдәләре әле дә гамәлдә булырга мөмкин. Аларны «Көйләүләр → Процесс юнәлтүе → Калган кагыйдәләрне чистарту» бүлегендә чистарта аласыз",
+                id_id: "Layanan perutean tidak berjalan; aturan pemblokiran sebelumnya mungkin masih aktif. Anda dapat membersihkannya di Pengaturan → Perutean Proses → Bersihkan Aturan Sisa",
+                ar: "خدمة التوجيه لا تعمل؛ قد تظل قواعد الحظر السابقة نشطة. يمكنك تنظيفها من الإعدادات ← توجيه العمليات ← تنظيف القواعد المتبقية",
+                ko_kr: "라우팅 서비스가 실행 중이지 않아 이전 차단 규칙이 계속 적용 중일 수 있습니다. 「설정 → 프로세스 라우팅 → 잔여 규칙 정리」에서 정리할 수 있습니다",
+                tr_tr: "Yönlendirme hizmeti çalışmıyor; önceki engelleme kuralları hâlâ etkin olabilir. Bunları Ayarlar → İşlem Yönlendirme → Kalan Kuralları Temizle bölümünden temizleyebilirsiniz",
+                de_de: "Der Routing-Dienst läuft nicht; frühere Blockierungsregeln sind möglicherweise noch aktiv. Sie können sie unter Einstellungen → Prozess-Routing → Verbleibende Regeln bereinigen entfernen",
+                es_es: "El servicio de enrutamiento no está en ejecución; las reglas de bloqueo anteriores pueden seguir activas. Puede limpiarlas en Configuración → Enrutamiento de procesos → Limpiar reglas residuales",
+                ja_jp: "ルーティングサービスが停止しているため、以前の遮断ルールが有効なままの場合があります。「設定 → プロセスルーティング → 残留ルールをクリーンアップ」から削除できます",
+                pt_br: "O serviço de roteamento não está em execução; regras de bloqueio anteriores podem continuar ativas. Você pode limpá-las em Configurações → Roteamento de processos → Limpar regras residuais",
+            })
+            .into(),
+        ),
+        ComponentState::NeedsUpdate => DisableExit::Fail(
+            i18n::t(Localized {
+                zh_cn: "分流服务需要更新",
+                zh_tw: "分流服務需要更新",
+                en_us: "Routing service needs an update",
+                ru_ru: "Службе маршрутизации требуется обновление",
+                fa_ir: "سرویس مسیریابی نیاز به به‌روزرسانی دارد",
+                tt_ru: "Юнәлтү хезмәтен яңартырга кирәк",
+                id_id: "Layanan perutean perlu diperbarui",
+                ar: "تحتاج خدمة التوجيه إلى تحديث",
+                ko_kr: "라우팅 서비스 업데이트가 필요합니다",
+                tr_tr: "Yönlendirme hizmetinin güncellenmesi gerekiyor",
+                de_de: "Der Routing-Dienst muss aktualisiert werden",
+                es_es: "El servicio de enrutamiento necesita una actualización",
+                ja_jp: "ルーティングサービスの更新が必要です",
+                pt_br: "O serviço de roteamento precisa ser atualizado",
+            })
+            .into(),
+        ),
+        ComponentState::OwnedByOtherUser => DisableExit::Fail(
+            i18n::t(Localized {
+                zh_cn: "分流服务属于其他 Windows 用户",
+                zh_tw: "分流服務屬於其他 Windows 使用者",
+                en_us: "Routing service belongs to another Windows user",
+                ru_ru: "Служба маршрутизации принадлежит другому пользователю Windows",
+                fa_ir: "سرویس مسیریابی متعلق به کاربر دیگری در Windows است",
+                tt_ru: "Юнәлтү хезмәте башка Windows кулланучысына карый",
+                id_id: "Layanan perutean milik pengguna Windows lain",
+                ar: "تنتمي خدمة التوجيه إلى مستخدم Windows آخر",
+                ko_kr: "라우팅 서비스가 다른 Windows 사용자에게 속해 있습니다",
+                tr_tr: "Yönlendirme hizmeti başka bir Windows kullanıcısına ait",
+                de_de: "Der Routing-Dienst gehört einem anderen Windows-Benutzer",
+                es_es: "El servicio de enrutamiento pertenece a otro usuario de Windows",
+                ja_jp: "ルーティングサービスは別の Windows ユーザーに属しています",
+                pt_br: "O serviço de roteamento pertence a outro usuário do Windows",
+            })
+            .into(),
+        ),
         ComponentState::Error { message } => DisableExit::Fail(message.clone()),
     }
 }
@@ -454,7 +773,19 @@ pub fn disable_exit_decision(component: &ComponentState, confirmed: bool, timed_
 fn not_disabled(reason: &str) -> String {
     match i18n::current_lang() {
         ResolvedLanguage::ZhCn => format!("进程分流还没有停用成功，暂不退出：{reason}"),
+        ResolvedLanguage::ZhTw => format!("處理程序分流尚未成功停用，暫不結束：{reason}"),
         ResolvedLanguage::EnUs => format!("Failed to disable process routing; exit cancelled: {reason}"),
+        ResolvedLanguage::RuRu => format!("Не удалось отключить маршрутизацию процессов; выход отменён: {reason}"),
+        ResolvedLanguage::FaIr => format!("غیرفعال‌سازی مسیریابی فرآیند ناموفق بود؛ خروج لغو شد: {reason}"),
+        ResolvedLanguage::TtRu => format!("Процесс юнәлтүен сүндереп булмады; чыгу кире кагылды: {reason}"),
+        ResolvedLanguage::IdId => format!("Gagal menonaktifkan perutean proses; keluar dibatalkan: {reason}"),
+        ResolvedLanguage::Ar => format!("فشل تعطيل توجيه العمليات؛ تم إلغاء الخروج: {reason}"),
+        ResolvedLanguage::KoKr => format!("프로세스 라우팅을 비활성화하지 못해 종료가 취소되었습니다: {reason}"),
+        ResolvedLanguage::TrTr => format!("İşlem yönlendirmesi devre dışı bırakılamadı; çıkış iptal edildi: {reason}"),
+        ResolvedLanguage::DeDe => format!("Prozess-Routing konnte nicht deaktiviert werden; Beenden abgebrochen: {reason}"),
+        ResolvedLanguage::EsEs => format!("No se pudo desactivar el enrutamiento de procesos; salida cancelada: {reason}"),
+        ResolvedLanguage::JaJp => format!("プロセスルーティングを無効にできなかったため、終了を中止しました：{reason}"),
+        ResolvedLanguage::PtBr => format!("Falha ao desativar o roteamento de processos; saída cancelada: {reason}"),
     }
 }
 
@@ -547,11 +878,53 @@ fn build_menu(app: &AppHandle, view: &TrayMenuView) -> tauri::Result<Menu<tauri:
 
     // Group 1: read-only status + open main window
     menu.append(&MenuItem::with_id(app, "status", &view.status_label, false, None::<&str>)?)?;
-    menu.append(&MenuItem::with_id(app, "open", i18n::t_in(lang, "打开主窗口", "Open Routa"), true, None::<&str>)?)?;
+    menu.append(&MenuItem::with_id(
+        app,
+        "open",
+        i18n::t_in(
+            lang,
+            Localized {
+                zh_cn: "打开主窗口",
+                zh_tw: "開啟主視窗",
+                en_us: "Open Routa",
+                ru_ru: "Открыть Routa",
+                fa_ir: "باز کردن Routa",
+                tt_ru: "Routa тәрәзәсен ачу",
+                id_id: "Buka Routa",
+                ar: "فتح Routa",
+                ko_kr: "Routa 열기",
+                tr_tr: "Routa'yı Aç",
+                de_de: "Routa öffnen",
+                es_es: "Abrir Routa",
+                ja_jp: "Routa を開く",
+                pt_br: "Abrir Routa",
+            },
+        ),
+        true,
+        None::<&str>,
+    )?)?;
     menu.append(&PredefinedMenuItem::separator(app)?)?;
 
     // Group 2: capture mode single-select
-    let system_base = i18n::t_in(lang, "系统代理", "System Proxy");
+    let system_base = i18n::t_in(
+        lang,
+        Localized {
+            zh_cn: "系统代理",
+            zh_tw: "系統代理",
+            en_us: "System Proxy",
+            ru_ru: "Системный прокси",
+            fa_ir: "پروکسی سیستم",
+            tt_ru: "Система проксиы",
+            id_id: "Proksi Sistem",
+            ar: "وكيل النظام",
+            ko_kr: "시스템 프록시",
+            tr_tr: "Sistem Vekili",
+            de_de: "Systemproxy",
+            es_es: "Proxy del sistema",
+            ja_jp: "システムプロキシ",
+            pt_br: "Proxy do sistema",
+        },
+    );
     let system_label = view
         .default_port
         .map(|p| format!("{system_base} (:{p})"))
@@ -568,7 +941,25 @@ fn build_menu(app: &AppHandle, view: &TrayMenuView) -> tauri::Result<Menu<tauri:
     menu.append(&CheckMenuItem::with_id(
         app,
         "capture-tun",
-        i18n::t_in(lang, "虚拟网卡 (TUN)", "TUN Mode"),
+        i18n::t_in(
+            lang,
+            Localized {
+                zh_cn: "虚拟网卡 (TUN)",
+                zh_tw: "虛擬網卡 (TUN)",
+                en_us: "TUN Mode",
+                ru_ru: "Режим TUN",
+                fa_ir: "حالت TUN",
+                tt_ru: "TUN режимы",
+                id_id: "Mode TUN",
+                ar: "وضع TUN",
+                ko_kr: "TUN 모드",
+                tr_tr: "TUN Modu",
+                de_de: "TUN-Modus",
+                es_es: "Modo TUN",
+                ja_jp: "TUN モード",
+                pt_br: "Modo TUN",
+            },
+        ),
         view.can_tun,
         view.capture_mode == Some(CaptureMode::Tun),
         None::<&str>,
@@ -576,7 +967,25 @@ fn build_menu(app: &AppHandle, view: &TrayMenuView) -> tauri::Result<Menu<tauri:
     menu.append(&CheckMenuItem::with_id(
         app,
         "capture-off",
-        i18n::t_in(lang, "关闭系统接管", "Disable Capture"),
+        i18n::t_in(
+            lang,
+            Localized {
+                zh_cn: "关闭系统接管",
+                zh_tw: "關閉系統接管",
+                en_us: "Disable Capture",
+                ru_ru: "Отключить перехват",
+                fa_ir: "غیرفعال کردن دریافت ترافیک",
+                tt_ru: "Тотып алуны сүндерү",
+                id_id: "Nonaktifkan Tangkapan",
+                ar: "تعطيل الالتقاط",
+                ko_kr: "트래픽 캡처 끄기",
+                tr_tr: "Yakalamayı Kapat",
+                de_de: "Erfassung deaktivieren",
+                es_es: "Desactivar captura",
+                ja_jp: "システムキャプチャを無効にする",
+                pt_br: "Desativar captura",
+            },
+        ),
         true,
         view.capture_mode.is_none(),
         None::<&str>,
@@ -584,12 +993,53 @@ fn build_menu(app: &AppHandle, view: &TrayMenuView) -> tauri::Result<Menu<tauri:
     menu.append(&PredefinedMenuItem::separator(app)?)?;
 
     // Group 3: switch default exit submenu + delay test
-    let exit_submenu = Submenu::with_id(app, "switch-exit", i18n::t_in(lang, "切换默认出口", "Switch Default Exit"), true)?;
+    let exit_submenu = Submenu::with_id(
+        app,
+        "switch-exit",
+        i18n::t_in(
+            lang,
+            Localized {
+                zh_cn: "切换默认出口",
+                zh_tw: "切換預設出口",
+                en_us: "Switch Default Exit",
+                ru_ru: "Сменить выход по умолчанию",
+                fa_ir: "تغییر خروجی پیش‌فرض",
+                tt_ru: "Килешү буенча чыгуны алмаштыру",
+                id_id: "Ganti Keluar Default",
+                ar: "تبديل المخرج الافتراضي",
+                ko_kr: "기본 출구 전환",
+                tr_tr: "Varsayılan Çıkışı Değiştir",
+                de_de: "Standardausgang wechseln",
+                es_es: "Cambiar salida predeterminada",
+                ja_jp: "デフォルト出口を切り替え",
+                pt_br: "Alternar saída padrão",
+            },
+        ),
+        true,
+    )?;
     if view.nodes.is_empty() {
         exit_submenu.append(&MenuItem::with_id(
             app,
             "node-empty",
-            i18n::t_in(lang, "暂无可切换节点", "No nodes available"),
+            i18n::t_in(
+                lang,
+                Localized {
+                    zh_cn: "暂无可切换节点",
+                    zh_tw: "暫無可切換節點",
+                    en_us: "No nodes available",
+                    ru_ru: "Нет доступных узлов",
+                    fa_ir: "گره‌ای در دسترس نیست",
+                    tt_ru: "Күчү өчен төеннәр юк",
+                    id_id: "Tidak ada node tersedia",
+                    ar: "لا توجد عقد متاحة",
+                    ko_kr: "사용 가능한 노드 없음",
+                    tr_tr: "Kullanılabilir düğüm yok",
+                    de_de: "Keine Knoten verfügbar",
+                    es_es: "No hay nodos disponibles",
+                    ja_jp: "切り替え可能なノードなし",
+                    pt_br: "Nenhum nó disponível",
+                },
+            ),
             false,
             None::<&str>,
         )?)?;
@@ -609,7 +1059,25 @@ fn build_menu(app: &AppHandle, view: &TrayMenuView) -> tauri::Result<Menu<tauri:
     exit_submenu.append(&MenuItem::with_id(
         app,
         "test-delays",
-        i18n::t_in(lang, "立即测速", "Test Latency"),
+        i18n::t_in(
+            lang,
+            Localized {
+                zh_cn: "立即测速",
+                zh_tw: "立即測速",
+                en_us: "Test Latency",
+                ru_ru: "Проверить задержку",
+                fa_ir: "تست تأخیر",
+                tt_ru: "Тоткарлыкны тикшерү",
+                id_id: "Uji Latensi",
+                ar: "اختبار زمن الاستجابة",
+                ko_kr: "지연 시간 측정",
+                tr_tr: "Gecikmeyi Test Et",
+                de_de: "Latenz testen",
+                es_es: "Probar latencia",
+                ja_jp: "遅延を測定",
+                pt_br: "Testar latência",
+            },
+        ),
         view.can_test_delay,
         None::<&str>,
     )?)?;
@@ -617,7 +1085,31 @@ fn build_menu(app: &AppHandle, view: &TrayMenuView) -> tauri::Result<Menu<tauri:
 
     // Group 4: exit
     menu.append(&PredefinedMenuItem::separator(app)?)?;
-    menu.append(&MenuItem::with_id(app, "quit", i18n::t_in(lang, "退出", "Quit"), true, None::<&str>)?)?;
+    menu.append(&MenuItem::with_id(
+        app,
+        "quit",
+        i18n::t_in(
+            lang,
+            Localized {
+                zh_cn: "退出",
+                zh_tw: "結束",
+                en_us: "Quit",
+                ru_ru: "Выход",
+                fa_ir: "خروج",
+                tt_ru: "Чыгу",
+                id_id: "Keluar",
+                ar: "خروج",
+                ko_kr: "종료",
+                tr_tr: "Çıkış",
+                de_de: "Beenden",
+                es_es: "Salir",
+                ja_jp: "終了",
+                pt_br: "Sair",
+            },
+        ),
+        true,
+        None::<&str>,
+    )?)?;
     Ok(menu)
 }
 
@@ -671,7 +1163,23 @@ fn switch_node(app: &AppHandle, idx: usize) {
             }
             ExitSwitchTarget::DesktopDefault => match dt {
                 Some(dt) => dt.select_node(&rt, node).await,
-                None => Err(i18n::t("默认代理服务未就绪", "Default proxy service is not ready").into()),
+                None => Err(i18n::t(Localized {
+                    zh_cn: "默认代理服务未就绪",
+                    zh_tw: "預設代理服務尚未就緒",
+                    en_us: "Default proxy service is not ready",
+                    ru_ru: "Служба прокси по умолчанию не готова",
+                    fa_ir: "سرویس پروکسی پیش‌فرض آماده نیست",
+                    tt_ru: "Килешү буенча прокси хезмәте әзер түгел",
+                    id_id: "Layanan proksi default belum siap",
+                    ar: "خدمة الوكيل الافتراضية غير جاهزة",
+                    ko_kr: "기본 프록시 서비스가 준비되지 않았습니다",
+                    tr_tr: "Varsayılan vekil hizmeti hazır değil",
+                    de_de: "Standard-Proxy-Dienst ist nicht bereit",
+                    es_es: "El servicio proxy predeterminado no está listo",
+                    ja_jp: "デフォルトのプロキシサービスが準備できていません",
+                    pt_br: "O serviço de proxy padrão não está pronto",
+                })
+                .into()),
             },
             ExitSwitchTarget::NodeExit(exit_id) => {
                 let managed_by_desktop = dt
@@ -737,7 +1245,7 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     let lang = i18n::current_lang();
     let view = current_menu_view(app).unwrap_or_else(|| TrayMenuView {
         lang,
-        status_label: i18n::t_in(lang, "启动中 · 准备本地代理", "Starting · Preparing proxy").into(),
+        status_label: i18n::t_in(lang, STARTING_STATUS).into(),
         capture_mode: None,
         default_port: None,
         can_system: false,
@@ -1118,6 +1626,22 @@ mod tests {
         for state in [TrayIconState::Off, TrayIconState::System, TrayIconState::Tun] {
             let img = icon_for(state).unwrap();
             assert_eq!((img.width(), img.height()), (32, 32));
+        }
+    }
+
+    #[test]
+    fn menu_view_localizes_all_14_languages() {
+        let model = Model::default();
+        let mut stopped = running();
+        stopped.core = CoreState::Stopped;
+        for lang in ResolvedLanguage::ALL {
+            i18n::with_lang(lang, || {
+                let view = build_menu_view(&model, &stopped, &pr(), None);
+                assert_eq!(view.lang, lang);
+                assert!(!view.status_label.trim().is_empty());
+                assert!(!rule_label(&ProcessRule::default()).trim().is_empty());
+                assert!(!not_disabled("err").trim().is_empty());
+            });
         }
     }
 }

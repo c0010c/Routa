@@ -1,0 +1,73 @@
+{
+  "portConflict": "المنفذ {{port}} مستخدم بالفعل بواسطة \"{{target}}\"",
+  "controllerPort": "منفذ التحكم",
+  "duplicateName": "الاسم \"{{name}}\" موجود بالفعل",
+  "danglingRef": "لا يزال مُشارًا إليه: {{target}}",
+  "coreRejected": "رفض mihomo هذا التكوين: {{message}}",
+  "ruleInterfaceMismatch": "يجب أن تستخدم القاعدة \"{{rule}}\" نفس واجهة الشبكة لعقدة Tailscale \"{{node}}\"",
+  "interfaceMismatch": "يستخدم المخرج \"{{exit}}\" وTailscale \"{{node}}\" واجهتي شبكة مختلفتين",
+  "invalidProxy": "العقدة \"{{name}}\": {{reason}}",
+  "duplicateProcessRule": "{{exePath}} موجود بالفعل في قاعدة أخرى؛ يمكن أن ينتمي كل اسم عملية أو مسار إلى قاعدة واحدة فقط",
+  "invalidExePath": "\"{{exePath}}\" غير صالح: {{reason}}",
+  "emptyProcessRule": "أضف عملية واحدة على الأقل",
+  "appProcess": "{{exePath}} مُدار بواسطة التطبيق \"{{app}}\"؛ عدّله من صفحة التطبيقات",
+  "intervalOutOfRange": "القيمة {{value}} للحقل {{field}} خارج النطاق المسموح",
+  "nameProblem": {
+    "Empty": "لا يمكن أن يكون الاسم فارغًا",
+    "ReservedDoubleUnderscore": "لا يمكن أن يبدأ الاسم بـ \"__\" (محجوز)",
+    "ContainsSlash": "لا يمكن أن يحتوي الاسم على \"/\"",
+    "ReservedManualPrefix": "البادئة \"手动\" محجوزة للعقد اليدوية",
+    "ReservedMihomoBuiltin": "يتعارض مع اسم مدمج في mihomo",
+    "InvalidGroupId": "معرّف المجموعة غير صالح",
+    "DuplicateGroupId": "معرّف المجموعة مكرر",
+    "DirectFaultPolicyMustBeDirect": "يجب أن تكون سياسة التعطل للوجهة المباشرة \"مباشر\"",
+    "AppRuleEditInAppsPage": "يرجى تعديل قواعد التطبيق من صفحة التطبيقات"
+  },
+  "proxyProblem": {
+    "InvalidNodeId": "معرّف العقدة غير صالح",
+    "DuplicateNodeId": "معرّف العقدة مكرر",
+    "MustBeObject": "يجب أن يكون تكوين الوكيل كائنًا",
+    "MissingType": "الحقل type مفقود",
+    "TailscaleUseTailscalePage": "أنشئ عقد Tailscale من صفحة Tailscale",
+    "MissingName": "الحقل name مفقود",
+    "HostnameEmpty": "لا يمكن أن يكون hostname فارغًا",
+    "InvalidDomainOrCidr": "قاعدة نطاق أو IPv4 CIDR غير صالحة: {{value}}"
+  },
+  "exePathProblem": {
+    "Empty": "لا يمكن أن يكون المسار فارغًا",
+    "InvalidChars": "لا يمكن أن يحتوي المسار على \",\" أو \";\"",
+    "NetworkOrDevicePath": "مسارات الشبكة (UNC) أو الأجهزة غير مدعومة؛ اختر برنامجًا على قرص محلي",
+    "NotAbsoluteLocalPath": "يجب أن يكون مسارًا محليًا مطلقًا (مثل C:\\...)",
+    "NotExe": "يجب أن يكون ملفًا بامتداد .exe",
+    "ProcessNameEmpty": "لا يمكن أن يكون اسم العملية فارغًا",
+    "ProcessNameContainsPath": "أدخل اسم العملية فقط عند المطابقة بالاسم، مثل app.exe",
+    "ProcessNameInvalidChars": "لا يمكن أن يحتوي اسم العملية على , ; * ? \"",
+    "ControlChars": "لا يمكن أن يحتوي اسم العملية أو المسار على أحرف تحكم",
+    "ForbiddenSelfOrCore": "لا يمكن توجيه Routa نفسه أو نواة mihomo",
+    "GuardFileNameMismatch": "اسم الملف لا يطابق اسم العملية {{expected}}"
+  },
+  "intervalField": {
+    "DelayTestIntervalMins": "فاصل اختبار الكمون",
+    "SubscriptionUpdateIntervalMins": "فاصل تحديث الاشتراك \"{{subscription}}\"",
+    "NodeMonitorIntervalSecs": "فاصل مراقبة العقد",
+    "NodeMonitorFailThreshold": "حد فشل مراقبة العقد",
+    "NodeMonitorLatencyLimitMs": "حد كمون مراقبة العقد"
+  },
+  "danglingTarget": {
+    "ManualNodeGroup": "المجموعة المشار إليها من العقدة اليدوية \"{{node}}\" غير موجودة",
+    "ListenerExit": "المخرج المشار إليه من المستمع \"{{listener}}\" غير موجود",
+    "SubscriptionFallbackListener": "الوكيل الاحتياطي للاشتراك \"{{subscription}}\" غير موجود",
+    "SubscriptionFallbackExit": "المخرج الاحتياطي للاشتراك \"{{subscription}}\" غير موجود",
+    "ExitNotFound": "المخرج غير موجود",
+    "NotGroupMember": "هذه العقدة ليست عضوًا في مجموعة المخارج",
+    "ExitNotGroup": "هذا المخرج ليس مجموعة مخارج",
+    "ReplacementIsDeletedNode": "لا يمكن أن تكون العقدة البديلة هي العقدة المحذوفة نفسها",
+    "ShuttingDown": "التطبيق قيد الإغلاق؛ يرجى المحاولة لاحقًا",
+    "SubscriptionPreviewStale": "تغيّر الاشتراك؛ يرجى إعادة المعاينة",
+    "SubscriptionUrlDuplicate": "هذا الرابط مضاف بالفعل؛ قم بتحديث الاشتراك الحالي بدلًا من ذلك",
+    "ReplacementRequired": "اختر عقدة بديلة للمراجع النشطة أولًا",
+    "ReplacementUnavailable": "العقدة البديلة غير متاحة؛ يرجى اختيار أخرى",
+    "ReplacementFromOtherSource": "اختر عقدة بديلة من اشتراك آخر أو من العقد اليدوية",
+    "SubscriptionRestoreExpired": "تغيّر التكوين أو انتهت صلاحية التراجع؛ يرجى إضافة الاشتراك مجددًا"
+  }
+}

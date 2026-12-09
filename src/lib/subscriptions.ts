@@ -12,7 +12,7 @@ export function subscriptionHost(url: string): string {
 
 export function subscriptionTime(time: number | null | undefined): string {
   if (time == null) return i18n.t("subscriptions:noRecord");
-  const locale = i18n.language === "en-US" ? "en-US" : "zh-CN";
+  const locale = i18n.language || "zh-CN";
   return new Date(time * 1000).toLocaleString(locale, { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
 }
 

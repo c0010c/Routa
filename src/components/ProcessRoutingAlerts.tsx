@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import { isRtlLocale } from "../i18n";
 import { Button, Popover, Tag, Typography } from "@douyinfe/semi-ui-19";
 import {
   IconAlertTriangle,
@@ -49,7 +50,7 @@ export function ProcessRoutingStatusPill({
 }: {
   includeCore?: boolean;
 }) {
-  const { t } = useTranslation("processRouting");
+  const { t, i18n } = useTranslation("processRouting");
   const { data: status } = useStatus();
   const { data: procStatus } = useProcRouteStatus();
   const coreCtrl = useCoreControl();
@@ -298,7 +299,7 @@ export function ProcessRoutingStatusPill({
       visible={popOpen}
       onVisibleChange={setPopOpen}
       trigger="click"
-      position="bottomLeft"
+      position={isRtlLocale(i18n.language) ? "bottomRight" : "bottomLeft"}
       spacing={8}
       getPopupContainer={getWindowBodyContainer}
       content={

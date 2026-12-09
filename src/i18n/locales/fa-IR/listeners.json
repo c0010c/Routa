@@ -1,0 +1,116 @@
+{
+  "title": "پراکسی‌ها",
+  "subtitle": "{{running}} / {{total}} در حال اجرا",
+  "addButton": "افزودن پراکسی",
+  "searchPlaceholder": "جستجوی نام یا پورت پراکسی",
+  "emptyFiltered": "پراکسی مطابقی یافت نشد",
+  "empty": "هنوز پراکسی وجود ندارد. برای ساخت روی افزودن پراکسی کلیک کنید.",
+  "clearFilters": "پاک‌کردن فیلترها",
+  "strategy": {
+    "UrlTest": "خودکار (تست URL)",
+    "Fallback": "جایگزین خودکار",
+    "LoadBalance": "توازن بار",
+    "Select": "انتخاب دستی"
+  },
+  "memberSelect": {
+    "subGroups": "گروه‌های اشتراک",
+    "customGroups": "گروه‌های سفارشی",
+    "manualNodes": "گره‌های دستی",
+    "groupItem": "{{name}} (گروه · {{count}})",
+    "placeholder": "گره‌ها یا گروه‌ها را به‌عنوان عضو انتخاب کنید"
+  },
+  "form": {
+    "editTitle": "ویرایش پراکسی",
+    "addTitle": "افزودن پراکسی",
+    "cancel": "لغو",
+    "save": "ذخیره",
+    "name": "نام",
+    "namePlaceholder": "مثلاً ترکیبی روزانه",
+    "port": "پورت",
+    "protocol": "پروتکل",
+    "protocolMixed": "Mixed (HTTP + SOCKS5)",
+    "trafficMode": "حالت ترافیک",
+    "modeRules": "قوانین",
+    "modeForward": "هدایت",
+    "modeDirect": "مستقیم",
+    "destType": "نوع مقصد",
+    "destNode": "تک‌گره",
+    "destGroup": "گروه پراکسی",
+    "targetNode": "گره هدف",
+    "strategy": "راهبرد",
+    "members": "اعضای گروه",
+    "selectedNode": "گره انتخاب‌شده",
+    "selectNode": "انتخاب گره",
+    "advanced": "پیشرفته",
+    "advLan": "0.0.0.0 شبکه محلی",
+    "advLocal": "فقط محلی",
+    "advAuth": "با احراز هویت",
+    "advNoAuth": "بدون احراز هویت",
+    "enableProxy": "فعال‌سازی پراکسی",
+    "allowLan": "اجازه اتصال‌های شبکه محلی (0.0.0.0)",
+    "outboundInterface": "رابط خروجی",
+    "defaultInterface": "پیش‌فرض سیستم",
+    "ifaceDownSuffix": " (قطع‌شده)",
+    "enableAuth": "الزام احراز هویت",
+    "usernamePlaceholder": "نام کاربری",
+    "passwordPlaceholder": "گذرواژه",
+    "pickTargetTitle": "انتخاب گره هدف",
+    "pickGroupDefaultTitle": "انتخاب گره پیش‌فرض گروه",
+    "errors": {
+      "nameRequired": "لطفاً نام پراکسی را وارد کنید",
+      "portRange": "پورت باید بین 1 تا 65535 باشد",
+      "portUsedBySystem": "پورت {{port}} از قبل توسط پراکسی سیستم استفاده می‌شود",
+      "portUsedByOther": "پورت {{port}} از قبل توسط پراکسی دیگری استفاده می‌شود",
+      "nodeRequired": "لطفاً یک گره خروجی انتخاب کنید",
+      "membersRequired": "لطفاً حداقل یک عضو گروه اضافه کنید"
+    }
+  },
+  "endpoint": {
+    "copyTooltip": "برای کپی نشانی شنود محلی کلیک کنید",
+    "copied": "{{endpoint}} کپی شد"
+  },
+  "menu": {
+    "edit": "ویرایش پراکسی",
+    "delete": "حذف پراکسی",
+    "moreAria": "اقدامات بیشتر برای {{name}}"
+  },
+  "exit": {
+    "direct": "مستقیم",
+    "fixedNode": "گره ثابت",
+    "unset": "تنظیم‌نشده",
+    "notSelected": "انتخاب‌نشده",
+    "autoByCore": "انتخاب خودکار توسط هسته",
+    "manualNode": "گره دستی",
+    "ifaceUnavailable": "رابط در دسترس نیست"
+  },
+  "columns": {
+    "entry": "ورودی پراکسی",
+    "exit": "مسیر خروجی",
+    "traffic": "ترافیک لحظه‌ای",
+    "actions": "اقدامات"
+  },
+  "card": {
+    "iface": "کارت شبکه: {{name}}",
+    "routingTag": "قوانین",
+    "exitInvalid": "خروجی نامعتبر است، غیرفعال",
+    "uploadRateTitle": "سرعت ارسال",
+    "downloadRateTitle": "سرعت دریافت",
+    "totalTrafficTitle": "مجموع ترافیک",
+    "totalTraffic": "مجموع {{value}}",
+    "enableAria": "فعال‌سازی {{name}}"
+  },
+  "picker": {
+    "title": "تغییر گره · {{name}}",
+    "hint": "برای تغییر فوری روی کارت کلیک کنید"
+  },
+  "deleteModal": {
+    "title": "حذف پراکسی",
+    "text": "پراکسی «{{name}}» حذف شود؟ ارجاع‌های پشتیبان اشتراک‌ها پاک می‌شوند؛ ارجاع‌های مسیریابی فرایندها باید ابتدا حذف شوند."
+  },
+  "toast": {
+    "updated": "پراکسی «{{name}}» به‌روزرسانی شد",
+    "created": "پراکسی «{{name}}» اضافه شد",
+    "switchedNode": "گره به «{{name}}» تغییر یافت",
+    "deleted": "پراکسی «{{name}}» حذف شد"
+  }
+}

@@ -1,0 +1,46 @@
+{
+  "pageTitle": "التشخيص",
+  "capture": {
+    "system": "وكيل النظام مُفعّل",
+    "tun": "محوّل TUN الافتراضي مُفعّل",
+    "autoTun": "TUN نشط لتوجيه التطبيقات",
+    "off": "متوقف (المنافذ المحلية فقط)"
+  },
+  "core": {
+    "running": "قيد التشغيل",
+    "starting": "قيد البدء…",
+    "stopped": "متوقف",
+    "crashed": "توقف بشكل غير متوقع"
+  },
+  "rows": {
+    "coreLabel": "نواة mihomo",
+    "coreValue": "{{state}} ({{version}} · المنفذ {{port}})",
+    "defaultEntryLabel": "مدخل الالتقاط الافتراضي",
+    "defaultEntryValue": "{{name}} ({{listen}}:{{port}})",
+    "defaultEntryUnbound": "غير مرتبط",
+    "entryStatusLabel": "حالة المستمع",
+    "effective": "نشط",
+    "notEffective": "غير نشط",
+    "portConflictLabel": "تعارضات المنافذ المحلية",
+    "portConflictFound": "تعارض في المنفذ {{port}}",
+    "portConflictNone": "لا توجد تعارضات",
+    "captureLabel": "وكيل النظام / TUN",
+    "tunAdapterLabel": "محوّل TUN",
+    "guardLabel": "الحظر على مستوى النظام",
+    "tunRouteConflictLabel": "تعارضات مسارات TUN",
+    "unsupported": "غير مدعوم على هذه المنصة",
+    "noRouteConflict": "لم يتم العثور على تعارضات",
+    "checking": "جارٍ الفحص…",
+    "serviceLabel": "مكوّن الخدمة"
+  },
+  "actions": {
+    "backTo": "العودة إلى {{name}}",
+    "startComponent": "تشغيل الخدمة",
+    "repairNow": "إصلاح الآن",
+    "recheck": "إعادة الفحص",
+    "openLogDir": "فتح مجلد سجلات النواة"
+  },
+  "toast": {
+    "rechecked": "اكتمل التشخيص؛ تم تحديث الحالة"
+  }
+}

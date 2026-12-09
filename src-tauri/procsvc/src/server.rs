@@ -13,7 +13,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use routa_procsvc_proto::{
     decode, decode_len, encode, Action, DesiredState, Interruption, InterruptionReason,
-    ProcessKind, Request, ResolvedLanguage, Response, RuleSpec, SvcStatus, PROTO_VERSION,
+    ProcessKind, Request, Response, RuleSpec, SvcStatus, PROTO_VERSION,
 };
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::windows::named_pipe::{NamedPipeServer, ServerOptions};
@@ -65,7 +65,6 @@ pub struct Session {
     /// 收到过版本不一致的 Hello。
     hello_rejected: bool,
     id: u64,
-    lang: ResolvedLanguage,
 }
 
 /// 下发了当前状态的那个 Routa。
@@ -134,7 +133,6 @@ impl<G: Guard, K: ConnKiller> Server<G, K> {
             said_goodbye: false,
             hello_rejected: false,
             id: self.next_session,
-            lang: ResolvedLanguage::ZhCn,
         }
     }
 
@@ -202,10 +200,6 @@ impl<G: Guard, K: ConnKiller> Server<G, K> {
                     Ok(errors) => applied(errors),
                     Err(e) => Response::Error(e),
                 }
-            }
-            Request::SetLang { lang } => {
-                session.lang = lang;
-                Response::Ok
             }
         }
     }

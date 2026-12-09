@@ -1,0 +1,73 @@
+{
+  "portConflict": "پورت {{port}} از قبل توسط «{{target}}» استفاده می‌شود",
+  "controllerPort": "پورت کنترل‌کننده",
+  "duplicateName": "نام «{{name}}» از قبل وجود دارد",
+  "danglingRef": "همچنان ارجاع داده شده است: {{target}}",
+  "coreRejected": "mihomo این پیکربندی را رد کرد: {{message}}",
+  "ruleInterfaceMismatch": "قانون «{{rule}}» باید از همان رابط شبکه گره Tailscale «{{node}}» استفاده کند",
+  "interfaceMismatch": "خروجی «{{exit}}» و Tailscale «{{node}}» از رابط‌های شبکه متفاوتی استفاده می‌کنند",
+  "invalidProxy": "گره «{{name}}»: {{reason}}",
+  "duplicateProcessRule": "{{exePath}} از قبل در قانون دیگری است؛ هر نام فرایند یا مسیر فقط می‌تواند متعلق به یک قانون باشد",
+  "invalidExePath": "«{{exePath}}» نامعتبر است: {{reason}}",
+  "emptyProcessRule": "حداقل یک فرایند اضافه کنید",
+  "appProcess": "{{exePath}} توسط برنامه «{{app}}» مدیریت می‌شود؛ آن را در صفحه برنامه‌ها ویرایش کنید",
+  "intervalOutOfRange": "مقدار {{value}} برای {{field}} خارج از بازه مجاز است",
+  "nameProblem": {
+    "Empty": "نام نمی‌تواند خالی باشد",
+    "ReservedDoubleUnderscore": "نام نمی‌تواند با «__» شروع شود (رزروشده)",
+    "ContainsSlash": "نام نمی‌تواند شامل «/» باشد",
+    "ReservedManualPrefix": "پیشوند «手动» برای گره‌های دستی رزرو شده است",
+    "ReservedMihomoBuiltin": "با نام داخلی mihomo تداخل دارد",
+    "InvalidGroupId": "شناسه گروه نامعتبر است",
+    "DuplicateGroupId": "شناسه گروه تکراری است",
+    "DirectFaultPolicyMustBeDirect": "سیاست خطا برای مقصد مستقیم باید «مستقیم» باشد",
+    "AppRuleEditInAppsPage": "لطفاً قوانین برنامه را در صفحه برنامه‌ها ویرایش کنید"
+  },
+  "proxyProblem": {
+    "InvalidNodeId": "شناسه گره نامعتبر است",
+    "DuplicateNodeId": "شناسه گره تکراری است",
+    "MustBeObject": "پیکربندی پراکسی باید یک شیء باشد",
+    "MissingType": "فیلد type وجود ندارد",
+    "TailscaleUseTailscalePage": "گره‌های Tailscale را در صفحه Tailscale بسازید",
+    "MissingName": "فیلد name وجود ندارد",
+    "HostnameEmpty": "فیلد hostname نمی‌تواند خالی باشد",
+    "InvalidDomainOrCidr": "قانون دامنه / IPv4 CIDR نامعتبر است: {{value}}"
+  },
+  "exePathProblem": {
+    "Empty": "مسیر نمی‌تواند خالی باشد",
+    "InvalidChars": "مسیر نمی‌تواند شامل «,» یا «;» باشد",
+    "NetworkOrDevicePath": "مسیرهای شبکه (UNC) یا دستگاه پشتیبانی نمی‌شوند؛ برنامه‌ای روی درایو محلی انتخاب کنید",
+    "NotAbsoluteLocalPath": "باید یک مسیر محلی مطلق باشد (مثلاً C:\\...)",
+    "NotExe": "باید یک فایل .exe باشد",
+    "ProcessNameEmpty": "نام فرایند نمی‌تواند خالی باشد",
+    "ProcessNameContainsPath": "هنگام تطبیق بر اساس نام، فقط نام فرایند را وارد کنید، مثلاً app.exe",
+    "ProcessNameInvalidChars": "نام فرایند نمی‌تواند شامل , ; * ? \" باشد",
+    "ControlChars": "نام فرایند یا مسیر نمی‌تواند شامل نویسه‌های کنترلی باشد",
+    "ForbiddenSelfOrCore": "امکان مسیریابی خود Routa یا هسته mihomo وجود ندارد",
+    "GuardFileNameMismatch": "نام فایل با نام فرایند {{expected}} مطابقت ندارد"
+  },
+  "intervalField": {
+    "DelayTestIntervalMins": "بازه تست تأخیر",
+    "SubscriptionUpdateIntervalMins": "بازه به‌روزرسانی اشتراک «{{subscription}}»",
+    "NodeMonitorIntervalSecs": "بازه پایش گره",
+    "NodeMonitorFailThreshold": "آستانه خطای پایش گره",
+    "NodeMonitorLatencyLimitMs": "حد تأخیر پایش گره"
+  },
+  "danglingTarget": {
+    "ManualNodeGroup": "گروه ارجاع‌شده توسط گره دستی «{{node}}» وجود ندارد",
+    "ListenerExit": "خروجی ارجاع‌شده توسط شنونده «{{listener}}» وجود ندارد",
+    "SubscriptionFallbackListener": "پراکسی پشتیبان برای اشتراک «{{subscription}}» وجود ندارد",
+    "SubscriptionFallbackExit": "خروجی پشتیبان برای اشتراک «{{subscription}}» وجود ندارد",
+    "ExitNotFound": "خروجی وجود ندارد",
+    "NotGroupMember": "این گره عضو گروه خروجی نیست",
+    "ExitNotGroup": "این خروجی یک گروه خروجی نیست",
+    "ReplacementIsDeletedNode": "گره جایگزین نمی‌تواند خود گره حذف‌شده باشد",
+    "ShuttingDown": "برنامه در حال خروج است؛ لطفاً بعداً دوباره تلاش کنید",
+    "SubscriptionPreviewStale": "اشتراک تغییر کرده است؛ لطفاً دوباره پیش‌نمایش بگیرید",
+    "SubscriptionUrlDuplicate": "این نشانی از قبل اضافه شده است؛ به‌جای آن اشتراک موجود را به‌روزرسانی کنید",
+    "ReplacementRequired": "ابتدا یک گره جایگزین برای ارجاع‌های فعال انتخاب کنید",
+    "ReplacementUnavailable": "گره جایگزین در دسترس نیست؛ لطفاً گره دیگری انتخاب کنید",
+    "ReplacementFromOtherSource": "یک گره جایگزین از اشتراک دیگر یا گره‌های دستی انتخاب کنید",
+    "SubscriptionRestoreExpired": "پیکربندی تغییر کرده یا مهلت واگرد منقضی شده است؛ لطفاً اشتراک را دوباره اضافه کنید"
+  }
+}

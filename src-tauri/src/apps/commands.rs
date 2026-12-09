@@ -455,12 +455,40 @@ pub async fn pick_exe_file() -> Result<Option<PickedExe>, String> {
     let lang = crate::i18n::current_lang();
     #[cfg(windows)]
     {
-        let title = crate::i18n::t_in(lang, "选择应用程序 (.exe)", "Select Application (.exe)");
-        let filter = crate::i18n::t_in(
-            lang,
-            "可执行文件 (*.exe)|*.exe|所有文件 (*.*)|*.*",
-            "Executable (*.exe)|*.exe|All files (*.*)|*.*",
-        );
+        use crate::i18n::{t_in, Localized, ResolvedLanguage::*};
+        let esc = |s: &str| s.replace('\'', "''");
+        let title = esc(t_in(lang, Localized {
+            zh_cn: "选择应用程序 (.exe)",
+            zh_tw: "選擇應用程式 (.exe)",
+            en_us: "Select Application (.exe)",
+            ru_ru: "Выберите приложение (.exe)",
+            fa_ir: "انتخاب برنامه (.exe)",
+            tt_ru: "Кушымтаны сайлагыз (.exe)",
+            id_id: "Pilih Aplikasi (.exe)",
+            ar: "اختر تطبيقًا (.exe)",
+            ko_kr: "애플리케이션 선택 (.exe)",
+            tr_tr: "Uygulama Seç (.exe)",
+            de_de: "Anwendung auswählen (.exe)",
+            es_es: "Seleccionar aplicación (.exe)",
+            ja_jp: "アプリケーションを選択 (.exe)",
+            pt_br: "Selecionar aplicativo (.exe)",
+        }));
+        let filter = esc(t_in(lang, Localized {
+            zh_cn: "可执行文件 (*.exe)|*.exe|所有文件 (*.*)|*.*",
+            zh_tw: "可執行檔 (*.exe)|*.exe|所有檔案 (*.*)|*.*",
+            en_us: "Executable (*.exe)|*.exe|All files (*.*)|*.*",
+            ru_ru: "Исполняемый файл (*.exe)|*.exe|Все файлы (*.*)|*.*",
+            fa_ir: "فایل اجرایی (*.exe)|*.exe|همه فایل‌ها (*.*)|*.*",
+            tt_ru: "Башкарыла торган файл (*.exe)|*.exe|Барлык файллар (*.*)|*.*",
+            id_id: "Berkas eksekusi (*.exe)|*.exe|Semua berkas (*.*)|*.*",
+            ar: "ملف تنفيذي (*.exe)|*.exe|كل الملفات (*.*)|*.*",
+            ko_kr: "실행 파일 (*.exe)|*.exe|모든 파일 (*.*)|*.*",
+            tr_tr: "Yürütülebilir dosya (*.exe)|*.exe|Tüm dosyalar (*.*)|*.*",
+            de_de: "Ausführbare Datei (*.exe)|*.exe|Alle Dateien (*.*)|*.*",
+            es_es: "Archivo ejecutable (*.exe)|*.exe|Todos los archivos (*.*)|*.*",
+            ja_jp: "実行ファイル (*.exe)|*.exe|すべてのファイル (*.*)|*.*",
+            pt_br: "Executável (*.exe)|*.exe|Todos os arquivos (*.*)|*.*",
+        }));
         tauri::async_runtime::spawn_blocking(move || {
             let ps = format!(
                 "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8\n\
@@ -476,8 +504,20 @@ if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {{\n\
                 .args(["-NoProfile", "-STA", "-Command", &ps])
                 .output()
                 .map_err(|e| match lang {
-                    crate::i18n::ResolvedLanguage::ZhCn => format!("打开文件选择器失败：{e}"),
-                    crate::i18n::ResolvedLanguage::EnUs => format!("Failed to open file picker: {e}"),
+                    ZhCn => format!("打开文件选择器失败：{e}"),
+                    ZhTw => format!("開啟檔案選擇器失敗：{e}"),
+                    EnUs => format!("Failed to open file picker: {e}"),
+                    RuRu => format!("Не удалось открыть окно выбора файла: {e}"),
+                    FaIr => format!("باز کردن انتخاب‌گر فایل ناموفق بود: {e}"),
+                    TtRu => format!("Файл сайлагычны ачып булмады: {e}"),
+                    IdId => format!("Gagal membuka pemilih berkas: {e}"),
+                    Ar => format!("تعذر فتح منتقي الملفات: {e}"),
+                    KoKr => format!("파일 선택기를 열지 못했습니다: {e}"),
+                    TrTr => format!("Dosya seçici açılamadı: {e}"),
+                    DeDe => format!("Dateiauswahl konnte nicht geöffnet werden: {e}"),
+                    EsEs => format!("No se pudo abrir el selector de archivos: {e}"),
+                    JaJp => format!("ファイル選択ダイアログを開けませんでした: {e}"),
+                    PtBr => format!("Falha ao abrir o seletor de arquivos: {e}"),
                 })?;
             let path = String::from_utf8_lossy(&output.stdout).trim().to_string();
             if path.is_empty() {
@@ -494,8 +534,20 @@ if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {{\n\
         })
         .await
         .map_err(|e| match lang {
-            crate::i18n::ResolvedLanguage::ZhCn => format!("选择文件失败：{e}"),
-            crate::i18n::ResolvedLanguage::EnUs => format!("Failed to pick file: {e}"),
+            ZhCn => format!("选择文件失败：{e}"),
+            ZhTw => format!("選擇檔案失敗：{e}"),
+            EnUs => format!("Failed to pick file: {e}"),
+            RuRu => format!("Не удалось выбрать файл: {e}"),
+            FaIr => format!("انتخاب فایل ناموفق بود: {e}"),
+            TtRu => format!("Файлны сайлап булмады: {e}"),
+            IdId => format!("Gagal memilih berkas: {e}"),
+            Ar => format!("تعذر اختيار الملف: {e}"),
+            KoKr => format!("파일 선택에 실패했습니다: {e}"),
+            TrTr => format!("Dosya seçilemedi: {e}"),
+            DeDe => format!("Dateiauswahl fehlgeschlagen: {e}"),
+            EsEs => format!("Error al seleccionar archivo: {e}"),
+            JaJp => format!("ファイルの選択に失敗しました: {e}"),
+            PtBr => format!("Falha ao selecionar arquivo: {e}"),
         })?
     }
     #[cfg(not(windows))]

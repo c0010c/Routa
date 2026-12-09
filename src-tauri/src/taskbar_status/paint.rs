@@ -337,6 +337,40 @@ impl<'a> Painter<'a> {
         }
     }
 
+    const NOT_RUNNING_LABEL: crate::i18n::Localized = crate::i18n::Localized {
+        zh_cn: "未运行",
+        zh_tw: "未執行",
+        en_us: "Stopped",
+        ru_ru: "Стоп",
+        fa_ir: "متوقف",
+        tt_ru: "Туктады",
+        id_id: "Berhenti",
+        ar: "متوقف",
+        ko_kr: "중지됨",
+        tr_tr: "Durdu",
+        de_de: "Gestoppt",
+        es_es: "Detenido",
+        ja_jp: "停止中",
+        pt_br: "Parado",
+    };
+
+    const NO_LISTENERS_LABEL: crate::i18n::Localized = crate::i18n::Localized {
+        zh_cn: "无监听",
+        zh_tw: "無監聽",
+        en_us: "No Proxy",
+        ru_ru: "Нет порта",
+        fa_ir: "بی‌پروکسی",
+        tt_ru: "Порт юк",
+        id_id: "Nonproksi",
+        ar: "بلا وكيل",
+        ko_kr: "프록시 없음",
+        tr_tr: "Proxy Yok",
+        de_de: "Kein Proxy",
+        es_es: "Sin proxy",
+        ja_jp: "プロキシ無",
+        pt_br: "Sem proxy",
+    };
+
     fn screen(&mut self, screen: &Screen, dy: i32, name_elapsed: Duration) -> Painted {
         let Layout { traffic, width, height, values_w, node_w, .. } = self.layout;
         let (top, bottom) = (height / 4 + dy, height * 3 / 4 + dy);
@@ -347,11 +381,11 @@ impl<'a> Painter<'a> {
         match screen {
             Screen::NotRunning | Screen::NoListeners => {
                 let label = if matches!(screen, Screen::NotRunning) {
-                    crate::i18n::t("未运行", "Stopped")
+                    crate::i18n::t(Self::NOT_RUNNING_LABEL)
                 } else {
-                    crate::i18n::t("无监听", "No Proxy")
+                    crate::i18n::t(Self::NO_LISTENERS_LABEL)
                 };
-                // Use the full inner width (left .. node_x + node_w) so English labels never clip.
+                // Use the full inner width (left .. node_x + node_w) so idle labels never clip.
                 self.text(label, left, height / 2 + dy, (left, node_x + node_w), palette.dim, 0);
                 Painted { scroll_done: true, name_width: 0 }
             }
@@ -638,6 +672,28 @@ mod tests {
             for text in widest {
                 let width = painter.text_size(&text.encode_utf16().collect::<Vec<_>>()).cx;
                 assert!(width <= l.values_w, "{text} is {width}px at {dpi} DPI, column {}", l.values_w);
+            }
+        }
+    }
+
+    #[test]
+    fn every_idle_label_fits_chart_and_values_width() {
+        for dpi in [96, 120, 144, 168, 192] {
+            for traffic in [Values, Chart] {
+                let l = layout(dpi, traffic);
+                let avail_w = l.width - l.pad_right - l.pad_left;
+                let mut pixels = vec![0; (l.width * l.height) as usize];
+                let painter = Painter::new(l, palette(false), &mut pixels).unwrap();
+                for lang in crate::i18n::ResolvedLanguage::ALL {
+                    for bundle in [Painter::NOT_RUNNING_LABEL, Painter::NO_LISTENERS_LABEL] {
+                        let text = crate::i18n::t_in(lang, bundle);
+                        let width = painter.text_size(&text.encode_utf16().collect::<Vec<_>>()).cx;
+                        assert!(
+                            width <= avail_w,
+                            "{lang:?} {text:?} is {width}px at {dpi} DPI ({traffic:?}), max {avail_w}px"
+                        );
+                    }
+                }
             }
         }
     }

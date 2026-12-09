@@ -1,6 +1,4 @@
 import { ConfigProvider } from "@douyinfe/semi-ui-19";
-import en_US from "@douyinfe/semi-ui-19/lib/es/locale/source/en_US";
-import zh_CN from "@douyinfe/semi-ui-19/lib/es/locale/source/zh_CN";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -10,24 +8,24 @@ import { useRuntimeEvents } from "./api/events";
 import { ApplyResultProvider } from "./components/ApplyResultSnackbar";
 import { AppShell } from "./components/AppShell";
 import { ExitConfirmDialog } from "./components/ExitConfirmDialog";
-import { syncResolvedLanguage } from "./i18n";
-import { OverviewPage } from "./pages/OverviewPage";
-import { ListenersPage } from "./pages/ListenersPage";
+import { getSemiLocale, isRtlLocale, syncResolvedLanguage } from "./i18n";
 import { AppsPage } from "./pages/AppsPage";
-import { ProcessRoutingPage } from "./pages/ProcessRoutingPage";
-import { SubscriptionsPage } from "./pages/SubscriptionsPage";
-import { NodesPage } from "./pages/NodesPage";
 import { ConnectionsPage } from "./pages/ConnectionsPage";
-import { LogsPage } from "./pages/LogsPage";
-import { SettingsPage } from "./pages/SettingsPage";
 import { DiagnosticsPage } from "./pages/DiagnosticsPage";
+import { ListenersPage } from "./pages/ListenersPage";
+import { LogsPage } from "./pages/LogsPage";
+import { NodesPage } from "./pages/NodesPage";
+import { OverviewPage } from "./pages/OverviewPage";
+import { ProcessRoutingPage } from "./pages/ProcessRoutingPage";
+import { SettingsPage } from "./pages/SettingsPage";
+import { SubscriptionsPage } from "./pages/SubscriptionsPage";
 
 function Events() {
   useRuntimeEvents();
   const { data: desktop } = useDesktopState();
   useEffect(() => {
     if (desktop?.resolved_language) {
-      syncResolvedLanguage(desktop.resolved_language);
+      void syncResolvedLanguage(desktop.resolved_language);
     }
   }, [desktop?.resolved_language]);
   return null;
@@ -58,10 +56,11 @@ export default function App() {
   // Keep the client with its query observers when Fast Refresh re-evaluates this module.
   const [queryClient] = useState(() => new QueryClient());
   const { i18n } = useTranslation();
-  const semiLocale = i18n.language === "en-US" ? en_US : zh_CN;
+  const semiLocale = getSemiLocale(i18n.language);
+  const direction = isRtlLocale(i18n.language) ? "rtl" : "ltr";
 
   return (
-    <ConfigProvider locale={semiLocale}>
+    <ConfigProvider locale={semiLocale} direction={direction}>
       <QueryClientProvider client={queryClient}>
         <ApplyResultProvider>
           <Events />

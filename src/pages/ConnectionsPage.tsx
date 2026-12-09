@@ -16,12 +16,14 @@ import {
   IconArrowDown,
   IconArrowUp,
   IconChevronDown,
+  IconChevronLeft,
   IconChevronRight,
   IconClose,
   IconSearch,
 } from "@douyinfe/semi-icons";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
+import { isRtlLocale } from "../i18n";
 import { desktopApi } from "../api/desktop";
 import { errorMessage, useStatus } from "../api/client";
 import { createConnectionSampler, type LiveConnection } from "../lib/connections";
@@ -93,7 +95,7 @@ function ConnectionRow({
       </td>
       <td
         className="tabular-nums"
-        style={{ padding: "9px 12px", textAlign: "right", whiteSpace: "nowrap" }}
+        style={{ padding: "9px 12px", textAlign: "end", whiteSpace: "nowrap" }}
       >
         <div style={{ fontWeight: 500 }}>{formatRate(row.uploadRate ?? 0)}</div>
         <Typography.Text type="tertiary" size="small" style={{ fontSize: 11 }}>
@@ -102,14 +104,14 @@ function ConnectionRow({
       </td>
       <td
         className="tabular-nums"
-        style={{ padding: "9px 12px", textAlign: "right", whiteSpace: "nowrap" }}
+        style={{ padding: "9px 12px", textAlign: "end", whiteSpace: "nowrap" }}
       >
         <div style={{ fontWeight: 500 }}>{formatRate(row.downloadRate ?? 0)}</div>
         <Typography.Text type="tertiary" size="small" style={{ fontSize: 11 }}>
           {t("total", { value: formatBytes(row.downloaded) })}
         </Typography.Text>
       </td>
-      <td style={{ padding: "9px 10px", textAlign: "right" }}>
+      <td style={{ padding: "9px 10px", textAlign: "end" }}>
         <Tooltip content={t("closeOneTooltip")}>
           <span style={{ display: "inline-flex" }}>
             <Button
@@ -146,7 +148,8 @@ function FragmentGroup({
   onToggle: () => void;
   onCloseRow: (id: string) => void;
 }) {
-  const { t } = useTranslation("connections");
+  const { t, i18n } = useTranslation("connections");
+  const rtl = isRtlLocale(i18n.language);
   return (
     <>
       <tr
@@ -173,7 +176,13 @@ function FragmentGroup({
       >
         <td colSpan={3} style={{ padding: "10px 14px" }}>
           <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
-            {open ? <IconChevronDown size="small" /> : <IconChevronRight size="small" />}
+            {open ? (
+              <IconChevronDown size="small" />
+            ) : rtl ? (
+              <IconChevronLeft size="small" />
+            ) : (
+              <IconChevronRight size="small" />
+            )}
             <Typography.Text strong ellipsis={{ showTooltip: false }}>
               {group.name}
             </Typography.Text>
@@ -184,7 +193,7 @@ function FragmentGroup({
         </td>
         <td
           className="tabular-nums"
-          style={{ padding: "8px 12px", textAlign: "right", whiteSpace: "nowrap" }}
+          style={{ padding: "8px 12px", textAlign: "end", whiteSpace: "nowrap" }}
         >
           <div style={{ fontSize: 13, fontWeight: 500 }}>{formatRate(sumUpRate)}</div>
           <Typography.Text type="tertiary" size="small" style={{ fontSize: 11 }}>
@@ -193,7 +202,7 @@ function FragmentGroup({
         </td>
         <td
           className="tabular-nums"
-          style={{ padding: "8px 12px", textAlign: "right", whiteSpace: "nowrap" }}
+          style={{ padding: "8px 12px", textAlign: "end", whiteSpace: "nowrap" }}
         >
           <div style={{ fontSize: 13, fontWeight: 500 }}>{formatRate(sumDownRate)}</div>
           <Typography.Text type="tertiary" size="small" style={{ fontSize: 11 }}>
@@ -222,7 +231,8 @@ const stickyHeaderCellStyle: CSSProperties = {
 };
 
 export function ConnectionsPage() {
-  const { t } = useTranslation("connections");
+  const { t, i18n } = useTranslation("connections");
+  const rtl = isRtlLocale(i18n.language);
   const qc = useQueryClient();
   const { showError } = useApplyResult();
   const { data: status } = useStatus();
@@ -445,7 +455,7 @@ export function ConnectionsPage() {
                   visible={confirmCloseFiltered}
                   onVisibleChange={setConfirmCloseFiltered}
                   trigger="click"
-                  position="bottomRight"
+                  position={rtl ? "bottomLeft" : "bottomRight"}
                   getPopupContainer={getWindowBodyContainer}
                   content={
                     <div
@@ -499,7 +509,7 @@ export function ConnectionsPage() {
                   visible={confirmCloseAll}
                   onVisibleChange={setConfirmCloseAll}
                   trigger="click"
-                  position="bottomRight"
+                  position={rtl ? "bottomLeft" : "bottomRight"}
                   getPopupContainer={getWindowBodyContainer}
                   content={
                     <div
@@ -553,7 +563,7 @@ export function ConnectionsPage() {
                 visible={confirmCloseAll}
                 onVisibleChange={setConfirmCloseAll}
                 trigger="click"
-                position="bottomRight"
+                position={rtl ? "bottomLeft" : "bottomRight"}
                 getPopupContainer={getWindowBodyContainer}
                 content={
                   <div
@@ -631,7 +641,7 @@ export function ConnectionsPage() {
                   style={{
                     color: "var(--semi-color-text-2)",
                     fontSize: 12,
-                    textAlign: "left",
+                    textAlign: "start",
                   }}
                 >
                   <th
@@ -654,7 +664,7 @@ export function ConnectionsPage() {
                       ...stickyHeaderCellStyle,
                       padding: "10px 12px",
                       width: "13.5%",
-                      textAlign: "right",
+                      textAlign: "end",
                     }}
                   >
                     <button
@@ -693,7 +703,7 @@ export function ConnectionsPage() {
                       ...stickyHeaderCellStyle,
                       padding: "10px 12px",
                       width: "13.5%",
-                      textAlign: "right",
+                      textAlign: "end",
                     }}
                   >
                     <button
@@ -732,7 +742,7 @@ export function ConnectionsPage() {
                       ...stickyHeaderCellStyle,
                       padding: "10px 10px",
                       width: "8%",
-                      textAlign: "right",
+                      textAlign: "end",
                     }}
                   >
                     {t("columns.actions")}

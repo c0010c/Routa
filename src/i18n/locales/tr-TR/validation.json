@@ -1,0 +1,73 @@
+{
+  "portConflict": "{{port}} portu zaten \"{{target}}\" tarafından kullanılıyor",
+  "controllerPort": "Denetim portu",
+  "duplicateName": "\"{{name}}\" adı zaten mevcut",
+  "danglingRef": "Hâlâ başvurulan öğe: {{target}}",
+  "coreRejected": "mihomo bu yapılandırmayı reddetti: {{message}}",
+  "ruleInterfaceMismatch": "\"{{rule}}\" kuralı, \"{{node}}\" Tailscale düğümüyle aynı ağ arayüzünü kullanmalıdır",
+  "interfaceMismatch": "\"{{exit}}\" çıkışı ve \"{{node}}\" Tailscale düğümü farklı ağ arayüzleri kullanıyor",
+  "invalidProxy": "\"{{name}}\" düğümü: {{reason}}",
+  "duplicateProcessRule": "{{exePath}} zaten başka bir kuralda; her işlem adı veya yol yalnızca bir kurala ait olabilir",
+  "invalidExePath": "\"{{exePath}}\" geçersiz: {{reason}}",
+  "emptyProcessRule": "En az bir işlem ekleyin",
+  "appProcess": "{{exePath}}, \"{{app}}\" uygulaması tarafından yönetiliyor; Uygulamalar sayfasından düzenleyin",
+  "intervalOutOfRange": "{{field}} için {{value}} değeri izin verilen aralığın dışında",
+  "nameProblem": {
+    "Empty": "Ad boş olamaz",
+    "ReservedDoubleUnderscore": "Ad \"__\" ile başlayamaz (ayrılmıştır)",
+    "ContainsSlash": "Ad \"/\" içeremez",
+    "ReservedManualPrefix": "\"手动\" manuel düğümler için ayrılmıştır",
+    "ReservedMihomoBuiltin": "Yerleşik bir mihomo adıyla çakışıyor",
+    "InvalidGroupId": "Geçersiz grup kimliği",
+    "DuplicateGroupId": "Yinelenen grup kimliği",
+    "DirectFaultPolicyMustBeDirect": "Doğrudan hedef için hata politikası Doğrudan olmalıdır",
+    "AppRuleEditInAppsPage": "Lütfen uygulama kurallarını Uygulamalar sayfasında düzenleyin"
+  },
+  "proxyProblem": {
+    "InvalidNodeId": "Geçersiz düğüm kimliği",
+    "DuplicateNodeId": "Yinelenen düğüm kimliği",
+    "MustBeObject": "Proxy yapılandırması bir nesne olmalıdır",
+    "MissingType": "type eksik",
+    "TailscaleUseTailscalePage": "Tailscale düğümlerini Tailscale sayfasında oluşturun",
+    "MissingName": "name eksik",
+    "HostnameEmpty": "hostname boş olamaz",
+    "InvalidDomainOrCidr": "Geçersiz alan adı / IPv4 CIDR kuralı: {{value}}"
+  },
+  "exePathProblem": {
+    "Empty": "Yol boş olamaz",
+    "InvalidChars": "Yol \",\" veya \";\" içeremez",
+    "NetworkOrDevicePath": "Ağ (UNC) veya aygıt yolları desteklenmez; yerel diskteki bir programı seçin",
+    "NotAbsoluteLocalPath": "Mutlak bir yerel yol olmalıdır (ör. C:\\…)",
+    "NotExe": "Bir .exe dosyası olmalıdır",
+    "ProcessNameEmpty": "İşlem adı boş olamaz",
+    "ProcessNameContainsPath": "Ada göre eşleştirirken yalnızca işlem adını girin, ör. app.exe",
+    "ProcessNameInvalidChars": "İşlem adı , ; * ? \" içeremez",
+    "ControlChars": "İşlem adı veya yolu denetim karakterleri içeremez",
+    "ForbiddenSelfOrCore": "Routa'nın kendisi veya mihomo çekirdeği yönlendirilemez",
+    "GuardFileNameMismatch": "Dosya adı {{expected}} işlem adıyla eşleşmiyor"
+  },
+  "intervalField": {
+    "DelayTestIntervalMins": "Gecikme testi aralığı",
+    "SubscriptionUpdateIntervalMins": "\"{{subscription}}\" aboneliği güncelleme aralığı",
+    "NodeMonitorIntervalSecs": "Düğüm izleme aralığı",
+    "NodeMonitorFailThreshold": "Düğüm izleme hata eşiği",
+    "NodeMonitorLatencyLimitMs": "Düğüm izleme gecikme sınırı"
+  },
+  "danglingTarget": {
+    "ManualNodeGroup": "\"{{node}}\" manuel düğümünün başvurduğu grup mevcut değil",
+    "ListenerExit": "\"{{listener}}\" dinleyicisinin başvurduğu çıkış mevcut değil",
+    "SubscriptionFallbackListener": "\"{{subscription}}\" aboneliğinin yedek proxy'si mevcut değil",
+    "SubscriptionFallbackExit": "\"{{subscription}}\" aboneliğinin yedek çıkışı mevcut değil",
+    "ExitNotFound": "Çıkış mevcut değil",
+    "NotGroupMember": "Bu düğüm çıkış grubunun üyesi değil",
+    "ExitNotGroup": "Bu çıkış bir çıkış grubu değil",
+    "ReplacementIsDeletedNode": "Yedek düğüm, silinen düğümün kendisi olamaz",
+    "ShuttingDown": "Uygulama kapanıyor; lütfen daha sonra tekrar deneyin",
+    "SubscriptionPreviewStale": "Abonelik değişti; lütfen yeniden önizleyin",
+    "SubscriptionUrlDuplicate": "Bu URL zaten eklenmiş; bunun yerine mevcut aboneliği güncelleyin",
+    "ReplacementRequired": "Önce etkin başvurular için bir yedek düğüm seçin",
+    "ReplacementUnavailable": "Yedek düğüm kullanılamıyor; lütfen başka bir tane seçin",
+    "ReplacementFromOtherSource": "Başka bir abonelikten veya manuel düğümlerden bir yedek düğüm seçin",
+    "SubscriptionRestoreExpired": "Yapılandırma değişti veya geri alma süresi doldu; lütfen aboneliği yeniden ekleyin"
+  }
+}

@@ -1,0 +1,116 @@
+{
+  "title": "プロキシ",
+  "subtitle": "{{running}} / {{total}} 稼働中",
+  "addButton": "プロキシを追加",
+  "searchPlaceholder": "プロキシ名またはポートを検索",
+  "emptyFiltered": "一致するプロキシがありません",
+  "empty": "プロキシがありません。右上のボタンから追加してください",
+  "clearFilters": "フィルターをクリア",
+  "strategy": {
+    "UrlTest": "自動 (URL テスト)",
+    "Fallback": "フォールバック",
+    "LoadBalance": "ロードバランス",
+    "Select": "手動選択"
+  },
+  "memberSelect": {
+    "subGroups": "サブスクグループ",
+    "customGroups": "カスタムグループ",
+    "manualNodes": "手動ノード",
+    "groupItem": "{{name}}（グループ · {{count}}）",
+    "placeholder": "メンバーにするノードやグループを選択"
+  },
+  "form": {
+    "editTitle": "プロキシを編集",
+    "addTitle": "プロキシを追加",
+    "cancel": "キャンセル",
+    "save": "保存",
+    "name": "名前",
+    "namePlaceholder": "例: 日常 Mixed",
+    "port": "ポート",
+    "protocol": "プロトコル",
+    "protocolMixed": "Mixed（HTTP + SOCKS5）",
+    "trafficMode": "トラフィック処理",
+    "modeRules": "ルール振り分け",
+    "modeForward": "一括転送",
+    "modeDirect": "直接接続",
+    "destType": "転送先タイプ",
+    "destNode": "単一ノード",
+    "destGroup": "プロキシグループ",
+    "targetNode": "ターゲットノード",
+    "strategy": "選択方式",
+    "members": "グループメンバー",
+    "selectedNode": "選択中のノード",
+    "selectNode": "ノードを選択",
+    "advanced": "詳細オプション",
+    "advLan": "0.0.0.0 LAN",
+    "advLocal": "ローカルのみ",
+    "advAuth": "認証あり",
+    "advNoAuth": "認証なし",
+    "enableProxy": "プロキシを有効化",
+    "allowLan": "LAN デバイスからの接続を許可（0.0.0.0）",
+    "outboundInterface": "送信インターフェース",
+    "defaultInterface": "システム既定",
+    "ifaceDownSuffix": "（未接続）",
+    "enableAuth": "ユーザー名・パスワード認証を有効化",
+    "usernamePlaceholder": "ユーザー名",
+    "passwordPlaceholder": "パスワード",
+    "pickTargetTitle": "ターゲットノードを選択",
+    "pickGroupDefaultTitle": "グループの既定ノードを選択",
+    "errors": {
+      "nameRequired": "プロキシ名を入力してください",
+      "portRange": "ポートは 1–65535 の範囲で指定してください",
+      "portUsedBySystem": "ポート {{port}} はシステムプロキシで使用中です",
+      "portUsedByOther": "ポート {{port}} は他のプロキシで使用中です",
+      "nodeRequired": "出口ノードを選択してください",
+      "membersRequired": "グループメンバーを 1 つ以上追加してください"
+    }
+  },
+  "endpoint": {
+    "copyTooltip": "クリックしてローカル待受アドレスをコピー",
+    "copied": "{{endpoint}} をコピーしました"
+  },
+  "menu": {
+    "edit": "プロキシを編集",
+    "delete": "プロキシを削除",
+    "moreAria": "{{name}} のその他の操作"
+  },
+  "exit": {
+    "direct": "直接接続",
+    "fixedNode": "固定ノード",
+    "unset": "未設定",
+    "notSelected": "未選択",
+    "autoByCore": "コアによる自動選択",
+    "manualNode": "手動ノード",
+    "ifaceUnavailable": "インターフェース利用不可"
+  },
+  "columns": {
+    "entry": "プロキシ入口",
+    "exit": "出口ルート",
+    "traffic": "ライブ通信量",
+    "actions": "操作"
+  },
+  "card": {
+    "iface": "NIC: {{name}}",
+    "routingTag": "ルール",
+    "exitInvalid": "出口が無効なため停止中",
+    "uploadRateTitle": "アップロード速度",
+    "downloadRateTitle": "ダウンロード速度",
+    "totalTrafficTitle": "累計トラフィック",
+    "totalTraffic": "累計 {{value}}",
+    "enableAria": "{{name}} を有効化"
+  },
+  "picker": {
+    "title": "ノード切替 · {{name}}",
+    "hint": "カードをクリックして即座に切り替え"
+  },
+  "deleteModal": {
+    "title": "プロキシを削除",
+    "text": "プロキシ「{{name}}」を削除しますか？参照しているサブスクリプションのフォールバック設定は解除され、プロセス振り分けからの参照は先に解除する必要があります。"
+  },
+  "toast": {
+    "updated": "プロキシ「{{name}}」を更新しました",
+    "created": "プロキシ「{{name}}」を追加しました",
+    "switchedNode": "ノードを「{{name}}」に切り替えました",
+    "deleted": "プロキシ「{{name}}」を削除しました"
+  }
+}

@@ -1,0 +1,53 @@
+{
+  "title": "الاتصالات",
+  "unknownApp": "تطبيق غير معروف",
+  "total": "الإجمالي {{value}}",
+  "closeOneTooltip": "إغلاق الاتصال",
+  "closeOneAria": "إغلاق {{target}}",
+  "groupAriaCollapse": "{{name}}، {{count}} اتصالات، انقر للطي",
+  "groupAriaExpand": "{{name}}، {{count}} اتصالات، انقر للتوسيع",
+  "count": "{{count}} اتصال",
+  "countFiltered": "{{filtered}} / {{total}} اتصال",
+  "fetchError": "فشل جلب الاتصالات (قد تكون القائمة قديمة): {{error}}",
+  "retry": "إعادة المحاولة",
+  "currentConnections": "الاتصالات النشطة",
+  "searchPlaceholder": "ابحث عن وجهة أو تطبيق أو عقدة",
+  "groupByApp": "تجميع حسب التطبيق",
+  "cancel": "إلغاء",
+  "closeFilteredBtn": "إغلاق المطابقة ({{count}})",
+  "closeAllFilteredBtn": "إغلاق الكل ({{count}})",
+  "closeAllBtn": "إغلاق الكل",
+  "emptyFiltered": "لا توجد اتصالات مطابقة",
+  "empty": "لا توجد اتصالات نشطة",
+  "clearFilters": "مسح الفلاتر",
+  "confirmCloseFiltered": {
+    "title": "إغلاق {{count}} اتصالات مصفّاة؟",
+    "desc": "ستُغلق الاتصالات المطابقة فقط. ستبقى {{unmatched}} اتصالات أخرى نشطة.",
+    "confirm": "إغلاق"
+  },
+  "confirmCloseAllFiltered": {
+    "title": "إغلاق جميع الاتصالات النشطة ({{count}})؟",
+    "desc": "يتضمن {{unmatched}} اتصالًا غير ظاهر في الفلتر الحالي.",
+    "confirm": "إغلاق الكل"
+  },
+  "confirmCloseAll": {
+    "title": "إغلاق جميع الاتصالات النشطة ({{count}})؟",
+    "desc": "ستنقطع عمليات النقل النشطة فورًا وقد تعيد التطبيقات الاتصال للحظات.",
+    "confirm": "إغلاق الكل"
+  },
+  "toast": {
+    "closedOne": "تم إغلاق الاتصال",
+    "closedAll": "تم إغلاق جميع الاتصالات النشطة",
+    "closedFiltered": "تم إغلاق {{count}} اتصالات مطابقة",
+    "closedFilteredPartial": "تم إغلاق {{succeeded}} اتصالًا، وفشل {{failed}}"
+  },
+  "columns": {
+    "appTargetGrouped": "التطبيق / الوجهة",
+    "appTargetFlat": "التطبيق · الوجهة",
+    "protocol": "البروتوكول",
+    "nodeListener": "العقدة / الوكيل",
+    "upload": "الرفع",
+    "download": "التنزيل",
+    "actions": "الإجراء"
+  }
+}

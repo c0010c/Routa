@@ -1,0 +1,29 @@
+{
+  "levels": {
+    "error": "خطا",
+    "warning": "هشدار",
+    "info": "اطلاعات",
+    "debug": "اشکال‌زدایی",
+    "unknown": "ناشناخته"
+  },
+  "unknownTime": "زمان نامشخص",
+  "title": "گزارش‌ها",
+  "coreLogs": "گزارش‌های هسته",
+  "rawLog": "گزارش خام",
+  "copy": "کپی",
+  "copiedRawLog": "گزارش خام کپی شد",
+  "countPaused": "{{count}} مورد · متوقف‌شده",
+  "countLive": "{{count}} مورد · جدیدترین ابتدا",
+  "resumeWithPending": "ادامه (+{{count}})",
+  "resume": "ادامه",
+  "pause": "توقف موقت",
+  "refresh": "تازه‌سازی",
+  "searchPlaceholder": "جستجو در پیام‌های گزارش",
+  "filter": {
+    "all": "همه سطوح",
+    "problems": "هشدارها و خطاها"
+  },
+  "emptyFiltered": "گزارش مطابقی یافت نشد",
+  "empty": "هنوز گزارش هسته‌ای ثبت نشده است",
+  "clearFilters": "پاک‌کردن فیلترها"
+}

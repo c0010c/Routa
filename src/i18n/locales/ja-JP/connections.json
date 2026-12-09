@@ -1,0 +1,53 @@
+{
+  "title": "接続",
+  "unknownApp": "不明なアプリ",
+  "total": "累計 {{value}}",
+  "closeOneTooltip": "この接続を切断",
+  "closeOneAria": "{{target}} を切断",
+  "groupAriaCollapse": "{{name}}、{{count}} 件の接続、クリックで折りたたむ",
+  "groupAriaExpand": "{{name}}、{{count}} 件の接続、クリックで展開",
+  "count": "{{count}} 件の接続",
+  "countFiltered": "{{filtered}} / {{total}} 件の接続",
+  "fetchError": "接続一覧の取得に失敗しました（表示が古い可能性があります）: {{error}}",
+  "retry": "再試行",
+  "currentConnections": "現在の接続",
+  "searchPlaceholder": "宛先、アプリ、またはノードを検索",
+  "groupByApp": "アプリごとにグループ化",
+  "cancel": "キャンセル",
+  "closeFilteredBtn": "一致項目を切断 ({{count}})",
+  "closeAllFilteredBtn": "すべて切断 ({{count}})",
+  "closeAllBtn": "すべて切断",
+  "emptyFiltered": "一致する接続がありません",
+  "empty": "アクティブな接続はありません",
+  "clearFilters": "フィルターをクリア",
+  "confirmCloseFiltered": {
+    "title": "絞り込まれた {{count}} 件の接続を切断しますか？",
+    "desc": "現在一致している接続のみが切断され、他の {{unmatched}} 件の接続は維持されます。",
+    "confirm": "切断する"
+  },
+  "confirmCloseAllFiltered": {
+    "title": "全 {{count}} 件のアクティブ接続を切断しますか？",
+    "desc": "現在のフィルターに表示されていない {{unmatched}} 件の接続も含めてすべて切断されます。",
+    "confirm": "すべて切断"
+  },
+  "confirmCloseAll": {
+    "title": "全 {{count}} 件のアクティブ接続を閉じますか？",
+    "desc": "進行中の通信は直ちに中断され、関連アプリが一時的に再接続する場合があります。",
+    "confirm": "すべて閉じる"
+  },
+  "toast": {
+    "closedOne": "接続を切断しました",
+    "closedAll": "すべてのアクティブ接続を閉じました",
+    "closedFiltered": "一致する {{count}} 件の接続を切断しました",
+    "closedFilteredPartial": "{{succeeded}} 件の接続を切断、{{failed}} 件失敗しました"
+  },
+  "columns": {
+    "appTargetGrouped": "アプリ / 宛先",
+    "appTargetFlat": "アプリ · 宛先",
+    "protocol": "プロトコル",
+    "nodeListener": "ノード / プロキシ",
+    "upload": "送信",
+    "download": "受信",
+    "actions": "操作"
+  }
+}

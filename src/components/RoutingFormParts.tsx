@@ -1,5 +1,6 @@
 import { useId, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { isRtlLocale } from "../i18n";
 import {
   Button,
   Card,
@@ -16,6 +17,7 @@ import {
 } from "@douyinfe/semi-ui-19";
 import {
   IconChevronDown,
+  IconChevronLeft,
   IconChevronRight,
   IconDelete,
   IconFolder,
@@ -99,7 +101,7 @@ function ProcessGroupChipPopover({
   onAddEntry: (e: ProcessEntry) => string | null;
   onChangeEntries: (next: ProcessEntry[]) => void;
 }) {
-  const { t } = useTranslation("common");
+  const { t, i18n } = useTranslation("common");
   const [offlinePathInput, setOfflinePathInput] = useState("");
   const [localErr, setLocalErr] = useState("");
 
@@ -123,7 +125,7 @@ function ProcessGroupChipPopover({
   return (
     <Popover
       trigger="click"
-      position="bottomLeft"
+      position={isRtlLocale(i18n.language) ? "bottomRight" : "bottomLeft"}
       onVisibleChange={(vis) => {
         if (!vis) setLocalErr("");
       }}
@@ -554,7 +556,7 @@ export function RoutingAdvancedSection({
   open: boolean;
   onToggle: () => void;
 }) {
-  const { t } = useTranslation("common");
+  const { t, i18n } = useTranslation("common");
   const uid = useId();
   const containerRef = useRef<HTMLDivElement>(null);
 
@@ -604,14 +606,20 @@ export function RoutingAdvancedSection({
               width: "100%",
             }}
           >
-            {open ? <IconChevronDown size="small" /> : <IconChevronRight size="small" />}
+            {open ? (
+              <IconChevronDown size="small" />
+            ) : isRtlLocale(i18n.language) ? (
+              <IconChevronLeft size="small" />
+            ) : (
+              <IconChevronRight size="small" />
+            )}
             <Typography.Text strong size="small">
               {t("routingForm.advancedOptions")}
             </Typography.Text>
             <Typography.Text
               type="tertiary"
               size="small"
-              style={{ marginLeft: "auto", fontWeight: 400 }}
+              style={{ marginInlineStart: "auto", fontWeight: 400 }}
             >
               {summary}
             </Typography.Text>

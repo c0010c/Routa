@@ -134,7 +134,22 @@ pub(crate) fn result_ok(outcome: &ApplyOutcome) -> Result<(), String> {
 }
 pub(crate) fn validation(e: Vec<ValidationError>) -> String {
     let lang = i18n::current_lang();
-    let sep = i18n::t_in(lang, "；", "; ");
+    let sep = i18n::t_in(lang, i18n::Localized {
+        zh_cn: "；",
+        zh_tw: "；",
+        en_us: "; ",
+        ru_ru: "; ",
+        fa_ir: "؛ ",
+        tt_ru: "; ",
+        id_id: "; ",
+        ar: "؛ ",
+        ko_kr: "; ",
+        tr_tr: "; ",
+        de_de: "; ",
+        es_es: "; ",
+        ja_jp: "；",
+        pt_br: "; ",
+    });
     e.into_iter()
         .map(|e| e.message_in(lang))
         .collect::<Vec<_>>()
@@ -326,13 +341,58 @@ impl Desktop {
             error: self.error.lock().unwrap().clone(),
             auto_tun: (tun_ready && status.tun_mode == TunMode::Auto).then(|| AutoTun { apps: status.tun_app_count }),
             tun_block_reason: if !cfg!(windows) {
-                Some(i18n::t("当前平台暂不支持 TUN 接管", "TUN capture is not supported on this platform").into())
+                Some(i18n::t(i18n::Localized {
+                    zh_cn: "当前平台暂不支持 TUN 接管",
+                    zh_tw: "目前平台暫不支援 TUN 接管",
+                    en_us: "TUN capture is not supported on this platform",
+                    ru_ru: "Режим TUN не поддерживается на этой платформе",
+                    fa_ir: "حالت TUN در این پلتفرم پشتیبانی نمی‌شود",
+                    tt_ru: "Бу платформада TUN режимы хупланмый",
+                    id_id: "Mode TUN tidak didukung di platform ini",
+                    ar: "وضع TUN غير مدعوم على هذه المنصة",
+                    ko_kr: "이 플랫폼에서는 TUN 캡처를 지원하지 않습니다",
+                    tr_tr: "TUN yakalama bu platformda desteklenmiyor",
+                    de_de: "TUN-Erfassung wird auf dieser Plattform nicht unterstützt",
+                    es_es: "La captura TUN no es compatible con esta plataforma",
+                    ja_jp: "このプラットフォームでは TUN キャプチャに対応していません",
+                    pt_br: "A captura TUN não é suportada nesta plataforma",
+                }).into())
             } else if !service {
-                Some(i18n::t("开启 TUN 需要安装并启动分流服务", "TUN mode requires installing and starting the routing service").into())
+                Some(i18n::t(i18n::Localized {
+                    zh_cn: "开启 TUN 需要安装并启动分流服务",
+                    zh_tw: "開啟 TUN 需要安裝並啟動分流服務",
+                    en_us: "TUN mode requires installing and starting the routing service",
+                    ru_ru: "Для режима TUN требуется установить и запустить службу маршрутизации",
+                    fa_ir: "حالت TUN نیاز به نصب و راه‌اندازی سرویس مسیریابی دارد",
+                    tt_ru: "TUN өчен маршрутизация хезмәтен урнаштырырга һәм җибәрергә кирәк",
+                    id_id: "Mode TUN memerlukan pemasangan dan pengaktifan layanan perutean",
+                    ar: "يتطلب وضع TUN تثبيت خدمة التوجيه وتشغيلها",
+                    ko_kr: "TUN 모드를 사용하려면 라우팅 서비스를 설치하고 시작해야 합니다",
+                    tr_tr: "TUN modu, yönlendirme hizmetinin kurulmasını ve başlatılmasını gerektirir",
+                    de_de: "Für den TUN-Modus muss der Routing-Dienst installiert und gestartet sein",
+                    es_es: "El modo TUN requiere instalar e iniciar el servicio de enrutamiento",
+                    ja_jp: "TUN モードにはルーティングサービスのインストールと起動が必要です",
+                    pt_br: "O modo TUN requer instalar e iniciar o serviço de roteamento",
+                }).into())
             } else if status.tun_mode == TunMode::Off {
                 status.tun_route_warning
             } else if !tun_ready {
-                Some(i18n::t("等待 RoutaTun 网卡就绪", "Waiting for RoutaTun adapter").into())
+                Some(i18n::t(i18n::Localized {
+                    zh_cn: "等待 RoutaTun 网卡就绪",
+                    zh_tw: "等待 RoutaTun 網卡就緒",
+                    en_us: "Waiting for RoutaTun adapter",
+                    ru_ru: "Ожидание адаптера RoutaTun",
+                    fa_ir: "در انتظار آماده شدن آداپتور RoutaTun",
+                    tt_ru: "RoutaTun адаптеры әзер булуы көтелә",
+                    id_id: "Menunggu adaptor RoutaTun siap",
+                    ar: "في انتظار جاهزية محول RoutaTun",
+                    ko_kr: "RoutaTun 어댑터가 준비되기를 기다리는 중",
+                    tr_tr: "RoutaTun bağdaştırıcısının hazır olması bekleniyor",
+                    de_de: "Warten auf RoutaTun-Adapter",
+                    es_es: "Esperando al adaptador RoutaTun",
+                    ja_jp: "RoutaTun アダプターの準備を待機中",
+                    pt_br: "Aguardando o adaptador RoutaTun",
+                }).into())
             } else {
                 None
             },
@@ -622,11 +682,38 @@ impl Desktop {
                             if external_change {
                                 crate::notify::show_simple(
                                     &app,
-                                    i18n::t("系统代理已断开", "System Proxy Disconnected"),
-                                    i18n::t(
-                                        "检测到系统代理被其他程序更改，Routa 已自动停止接管",
-                                        "System proxy was modified by another application; Routa stopped managing it",
-                                    ),
+                                    i18n::t(i18n::Localized {
+                                        zh_cn: "系统代理已断开",
+                                        zh_tw: "系統代理已斷開",
+                                        en_us: "System Proxy Disconnected",
+                                        ru_ru: "Системный прокси отключён",
+                                        fa_ir: "پروکسی سیستم قطع شد",
+                                        tt_ru: "Система проксисы өзелде",
+                                        id_id: "Proksi Sistem Terputus",
+                                        ar: "تم فصل وكيل النظام",
+                                        ko_kr: "시스템 프록시 연결 끊김",
+                                        tr_tr: "Sistem Proxy Bağlantısı Kesildi",
+                                        de_de: "Systemproxy getrennt",
+                                        es_es: "Proxy del sistema desconectado",
+                                        ja_jp: "システムプロキシが切断されました",
+                                        pt_br: "Proxy do Sistema Desconectado",
+                                    }),
+                                    i18n::t(i18n::Localized {
+                                        zh_cn: "检测到系统代理被其他程序更改，Routa 已自动停止接管",
+                                        zh_tw: "偵測到系統代理被其他程式變更，Routa 已自動停止接管",
+                                        en_us: "System proxy was modified by another application; Routa stopped managing it",
+                                        ru_ru: "Системный прокси изменён другим приложением; Routa прекратила управление им",
+                                        fa_ir: "پروکسی سیستم توسط برنامه دیگری تغییر یافت؛ Routa مدیریت آن را متوقف کرد",
+                                        tt_ru: "Система проксисы башка кушымта тарафыннан үзгәртелгән; Routa идарәне туктатты",
+                                        id_id: "Proksi sistem diubah oleh aplikasi lain; Routa berhenti mengelolanya",
+                                        ar: "تم تعديل وكيل النظام بواسطة تطبيق آخر؛ أوقف Routa إدارته تلقائيًا",
+                                        ko_kr: "다른 프로그램이 시스템 프록시를 변경하여 Routa가 자동으로 관리를 중단했습니다",
+                                        tr_tr: "Sistem proxy başka bir uygulama tarafından değiştirildi; Routa yönetimi durdurdu",
+                                        de_de: "Der Systemproxy wurde von einer anderen Anwendung geändert; Routa hat die Verwaltung beendet",
+                                        es_es: "Otra aplicación modificó el proxy del sistema; Routa dejó de gestionarlo",
+                                        ja_jp: "他のアプリによりシステムプロキシが変更されたため、Routa は制御を停止しました",
+                                        pt_br: "O proxy do sistema foi modificado por outro aplicativo; o Routa parou de gerenciá-lo",
+                                    }),
                                 );
                             }
                         }

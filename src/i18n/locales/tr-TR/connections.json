@@ -1,0 +1,53 @@
+{
+  "title": "Bağlantılar",
+  "unknownApp": "Bilinmeyen Uygulama",
+  "total": "Toplam {{value}}",
+  "closeOneTooltip": "Bağlantıyı kapat",
+  "closeOneAria": "{{target}} bağlantısını kapat",
+  "groupAriaCollapse": "{{name}}, {{count}} bağlantı, daraltmak için tıklayın",
+  "groupAriaExpand": "{{name}}, {{count}} bağlantı, genişletmek için tıklayın",
+  "count": "{{count}} bağlantı",
+  "countFiltered": "{{filtered}} / {{total}} bağlantı",
+  "fetchError": "Bağlantılar alınamadı (liste güncel olmayabilir): {{error}}",
+  "retry": "Yeniden Dene",
+  "currentConnections": "Etkin Bağlantılar",
+  "searchPlaceholder": "Hedef, uygulama veya düğüm ara",
+  "groupByApp": "Uygulamaya göre grupla",
+  "cancel": "İptal",
+  "closeFilteredBtn": "Eşleşenleri kapat ({{count}})",
+  "closeAllFilteredBtn": "Tümünü kapat ({{count}})",
+  "closeAllBtn": "Tümünü kapat",
+  "emptyFiltered": "Eşleşen bağlantı yok",
+  "empty": "Etkin bağlantı yok",
+  "clearFilters": "Filtreleri temizle",
+  "confirmCloseFiltered": {
+    "title": "{{count}} filtrelenmiş bağlantı kapatılsın mı?",
+    "desc": "Yalnızca eşleşen bağlantılar kapatılacaktır. Diğer {{unmatched}} bağlantı etkin kalacaktır.",
+    "confirm": "Kapat"
+  },
+  "confirmCloseAllFiltered": {
+    "title": "Tüm {{count}} etkin bağlantı kapatılsın mı?",
+    "desc": "Geçerli filtrede gösterilmeyen {{unmatched}} bağlantıyı da içerir.",
+    "confirm": "Tümünü kapat"
+  },
+  "confirmCloseAll": {
+    "title": "Tüm {{count}} etkin bağlantı kapatılsın mı?",
+    "desc": "Etkin aktarımlar hemen kesilecek ve uygulamalar kısa süreliğine yeniden bağlanabilecektir.",
+    "confirm": "Tümünü kapat"
+  },
+  "toast": {
+    "closedOne": "Bağlantı kapatıldı",
+    "closedAll": "Tüm etkin bağlantılar kapatıldı",
+    "closedFiltered": "{{count}} eşleşen bağlantı kapatıldı",
+    "closedFilteredPartial": "{{succeeded}} bağlantı kapatıldı, {{failed}} başarısız"
+  },
+  "columns": {
+    "appTargetGrouped": "Uygulama / Hedef",
+    "appTargetFlat": "Uygulama · Hedef",
+    "protocol": "Prot.",
+    "nodeListener": "Düğüm / Proxy",
+    "upload": "Giden",
+    "download": "Gelen",
+    "actions": "İşlem"
+  }
+}

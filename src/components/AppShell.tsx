@@ -14,7 +14,7 @@ import {
 } from "@douyinfe/semi-icons";
 import { useTranslation } from "react-i18next";
 import { useLocation, useNavigate } from "react-router-dom";
-import i18n from "../i18n";
+import i18n, { isRtlLocale } from "../i18n";
 import { WindowTitleBar } from "./WindowTitleBar";
 import { configureRoutaToast } from "./ApplyResultSnackbar";
 import { useStatus } from "../api/client";
@@ -278,7 +278,10 @@ export function AppShell({ children }: { children: ReactNode }) {
                   <Nav.Footer
                     style={{
                       width: "100%",
-                      padding: collapsed ? "8px 0 10px" : "8px 8px 10px 12px",
+                      paddingTop: 8,
+                      paddingBottom: 10,
+                      paddingInlineStart: collapsed ? 0 : 12,
+                      paddingInlineEnd: collapsed ? 0 : 8,
                       marginTop: 4,
                       borderTop: "1px solid var(--semi-color-border)",
                       display: "flex",
@@ -293,7 +296,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                     )}
                     <Tooltip
                       content={collapsed ? t("nav.expandSidebar") : t("nav.collapseSidebar")}
-                      position="right"
+                      position={isRtlLocale(i18n.language) ? "left" : "right"}
                     >
                       <span style={{ display: "inline-flex" }}>
                         <Button

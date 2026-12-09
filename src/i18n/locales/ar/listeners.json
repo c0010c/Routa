@@ -1,0 +1,116 @@
+{
+  "title": "الوكلاء",
+  "subtitle": "{{running}} / {{total}} قيد التشغيل",
+  "addButton": "إضافة وكيل",
+  "searchPlaceholder": "ابحث باسم الوكيل أو المنفذ",
+  "emptyFiltered": "لا يوجد وكلاء مطابقون",
+  "empty": "لا يوجد وكلاء بعد. انقر على إضافة وكيل للإنشاء.",
+  "clearFilters": "مسح الفلاتر",
+  "strategy": {
+    "UrlTest": "تلقائي (اختبار URL)",
+    "Fallback": "تجاوز الفشل",
+    "LoadBalance": "توزيع الحمل",
+    "Select": "اختيار يدوي"
+  },
+  "memberSelect": {
+    "subGroups": "مجموعات الاشتراك",
+    "customGroups": "المجموعات المخصصة",
+    "manualNodes": "العقد اليدوية",
+    "groupItem": "{{name}} (مجموعة · {{count}})",
+    "placeholder": "اختر عقدًا أو مجموعات كأعضاء"
+  },
+  "form": {
+    "editTitle": "تعديل الوكيل",
+    "addTitle": "إضافة وكيل",
+    "cancel": "إلغاء",
+    "save": "حفظ",
+    "name": "الاسم",
+    "namePlaceholder": "مثل: المختلط اليومي",
+    "port": "المنفذ",
+    "protocol": "البروتوكول",
+    "protocolMixed": "Mixed (HTTP + SOCKS5)",
+    "trafficMode": "وضع حركة المرور",
+    "modeRules": "قواعد",
+    "modeForward": "تمرير",
+    "modeDirect": "مباشر",
+    "destType": "نوع الوجهة",
+    "destNode": "عقدة واحدة",
+    "destGroup": "مجموعة وكلاء",
+    "targetNode": "العقدة المستهدفة",
+    "strategy": "الاستراتيجية",
+    "members": "أعضاء المجموعة",
+    "selectedNode": "العقدة المختارة",
+    "selectNode": "اختر عقدة",
+    "advanced": "متقدم",
+    "advLan": "0.0.0.0 الشبكة المحلية",
+    "advLocal": "محلي فقط",
+    "advAuth": "بمصادقة",
+    "advNoAuth": "بلا مصادقة",
+    "enableProxy": "تفعيل الوكيل",
+    "allowLan": "السماح باتصالات الشبكة المحلية (0.0.0.0)",
+    "outboundInterface": "واجهة الخروج",
+    "defaultInterface": "افتراضي النظام",
+    "ifaceDownSuffix": " (غير متصل)",
+    "enableAuth": "طلب المصادقة",
+    "usernamePlaceholder": "اسم المستخدم",
+    "passwordPlaceholder": "كلمة المرور",
+    "pickTargetTitle": "اختر العقدة المستهدفة",
+    "pickGroupDefaultTitle": "اختر العقدة الافتراضية للمجموعة",
+    "errors": {
+      "nameRequired": "يرجى إدخال اسم الوكيل",
+      "portRange": "يجب أن يكون المنفذ بين 1 و65535",
+      "portUsedBySystem": "المنفذ {{port}} مستخدم بالفعل بواسطة وكيل النظام",
+      "portUsedByOther": "المنفذ {{port}} مستخدم بالفعل بواسطة وكيل آخر",
+      "nodeRequired": "يرجى اختيار عقدة خروج",
+      "membersRequired": "يرجى إضافة عضو واحد على الأقل إلى المجموعة"
+    }
+  },
+  "endpoint": {
+    "copyTooltip": "انقر لنسخ عنوان الاستماع المحلي",
+    "copied": "تم نسخ {{endpoint}}"
+  },
+  "menu": {
+    "edit": "تعديل الوكيل",
+    "delete": "حذف الوكيل",
+    "moreAria": "مزيد من الإجراءات لـ {{name}}"
+  },
+  "exit": {
+    "direct": "مباشر",
+    "fixedNode": "عقدة ثابتة",
+    "unset": "غير معيّن",
+    "notSelected": "غير محدد",
+    "autoByCore": "تلقائي بواسطة النواة",
+    "manualNode": "عقدة يدوية",
+    "ifaceUnavailable": "الواجهة غير متاحة"
+  },
+  "columns": {
+    "entry": "منفذ الوكيل",
+    "exit": "مسار الخروج",
+    "traffic": "الحركة المباشرة",
+    "actions": "الإجراءات"
+  },
+  "card": {
+    "iface": "بطاقة الشبكة: {{name}}",
+    "routingTag": "قواعد",
+    "exitInvalid": "المخرج غير صالح، معطّل",
+    "uploadRateTitle": "معدل الرفع",
+    "downloadRateTitle": "معدل التنزيل",
+    "totalTrafficTitle": "إجمالي حركة المرور",
+    "totalTraffic": "الإجمالي {{value}}",
+    "enableAria": "تفعيل {{name}}"
+  },
+  "picker": {
+    "title": "تبديل العقدة · {{name}}",
+    "hint": "انقر على بطاقة للتبديل فورًا"
+  },
+  "deleteModal": {
+    "title": "حذف الوكيل",
+    "text": "هل تريد حذف الوكيل \"{{name}}\"؟ سيتم مسح مراجع الاحتياط في الاشتراكات؛ ويجب إزالة مراجع توجيه العمليات أولًا."
+  },
+  "toast": {
+    "updated": "تم تحديث الوكيل \"{{name}}\"",
+    "created": "تمت إضافة الوكيل \"{{name}}\"",
+    "switchedNode": "تم التبديل إلى العقدة \"{{name}}\"",
+    "deleted": "تم حذف الوكيل \"{{name}}\""
+  }
+}

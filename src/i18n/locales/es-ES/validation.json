@@ -1,0 +1,73 @@
+{
+  "portConflict": "El puerto {{port}} ya está siendo usado por «{{target}}»",
+  "controllerPort": "Puerto de control",
+  "duplicateName": "El nombre «{{name}}» ya existe",
+  "danglingRef": "Aún está en uso por: {{target}}",
+  "coreRejected": "mihomo rechazó esta configuración: {{message}}",
+  "ruleInterfaceMismatch": "La regla «{{rule}}» debe usar la misma interfaz de red que el nodo Tailscale «{{node}}»",
+  "interfaceMismatch": "La salida «{{exit}}» y Tailscale «{{node}}» usan interfaces de red distintas",
+  "invalidProxy": "Nodo «{{name}}»: {{reason}}",
+  "duplicateProcessRule": "{{exePath}} ya está en otra regla; cada nombre de proceso o ruta solo puede pertenecer a una regla",
+  "invalidExePath": "«{{exePath}}» no es válido: {{reason}}",
+  "emptyProcessRule": "Añade al menos un proceso",
+  "appProcess": "{{exePath}} está gestionado por la app «{{app}}»; edítalo en la página Aplicaciones",
+  "intervalOutOfRange": "El valor {{value}} para {{field}} está fuera del rango permitido",
+  "nameProblem": {
+    "Empty": "El nombre no puede estar vacío",
+    "ReservedDoubleUnderscore": "El nombre no puede empezar por \"__\" (reservado)",
+    "ContainsSlash": "El nombre no puede contener \"/\"",
+    "ReservedManualPrefix": "\"手动\" está reservado para nodos manuales",
+    "ReservedMihomoBuiltin": "Entra en conflicto con un nombre integrado de mihomo",
+    "InvalidGroupId": "ID de grupo no válido",
+    "DuplicateGroupId": "ID de grupo duplicado",
+    "DirectFaultPolicyMustBeDirect": "La política ante fallos de un destino directo debe ser Directo",
+    "AppRuleEditInAppsPage": "Edita las reglas de aplicación en la página Aplicaciones"
+  },
+  "proxyProblem": {
+    "InvalidNodeId": "ID de nodo no válido",
+    "DuplicateNodeId": "ID de nodo duplicado",
+    "MustBeObject": "La configuración del proxy debe ser un objeto",
+    "MissingType": "Falta type",
+    "TailscaleUseTailscalePage": "Crea los nodos de Tailscale en la página de Tailscale",
+    "MissingName": "Falta name",
+    "HostnameEmpty": "hostname no puede estar vacío",
+    "InvalidDomainOrCidr": "Regla de dominio / IPv4 CIDR no válida: {{value}}"
+  },
+  "exePathProblem": {
+    "Empty": "La ruta no puede estar vacía",
+    "InvalidChars": "La ruta no puede contener \",\" ni \";\"",
+    "NetworkOrDevicePath": "No se admiten rutas de red (UNC) ni de dispositivo; elige un programa en un disco local",
+    "NotAbsoluteLocalPath": "Debe ser una ruta local absoluta (p. ej., C:\\…)",
+    "NotExe": "Debe ser un archivo .exe",
+    "ProcessNameEmpty": "El nombre del proceso no puede estar vacío",
+    "ProcessNameContainsPath": "Al coincidir por nombre, escribe solo el nombre del proceso, p. ej. app.exe",
+    "ProcessNameInvalidChars": "El nombre del proceso no puede contener , ; * ? \"",
+    "ControlChars": "El nombre del proceso o la ruta no pueden contener caracteres de control",
+    "ForbiddenSelfOrCore": "No se puede enrutar Routa ni el núcleo mihomo",
+    "GuardFileNameMismatch": "El nombre del archivo no coincide con el proceso {{expected}}"
+  },
+  "intervalField": {
+    "DelayTestIntervalMins": "el intervalo de prueba de latencia",
+    "SubscriptionUpdateIntervalMins": "el intervalo de actualización de «{{subscription}}»",
+    "NodeMonitorIntervalSecs": "el intervalo de monitorización de nodos",
+    "NodeMonitorFailThreshold": "el umbral de fallos de monitorización",
+    "NodeMonitorLatencyLimitMs": "el límite de latencia de monitorización"
+  },
+  "danglingTarget": {
+    "ManualNodeGroup": "El grupo al que hace referencia el nodo manual «{{node}}» no existe",
+    "ListenerExit": "La salida a la que hace referencia el listener «{{listener}}» no existe",
+    "SubscriptionFallbackListener": "El proxy de respaldo de la suscripción «{{subscription}}» no existe",
+    "SubscriptionFallbackExit": "La salida de respaldo de la suscripción «{{subscription}}» no existe",
+    "ExitNotFound": "La salida no existe",
+    "NotGroupMember": "Este nodo no pertenece al grupo de salida",
+    "ExitNotGroup": "Esta salida no es un grupo de salida",
+    "ReplacementIsDeletedNode": "El nodo de reemplazo no puede ser el mismo nodo eliminado",
+    "ShuttingDown": "La aplicación se está cerrando; inténtalo de nuevo más tarde",
+    "SubscriptionPreviewStale": "La suscripción ha cambiado; vuelve a previsualizar",
+    "SubscriptionUrlDuplicate": "Esta URL ya está añadida; actualiza la suscripción existente",
+    "ReplacementRequired": "Selecciona primero un nodo de reemplazo para las referencias activas",
+    "ReplacementUnavailable": "El nodo de reemplazo no está disponible; elige otro",
+    "ReplacementFromOtherSource": "Elige un nodo de reemplazo de otra suscripción o de nodos manuales",
+    "SubscriptionRestoreExpired": "La configuración cambió o expiró el deshacer; añade la suscripción de nuevo"
+  }
+}

@@ -9,6 +9,7 @@ import {
   type ReactNode,
 } from "react";
 import type { ApplyOutcome } from "../bindings";
+import i18n, { isRtlLocale } from "../i18n";
 import { applyOutcomeMessages } from "../lib/format";
 import { getWindowBodyContainer } from "./Primitives";
 
@@ -103,6 +104,7 @@ function patchRoutaToast() {
     let createdId = rawOpts.id;
 
     const id = origCreate({
+      direction: isRtlLocale(i18n.language) ? "rtl" : "ltr",
       ...rawOpts,
       duration: clampToastDuration(rawOpts.duration),
       onClose: () => {

@@ -1,0 +1,29 @@
+{
+  "levels": {
+    "error": "Хата",
+    "warning": "Кисәтү",
+    "info": "Мәгълүмат",
+    "debug": "Төзәтү",
+    "unknown": "Билгесез"
+  },
+  "unknownTime": "Билгесез вакыт",
+  "title": "Журнал",
+  "coreLogs": "Төш журналы",
+  "rawLog": "Башлангыч журнал",
+  "copy": "Күчерү",
+  "copiedRawLog": "Башлангыч журнал күчерелде",
+  "countPaused": "{{count}} язма · Туктатылган",
+  "countLive": "{{count}} язма · Башта яңалары",
+  "resumeWithPending": "Дәвам итү (+{{count}})",
+  "resume": "Дәвам итү",
+  "pause": "Туктатып тору",
+  "refresh": "Яңарту",
+  "searchPlaceholder": "Журнал хәбәрләрен эзләү",
+  "filter": {
+    "all": "Барлык дәрәҗәләр",
+    "problems": "Кисәтүләр һәм хаталар"
+  },
+  "emptyFiltered": "Туры килгән язмалар юк",
+  "empty": "Әлегә төш журналы юк",
+  "clearFilters": "Фильтрларны чистарту"
+}

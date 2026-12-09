@@ -25,7 +25,7 @@ use std::os::windows::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use routa_procsvc_proto::ResolvedLanguage;
+use routa_procsvc_proto::{Localized, ResolvedLanguage};
 use windows_sys::Win32::Storage::FileSystem::FILE_FLAG_OPEN_REPARSE_POINT;
 
 const USAGE: &str = "用法：
@@ -45,7 +45,7 @@ enum Command {
     CheckInstall { source: PathBuf, owner_sid: String },
 }
 
-/// 取出 `--lang <zh-CN|en-US>`（可在任意位置，最多一次），其余参数原样返回。
+/// 取出 `--lang <BCP-47 tag>`（可在任意位置，最多一次），其余参数原样返回。
 fn take_lang(args: Vec<OsString>) -> (Vec<OsString>, ResolvedLanguage) {
     let mut rest = Vec::with_capacity(args.len());
     let mut lang = ResolvedLanguage::ZhCn;
@@ -162,6 +162,23 @@ fn parse_args(args: Vec<OsString>) -> Result<Command, String> {
     Ok(Command::Install { owner_sid, source })
 }
 
+const ADMIN_REQUIRED_MSG: Localized = Localized {
+    zh_cn: "需要管理员权限",
+    zh_tw: "需要系統管理員權限",
+    en_us: "Administrator privileges required",
+    ru_ru: "Требуются права администратора",
+    fa_ir: "نیاز به دسترسی مدیر سیستم (Administrator) است",
+    tt_ru: "Администратор хокуклары таләп ителә",
+    id_id: "Hak akses administrator diperlukan",
+    ar: "تتطلب هذه العملية صلاحيات المسؤول",
+    ko_kr: "관리자 권한이 필요합니다",
+    tr_tr: "Yönetici izinleri gerekli",
+    de_de: "Administratorrechte erforderlich",
+    es_es: "Se requieren privilegios de administrador",
+    ja_jp: "管理者権限が必要です",
+    pt_br: "São necessários privilégios de administrador",
+};
+
 fn main() -> ExitCode {
     if std::env::args_os().skip(1).collect::<Vec<_>>() == [OsString::from("--build-info")] {
         println!("{}", serde_json::json!({ "format": "ROUTA_BUILD_INFO_V1", "protocolVersion": routa_procsvc_proto::PROTO_VERSION }));
@@ -209,13 +226,7 @@ fn main() -> ExitCode {
         };
     }
     if !install::is_elevated() {
-        return fail(
-            2,
-            match lang {
-                ResolvedLanguage::ZhCn => "需要管理员权限",
-                ResolvedLanguage::EnUs => "Administrator privileges required",
-            },
-        );
+        return fail(2, ADMIN_REQUIRED_MSG.get(lang));
     }
     let result = match cmd {
         Command::Install { owner_sid, source } => install::install(&owner_sid, &source),
@@ -357,6 +368,20 @@ mod tests {
             ],
         ] {
             assert!(parse(args).is_err(), "{args:?}");
+        }
+    }
+
+    #[test]
+    fn take_lang_parses_all_14_tags() {
+        for lang in ResolvedLanguage::ALL {
+            let (rest, parsed) = take_lang(vec![
+                OsString::from("--lang"),
+                OsString::from(lang.as_tag()),
+                OsString::from("--cleanup"),
+            ]);
+            assert_eq!(rest, [OsString::from("--cleanup")]);
+            assert_eq!(parsed, lang);
+            assert!(!ADMIN_REQUIRED_MSG.get(lang).trim().is_empty());
         }
     }
 }

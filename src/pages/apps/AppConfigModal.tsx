@@ -323,7 +323,7 @@ export function AppConfigModal({
           alignItems: "center",
           justifyContent: "space-between",
           gap: 12,
-          paddingRight: 28,
+          paddingInlineEnd: 28,
         }}
       >
         <span>{titleText}</span>
@@ -381,7 +381,7 @@ export function AppConfigModal({
               gap: 12,
             }}
           >
-            <div style={{ minWidth: 0, flex: 1, textAlign: "left" }}>
+            <div style={{ minWidth: 0, flex: 1, textAlign: "start" }}>
               {errors.submit ? (
                 <Typography.Text type="danger" size="small" role="alert">
                   {errors.submit}

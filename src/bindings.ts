@@ -823,7 +823,7 @@ export type JsonValue = null | boolean | number | string | JsonValue[] | Partial
 /**
  * User-selected language preference persisted in `ui-preferences.json`.
  */
-export type Language = "Auto" | "ZhCn" | "EnUs"
+export type Language = "Auto" | "ZhCn" | "ZhTw" | "EnUs" | "RuRu" | "FaIr" | "TtRu" | "IdId" | "Ar" | "KoKr" | "TrTr" | "DeDe" | "EsEs" | "JaJp" | "PtBr"
 export type LaunchOutcome = "Launched" | "Focused"
 export type Listener = { id: ListenerId; name: string; listener_type: ListenerType; listen: string; port: number; auth: Auth | null; exit: ExitId | null; user_enabled: boolean; routing?: ListenerRouting | null; 
 /**
@@ -1005,7 +1005,7 @@ export type Rate = { up: number; down: number }
 /**
  * Concrete UI/service display language resolved from user preference and OS locale.
  */
-export type ResolvedLanguage = "ZhCn" | "EnUs"
+export type ResolvedLanguage = "ZhCn" | "ZhTw" | "EnUs" | "RuRu" | "FaIr" | "TtRu" | "IdId" | "Ar" | "KoKr" | "TrTr" | "DeDe" | "EsEs" | "JaJp" | "PtBr"
 export type RuleAction = "Proxy" | "Direct" | "Reject"
 export type RuleMatch = "Domain" | "DomainSuffix" | "Ipv4Cidr"
 /**

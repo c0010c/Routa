@@ -1,0 +1,73 @@
+{
+  "portConflict": "A porta {{port}} já está em uso por \"{{target}}\"",
+  "controllerPort": "Porta de controle",
+  "duplicateName": "O nome \"{{name}}\" já existe",
+  "danglingRef": "Ainda referenciado por: {{target}}",
+  "coreRejected": "O mihomo rejeitou esta configuração: {{message}}",
+  "ruleInterfaceMismatch": "A regra \"{{rule}}\" deve usar a mesma interface de rede que o nó Tailscale \"{{node}}\"",
+  "interfaceMismatch": "A saída \"{{exit}}\" e o Tailscale \"{{node}}\" usam interfaces de rede diferentes",
+  "invalidProxy": "Nó \"{{name}}\": {{reason}}",
+  "duplicateProcessRule": "{{exePath}} já está em outra regra; cada nome de processo ou caminho pode pertencer a apenas uma regra",
+  "invalidExePath": "\"{{exePath}}\" é inválido: {{reason}}",
+  "emptyProcessRule": "Adicione pelo menos um processo",
+  "appProcess": "{{exePath}} é gerenciado pelo aplicativo \"{{app}}\"; edite na página Aplicativos",
+  "intervalOutOfRange": "O valor {{value}} para {{field}} está fora do intervalo permitido",
+  "nameProblem": {
+    "Empty": "O nome não pode ficar vazio",
+    "ReservedDoubleUnderscore": "O nome não pode começar com \"__\" (reservado)",
+    "ContainsSlash": "O nome não pode conter \"/\"",
+    "ReservedManualPrefix": "\"手动\" é reservado para nós manuais",
+    "ReservedMihomoBuiltin": "Conflita com um nome integrado do mihomo",
+    "InvalidGroupId": "ID de grupo inválido",
+    "DuplicateGroupId": "ID de grupo duplicado",
+    "DirectFaultPolicyMustBeDirect": "A política contra falhas para um destino direto deve ser Direto",
+    "AppRuleEditInAppsPage": "Edite regras de aplicativos na página Aplicativos"
+  },
+  "proxyProblem": {
+    "InvalidNodeId": "ID de nó inválido",
+    "DuplicateNodeId": "ID de nó duplicado",
+    "MustBeObject": "A configuração do proxy deve ser um objeto",
+    "MissingType": "Falta type",
+    "TailscaleUseTailscalePage": "Crie nós Tailscale na página do Tailscale",
+    "MissingName": "Falta name",
+    "HostnameEmpty": "hostname não pode ficar vazio",
+    "InvalidDomainOrCidr": "Regra de domínio / IPv4 CIDR inválida: {{value}}"
+  },
+  "exePathProblem": {
+    "Empty": "O caminho não pode ficar vazio",
+    "InvalidChars": "O caminho não pode conter \",\" ou \";\"",
+    "NetworkOrDevicePath": "Caminhos de rede (UNC) ou dispositivo não são suportados; escolha um programa em disco local",
+    "NotAbsoluteLocalPath": "Deve ser um caminho local absoluto (ex.: C:\\…)",
+    "NotExe": "Deve ser um arquivo .exe",
+    "ProcessNameEmpty": "O nome do processo não pode ficar vazio",
+    "ProcessNameContainsPath": "Ao corresponder por nome, informe apenas o nome do processo, ex.: app.exe",
+    "ProcessNameInvalidChars": "O nome do processo não pode conter , ; * ? \"",
+    "ControlChars": "O nome do processo ou caminho não pode conter caracteres de controle",
+    "ForbiddenSelfOrCore": "Não é possível rotear o próprio Routa ou o núcleo mihomo",
+    "GuardFileNameMismatch": "O nome do arquivo não corresponde ao processo {{expected}}"
+  },
+  "intervalField": {
+    "DelayTestIntervalMins": "o intervalo de teste de latência",
+    "SubscriptionUpdateIntervalMins": "o intervalo de atualização da assinatura \"{{subscription}}\"",
+    "NodeMonitorIntervalSecs": "o intervalo de monitoramento de nós",
+    "NodeMonitorFailThreshold": "o limite de falhas do monitoramento de nós",
+    "NodeMonitorLatencyLimitMs": "o limite de latência do monitoramento de nós"
+  },
+  "danglingTarget": {
+    "ManualNodeGroup": "O grupo referenciado pelo nó manual \"{{node}}\" não existe",
+    "ListenerExit": "A saída referenciada pelo listener \"{{listener}}\" não existe",
+    "SubscriptionFallbackListener": "O proxy de fallback da assinatura \"{{subscription}}\" não existe",
+    "SubscriptionFallbackExit": "A saída de fallback da assinatura \"{{subscription}}\" não existe",
+    "ExitNotFound": "A saída não existe",
+    "NotGroupMember": "Este nó não é membro do grupo de saída",
+    "ExitNotGroup": "Esta saída não é um grupo de saída",
+    "ReplacementIsDeletedNode": "O nó substituto não pode ser o próprio nó excluído",
+    "ShuttingDown": "O aplicativo está encerrando; tente novamente mais tarde",
+    "SubscriptionPreviewStale": "A assinatura mudou; visualize novamente",
+    "SubscriptionUrlDuplicate": "Esta URL já foi adicionada; atualize a assinatura existente",
+    "ReplacementRequired": "Selecione primeiro um nó substituto para as referências ativas",
+    "ReplacementUnavailable": "O nó substituto está indisponível; escolha outro",
+    "ReplacementFromOtherSource": "Escolha um nó substituto de outra assinatura ou de nós manuais",
+    "SubscriptionRestoreExpired": "A configuração mudou ou a opção de desfazer expirou; adicione a assinatura novamente"
+  }
+}

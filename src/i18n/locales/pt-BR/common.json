@@ -1,0 +1,273 @@
+{
+  "appName": "Routa",
+  "actions": {
+    "cancel": "Cancelar",
+    "confirm": "Confirmar",
+    "save": "Salvar",
+    "delete": "Excluir",
+    "edit": "Editar",
+    "close": "Fechar",
+    "retry": "Tentar novamente",
+    "refresh": "Atualizar",
+    "add": "Adicionar",
+    "copy": "Copiar",
+    "reset": "Redefinir",
+    "enable": "Ativar",
+    "disable": "Desativar",
+    "start": "Iniciar",
+    "stop": "Parar",
+    "restart": "Reiniciar",
+    "minimize": "Minimizar",
+    "exit": "Sair"
+  },
+  "errors": {
+    "operationFailed": "Falha na operação",
+    "unknownNode": "Nó desconhecido"
+  },
+  "duration": {
+    "sec": "{{s}}s",
+    "minSec": "{{m}}min {{s}}s",
+    "hourMin": "{{h}}h {{m}}min"
+  },
+  "exitStatus": {
+    "Ok": "Normal",
+    "NodeMissing": "Nó ausente",
+    "AllMembersMissing": "Todos os nós ausentes",
+    "InterfaceUnavailable": "Interface indisponível",
+    "broken": "Erro na saída"
+  },
+  "listenerStatus": {
+    "notEffective": "Inativo",
+    "portFailed": "Porta em uso",
+    "active": "Em execução",
+    "disabled": "Desativado",
+    "noExit": "Sem saída",
+    "nodeMissing": "Nó ausente, selecione outro"
+  },
+  "applyOutcome": {
+    "uncut": "Não foi possível encerrar algumas conexões; verifique o status do núcleo",
+    "portBusy": "A porta do listener \"{{name}}\" está em uso; escolha outra porta",
+    "keptPrevious": "Salvo, mas não aplicado; usando a configuração anterior",
+    "failedClosed": "Salvo, mas não aplicado; portas de proxy fechadas. Verifique a configuração e tente novamente",
+    "savedOffline": "Salvo; entrará em vigor ao iniciar o núcleo",
+    "startFailed": "Salvo, mas o núcleo falhou ao iniciar; verifique as configurações e tente novamente",
+    "coreStopped": "Salvo, mas não aplicado; núcleo parado. Verifique a configuração e tente novamente"
+  },
+  "delayFailure": {
+    "timeoutText": "Tempo esgotado",
+    "timeoutDetail": "Sem resposta da URL de teste de latência dentro do tempo limite",
+    "failedText": "Falhou",
+    "failedDetail": "Não foi possível acessar a URL de teste: conexão recusada, erro de DNS ou falha no handshake",
+    "notFoundText": "Inativo",
+    "notFoundDetail": "Este nó ainda não foi carregado no núcleo",
+    "noCoreText": "Núcleo parado",
+    "noCoreDetail": "O núcleo não está em execução; não é possível testar a latência",
+    "unreachableText": "Inacessível",
+    "unreachableDetail": "Não foi possível acessar a API de controle do núcleo: {{error}}",
+    "otherText": "Falha no teste"
+  },
+  "problems": {
+    "coreStopped": "parado",
+    "coreStarting": "iniciando",
+    "coreRunning": "em execução",
+    "coreCrashed": "encerrou inesperadamente (código {{code}})",
+    "unknownCode": "desconhecido",
+    "coreLine": "mihomo {{status}}",
+    "exitLine": "Saída \"{{name}}\": {{status}}",
+    "listenerPortBusy": "A porta {{port}} do listener \"{{name}}\" está em uso",
+    "subscriptionFailed": "Falha ao atualizar a assinatura \"{{name}}\": {{reason}}",
+    "startupError": "Problema na inicialização: {{error}}",
+    "saveError": "Falha ao salvar o arquivo de estado: {{error}}"
+  },
+  "routingStatus": {
+    "checking": "Verificando…",
+    "error": "Erro · {{message}}",
+    "Running": "Em execução",
+    "NotInstalled": "Não instalado",
+    "Stopped": "Parado",
+    "NeedsUpdate": "Atualização necessária",
+    "OwnedByOtherUser": "Em uso por outro usuário",
+    "guardDegraded": "Degradado · {{reason}}",
+    "guardActive": "Ativo",
+    "guardInactive": "Inativo",
+    "unsupported": "Não suportado",
+    "tunReady": "Pronto",
+    "tunNotReady": "Não pronto"
+  },
+  "nav": {
+    "ariaLabel": "Navegação principal",
+    "groupCore": "Principal",
+    "groupResources": "Recursos",
+    "groupMonitor": "Monitoramento",
+    "overview": "Início",
+    "listeners": "Proxies",
+    "apps": "Aplicativos",
+    "processRouting": "Regras de Processo",
+    "subscriptions": "Assinaturas",
+    "nodes": "Nós",
+    "connections": "Conexões",
+    "logs": "Logs",
+    "settings": "Configurações",
+    "diagnostics": "Diagnóstico",
+    "collapseSidebar": "Recolher barra lateral",
+    "expandSidebar": "Expandir barra lateral",
+    "coreRunning": "Núcleo em execução",
+    "coreStarting": "Núcleo iniciando",
+    "coreStopped": "Núcleo parado",
+    "coreCrashed": "Falha no núcleo"
+  },
+  "delayBadge": {
+    "untested": "Não testado",
+    "testing": "Testando…",
+    "coreStopped": "Núcleo parado",
+    "stale": "Retestar",
+    "ariaRetest": "Testar novamente a latência de {{target}}, atual {{text}}"
+  },
+  "exitDialog": {
+    "title": "Sair do Routa?",
+    "body": "As seguintes regras bloqueiam o tráfego ao sair. Os aplicativos afetados perderão conexão até que o Routa seja iniciado novamente: ",
+    "listSep": ", ",
+    "hint": "Ao escolher \"Desbloquear e sair\", o acesso direto será permitido enquanto o Routa estiver fechado e o bloqueio será restaurado na próxima inicialização.",
+    "dontAskAgain": "Não perguntar novamente",
+    "dontAskHint": "Você pode reativar \"Confirmar ao sair\" em Configurações → Roteamento por Processo.",
+    "disableAndQuit": "Desbloquear e sair",
+    "quitDirectly": "Sair",
+    "cancel": "Cancelar"
+  },
+  "confirmDelete": {
+    "title": "Confirmar exclusão",
+    "confirm": "Excluir",
+    "cancel": "Cancelar"
+  },
+  "titleBar": {
+    "ariaLabel": "Barra de título da janela",
+    "minimize": "Minimizar",
+    "maximize": "Maximizar",
+    "restore": "Restaurar",
+    "close": "Fechar",
+    "closeToTray": "Fechar (minimizar para a bandeja)",
+    "closeAndExit": "Fechar e sair",
+    "githubTooltip": "Repositório no GitHub · github.com/c0010c/Routa",
+    "githubAria": "Abrir repositório do Routa no GitHub",
+    "checkingUpdate": "Verificando atualizações…",
+    "downloading": "Baixando v{{version}}{{pct}}",
+    "upgrading": "Atualizando v{{version}}…",
+    "readyTitle": "v{{version}} pronta",
+    "upgradable": "Atualizar",
+    "upgradeHint": "O Routa será encerrado e reiniciado durante a atualização; as conexões proxy serão brevemente interrompidas. A assinatura é verificada antes da instalação.",
+    "later": "Depois",
+    "upgradeNow": "Atualizar agora",
+    "newVersionAria": "Nova versão v{{version}} disponível; clique para ver detalhes e atualizar",
+    "upgradeTo": "Atualizar para v{{version}}"
+  },
+  "charts": {
+    "peak": "Pico {{rate}}"
+  },
+  "routingEditor": {
+    "emptyValue": "O valor de correspondência da regra nº {{index}} não pode ficar vazio",
+    "invalidCidr": "A regra nº {{index}} \"{{value}}\" não é um CIDR IPv4 válido (ex.: 192.168.0.0/16)",
+    "actionProxy": "Proxy",
+    "actionDirect": "Direto",
+    "actionReject": "Bloquear",
+    "matched": "Corresponde a {{value}}",
+    "unmatchedRule": "Nenhuma regra correspondeu",
+    "orderHeading": "Regras (avaliadas em ordem)",
+    "addRule": "Adicionar regra",
+    "matcherDomain": "Domínio exato",
+    "matcherDomainSuffix": "Sufixo de domínio",
+    "matcherIpv4Cidr": "IPv4 CIDR",
+    "valuePlaceholder": "example.com ou 192.168.0.0/16",
+    "moveUp": "Mover para cima",
+    "moveDown": "Mover para baixo",
+    "removeRule": "Remover regra",
+    "unmatchedTarget": "Ação padrão",
+    "verifyPanel": "Testar regra",
+    "verifyPlaceholder": "Digite um domínio ou endereço IPv4 e pressione Enter, ex.: api.openai.com",
+    "verifyButton": "Testar",
+    "savedToast": "Regras de roteamento salvas",
+    "modalTitle": "Proxy do Sistema · Regras de Roteamento"
+  },
+  "primitives": {
+    "infoLabel": "Mais informações",
+    "moreActionsAria": "Mais ações para {{label}}",
+    "selectNode": "Selecionar nó"
+  },
+  "nodePicker": {
+    "defaultHint": "Clique em um card para selecionar",
+    "current": "Atual",
+    "selected": "Selecionado",
+    "candidateCount": "{{shown}} / {{total}} nós",
+    "searchPlaceholder": "Buscar por nó, origem ou protocolo",
+    "testDelay": "Testar latência",
+    "resetSort": "Ordem padrão",
+    "sortByDelay": "Ordenar por latência",
+    "singleSectionHint": "Não é possível expandir ou recolher na visualização de grupo único",
+    "expandAll": "Expandir tudo",
+    "collapseAll": "Recolher tudo",
+    "failedCount": "{{count}} falharam",
+    "syncFailed": "Falha na sincronização",
+    "noMatch": "Nenhum nó correspondente encontrado",
+    "clearFilters": "Limpar filtros",
+    "emptySubTitle": "Adicione uma assinatura para obter nós",
+    "emptySubDesc": "Cole uma URL de assinatura para continuar a importação na página Assinaturas",
+    "import": "Importar",
+    "openSubscriptions": "Abrir Assinaturas",
+    "addManualNode": "Adicionar nó manualmente",
+    "listAria": "Nós candidatos"
+  },
+  "routingForm": {
+    "tipLabel": "Sobre {{label}}",
+    "matchScopeTitle": "Escopo de correspondência de {{name}}",
+    "allLocations": "Todos os locais (por nome do processo)",
+    "pastePathPlaceholder": "Cole o caminho completo para {{name}}…",
+    "addPath": "Adicionar caminho",
+    "removeProcess": "Remover {{name}}",
+    "processTip": "Clique em uma tag de processo após adicionar para ajustar a correspondência por nome ou caminho exato.",
+    "processTipLabel": "Sobre correspondência de processos",
+    "processInputPlaceholder": "Digite o nome do processo ou caminho completo e pressione Enter",
+    "runningPlaceholder": "Em execução",
+    "pickFile": "Procurar",
+    "atLeastOneProcess": "Adicione pelo menos um processo",
+    "noProcessAdded": "Nenhum processo adicionado",
+    "summaryFaultBlock": "Bloquear em falhas",
+    "summaryFaultDirect": "Direto em falhas",
+    "summaryResetOnChange": "Reconectar ao alterar",
+    "summaryDefault": "Padrão",
+    "advancedOptions": "Opções avançadas",
+    "faultPolicyTip": "Quando o núcleo para ou falha, o bloqueio impede que o aplicativo vaze seu IP real via tráfego direto.",
+    "faultPolicyTipLabel": "Sobre política contra falhas",
+    "onFaultLabel": "Quando o proxy estiver indisponível",
+    "faultDirect": "Recorrer à conexão direta",
+    "faultBlock": "Bloquear tráfego",
+    "resetConnTipLabel": "Sobre desconectar conexões existentes",
+    "outboundInterface": "Interface de saída",
+    "defaultInterface": "Interface padrão do sistema"
+  },
+  "update": {
+    "checkFailed": "Falha ao verificar atualizações"
+  },
+  "connectionsLib": {
+    "unknownApp": "Aplicativo desconhecido"
+  },
+  "nodeGroups": {
+    "ungrouped": "Sem grupo"
+  },
+  "processRule": {
+    "chipNameAndPaths": "{{name}} + {{count}} caminhos",
+    "chipPaths": "{{name}} · {{count}} caminhos",
+    "unnamedRule": "Regra sem nome",
+    "multiProcessLabel": "{{first}} ({{count}} processos)",
+    "notFullPath": "Não é um caminho completo (deve começar com letra de unidade, como C:\\)",
+    "notExe": "{{name}} não é um executável .exe",
+    "alreadyInRule": "Já está nesta regra",
+    "nameConflict": "Já correspondido por nome na regra \"{{rule}}\"; selecione um caminho específico para rotear um local separadamente",
+    "pathConflict": "Este caminho já está na regra \"{{rule}}\""
+  },
+  "tailnet": {
+    "noExitNode": "Nenhum (acessar apenas dispositivos da tailnet)"
+  },
+  "vlessReality": {
+    "publicKeyError": "Deve ter 43 caracteres (Public key gerada pelo xray x25519)",
+    "shortIdError": "Deve ser hexadecimal com comprimento par e no máximo 16 caracteres"
+  }
+}

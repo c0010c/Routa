@@ -1,0 +1,273 @@
+{
+  "appName": "Routa",
+  "actions": {
+    "cancel": "لغو",
+    "confirm": "تأیید",
+    "save": "ذخیره",
+    "delete": "حذف",
+    "edit": "ویرایش",
+    "close": "بستن",
+    "retry": "تلاش مجدد",
+    "refresh": "تازه‌سازی",
+    "add": "افزودن",
+    "copy": "کپی",
+    "reset": "بازنشانی",
+    "enable": "فعال‌سازی",
+    "disable": "غیرفعال‌سازی",
+    "start": "شروع",
+    "stop": "توقف",
+    "restart": "راه‌اندازی مجدد",
+    "minimize": "کوچک‌سازی",
+    "exit": "خروج"
+  },
+  "errors": {
+    "operationFailed": "عملیات ناموفق بود",
+    "unknownNode": "گره ناشناس"
+  },
+  "duration": {
+    "sec": "{{s}} ث",
+    "minSec": "{{m}} د {{s}} ث",
+    "hourMin": "{{h}} س {{m}} د"
+  },
+  "exitStatus": {
+    "Ok": "سالم",
+    "NodeMissing": "گره یافت نشد",
+    "AllMembersMissing": "همه گره‌ها یافت نشدند",
+    "InterfaceUnavailable": "رابط شبکه در دسترس نیست",
+    "broken": "خطای خروجی"
+  },
+  "listenerStatus": {
+    "notEffective": "غیرفعال",
+    "portFailed": "پورت اشغال است",
+    "active": "در حال اجرا",
+    "disabled": "غیرفعال‌شده",
+    "noExit": "بدون خروجی",
+    "nodeMissing": "گره یافت نشد، دوباره انتخاب کنید"
+  },
+  "applyOutcome": {
+    "uncut": "برخی اتصال‌ها بسته نشدند؛ وضعیت هسته را بررسی کنید",
+    "portBusy": "پورت شنونده «{{name}}» اشغال است؛ پورت دیگری انتخاب کنید",
+    "keptPrevious": "ذخیره شد، اما اعمال نشد؛ همچنان از پیکربندی قبلی استفاده می‌شود",
+    "failedClosed": "ذخیره شد، اما اعمال نشد؛ پورت‌های پراکسی بسته شدند. پیکربندی را بررسی و دوباره تلاش کنید",
+    "savedOffline": "ذخیره شد؛ هنگام شروع هسته اعمال می‌شود",
+    "startFailed": "ذخیره شد، اما هسته شروع نشد؛ تنظیمات را بررسی و دوباره تلاش کنید",
+    "coreStopped": "ذخیره شد، اما اعمال نشد؛ هسته متوقف است. پیکربندی را بررسی و دوباره تلاش کنید"
+  },
+  "delayFailure": {
+    "timeoutText": "اتمام مهلت",
+    "timeoutDetail": "در مهلت تعیین‌شده پاسخی از نشانی تست تأخیر دریافت نشد",
+    "failedText": "ناموفق",
+    "failedDetail": "دسترسی به نشانی تست ممکن نشد: اتصال رد شد، خطای DNS یا دست‌تکانی ناموفق بود",
+    "notFoundText": "غیرفعال",
+    "notFoundDetail": "این گره هنوز در هسته بارگذاری نشده است",
+    "noCoreText": "هسته متوقف است",
+    "noCoreDetail": "هسته در حال اجرا نیست؛ تست تأخیر ممکن نیست",
+    "unreachableText": "غیرقابل‌دسترس",
+    "unreachableDetail": "دسترسی به رابط کنترل هسته ممکن نیست: {{error}}",
+    "otherText": "تست ناموفق بود"
+  },
+  "problems": {
+    "coreStopped": "متوقف شده",
+    "coreStarting": "در حال شروع",
+    "coreRunning": "در حال اجرا",
+    "coreCrashed": "دچار خطا شد (کد خروج {{code}})",
+    "unknownCode": "ناشناخته",
+    "coreLine": "mihomo {{status}}",
+    "exitLine": "خروجی «{{name}}»: {{status}}",
+    "listenerPortBusy": "پورت {{port}} شنونده «{{name}}» اشغال است",
+    "subscriptionFailed": "به‌روزرسانی اشتراک «{{name}}» ناموفق بود: {{reason}}",
+    "startupError": "مشکل هنگام راه‌اندازی: {{error}}",
+    "saveError": "ذخیره فایل وضعیت ناموفق بود: {{error}}"
+  },
+  "routingStatus": {
+    "checking": "در حال بررسی…",
+    "error": "خطا · {{message}}",
+    "Running": "در حال اجرا",
+    "NotInstalled": "نصب‌نشده",
+    "Stopped": "متوقف‌شده",
+    "NeedsUpdate": "نیازمند به‌روزرسانی",
+    "OwnedByOtherUser": "در اختیار کاربر دیگر",
+    "guardDegraded": "وضعیت کاهش‌یافته · {{reason}}",
+    "guardActive": "فعال",
+    "guardInactive": "غیرفعال",
+    "unsupported": "پشتیبانی نمی‌شود",
+    "tunReady": "آماده",
+    "tunNotReady": "آماده نیست"
+  },
+  "nav": {
+    "ariaLabel": "ناوبری اصلی",
+    "groupCore": "اصلی",
+    "groupResources": "منابع",
+    "groupMonitor": "پایش",
+    "overview": "خانه",
+    "listeners": "پراکسی‌ها",
+    "apps": "برنامه‌ها",
+    "processRouting": "قوانین فرایند",
+    "subscriptions": "اشتراک‌ها",
+    "nodes": "گره‌ها",
+    "connections": "اتصال‌ها",
+    "logs": "گزارش‌ها",
+    "settings": "تنظیمات",
+    "diagnostics": "عیب‌یابی",
+    "collapseSidebar": "جمع‌کردن نوار کناری",
+    "expandSidebar": "بازکردن نوار کناری",
+    "coreRunning": "هسته در حال اجرا",
+    "coreStarting": "هسته در حال شروع",
+    "coreStopped": "هسته متوقف است",
+    "coreCrashed": "هسته دچار خطا شد"
+  },
+  "delayBadge": {
+    "untested": "تست‌نشده",
+    "testing": "در حال تست…",
+    "coreStopped": "هسته متوقف است",
+    "stale": "تست مجدد",
+    "ariaRetest": "تست مجدد تأخیر برای {{target}}، وضعیت فعلی {{text}}"
+  },
+  "exitDialog": {
+    "title": "خروج از Routa؟",
+    "body": "قوانین زیر هنگام خروج ترافیک را مسدود می‌کنند. برنامه‌های متأثر تا راه‌اندازی مجدد Routa دسترسی به اینترنت نخواهند داشت: ",
+    "listSep": "، ",
+    "hint": "انتخاب «رفع مسدودیت و خروج» در زمان بسته‌بودن Routa دسترسی مستقیم را مجاز می‌کند و در اجرای بعدی دوباره مسدودسازی را فعال می‌سازد.",
+    "dontAskAgain": "دیگر نپرس",
+    "dontAskHint": "می‌توانید «پرسش هنگام خروج» را در تنظیمات ← مسیریابی فرایندها دوباره فعال کنید.",
+    "disableAndQuit": "رفع مسدودیت و خروج",
+    "quitDirectly": "خروج",
+    "cancel": "لغو"
+  },
+  "confirmDelete": {
+    "title": "تأیید حذف",
+    "confirm": "حذف",
+    "cancel": "لغو"
+  },
+  "titleBar": {
+    "ariaLabel": "نوار عنوان پنجره",
+    "minimize": "کوچک‌سازی",
+    "maximize": "بزرگ‌نمایی",
+    "restore": "بازگردانی",
+    "close": "بستن",
+    "closeToTray": "بستن (کوچک‌سازی به سینی سیستم)",
+    "closeAndExit": "بستن و خروج",
+    "githubTooltip": "مخزن GitHub · github.com/c0010c/Routa",
+    "githubAria": "باز کردن مخزن GitHub برنامه Routa",
+    "checkingUpdate": "در حال بررسی به‌روزرسانی…",
+    "downloading": "در حال بارگیری v{{version}}{{pct}}",
+    "upgrading": "در حال ارتقا به v{{version}}…",
+    "readyTitle": "نسخه v{{version}} آماده است",
+    "upgradable": "به‌روزرسانی",
+    "upgradeHint": "هنگام به‌روزرسانی، Routa بسته و دوباره راه‌اندازی می‌شود؛ اتصال‌های پراکسی لحظه‌ای قطع خواهند شد. امضا پیش از نصب بررسی می‌شود.",
+    "later": "بعداً",
+    "upgradeNow": "به‌روزرسانی اکنون",
+    "newVersionAria": "نسخه جدید v{{version}} در دسترس است؛ برای مشاهده جزئیات و به‌روزرسانی کلیک کنید",
+    "upgradeTo": "به‌روزرسانی v{{version}}"
+  },
+  "charts": {
+    "peak": "اوج {{rate}}"
+  },
+  "routingEditor": {
+    "emptyValue": "مقدار تطبیق قانون شماره {{index}} نمی‌تواند خالی باشد",
+    "invalidCidr": "قانون شماره {{index}} «{{value}}» یک IPv4 CIDR معتبر نیست (مثلاً 192.168.0.0/16)",
+    "actionProxy": "پراکسی",
+    "actionDirect": "مستقیم",
+    "actionReject": "مسدود",
+    "matched": "تطبیق با {{value}}",
+    "unmatchedRule": "هیچ قانونی مطابقت نداشت",
+    "orderHeading": "قوانین (تطبیق به ترتیب)",
+    "addRule": "افزودن قانون",
+    "matcherDomain": "دامنه دقیق",
+    "matcherDomainSuffix": "پسوند دامنه",
+    "matcherIpv4Cidr": "IPv4 CIDR",
+    "valuePlaceholder": "example.com یا 192.168.0.0/16",
+    "moveUp": "انتقال به بالا",
+    "moveDown": "انتقال به پایین",
+    "removeRule": "حذف قانون",
+    "unmatchedTarget": "عملکرد پیش‌فرض",
+    "verifyPanel": "تست قانون",
+    "verifyPlaceholder": "یک دامنه یا نشانی IPv4 وارد کرده و Enter بزنید، مثلاً api.openai.com",
+    "verifyButton": "تست",
+    "savedToast": "قوانین مسیریابی ذخیره شد",
+    "modalTitle": "پراکسی سیستم · قوانین مسیریابی"
+  },
+  "primitives": {
+    "infoLabel": "اطلاعات بیشتر",
+    "moreActionsAria": "اقدامات بیشتر برای {{label}}",
+    "selectNode": "انتخاب گره"
+  },
+  "nodePicker": {
+    "defaultHint": "برای انتخاب روی کارت کلیک کنید",
+    "current": "فعلی",
+    "selected": "انتخاب‌شده",
+    "candidateCount": "{{shown}} / {{total}} گره",
+    "searchPlaceholder": "جستجو بر اساس گره، منبع یا پروتکل",
+    "testDelay": "تست تأخیر",
+    "resetSort": "بازنشانی ترتیب",
+    "sortByDelay": "مرتب‌سازی بر اساس تأخیر",
+    "singleSectionHint": "نمای تک‌گروهی قابل باز یا جمع‌شدن نیست",
+    "expandAll": "بازکردن همه",
+    "collapseAll": "جمع‌کردن همه",
+    "failedCount": "{{count}} ناموفق",
+    "syncFailed": "همگام‌سازی ناموفق",
+    "noMatch": "گره مطابقی یافت نشد",
+    "clearFilters": "پاک‌کردن فیلترها",
+    "emptySubTitle": "برای دریافت گره‌ها یک اشتراک اضافه کنید",
+    "emptySubDesc": "نشانی اشتراک را جای‌گذاری کنید تا واردکردن در صفحه اشتراک‌ها ادامه یابد",
+    "import": "وارد کردن",
+    "openSubscriptions": "باز کردن اشتراک‌ها",
+    "addManualNode": "افزودن دستی گره",
+    "listAria": "گره‌های پیشنهادی"
+  },
+  "routingForm": {
+    "tipLabel": "درباره {{label}}",
+    "matchScopeTitle": "محدوده تطبیق {{name}}",
+    "allLocations": "همه مسیرها (بر اساس نام فرایند)",
+    "pastePathPlaceholder": "مسیر کامل {{name}} را جای‌گذاری کنید…",
+    "addPath": "افزودن مسیر",
+    "removeProcess": "حذف {{name}}",
+    "processTip": "پس از افزودن، روی برچسب فرایند کلیک کنید تا تطبیق بر اساس نام یا مسیر دقیق را تنظیم کنید.",
+    "processTipLabel": "درباره تطبیق فرایند",
+    "processInputPlaceholder": "نام فرایند یا مسیر کامل را وارد کرده و برای افزودن Enter بزنید",
+    "runningPlaceholder": "در حال اجرا",
+    "pickFile": "مرور",
+    "atLeastOneProcess": "حداقل یک فرایند اضافه کنید",
+    "noProcessAdded": "هیچ فرایندی اضافه نشده است",
+    "summaryFaultBlock": "مسدود هنگام خطا",
+    "summaryFaultDirect": "مستقیم هنگام خطا",
+    "summaryResetOnChange": "قطع هنگام تغییر",
+    "summaryDefault": "پیش‌فرض",
+    "advancedOptions": "گزینه‌های پیشرفته",
+    "faultPolicyTip": "هنگام توقف یا خطای هسته، مسدودسازی از نشت IP واقعی شما از طریق ترافیک مستقیم جلوگیری می‌کند.",
+    "faultPolicyTipLabel": "درباره سیاست خطا",
+    "onFaultLabel": "هنگام در دسترس نبودن پراکسی",
+    "faultDirect": "بازگشت به مستقیم",
+    "faultBlock": "مسدودکردن ترافیک",
+    "resetConnTipLabel": "درباره قطع اتصال‌های موجود",
+    "outboundInterface": "رابط خروجی",
+    "defaultInterface": "رابط پیش‌فرض سیستم"
+  },
+  "update": {
+    "checkFailed": "بررسی به‌روزرسانی ناموفق بود"
+  },
+  "connectionsLib": {
+    "unknownApp": "برنامه ناشناس"
+  },
+  "nodeGroups": {
+    "ungrouped": "گروه‌بندی‌نشده"
+  },
+  "processRule": {
+    "chipNameAndPaths": "{{name}} + {{count}} مسیر",
+    "chipPaths": "{{name}} · {{count}} مسیر",
+    "unnamedRule": "قانون بدون عنوان",
+    "multiProcessLabel": "{{first}} ({{count}} برنامه)",
+    "notFullPath": "مسیر کامل نیست (باید با حرف درایو مانند C:\\ شروع شود)",
+    "notExe": "{{name}} یک فایل اجرایی .exe نیست",
+    "alreadyInRule": "از قبل در این قانون وجود دارد",
+    "nameConflict": "از قبل با نام در قانون «{{rule}}» تطبیق داده شده است؛ برای مسیریابی جداگانه یک موقعیت، مسیر مشخص آن را انتخاب کنید",
+    "pathConflict": "این مسیر از قبل در قانون «{{rule}}» وجود دارد"
+  },
+  "tailnet": {
+    "noExitNode": "هیچ‌کدام (فقط دسترسی به دستگاه‌های Tailnet)"
+  },
+  "vlessReality": {
+    "publicKeyError": "باید ۴۳ نویسه باشد (خروجی Public key از xray x25519)",
+    "shortIdError": "باید هگزادسیمال با طول زوج و حداکثر ۱۶ نویسه باشد"
+  }
+}

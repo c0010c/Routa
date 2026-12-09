@@ -77,7 +77,7 @@ export function ExitConfirmDialog() {
       visible
       title={t("exitDialog.title")}
       onCancel={close}
-      width={480}
+      width={520}
       footer={
         <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
           <Button onClick={close}>

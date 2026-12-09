@@ -1,0 +1,116 @@
+{
+  "title": "프록시",
+  "subtitle": "{{running}} / {{total}} 실행 중",
+  "addButton": "프록시 추가",
+  "searchPlaceholder": "프록시 이름 또는 포트 검색",
+  "emptyFiltered": "일치하는 프록시가 없습니다",
+  "empty": "프록시가 없습니다. 오른쪽 위 버튼으로 추가하세요",
+  "clearFilters": "필터 초기화",
+  "strategy": {
+    "UrlTest": "자동 (URL 테스트)",
+    "Fallback": "장애 조치",
+    "LoadBalance": "로드 밸런싱",
+    "Select": "수동 선택"
+  },
+  "memberSelect": {
+    "subGroups": "구독 그룹",
+    "customGroups": "사용자 정의 그룹",
+    "manualNodes": "수동 노드",
+    "groupItem": "{{name}} (그룹 · {{count}})",
+    "placeholder": "멤버로 추가할 노드나 그룹 선택"
+  },
+  "form": {
+    "editTitle": "프록시 편집",
+    "addTitle": "프록시 추가",
+    "cancel": "취소",
+    "save": "저장",
+    "name": "이름",
+    "namePlaceholder": "예: 일상 Mixed",
+    "port": "포트",
+    "protocol": "프로토콜",
+    "protocolMixed": "Mixed (HTTP + SOCKS5)",
+    "trafficMode": "트래픽 처리",
+    "modeRules": "규칙 라우팅",
+    "modeForward": "통합 전달",
+    "modeDirect": "직접 연결",
+    "destType": "대상 유형",
+    "destNode": "단일 노드",
+    "destGroup": "프록시 그룹",
+    "targetNode": "대상 노드",
+    "strategy": "전략",
+    "members": "그룹 멤버",
+    "selectedNode": "선택된 노드",
+    "selectNode": "노드 선택",
+    "advanced": "고급 옵션",
+    "advLan": "0.0.0.0 LAN",
+    "advLocal": "로컬 전용",
+    "advAuth": "인증 사용",
+    "advNoAuth": "인증 안 함",
+    "enableProxy": "프록시 활성화",
+    "allowLan": "LAN 기기 연결 허용 (0.0.0.0)",
+    "outboundInterface": "송신 인터페이스",
+    "defaultInterface": "시스템 기본 인터페이스",
+    "ifaceDownSuffix": " (연결 끊김)",
+    "enableAuth": "계정 비밀번호 인증 사용",
+    "usernamePlaceholder": "사용자 이름",
+    "passwordPlaceholder": "비밀번호",
+    "pickTargetTitle": "대상 노드 선택",
+    "pickGroupDefaultTitle": "그룹 기본 노드 선택",
+    "errors": {
+      "nameRequired": "프록시 이름을 입력하세요",
+      "portRange": "포트는 1–65535 사이여야 합니다",
+      "portUsedBySystem": "포트 {{port}}은(는) 시스템 프록시에서 사용 중입니다",
+      "portUsedByOther": "포트 {{port}}은(는) 다른 프록시에서 사용 중입니다",
+      "nodeRequired": "출구 노드를 선택하세요",
+      "membersRequired": "그룹 멤버를 하나 이상 추가하세요"
+    }
+  },
+  "endpoint": {
+    "copyTooltip": "클릭하여 로컬 수신 주소 복사",
+    "copied": "{{endpoint}} 복사됨"
+  },
+  "menu": {
+    "edit": "프록시 편집",
+    "delete": "프록시 삭제",
+    "moreAria": "{{name}} 추가 작업"
+  },
+  "exit": {
+    "direct": "직접 연결",
+    "fixedNode": "고정 노드",
+    "unset": "설정 안 됨",
+    "notSelected": "선택 안 됨",
+    "autoByCore": "코어 자동 선택",
+    "manualNode": "수동 노드",
+    "ifaceUnavailable": "인터페이스 사용 불가"
+  },
+  "columns": {
+    "entry": "프록시 진입",
+    "exit": "출구 경로",
+    "traffic": "실시간 트래픽",
+    "actions": "작업"
+  },
+  "card": {
+    "iface": "NIC: {{name}}",
+    "routingTag": "규칙",
+    "exitInvalid": "출구가 무효하여 비활성화됨",
+    "uploadRateTitle": "업로드 속도",
+    "downloadRateTitle": "다운로드 속도",
+    "totalTrafficTitle": "누적 트래픽",
+    "totalTraffic": "누적 {{value}}",
+    "enableAria": "{{name}} 활성화"
+  },
+  "picker": {
+    "title": "노드 전환 · {{name}}",
+    "hint": "카드를 클릭하면 즉시 전환됩니다"
+  },
+  "deleteModal": {
+    "title": "프록시 삭제",
+    "text": "프록시 \"{{name}}\"을(를) 삭제하시겠습니까? 이를 참조하는 구독 대체 프록시 설정은 해제되며, 프로세스 라우팅 참조는 먼저 제거해야 합니다."
+  },
+  "toast": {
+    "updated": "프록시 \"{{name}}\" 업데이트됨",
+    "created": "프록시 \"{{name}}\" 추가됨",
+    "switchedNode": "노드를 \"{{name}}\"(으)로 전환함",
+    "deleted": "프록시 \"{{name}}\" 삭제됨"
+  }
+}

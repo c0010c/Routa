@@ -12,6 +12,7 @@ import {
 } from "@douyinfe/semi-ui-19";
 import {
   IconChevronDown,
+  IconChevronLeft,
   IconChevronRight,
   IconCopy,
   IconPause,
@@ -23,6 +24,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { desktopApi } from "../api/desktop";
 import { errorMessage } from "../api/client";
+import { isRtlLocale } from "../i18n";
 import {
   filterCoreLogs,
   logTime,
@@ -85,6 +87,7 @@ function RawLogBlock({ raw }: { raw: string }) {
         </Button>
       </div>
       <pre
+        dir="ltr"
         style={{
           margin: 0,
           fontSize: 12,
@@ -103,7 +106,7 @@ function RawLogBlock({ raw }: { raw: string }) {
 }
 
 export function LogsPage() {
-  const { t } = useTranslation("logs");
+  const { t, i18n } = useTranslation("logs");
   const [query, setQuery] = useState("");
   const deferredQuery = useDeferredValue(query);
   const [levelFilter, setLevelFilter] = useState<LogFilter>("all");
@@ -333,7 +336,10 @@ export function LogsPage() {
                         {mainMessage}
                       </Typography.Text>
                       {matchedExit && (
-                        <Tooltip content={matchedExit} position="left">
+                        <Tooltip
+                          content={matchedExit}
+                          position={isRtlLocale(i18n.language) ? "right" : "left"}
+                        >
                           <span style={{ display: "inline-flex", flexShrink: 0, maxWidth: 230 }}>
                             <Tag size="small" color="grey" style={{ maxWidth: 230 }}>
                               <Typography.Text
@@ -341,7 +347,7 @@ export function LogsPage() {
                                 ellipsis={{ showTooltip: false }}
                                 style={{ maxWidth: 210, color: "inherit" }}
                               >
-                                → {matchedExit}
+                                {isRtlLocale(i18n.language) ? "←" : "→"} {matchedExit}
                               </Typography.Text>
                             </Tag>
                           </span>
@@ -349,7 +355,13 @@ export function LogsPage() {
                       )}
                     </div>
                     <span style={{ color: "var(--semi-color-text-2)", display: "inline-flex" }}>
-                      {open ? <IconChevronDown size="small" /> : <IconChevronRight size="small" />}
+                      {open ? (
+                        <IconChevronDown size="small" />
+                      ) : isRtlLocale(i18n.language) ? (
+                        <IconChevronLeft size="small" />
+                      ) : (
+                        <IconChevronRight size="small" />
+                      )}
                     </span>
                   </div>
                   {open && <RawLogBlock raw={entry.raw} />}

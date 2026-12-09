@@ -1,0 +1,116 @@
+{
+  "title": "Proksi",
+  "subtitle": "{{running}} / {{total}} berjalan",
+  "addButton": "Tambah Proksi",
+  "searchPlaceholder": "Cari nama atau port proksi",
+  "emptyFiltered": "Tidak ada proksi yang cocok",
+  "empty": "Belum ada proksi. Klik Tambah Proksi untuk membuat.",
+  "clearFilters": "Hapus filter",
+  "strategy": {
+    "UrlTest": "Otomatis (Uji URL)",
+    "Fallback": "Cadangan",
+    "LoadBalance": "Penyeimbangan Beban",
+    "Select": "Pilih Manual"
+  },
+  "memberSelect": {
+    "subGroups": "Grup Langganan",
+    "customGroups": "Grup Kustom",
+    "manualNodes": "Node Manual",
+    "groupItem": "{{name}} (Grup · {{count}})",
+    "placeholder": "Pilih node atau grup sebagai anggota"
+  },
+  "form": {
+    "editTitle": "Edit Proksi",
+    "addTitle": "Tambah Proksi",
+    "cancel": "Batal",
+    "save": "Simpan",
+    "name": "Nama",
+    "namePlaceholder": "mis. Campuran Harian",
+    "port": "Port",
+    "protocol": "Protokol",
+    "protocolMixed": "Mixed (HTTP + SOCKS5)",
+    "trafficMode": "Mode Lalu Lintas",
+    "modeRules": "Aturan",
+    "modeForward": "Teruskan",
+    "modeDirect": "Langsung",
+    "destType": "Jenis Tujuan",
+    "destNode": "Node Tunggal",
+    "destGroup": "Grup Proksi",
+    "targetNode": "Node Target",
+    "strategy": "Strategi",
+    "members": "Anggota Grup",
+    "selectedNode": "Node Terpilih",
+    "selectNode": "Pilih node",
+    "advanced": "Lanjutan",
+    "advLan": "0.0.0.0 LAN",
+    "advLocal": "Lokal saja",
+    "advAuth": "Dengan autentikasi",
+    "advNoAuth": "Tanpa autentikasi",
+    "enableProxy": "Aktifkan proksi",
+    "allowLan": "Izinkan koneksi LAN (0.0.0.0)",
+    "outboundInterface": "Antarmuka Keluar",
+    "defaultInterface": "Default Sistem",
+    "ifaceDownSuffix": " (Terputus)",
+    "enableAuth": "Wajibkan autentikasi",
+    "usernamePlaceholder": "Nama pengguna",
+    "passwordPlaceholder": "Kata sandi",
+    "pickTargetTitle": "Pilih Node Target",
+    "pickGroupDefaultTitle": "Pilih Node Default Grup",
+    "errors": {
+      "nameRequired": "Masukkan nama proksi",
+      "portRange": "Port harus antara 1 dan 65535",
+      "portUsedBySystem": "Port {{port}} sudah digunakan oleh proksi sistem",
+      "portUsedByOther": "Port {{port}} sudah digunakan oleh proksi lain",
+      "nodeRequired": "Pilih node keluar",
+      "membersRequired": "Tambahkan setidaknya satu anggota grup"
+    }
+  },
+  "endpoint": {
+    "copyTooltip": "Klik untuk menyalin alamat listen lokal",
+    "copied": "Disalin {{endpoint}}"
+  },
+  "menu": {
+    "edit": "Edit Proksi",
+    "delete": "Hapus Proksi",
+    "moreAria": "Tindakan lainnya untuk {{name}}"
+  },
+  "exit": {
+    "direct": "Langsung",
+    "fixedNode": "Node Tetap",
+    "unset": "Belum diatur",
+    "notSelected": "Belum dipilih",
+    "autoByCore": "Dipilih otomatis oleh inti",
+    "manualNode": "Node Manual",
+    "ifaceUnavailable": "Antarmuka tidak tersedia"
+  },
+  "columns": {
+    "entry": "Masuk Proksi",
+    "exit": "Rute Keluar",
+    "traffic": "Lalu Lintas Langsung",
+    "actions": "Tindakan"
+  },
+  "card": {
+    "iface": "NIC: {{name}}",
+    "routingTag": "Aturan",
+    "exitInvalid": "Jalur keluar tidak valid, nonaktif",
+    "uploadRateTitle": "Kecepatan unggah",
+    "downloadRateTitle": "Kecepatan unduh",
+    "totalTrafficTitle": "Total lalu lintas",
+    "totalTraffic": "Total {{value}}",
+    "enableAria": "Aktifkan {{name}}"
+  },
+  "picker": {
+    "title": "Ganti Node · {{name}}",
+    "hint": "Klik kartu untuk langsung beralih"
+  },
+  "deleteModal": {
+    "title": "Hapus Proksi",
+    "text": "Hapus proksi \"{{name}}\"? Rujukan cadangan langganan akan dihapus; rujukan perutean proses harus dilepas terlebih dahulu."
+  },
+  "toast": {
+    "updated": "Proksi \"{{name}}\" diperbarui",
+    "created": "Proksi \"{{name}}\" ditambahkan",
+    "switchedNode": "Node dialihkan ke \"{{name}}\"",
+    "deleted": "Proksi \"{{name}}\" dihapus"
+  }
+}

@@ -1,0 +1,116 @@
+{
+  "title": "Proxy'ler",
+  "subtitle": "{{running}} / {{total}} çalışıyor",
+  "addButton": "Proxy Ekle",
+  "searchPlaceholder": "Proxy adı veya port ara",
+  "emptyFiltered": "Eşleşen proxy yok",
+  "empty": "Henüz proxy yok. Oluşturmak için Proxy Ekle'ye tıklayın.",
+  "clearFilters": "Filtreleri temizle",
+  "strategy": {
+    "UrlTest": "Otomatik (URL Testi)",
+    "Fallback": "Yedek Geçiş",
+    "LoadBalance": "Yük Dengeleme",
+    "Select": "Manuel Seçim"
+  },
+  "memberSelect": {
+    "subGroups": "Abonelik Grupları",
+    "customGroups": "Özel Gruplar",
+    "manualNodes": "Manuel Düğümler",
+    "groupItem": "{{name}} (Grup · {{count}})",
+    "placeholder": "Üye olarak düğüm veya grup seçin"
+  },
+  "form": {
+    "editTitle": "Proxy'yi Düzenle",
+    "addTitle": "Proxy Ekle",
+    "cancel": "İptal",
+    "save": "Kaydet",
+    "name": "Ad",
+    "namePlaceholder": "ör. Günlük Mixed",
+    "port": "Port",
+    "protocol": "Protokol",
+    "protocolMixed": "Mixed (HTTP + SOCKS5)",
+    "trafficMode": "Trafik Modu",
+    "modeRules": "Kurallar",
+    "modeForward": "İlet",
+    "modeDirect": "Doğrudan",
+    "destType": "Hedef Türü",
+    "destNode": "Tek Düğüm",
+    "destGroup": "Proxy Grubu",
+    "targetNode": "Hedef Düğüm",
+    "strategy": "Strateji",
+    "members": "Grup Üyeleri",
+    "selectedNode": "Seçili Düğüm",
+    "selectNode": "Düğüm seç",
+    "advanced": "Gelişmiş",
+    "advLan": "0.0.0.0 LAN",
+    "advLocal": "Yalnızca yerel",
+    "advAuth": "Kimlik doğrulamalı",
+    "advNoAuth": "Doğrulamasız",
+    "enableProxy": "Proxy'yi etkinleştir",
+    "allowLan": "LAN bağlantılarına izin ver (0.0.0.0)",
+    "outboundInterface": "Çıkış Arayüzü",
+    "defaultInterface": "Sistem Varsayılanı",
+    "ifaceDownSuffix": " (Bağlantı yok)",
+    "enableAuth": "Kimlik doğrulama gerektir",
+    "usernamePlaceholder": "Kullanıcı adı",
+    "passwordPlaceholder": "Parola",
+    "pickTargetTitle": "Hedef Düğüm Seç",
+    "pickGroupDefaultTitle": "Varsayılan Grup Düğümünü Seç",
+    "errors": {
+      "nameRequired": "Lütfen bir proxy adı girin",
+      "portRange": "Port 1 ile 65535 arasında olmalıdır",
+      "portUsedBySystem": "{{port}} portu zaten sistem proxy'si tarafından kullanılıyor",
+      "portUsedByOther": "{{port}} portu zaten başka bir proxy tarafından kullanılıyor",
+      "nodeRequired": "Lütfen bir çıkış düğümü seçin",
+      "membersRequired": "Lütfen en az bir grup üyesi ekleyin"
+    }
+  },
+  "endpoint": {
+    "copyTooltip": "Yerel dinleme adresini kopyalamak için tıklayın",
+    "copied": "{{endpoint}} kopyalandı"
+  },
+  "menu": {
+    "edit": "Proxy'yi Düzenle",
+    "delete": "Proxy'yi Sil",
+    "moreAria": "{{name}} için diğer işlemler"
+  },
+  "exit": {
+    "direct": "Doğrudan",
+    "fixedNode": "Sabit Düğüm",
+    "unset": "Ayarlanmadı",
+    "notSelected": "Seçilmedi",
+    "autoByCore": "Çekirdek tarafından otomatik seçildi",
+    "manualNode": "Manuel Düğüm",
+    "ifaceUnavailable": "Arayüz kullanılamıyor"
+  },
+  "columns": {
+    "entry": "Proxy Girişi",
+    "exit": "Çıkış Rotası",
+    "traffic": "Canlı Trafik",
+    "actions": "İşlemler"
+  },
+  "card": {
+    "iface": "Arayüz: {{name}}",
+    "routingTag": "Kurallar",
+    "exitInvalid": "Çıkış geçersiz, etkin değil",
+    "uploadRateTitle": "Yükleme hızı",
+    "downloadRateTitle": "İndirme hızı",
+    "totalTrafficTitle": "Toplam trafik",
+    "totalTraffic": "Toplam {{value}}",
+    "enableAria": "{{name}} öğesini etkinleştir"
+  },
+  "picker": {
+    "title": "Düğüm Değiştir · {{name}}",
+    "hint": "Anında geçmek için bir karta tıklayın"
+  },
+  "deleteModal": {
+    "title": "Proxy'yi Sil",
+    "text": "\"{{name}}\" proxy'si silinsin mi? Abonelik yedek başvuruları temizlenecektir; işlem yönlendirme başvuruları önce kaldırılmalıdır."
+  },
+  "toast": {
+    "updated": "\"{{name}}\" proxy'si güncellendi",
+    "created": "\"{{name}}\" proxy'si eklendi",
+    "switchedNode": "Düğüm \"{{name}}\" olarak değiştirildi",
+    "deleted": "\"{{name}}\" proxy'si silindi"
+  }
+}

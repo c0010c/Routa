@@ -1,0 +1,46 @@
+{
+  "pageTitle": "Tanılama",
+  "capture": {
+    "system": "Sistem Proxy'si etkin",
+    "tun": "TUN sanal bağdaştırıcısı etkin",
+    "autoTun": "Uygulama yönlendirmesi için TUN etkin",
+    "off": "Kapalı (yalnızca yerel portlar)"
+  },
+  "core": {
+    "running": "Çalışıyor",
+    "starting": "Başlatılıyor…",
+    "stopped": "Durduruldu",
+    "crashed": "Beklenmedik şekilde kapandı"
+  },
+  "rows": {
+    "coreLabel": "mihomo Çekirdeği",
+    "coreValue": "{{state}} ({{version}} · :{{port}})",
+    "defaultEntryLabel": "Varsayılan Yakalama Girişi",
+    "defaultEntryValue": "{{name}} ({{listen}}:{{port}})",
+    "defaultEntryUnbound": "Bağlı değil",
+    "entryStatusLabel": "Dinleyici Durumu",
+    "effective": "Etkin",
+    "notEffective": "Etkin değil",
+    "portConflictLabel": "Yerel Port Çakışmaları",
+    "portConflictFound": "Port {{port}} çakışması",
+    "portConflictNone": "Çakışma yok",
+    "captureLabel": "Sistem Proxy'si / TUN",
+    "tunAdapterLabel": "TUN Bağdaştırıcısı",
+    "guardLabel": "Sistem Engellemesi",
+    "tunRouteConflictLabel": "TUN Rota Çakışmaları",
+    "unsupported": "Bu platformda desteklenmiyor",
+    "noRouteConflict": "Çakışma bulunamadı",
+    "checking": "Denetleniyor…",
+    "serviceLabel": "Hizmet Bileşeni"
+  },
+  "actions": {
+    "backTo": "{{name}} sayfasına dön",
+    "startComponent": "Hizmeti Başlat",
+    "repairNow": "Şimdi Onar",
+    "recheck": "Yeniden Denetle",
+    "openLogDir": "Çekirdek Günlük Klasörünü Aç"
+  },
+  "toast": {
+    "rechecked": "Tanılama tamamlandı; durum güncellendi"
+  }
+}

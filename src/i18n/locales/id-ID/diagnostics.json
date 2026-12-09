@@ -1,0 +1,46 @@
+{
+  "pageTitle": "Diagnostik",
+  "capture": {
+    "system": "Proksi Sistem aktif",
+    "tun": "Adaptor virtual TUN aktif",
+    "autoTun": "TUN aktif untuk perutean aplikasi",
+    "off": "Nonaktif (hanya port lokal)"
+  },
+  "core": {
+    "running": "Berjalan",
+    "starting": "Memulai…",
+    "stopped": "Berhenti",
+    "crashed": "Keluar tak terduga"
+  },
+  "rows": {
+    "coreLabel": "Inti mihomo",
+    "coreValue": "{{state}} ({{version}} · :{{port}})",
+    "defaultEntryLabel": "Entri Penangkapan Default",
+    "defaultEntryValue": "{{name}} ({{listen}}:{{port}})",
+    "defaultEntryUnbound": "Belum terikat",
+    "entryStatusLabel": "Status Listener",
+    "effective": "Aktif",
+    "notEffective": "Tidak aktif",
+    "portConflictLabel": "Konflik Port Lokal",
+    "portConflictFound": "Konflik port {{port}}",
+    "portConflictNone": "Tidak ada konflik",
+    "captureLabel": "Proksi Sistem / TUN",
+    "tunAdapterLabel": "Adaptor TUN",
+    "guardLabel": "Pemblokiran Sistem",
+    "tunRouteConflictLabel": "Konflik Rute TUN",
+    "unsupported": "Tidak didukung di platform ini",
+    "noRouteConflict": "Tidak ditemukan konflik",
+    "checking": "Memeriksa…",
+    "serviceLabel": "Komponen Layanan"
+  },
+  "actions": {
+    "backTo": "Kembali ke {{name}}",
+    "startComponent": "Mulai Layanan",
+    "repairNow": "Perbaiki Sekarang",
+    "recheck": "Periksa Ulang",
+    "openLogDir": "Buka Folder Log Inti"
+  },
+  "toast": {
+    "rechecked": "Diagnostik selesai; status diperbarui"
+  }
+}

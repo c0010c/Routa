@@ -235,7 +235,7 @@ export function CardGlow(p: CardProps) {
                         </span>
                         <IconChevronRight
                           size="extra-small"
-                          style={{ flexShrink: 0, marginLeft: 2 }}
+                          style={{ flexShrink: 0, marginInlineStart: 2 }}
                         />
                       </Button>
                     </span>
@@ -332,7 +332,7 @@ export function CardGlow(p: CardProps) {
                     overflow: "hidden",
                     textOverflow: "ellipsis",
                     whiteSpace: "nowrap",
-                    textAlign: "left",
+                    textAlign: "start",
                   }}
                 >
                   {hasTarget ? targetDisplay : t("card.pickNodePlaceholder")}

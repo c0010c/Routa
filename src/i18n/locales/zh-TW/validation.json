@@ -1,0 +1,73 @@
+{
+  "portConflict": "通訊埠 {{port}} 已被「{{target}}」佔用",
+  "controllerPort": "控制通訊埠",
+  "duplicateName": "名稱「{{name}}」已存在",
+  "danglingRef": "仍被引用：{{target}}",
+  "coreRejected": "mihomo 拒絕了該設定：{{message}}",
+  "ruleInterfaceMismatch": "規則「{{rule}}」的網路卡需要與 Tailscale 節點「{{node}}」一致",
+  "interfaceMismatch": "出口「{{exit}}」與 Tailscale「{{node}}」的網路卡不一致",
+  "invalidProxy": "節點「{{name}}」：{{reason}}",
+  "duplicateProcessRule": "{{exePath}} 已在其他規則中，同一個處理程序名稱或路徑只能屬於一條規則",
+  "invalidExePath": "「{{exePath}}」無效：{{reason}}",
+  "emptyProcessRule": "至少新增一個處理程序",
+  "appProcess": "{{exePath}} 已由應用程式「{{app}}」管理，請在應用程式頁操作",
+  "intervalOutOfRange": "{{field}} 的值 {{value}} 超出允許範圍",
+  "nameProblem": {
+    "Empty": "名稱不能為空",
+    "ReservedDoubleUnderscore": "名稱不能以 \"__\" 開頭（保留給內部使用）",
+    "ContainsSlash": "名稱不能包含 \"/\"",
+    "ReservedManualPrefix": "「手动」保留給手動節點",
+    "ReservedMihomoBuiltin": "與 mihomo 內建名稱衝突",
+    "InvalidGroupId": "分組 id 無效",
+    "DuplicateGroupId": "分組 id 重複",
+    "DirectFaultPolicyMustBeDirect": "直連目標的故障策略必須為直連",
+    "AppRuleEditInAppsPage": "應用程式的規則請在應用程式頁修改"
+  },
+  "proxyProblem": {
+    "InvalidNodeId": "節點 id 無效",
+    "DuplicateNodeId": "節點 id 重複",
+    "MustBeObject": "代理設定必須是物件",
+    "MissingType": "缺少 type",
+    "TailscaleUseTailscalePage": "Tailscale 節點請在 Tailscale 頁建立",
+    "MissingName": "缺少 name",
+    "HostnameEmpty": "hostname 不能為空",
+    "InvalidDomainOrCidr": "無效的網域 / IPv4 CIDR 規則：{{value}}"
+  },
+  "exePathProblem": {
+    "Empty": "路徑不能為空",
+    "InvalidChars": "路徑不能包含 \",\" 或 \";\"",
+    "NetworkOrDevicePath": "不支援網路路徑（UNC）或裝置路徑，只能選擇本機磁碟上的程式",
+    "NotAbsoluteLocalPath": "必須是本機磁碟上的絕對路徑（如 C:\\…）",
+    "NotExe": "必須是 .exe 檔案",
+    "ProcessNameEmpty": "處理程序名稱不能為空",
+    "ProcessNameContainsPath": "依處理程序名稱比對時只填寫處理程序名稱，如 app.exe",
+    "ProcessNameInvalidChars": "處理程序名稱不能包含 , ; * ? \"",
+    "ControlChars": "處理程序名稱或路徑不能包含控制字元",
+    "ForbiddenSelfOrCore": "不能對 Routa 本身或 mihomo 核心進行處理程序分流",
+    "GuardFileNameMismatch": "檔案名稱與處理程序名稱 {{expected}} 不符"
+  },
+  "intervalField": {
+    "DelayTestIntervalMins": "測速間隔",
+    "SubscriptionUpdateIntervalMins": "訂閱「{{subscription}}」的更新間隔",
+    "NodeMonitorIntervalSecs": "節點監測間隔",
+    "NodeMonitorFailThreshold": "節點監測失敗門檻",
+    "NodeMonitorLatencyLimitMs": "節點監測延遲上限"
+  },
+  "danglingTarget": {
+    "ManualNodeGroup": "手動節點「{{node}}」引用的分組不存在",
+    "ListenerExit": "監聽器「{{listener}}」引用的出口不存在",
+    "SubscriptionFallbackListener": "訂閱「{{subscription}}」的備用代理不存在",
+    "SubscriptionFallbackExit": "訂閱「{{subscription}}」的備用出口不存在",
+    "ExitNotFound": "出口不存在",
+    "NotGroupMember": "該節點不是此出口組的成員",
+    "ExitNotGroup": "該出口不是出口組",
+    "ReplacementIsDeletedNode": "替代節點不能是被刪除的節點本身",
+    "ShuttingDown": "程式正在結束，請稍後重試",
+    "SubscriptionPreviewStale": "訂閱已變化，請重新預覽",
+    "SubscriptionUrlDuplicate": "這個網址已新增，請更新現有訂閱",
+    "ReplacementRequired": "請先為正在使用的節點選擇替代節點",
+    "ReplacementUnavailable": "替代節點不可用，請重新選擇",
+    "ReplacementFromOtherSource": "請從其他訂閱或手動節點選擇替代節點",
+    "SubscriptionRestoreExpired": "設定已變更或復原已逾期，為避免覆寫新設定，請重新新增訂閱"
+  }
+}

@@ -1,0 +1,273 @@
+{
+  "appName": "Routa",
+  "actions": {
+    "cancel": "Баш тарту",
+    "confirm": "Раслау",
+    "save": "Саклау",
+    "delete": "Бетерү",
+    "edit": "Үзгәртү",
+    "close": "Ябу",
+    "retry": "Кабатлау",
+    "refresh": "Яңарту",
+    "add": "Өстәү",
+    "copy": "Күчерү",
+    "reset": "Ташлау",
+    "enable": "Кабызу",
+    "disable": "Сүндерү",
+    "start": "Җибәрү",
+    "stop": "Туктату",
+    "restart": "Яңадан җибәрү",
+    "minimize": "Кечерәйтү",
+    "exit": "Чыгу"
+  },
+  "errors": {
+    "operationFailed": "Гамәл башкарылмады",
+    "unknownNode": "Билгесез төен"
+  },
+  "duration": {
+    "sec": "{{s}} с",
+    "minSec": "{{m}} мин {{s}} с",
+    "hourMin": "{{h}} сәг {{m}} мин"
+  },
+  "exitStatus": {
+    "Ok": "Төзек",
+    "NodeMissing": "Төен табылмады",
+    "AllMembersMissing": "Барлык төеннәр дә юк",
+    "InterfaceUnavailable": "Интерфейс эшләми",
+    "broken": "Чыгу хатасы"
+  },
+  "listenerStatus": {
+    "notEffective": "Актив түгел",
+    "portFailed": "Порт мәшгуль",
+    "active": "Эшли",
+    "disabled": "Сүндерелгән",
+    "noExit": "Чыгу юлы юк",
+    "nodeMissing": "Төен эшләми, яңадан сайлагыз"
+  },
+  "applyOutcome": {
+    "uncut": "Кайбер тоташуларны ябып булмады; төш халәтен тикшерегез",
+    "portBusy": "«{{name}}» тыңлаучысының порты мәшгуль; башка порт сайлагыз",
+    "keptPrevious": "Сакланды, ләкин кулланылмады; элеккеге көйләү эшли",
+    "failedClosed": "Сакланды, ләкин кулланылмады; прокси портлары ябылды. Көйләүне тикшереп кабатлагыз",
+    "savedOffline": "Сакланды; төш эшли башлагач көченә керәчәк",
+    "startFailed": "Сакланды, ләкин төш эшләтеп җибәрелмәде; көйләүләрне тикшереп кабатлагыз",
+    "coreStopped": "Сакланды, ләкин кулланылмады; төш туктатылган. Көйләүне тикшереп кабатлагыз"
+  },
+  "delayFailure": {
+    "timeoutText": "Тайм-аут",
+    "timeoutDetail": "Билгеләнгән вакыт эчендә тоткарлык тикшерү URL-ыннан җавап алынмады",
+    "failedText": "Хата",
+    "failedDetail": "Тикшерү URL-ына тоташып булмады: тоташу кире кагылды, DNS хатасы яки кул кысышу уңышсыз",
+    "notFoundText": "Актив түгел",
+    "notFoundDetail": "Бу төен әле төшкә йөкләнмәгән",
+    "noCoreText": "Төш туктатылган",
+    "noCoreDetail": "Төш эшләми; тоткарлыкны үлчәп булмый",
+    "unreachableText": "Төш җавап бирми",
+    "unreachableDetail": "Төш белән идарә API-ына тоташып булмады: {{error}}",
+    "otherText": "Үлчәү хатасы"
+  },
+  "problems": {
+    "coreStopped": "туктатылган",
+    "coreStarting": "җибәрелә",
+    "coreRunning": "эшли",
+    "coreCrashed": "аварияле тукталыш (код {{code}})",
+    "unknownCode": "билгесез",
+    "coreLine": "mihomo {{status}}",
+    "exitLine": "«{{name}}» чыгу юлы: {{status}}",
+    "listenerPortBusy": "«{{name}}» тыңлаучысының {{port}} порты мәшгуль",
+    "subscriptionFailed": "«{{name}}» язылуын яңартып булмады: {{reason}}",
+    "startupError": "Эшләтеп җибәрү хатасы: {{error}}",
+    "saveError": "Халәт файлын саклап булмады: {{error}}"
+  },
+  "routingStatus": {
+    "checking": "Тикшерелә…",
+    "error": "Хата · {{message}}",
+    "Running": "Эшли",
+    "NotInstalled": "Урнаштырылмаган",
+    "Stopped": "Туктатылган",
+    "NeedsUpdate": "Яңарту кирәк",
+    "OwnedByOtherUser": "Башка кулланучы били",
+    "guardDegraded": "Чикләнгән · {{reason}}",
+    "guardActive": "Актив",
+    "guardInactive": "Сүндерелгән",
+    "unsupported": "Хупланмый",
+    "tunReady": "Әзер",
+    "tunNotReady": "Әзер түгел"
+  },
+  "nav": {
+    "ariaLabel": "Төп навигация",
+    "groupCore": "Төп",
+    "groupResources": "Ресурслар",
+    "groupMonitor": "Күзәтү",
+    "overview": "Баш бит",
+    "listeners": "Прокси",
+    "apps": "Кушымталар",
+    "processRouting": "Процесс кагыйдәләре",
+    "subscriptions": "Язылулар",
+    "nodes": "Төеннәр",
+    "connections": "Тоташулар",
+    "logs": "Журнал",
+    "settings": "Көйләүләр",
+    "diagnostics": "Диагностика",
+    "collapseSidebar": "Ян панельны җыю",
+    "expandSidebar": "Ян панельны ачу",
+    "coreRunning": "Төш эшли",
+    "coreStarting": "Төш җибәрелә",
+    "coreStopped": "Төш туктатылган",
+    "coreCrashed": "Төш хатасы"
+  },
+  "delayBadge": {
+    "untested": "Тикшерелмәгән",
+    "testing": "Үлчәнә…",
+    "coreStopped": "Төш туктатылган",
+    "stale": "Яңадан тикшерү",
+    "ariaRetest": "{{target}} тоткарлыгын яңадан үлчәү, хәзер: {{text}}"
+  },
+  "exitDialog": {
+    "title": "Routa-дан чыгаргамы?",
+    "body": "Киләсе кагыйдәләр чыкканда трафикны блоклый. Routa яңадан эшләгәнче бу программалар челтәргә тоташа алмаячак: ",
+    "listSep": ", ",
+    "hint": "«Блоклауны алып чыгу» сайланса, Routa ябык вакытта программалар туры эшли алачак, ә киләсе эшләтеп җибәрүдә саклау автоматик торгызылачак.",
+    "dontAskAgain": "Башка сорамаска",
+    "dontAskHint": "«Чыкканда сорау» параметрын Көйләүләр → Процесс маршрутизациясе бүлегендә кабат кабызып була.",
+    "disableAndQuit": "Блоклауны алып чыгу",
+    "quitDirectly": "Чыгу",
+    "cancel": "Баш тарту"
+  },
+  "confirmDelete": {
+    "title": "Бетерүне раслау",
+    "confirm": "Бетерү",
+    "cancel": "Баш тарту"
+  },
+  "titleBar": {
+    "ariaLabel": "Тәрәзә башы панеле",
+    "minimize": "Кечерәйтү",
+    "maximize": "Зурайту",
+    "restore": "Торгызу",
+    "close": "Ябу",
+    "closeToTray": "Ябу (трейга җыю)",
+    "closeAndExit": "Ябу һәм чыгу",
+    "githubTooltip": "GitHub репозиторие · github.com/c0010c/Routa",
+    "githubAria": "Routa GitHub репозиториен ачу",
+    "checkingUpdate": "Яңартулар тикшерелә…",
+    "downloading": "v{{version}}{{pct}} йөкләнә",
+    "upgrading": "v{{version}} яңартыла…",
+    "readyTitle": "v{{version}} версиясенә әзер",
+    "upgradable": "Яңарту",
+    "upgradeHint": "Яңарту вакытында Routa ябылып яңадан кабыначак, прокси кыска вакытка өзеләчәк. Урнаштыру алдыннан имза тикшерелә.",
+    "later": "Соңрак",
+    "upgradeNow": "Хәзер яңарту",
+    "newVersionAria": "Яңа v{{version}} версиясе бар; тулырак карау һәм яңарту өчен басыгыз",
+    "upgradeTo": "v{{version}} версиясенә яңарту"
+  },
+  "charts": {
+    "peak": "Пик {{rate}}"
+  },
+  "routingEditor": {
+    "emptyValue": "{{index}}-нче кагыйдәнең туры килү кыйммәте буш була алмый",
+    "invalidCidr": "{{index}}-нче кагыйдәдәге «{{value}}» дөрес IPv4 CIDR түгел (мәсәлән, 192.168.0.0/16)",
+    "actionProxy": "Прокси",
+    "actionDirect": "Туры",
+    "actionReject": "Блоклау",
+    "matched": "Туры килде: {{value}}",
+    "unmatchedRule": "Туры килгән кагыйдә юк",
+    "orderHeading": "Кагыйдәләр (тәртип буенча тикшерелә)",
+    "addRule": "Кагыйдә өстәү",
+    "matcherDomain": "Төгәл домен",
+    "matcherDomainSuffix": "Домен суффиксы",
+    "matcherIpv4Cidr": "IPv4 CIDR",
+    "valuePlaceholder": "example.com яки 192.168.0.0/16",
+    "moveUp": "Өскә",
+    "moveDown": "Аска",
+    "removeRule": "Кагыйдәне бетерү",
+    "unmatchedTarget": "Килешү буенча гамәл",
+    "verifyPanel": "Кагыйдәне тикшерү",
+    "verifyPlaceholder": "Домен яки IPv4 адресын язып Enter басыгыз, мәсәлән api.openai.com",
+    "verifyButton": "Тикшерү",
+    "savedToast": "Маршрутизация кагыйдәләре сакланды",
+    "modalTitle": "Система проксие · Маршрутизация кагыйдәләре"
+  },
+  "primitives": {
+    "infoLabel": "Тулырак",
+    "moreActionsAria": "{{label}} өчен өстәмә гамәлләр",
+    "selectNode": "Төен сайлау"
+  },
+  "nodePicker": {
+    "defaultHint": "Сайлау өчен карточкага басыгыз",
+    "current": "Хәзерге",
+    "selected": "Сайланган",
+    "candidateCount": "{{shown}} / {{total}} төен",
+    "searchPlaceholder": "Төен, чыганак яки протокол буенча эзләү",
+    "testDelay": "Тоткарлыкны үлчәү",
+    "resetSort": "Тәртипне ташлау",
+    "sortByDelay": "Тоткарлык буенча",
+    "singleSectionHint": "Бер төркемле күренешне ачып яки җыеп булмый",
+    "expandAll": "Барысын ачу",
+    "collapseAll": "Барысын җыю",
+    "failedCount": "{{count}} хата",
+    "syncFailed": "Синхронизация хатасы",
+    "noMatch": "Туры килгән төеннәр табылмады",
+    "clearFilters": "Фильтрларны чистарту",
+    "emptySubTitle": "Төеннәр алу өчен язылу өстәгез",
+    "emptySubDesc": "Язылулар битендә импортны дәвам итү өчен язылу URL-ын куегыз",
+    "import": "Импорт",
+    "openSubscriptions": "Язылуларны ачу",
+    "addManualNode": "Төенне кулдан өстәү",
+    "listAria": "Мөмкин булган төеннәр"
+  },
+  "routingForm": {
+    "tipLabel": "{{label}} турында",
+    "matchScopeTitle": "{{name}} туры килү өлкәсе",
+    "allLocations": "Барлык урыннар (процесс исеме буенча)",
+    "pastePathPlaceholder": "{{name}} тулы юлын куегыз…",
+    "addPath": "Юл өстәү",
+    "removeProcess": "{{name}} бетерү",
+    "processTip": "Өстәгәннән соң, исем яки төгәл юл буенча туры китерүне көйләү өчен процесс билгесенә басыгыз.",
+    "processTipLabel": "Процессларны тикшерү турында",
+    "processInputPlaceholder": "Процесс исемен яки тулы юлын язып Enter басыгыз",
+    "runningPlaceholder": "Эшли",
+    "pickFile": "Сайлау",
+    "atLeastOneProcess": "Ким дигәндә бер процесс өстәгез",
+    "noProcessAdded": "Процесслар өстәлмәгән",
+    "summaryFaultBlock": "Өзелсә блоклау",
+    "summaryFaultDirect": "Өзелсә туры",
+    "summaryResetOnChange": "Үзгәргәндә өзү",
+    "summaryDefault": "Килешү буенча",
+    "advancedOptions": "Өстәмә көйләүләр",
+    "faultPolicyTip": "Төш туктаганда яки хата булганда, блоклау программаның туры чыгып чын IP-ны ачуын булдырмый.",
+    "faultPolicyTipLabel": "Өзелү сәясәте турында",
+    "onFaultLabel": "Прокси мөмкин булмаганда",
+    "faultDirect": "Туры тоташуга күчү",
+    "faultBlock": "Трафикны блоклау",
+    "resetConnTipLabel": "Иске тоташуларны өзү турында",
+    "outboundInterface": "Чыгу интерфейсы",
+    "defaultInterface": "Килешү буенча система интерфейсы"
+  },
+  "update": {
+    "checkFailed": "Яңартуларны тикшереп булмады"
+  },
+  "connectionsLib": {
+    "unknownApp": "Билгесез кушымта"
+  },
+  "nodeGroups": {
+    "ungrouped": "Төркемсез"
+  },
+  "processRule": {
+    "chipNameAndPaths": "{{name}} + {{count}} юл",
+    "chipPaths": "{{name}} · {{count}} юл",
+    "unnamedRule": "Исемсез кагыйдә",
+    "multiProcessLabel": "{{first}} (барлыгы {{count}})",
+    "notFullPath": "Тулы юл түгел (C:\\ кебек диск хәрефеннән башланырга тиеш)",
+    "notExe": "{{name}} .exe башкарма файлы түгел",
+    "alreadyInRule": "Бу кагыйдәдә инде бар",
+    "nameConflict": "«{{rule}}» кагыйдәсендә исем буенча инде бар; бер урынны аерым юнәлтү өчен аның юлын сайлагыз",
+    "pathConflict": "Бу юл «{{rule}}» кагыйдәсендә инде кулланыла"
+  },
+  "tailnet": {
+    "noExitNode": "Юк (бары тик Tailnet җиһазларына керү)"
+  },
+  "vlessReality": {
+    "publicKeyError": "43 символ булырга тиеш (xray x25519 чыгарган Public key)",
+    "shortIdError": "Җөп озынлыктагы 16-лык сан, иң күбе 16 символ булырга тиеш"
+  }
+}

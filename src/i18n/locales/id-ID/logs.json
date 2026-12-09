@@ -1,0 +1,29 @@
+{
+  "levels": {
+    "error": "Kesalahan",
+    "warning": "Peringatan",
+    "info": "Info",
+    "debug": "Debug",
+    "unknown": "Tidak Diketahui"
+  },
+  "unknownTime": "Waktu tidak diketahui",
+  "title": "Log",
+  "coreLogs": "Log Inti",
+  "rawLog": "Log mentah",
+  "copy": "Salin",
+  "copiedRawLog": "Log mentah disalin",
+  "countPaused": "{{count}} entri · Dijeda",
+  "countLive": "{{count}} entri · Terbaru di atas",
+  "resumeWithPending": "Lanjutkan (+{{count}})",
+  "resume": "Lanjutkan",
+  "pause": "Jeda",
+  "refresh": "Segarkan",
+  "searchPlaceholder": "Cari pesan log",
+  "filter": {
+    "all": "Semua tingkat",
+    "problems": "Peringatan & Kesalahan"
+  },
+  "emptyFiltered": "Tidak ada log yang cocok",
+  "empty": "Belum ada log inti",
+  "clearFilters": "Hapus filter"
+}

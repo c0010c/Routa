@@ -348,6 +348,38 @@ impl Link {
         tun_bps: &HashMap<String, (u64, u64)>,
     ) -> ProcRouteStatus {
         let lang = crate::i18n::current_lang();
+        let waiting_for_tun = crate::i18n::t_in(lang, crate::i18n::Localized {
+            zh_cn: "等待 TUN 就绪",
+            zh_tw: "等待 TUN 就緒",
+            en_us: "Waiting for TUN",
+            ru_ru: "Ожидание TUN",
+            fa_ir: "در انتظار آماده‌سازی TUN",
+            tt_ru: "TUN әзер булуы көтелә",
+            id_id: "Menunggu TUN",
+            ar: "في انتظار TUN",
+            ko_kr: "TUN 대기 중",
+            tr_tr: "TUN bekleniyor",
+            de_de: "Warten auf TUN",
+            es_es: "Esperando a TUN",
+            ja_jp: "TUN 待機中",
+            pt_br: "Aguardando TUN",
+        });
+        let waiting_for_confirm = crate::i18n::t_in(lang, crate::i18n::Localized {
+            zh_cn: "等待服务确认当前设置",
+            zh_tw: "等待服務確認目前設定",
+            en_us: "Waiting for service confirmation",
+            ru_ru: "Ожидание подтверждения от службы",
+            fa_ir: "در انتظار تأیید تنظیمات توسط سرویس",
+            tt_ru: "Хезмәтнең көйләүне раславы көтелә",
+            id_id: "Menunggu konfirmasi layanan",
+            ar: "في انتظار تأكيد الخدمة",
+            ko_kr: "서비스 확인 대기 중",
+            tr_tr: "Hizmet onayı bekleniyor",
+            de_de: "Warten auf Dienstbestätigung",
+            es_es: "Esperando confirmación del servicio",
+            ja_jp: "サービスの確認を待機中",
+            pt_br: "Aguardando confirmação do serviço",
+        });
         let pending = self.syncer.manual_retry || self.syncer.attempted.as_ref() != Some(desired);
         let confirmed = self.connected() && !pending && self.syncer.last_sent.as_ref() == Some(desired);
         // 每个进程（服务端规则）的状态，再按所属 Routa 规则合并：取其中最需要用户注意的一个。
@@ -363,19 +395,49 @@ impl Link {
                     if tun_ready {
                         ("Proxy", actual.reason.map(|r| r.message_in(lang).to_string()).or_else(|| reasons.get(&id).cloned().flatten()))
                     } else {
-                        ("Pending", Some(crate::i18n::t_in(lang, "等待 TUN 就绪", "Waiting for TUN").into()))
+                        ("Pending", Some(waiting_for_tun.into()))
                     }
                 } else {
                     (raw, actual.reason.map(|r| r.message_in(lang).to_string()).or_else(|| reasons.get(&id).cloned().flatten()))
                 }
             } else if !self.connected() {
-                ("Unknown", Some(crate::i18n::t_in(lang, "无法连接分流服务，状态未知", "Cannot reach routing service; status unknown").into()))
+                ("Unknown", Some(crate::i18n::t_in(lang, crate::i18n::Localized {
+                    zh_cn: "无法连接分流服务，状态未知",
+                    zh_tw: "無法連線分流服務，狀態未知",
+                    en_us: "Cannot reach routing service; status unknown",
+                    ru_ru: "Нет связи со службой маршрутизации; статус неизвестен",
+                    fa_ir: "اتصال به سرویس مسیریابی برقرار نشد؛ وضعیت نامشخص است",
+                    tt_ru: "Маршрутизация хезмәтенә тоташып булмады; халәт билгесез",
+                    id_id: "Tidak dapat terhubung ke layanan perutean; status tidak diketahui",
+                    ar: "تعذر الاتصال بخدمة التوجيه؛ الحالة غير معروفة",
+                    ko_kr: "라우팅 서비스에 연결할 수 없어 상태를 알 수 없습니다",
+                    tr_tr: "Yönlendirme hizmetine ulaşılamıyor; durum bilinmiyor",
+                    de_de: "Routing-Dienst nicht erreichbar; Status unbekannt",
+                    es_es: "No se puede conectar con el servicio de enrutamiento; estado desconocido",
+                    ja_jp: "ルーティングサービスに接続できないため状態不明です",
+                    pt_br: "Não foi possível conectar ao serviço de roteamento; status desconhecido",
+                }).into()))
             } else if pending {
-                ("Pending", Some(crate::i18n::t_in(lang, "等待服务确认当前设置", "Waiting for service confirmation").into()))
+                ("Pending", Some(waiting_for_confirm.into()))
             } else if !self.syncer.errors.is_empty() {
-                ("Failed", Some(crate::i18n::t_in(lang, "应用失败；请手动重试", "Apply failed; please retry manually").into()))
+                ("Failed", Some(crate::i18n::t_in(lang, crate::i18n::Localized {
+                    zh_cn: "应用失败；请手动重试",
+                    zh_tw: "套用失敗；請手動重試",
+                    en_us: "Apply failed; please retry manually",
+                    ru_ru: "Сбой применения; повторите попытку вручную",
+                    fa_ir: "اعمال ناموفق بود؛ لطفاً به‌صورت دستی دوباره تلاش کنید",
+                    tt_ru: "Куллану уңышсыз; кулдан кабатлап карагыз",
+                    id_id: "Gagal menerapkan; silakan coba lagi secara manual",
+                    ar: "فشل التطبيق؛ يرجى إعادة المحاولة يدويًا",
+                    ko_kr: "적용에 실패했습니다. 수동으로 다시 시도하세요",
+                    tr_tr: "Uygulama başarısız; lütfen elle yeniden deneyin",
+                    de_de: "Anwenden fehlgeschlagen; bitte manuell erneut versuchen",
+                    es_es: "Error al aplicar; reintente manualmente",
+                    ja_jp: "適用に失敗しました。手動で再試行してください",
+                    pt_br: "Falha ao aplicar; tente novamente manualmente",
+                }).into()))
             } else {
-                ("Pending", Some(crate::i18n::t_in(lang, "等待服务确认当前设置", "Waiting for service confirmation").into()))
+                ("Pending", Some(waiting_for_confirm.into()))
             };
             if actions.get(&id).is_some_and(|v| severity(&v.action) >= severity(action)) {
                 continue;
@@ -392,7 +454,7 @@ impl Link {
             let (action, reason) = match why {
                 None if tun_ready && matches!(r.target, Some(crate::model::RuleTarget::Direct)) => ("Direct", None),
                 None if tun_ready => ("Proxy", None),
-                None => ("Pending", Some(crate::i18n::t_in(lang, "等待 TUN 就绪", "Waiting for TUN").into())),
+                None => ("Pending", Some(waiting_for_tun.into())),
                 Some(msg) if msg == CONFIG_PENDING => ("Pending", Some(msg)),
                 Some(msg) if tun_ready => ("Block", Some(msg)),
                 Some(msg) => ("Direct", Some(msg)),
@@ -414,25 +476,125 @@ impl Link {
         } else if desired.rules.iter().any(|r| r.on_fault == routa_procsvc_proto::FaultPolicy::Block
             && r.kind == routa_procsvc_proto::ProcessKind::Name && r.guard_paths.is_empty()) {
             GuardState::Degraded {
-                reason: crate::i18n::t_in(
-                    lang,
-                    "部分应用尚未确认完整路径，暂时无法提供故障阻断",
-                    "Full path not yet learned for some apps; fault blocking is temporarily unavailable",
-                )
-                .into(),
+                reason: crate::i18n::t_in(lang, crate::i18n::Localized {
+                    zh_cn: "部分应用尚未确认完整路径，暂时无法提供故障阻断",
+                    zh_tw: "部分應用程式尚未確認完整路徑，暫時無法提供故障阻斷",
+                    en_us: "Full path not yet learned for some apps; fault blocking is temporarily unavailable",
+                    ru_ru: "Для некоторых приложений ещё не определён полный путь; блокировка при сбое временно недоступна",
+                    fa_ir: "مسیر کامل برخی برنامه‌ها هنوز شناسایی نشده است؛ مسدودسازی در زمان خطا موقتاً در دسترس نیست",
+                    tt_ru: "Кайбер кушымталарның тулы юлы әле ачыкланмаган; хата вакытында томаклау вакытлыча эшләми",
+                    id_id: "Jalur lengkap beberapa aplikasi belum diketahui; pemblokiran saat gangguan sementara tidak tersedia",
+                    ar: "لم يُعرف المسار الكامل لبعض التطبيقات بعد؛ الحظر عند الفشل غير متاح مؤقتًا",
+                    ko_kr: "일부 앱의 전체 경로가 아직 학습되지 않아 장애 시 차단이 일시적으로 불가합니다",
+                    tr_tr: "Bazı uygulamaların tam yolu henüz öğrenilmedi; hata engellemesi geçici olarak kullanılamıyor",
+                    de_de: "Vollständiger Pfad für einige Apps noch nicht bekannt; Ausfallblockierung vorübergehend nicht verfügbar",
+                    es_es: "Aún no se conoce la ruta completa de algunas aplicaciones; el bloqueo ante fallos no está disponible temporalmente",
+                    ja_jp: "一部アプリのフルパスが未確認のため、障害時ブロックは一時的に利用できません",
+                    pt_br: "O caminho completo de alguns aplicativos ainda não foi aprendido; o bloqueio em caso de falha está temporariamente indisponível",
+                }).into(),
             }
         } else if confirmed && self.syncer.errors().is_empty() && self.svc.is_some() {
             GuardState::Active
         } else {
-            let sep = crate::i18n::t_in(lang, "；", "; ");
+            let sep = crate::i18n::t_in(lang, crate::i18n::Localized {
+                zh_cn: "；",
+                zh_tw: "；",
+                en_us: "; ",
+                ru_ru: "; ",
+                fa_ir: "؛ ",
+                tt_ru: "; ",
+                id_id: "; ",
+                ar: "؛ ",
+                ko_kr: "; ",
+                tr_tr: "; ",
+                de_de: "; ",
+                es_es: "; ",
+                ja_jp: "；",
+                pt_br: "; ",
+            });
             let reason = match &self.component {
                 ComponentState::Error { message } => message.clone(),
-                ComponentState::NotInstalled => crate::i18n::t_in(lang, "服务组件未安装", "Routing service is not installed").into(),
-                ComponentState::NeedsUpdate => crate::i18n::t_in(lang, "服务组件需要更新", "Routing service needs an update").into(),
-                ComponentState::OwnedByOtherUser => crate::i18n::t_in(lang, "服务组件属于其他用户", "Routing service belongs to another user").into(),
-                ComponentState::Stopped => crate::i18n::t_in(lang, "分流服务未运行", "Routing service is not running").into(),
+                ComponentState::NotInstalled => crate::i18n::t_in(lang, crate::i18n::Localized {
+                    zh_cn: "服务组件未安装",
+                    zh_tw: "服務元件未安裝",
+                    en_us: "Routing service is not installed",
+                    ru_ru: "Служба маршрутизации не установлена",
+                    fa_ir: "سرویس مسیریابی نصب نشده است",
+                    tt_ru: "Маршрутизация хезмәте урнаштырылмаган",
+                    id_id: "Layanan perutean belum terpasang",
+                    ar: "خدمة التوجيه غير مثبتة",
+                    ko_kr: "라우팅 서비스가 설치되지 않았습니다",
+                    tr_tr: "Yönlendirme hizmeti kurulu değil",
+                    de_de: "Routing-Dienst ist nicht installiert",
+                    es_es: "El servicio de enrutamiento no está instalado",
+                    ja_jp: "ルーティングサービスがインストールされていません",
+                    pt_br: "O serviço de roteamento não está instalado",
+                }).into(),
+                ComponentState::NeedsUpdate => crate::i18n::t_in(lang, crate::i18n::Localized {
+                    zh_cn: "服务组件需要更新",
+                    zh_tw: "服務元件需要更新",
+                    en_us: "Routing service needs an update",
+                    ru_ru: "Службе маршрутизации требуется обновление",
+                    fa_ir: "سرویس مسیریابی نیاز به به‌روزرسانی دارد",
+                    tt_ru: "Маршрутизация хезмәтен яңартырга кирәк",
+                    id_id: "Layanan perutean perlu diperbarui",
+                    ar: "تحتاج خدمة التوجيه إلى تحديث",
+                    ko_kr: "라우팅 서비스 업데이트가 필요합니다",
+                    tr_tr: "Yönlendirme hizmetinin güncellenmesi gerekiyor",
+                    de_de: "Routing-Dienst muss aktualisiert werden",
+                    es_es: "El servicio de enrutamiento necesita una actualización",
+                    ja_jp: "ルーティングサービスの更新が必要です",
+                    pt_br: "O serviço de roteamento precisa ser atualizado",
+                }).into(),
+                ComponentState::OwnedByOtherUser => crate::i18n::t_in(lang, crate::i18n::Localized {
+                    zh_cn: "服务组件属于其他用户",
+                    zh_tw: "服務元件屬於其他使用者",
+                    en_us: "Routing service belongs to another user",
+                    ru_ru: "Служба маршрутизации принадлежит другому пользователю",
+                    fa_ir: "سرویس مسیریابی متعلق به کاربر دیگری است",
+                    tt_ru: "Маршрутизация хезмәте башка кулланучыныкы",
+                    id_id: "Layanan perutean dimiliki oleh pengguna lain",
+                    ar: "خدمة التوجيه مملوكة لمستخدم آخر",
+                    ko_kr: "라우팅 서비스가 다른 사용자 소유입니다",
+                    tr_tr: "Yönlendirme hizmeti başka bir kullanıcıya ait",
+                    de_de: "Routing-Dienst gehört einem anderen Benutzer",
+                    es_es: "El servicio de enrutamiento pertenece a otro usuario",
+                    ja_jp: "ルーティングサービスは別のユーザーが所有しています",
+                    pt_br: "O serviço de roteamento pertence a outro usuário",
+                }).into(),
+                ComponentState::Stopped => crate::i18n::t_in(lang, crate::i18n::Localized {
+                    zh_cn: "分流服务未运行",
+                    zh_tw: "分流服務未執行",
+                    en_us: "Routing service is not running",
+                    ru_ru: "Служба маршрутизации не запущена",
+                    fa_ir: "سرویس مسیریابی در حال اجرا نیست",
+                    tt_ru: "Маршрутизация хезмәте эшләми",
+                    id_id: "Layanan perutean tidak berjalan",
+                    ar: "خدمة التوجيه لا تعمل",
+                    ko_kr: "라우팅 서비스가 실행 중이 아닙니다",
+                    tr_tr: "Yönlendirme hizmeti çalışmıyor",
+                    de_de: "Routing-Dienst wird nicht ausgeführt",
+                    es_es: "El servicio de enrutamiento no está en ejecución",
+                    ja_jp: "ルーティングサービスが実行されていません",
+                    pt_br: "O serviço de roteamento não está em execução",
+                }).into(),
                 ComponentState::Running if self.syncer.errors().is_empty() => {
-                    crate::i18n::t_in(lang, "等待服务确认防护状态", "Waiting for service to confirm guard state").into()
+                    crate::i18n::t_in(lang, crate::i18n::Localized {
+                        zh_cn: "等待服务确认防护状态",
+                        zh_tw: "等待服務確認防護狀態",
+                        en_us: "Waiting for service to confirm guard state",
+                        ru_ru: "Ожидание подтверждения состояния защиты службой",
+                        fa_ir: "در انتظار تأیید وضعیت حفاظت توسط سرویس",
+                        tt_ru: "Хезмәтнең саклау халәтен раславы көтелә",
+                        id_id: "Menunggu layanan memastikan status perlindungan",
+                        ar: "في انتظار تأكيد الخدمة لحالة الحماية",
+                        ko_kr: "서비스가 보호 상태를 확인하기를 기다리는 중",
+                        tr_tr: "Hizmetin koruma durumunu doğrulaması bekleniyor",
+                        de_de: "Warten auf Bestätigung des Schutzstatus durch den Dienst",
+                        es_es: "Esperando a que el servicio confirme el estado de protección",
+                        ja_jp: "サービスによる保護状態の確認を待機中",
+                        pt_br: "Aguardando o serviço confirmar o estado de proteção",
+                    }).into()
                 }
                 ComponentState::Running => self.syncer.errors().join(sep),
             };

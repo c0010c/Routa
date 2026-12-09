@@ -1,0 +1,273 @@
+{
+  "appName": "Routa",
+  "actions": {
+    "cancel": "Abbrechen",
+    "confirm": "Bestätigen",
+    "save": "Speichern",
+    "delete": "Löschen",
+    "edit": "Bearbeiten",
+    "close": "Schließen",
+    "retry": "Wiederholen",
+    "refresh": "Aktualisieren",
+    "add": "Hinzufügen",
+    "copy": "Kopieren",
+    "reset": "Zurücksetzen",
+    "enable": "Aktivieren",
+    "disable": "Deaktivieren",
+    "start": "Starten",
+    "stop": "Stoppen",
+    "restart": "Neu starten",
+    "minimize": "Minimieren",
+    "exit": "Beenden"
+  },
+  "errors": {
+    "operationFailed": "Vorgang fehlgeschlagen",
+    "unknownNode": "Unbekannter Knoten"
+  },
+  "duration": {
+    "sec": "{{s}} s",
+    "minSec": "{{m}} Min. {{s}} s",
+    "hourMin": "{{h}} Std. {{m}} Min."
+  },
+  "exitStatus": {
+    "Ok": "Aktiv",
+    "NodeMissing": "Knoten fehlt",
+    "AllMembersMissing": "Alle Knoten fehlen",
+    "InterfaceUnavailable": "Schnittstelle nicht verfügbar",
+    "broken": "Ausgangsfehler"
+  },
+  "listenerStatus": {
+    "notEffective": "Inaktiv",
+    "portFailed": "Port belegt",
+    "active": "Läuft",
+    "disabled": "Deaktiviert",
+    "noExit": "Kein Ausgang",
+    "nodeMissing": "Knoten fehlt, neu wählen"
+  },
+  "applyOutcome": {
+    "uncut": "Einige Verbindungen konnten nicht geschlossen werden; Kernstatus prüfen",
+    "portBusy": "Port von Listener „{{name}}“ ist belegt; anderen Port wählen",
+    "keptPrevious": "Gespeichert, aber nicht angewendet; vorherige Konfiguration bleibt aktiv",
+    "failedClosed": "Gespeichert, aber nicht angewendet; Proxy-Ports geschlossen. Konfiguration prüfen und wiederholen",
+    "savedOffline": "Gespeichert; wird beim Start des Kerns wirksam",
+    "startFailed": "Gespeichert, aber Kern konnte nicht gestartet werden; Einstellungen prüfen und wiederholen",
+    "coreStopped": "Gespeichert, aber nicht angewendet; Kern gestoppt. Konfiguration prüfen und wiederholen"
+  },
+  "delayFailure": {
+    "timeoutText": "Zeitüberschreitung",
+    "timeoutDetail": "Keine Antwort von der Latenztest-URL innerhalb des Zeitlimits",
+    "failedText": "Fehlgeschlagen",
+    "failedDetail": "Test-URL nicht erreichbar: Verbindung abgelehnt, DNS-Fehler oder Handshake fehlgeschlagen",
+    "notFoundText": "Inaktiv",
+    "notFoundDetail": "Dieser Knoten ist noch nicht im Kern geladen",
+    "noCoreText": "Kern gestoppt",
+    "noCoreDetail": "Kern läuft nicht; Latenz kann nicht gemessen werden",
+    "unreachableText": "Nicht erreichbar",
+    "unreachableDetail": "Kern-Controller-API nicht erreichbar: {{error}}",
+    "otherText": "Test fehlgeschlagen"
+  },
+  "problems": {
+    "coreStopped": "gestoppt",
+    "coreStarting": "startet",
+    "coreRunning": "läuft",
+    "coreCrashed": "abgestürzt (Exit-Code {{code}})",
+    "unknownCode": "unbekannt",
+    "coreLine": "mihomo {{status}}",
+    "exitLine": "Ausgang „{{name}}“: {{status}}",
+    "listenerPortBusy": "Port {{port}} von Listener „{{name}}“ ist belegt",
+    "subscriptionFailed": "Abonnement „{{name}}“ konnte nicht aktualisiert werden: {{reason}}",
+    "startupError": "Startproblem: {{error}}",
+    "saveError": "Statusdatei konnte nicht gespeichert werden: {{error}}"
+  },
+  "routingStatus": {
+    "checking": "Wird geprüft…",
+    "error": "Fehler · {{message}}",
+    "Running": "Läuft",
+    "NotInstalled": "Nicht installiert",
+    "Stopped": "Gestoppt",
+    "NeedsUpdate": "Update erforderlich",
+    "OwnedByOtherUser": "Von anderem Benutzer belegt",
+    "guardDegraded": "Eingeschränkt · {{reason}}",
+    "guardActive": "Aktiv",
+    "guardInactive": "Inaktiv",
+    "unsupported": "Nicht unterstützt",
+    "tunReady": "Bereit",
+    "tunNotReady": "Nicht bereit"
+  },
+  "nav": {
+    "ariaLabel": "Hauptnavigation",
+    "groupCore": "Allgemein",
+    "groupResources": "Ressourcen",
+    "groupMonitor": "Überwachung",
+    "overview": "Startseite",
+    "listeners": "Proxys",
+    "apps": "Apps",
+    "processRouting": "Prozessregeln",
+    "subscriptions": "Abonnements",
+    "nodes": "Knoten",
+    "connections": "Verbindungen",
+    "logs": "Protokolle",
+    "settings": "Einstellungen",
+    "diagnostics": "Diagnose",
+    "collapseSidebar": "Seitenleiste einklappen",
+    "expandSidebar": "Seitenleiste ausklappen",
+    "coreRunning": "Kern läuft",
+    "coreStarting": "Kern startet",
+    "coreStopped": "Kern gestoppt",
+    "coreCrashed": "Kern abgestürzt"
+  },
+  "delayBadge": {
+    "untested": "Ungetestet",
+    "testing": "Teste…",
+    "coreStopped": "Kern gestoppt",
+    "stale": "Erneut testen",
+    "ariaRetest": "Latenz für {{target}} erneut testen, aktuell {{text}}"
+  },
+  "exitDialog": {
+    "title": "Routa beenden?",
+    "body": "Folgende Regeln blockieren den Datenverkehr beim Beenden. Betroffene Apps haben keine Internetverbindung, bis Routa erneut startet: ",
+    "listSep": ", ",
+    "hint": "Mit „Entsperren & beenden“ ist direkter Zugriff möglich, während Routa geschlossen ist; beim nächsten Start wird der Schutz wiederhergestellt.",
+    "dontAskAgain": "Nicht erneut fragen",
+    "dontAskHint": "Sie können „Beim Beenden fragen“ unter Einstellungen → Prozess-Routing wieder aktivieren.",
+    "disableAndQuit": "Entsperren & beenden",
+    "quitDirectly": "Beenden",
+    "cancel": "Abbrechen"
+  },
+  "confirmDelete": {
+    "title": "Löschen bestätigen",
+    "confirm": "Löschen",
+    "cancel": "Abbrechen"
+  },
+  "titleBar": {
+    "ariaLabel": "Fenstertitelleiste",
+    "minimize": "Minimieren",
+    "maximize": "Maximieren",
+    "restore": "Wiederherstellen",
+    "close": "Schließen",
+    "closeToTray": "Schließen (In Tray minimieren)",
+    "closeAndExit": "Schließen und beenden",
+    "githubTooltip": "GitHub-Repository · github.com/c0010c/Routa",
+    "githubAria": "Routa GitHub-Repository öffnen",
+    "checkingUpdate": "Suche nach Updates…",
+    "downloading": "Lade v{{version}}{{pct}}",
+    "upgrading": "Aktualisiere auf v{{version}}…",
+    "readyTitle": "v{{version}} ist bereit",
+    "upgradable": "Update",
+    "upgradeHint": "Routa wird für das Update beendet und neu gestartet; Proxy-Verbindungen werden kurz unterbrochen. Die Signatur wird vor der Installation geprüft.",
+    "later": "Später",
+    "upgradeNow": "Jetzt aktualisieren",
+    "newVersionAria": "Neue Version v{{version}} verfügbar; klicken für Details und Update",
+    "upgradeTo": "Auf v{{version}} aktualisieren"
+  },
+  "charts": {
+    "peak": "Spitze {{rate}}"
+  },
+  "routingEditor": {
+    "emptyValue": "Vergleichswert in Regel #{{index}} darf nicht leer sein",
+    "invalidCidr": "Regel #{{index}} „{{value}}“ ist kein gültiges IPv4-CIDR (z. B. 192.168.0.0/16)",
+    "actionProxy": "Proxy",
+    "actionDirect": "Direkt",
+    "actionReject": "Blockieren",
+    "matched": "Treffer: {{value}}",
+    "unmatchedRule": "Keine Regel passend",
+    "orderHeading": "Regeln (in Reihenfolge geprüft)",
+    "addRule": "Regel hinzufügen",
+    "matcherDomain": "Exakte Domain",
+    "matcherDomainSuffix": "Domain-Suffix",
+    "matcherIpv4Cidr": "IPv4 CIDR",
+    "valuePlaceholder": "example.com oder 192.168.0.0/16",
+    "moveUp": "Nach oben",
+    "moveDown": "Nach unten",
+    "removeRule": "Regel entfernen",
+    "unmatchedTarget": "Standardaktion",
+    "verifyPanel": "Regel testen",
+    "verifyPlaceholder": "Domain oder IPv4-Adresse eingeben und Enter drücken, z. B. api.openai.com",
+    "verifyButton": "Testen",
+    "savedToast": "Routing-Regeln gespeichert",
+    "modalTitle": "Systemproxy · Routing-Regeln"
+  },
+  "primitives": {
+    "infoLabel": "Weitere Infos",
+    "moreActionsAria": "Weitere Aktionen für {{label}}",
+    "selectNode": "Knoten wählen"
+  },
+  "nodePicker": {
+    "defaultHint": "Karte anklicken zum Auswählen",
+    "current": "Aktuell",
+    "selected": "Ausgewählt",
+    "candidateCount": "{{shown}} / {{total}} Knoten",
+    "searchPlaceholder": "Nach Knoten, Quelle oder Protokoll suchen",
+    "testDelay": "Latenz testen",
+    "resetSort": "Sortierung zurücksetzen",
+    "sortByDelay": "Nach Latenz sortieren",
+    "singleSectionHint": "In der Einzelgruppenansicht nicht ein-/ausklappbar",
+    "expandAll": "Alle ausklappen",
+    "collapseAll": "Alle einklappen",
+    "failedCount": "{{count}} fehlgeschlagen",
+    "syncFailed": "Sync fehlgeschlagen",
+    "noMatch": "Keine passenden Knoten gefunden",
+    "clearFilters": "Filter zurücksetzen",
+    "emptySubTitle": "Abonnement hinzufügen für Knoten",
+    "emptySubDesc": "Abonnement-URL einfügen, um auf der Abonnements-Seite zu importieren",
+    "import": "Importieren",
+    "openSubscriptions": "Abonnements öffnen",
+    "addManualNode": "Knoten manuell hinzufügen",
+    "listAria": "Verfügbare Knoten"
+  },
+  "routingForm": {
+    "tipLabel": "Über {{label}}",
+    "matchScopeTitle": "Abgleichbereich für {{name}}",
+    "allLocations": "Alle Speicherorte (nach Prozessname)",
+    "pastePathPlaceholder": "Vollständigen Pfad zu {{name}} einfügen…",
+    "addPath": "Pfad hinzufügen",
+    "removeProcess": "{{name}} entfernen",
+    "processTip": "Nach dem Hinzufügen auf einen Prozess-Chip klicken, um nach Name oder exaktem Pfad abzugleichen.",
+    "processTipLabel": "Über Prozessabgleich",
+    "processInputPlaceholder": "Prozessname oder vollständigen Pfad eingeben, Enter zum Hinzufügen",
+    "runningPlaceholder": "Läuft",
+    "pickFile": "Durchsuchen",
+    "atLeastOneProcess": "Mindestens einen Prozess hinzufügen",
+    "noProcessAdded": "Keine Prozesse hinzugefügt",
+    "summaryFaultBlock": "Ausfallsperre",
+    "summaryFaultDirect": "Direkt bei Ausfall",
+    "summaryResetOnChange": "Bei Wechsel trennen",
+    "summaryDefault": "Standard",
+    "advancedOptions": "Erweiterte Optionen",
+    "faultPolicyTip": "Wenn der Kern stoppt oder ausfällt, verhindert die Sperre das Durchsickern Ihrer echten IP über direkten Traffic.",
+    "faultPolicyTipLabel": "Über Ausfallrichtlinie",
+    "onFaultLabel": "Wenn Proxy nicht verfügbar",
+    "faultDirect": "Direkt verbinden",
+    "faultBlock": "Traffic blockieren",
+    "resetConnTipLabel": "Über das Trennen bestehender Verbindungen",
+    "outboundInterface": "Ausgehende Schnittstelle",
+    "defaultInterface": "Systemstandard-Schnittstelle"
+  },
+  "update": {
+    "checkFailed": "Update-Prüfung fehlgeschlagen"
+  },
+  "connectionsLib": {
+    "unknownApp": "Unbekannte App"
+  },
+  "nodeGroups": {
+    "ungrouped": "Ohne Gruppe"
+  },
+  "processRule": {
+    "chipNameAndPaths": "{{name}} + {{count}} Pfade",
+    "chipPaths": "{{name}} · {{count}} Pfade",
+    "unnamedRule": "Unbenannte Regel",
+    "multiProcessLabel": "{{first}} ({{count}} Apps)",
+    "notFullPath": "Kein vollständiger Pfad (muss mit Laufwerksbuchstaben wie C:\\ beginnen)",
+    "notExe": "{{name}} ist keine .exe-Datei",
+    "alreadyInRule": "Bereits in dieser Regel",
+    "nameConflict": "Wird bereits nach Name in Regel „{{rule}}“ abgeglichen; wählen Sie einen Pfad für separates Routing",
+    "pathConflict": "Dieser Pfad ist bereits in Regel „{{rule}}“"
+  },
+  "tailnet": {
+    "noExitNode": "Keiner (nur Zugriff auf Tailnet-Geräte)"
+  },
+  "vlessReality": {
+    "publicKeyError": "Muss 43 Zeichen lang sein (Public key-Ausgabe von xray x25519)",
+    "shortIdError": "Muss Hexadezimalwert gerader Länge sein, maximal 16 Zeichen"
+  }
+}

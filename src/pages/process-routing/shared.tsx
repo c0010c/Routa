@@ -1200,7 +1200,7 @@ export function ProcessRuleFormModal({
               gap: 12,
             }}
           >
-            <div style={{ minWidth: 0, flex: 1, textAlign: "left" }}>
+            <div style={{ minWidth: 0, flex: 1, textAlign: "start" }}>
               {error ? (
                 <Typography.Text type="danger" size="small" role="alert">
                   {error}

@@ -1,0 +1,46 @@
+{
+  "pageTitle": "Диагностика",
+  "capture": {
+    "system": "Система проксие кабызылган",
+    "tun": "TUN виртуаль адаптеры кабызылган",
+    "autoTun": "Кушымта маршрутизациясе өчен TUN актив",
+    "off": "Сүнгән (бары җирле портлар)"
+  },
+  "core": {
+    "running": "Эшли",
+    "starting": "Җибәрелә…",
+    "stopped": "Туктатылган",
+    "crashed": "Көтелмәгәндә ябылды"
+  },
+  "rows": {
+    "coreLabel": "mihomo төше",
+    "coreValue": "{{state}} ({{version}} · :{{port}})",
+    "defaultEntryLabel": "Килешү буенча тоту ноктасы",
+    "defaultEntryValue": "{{name}} ({{listen}}:{{port}})",
+    "defaultEntryUnbound": "Бәйләнмәгән",
+    "entryStatusLabel": "Тыңлаучы халәте",
+    "effective": "Актив",
+    "notEffective": "Актив түгел",
+    "portConflictLabel": "Җирле порт каршылыклары",
+    "portConflictFound": "{{port}} порты каршылыгы",
+    "portConflictNone": "Каршылыклар юк",
+    "captureLabel": "Система проксие / TUN",
+    "tunAdapterLabel": "TUN адаптеры",
+    "guardLabel": "Система блоклавы",
+    "tunRouteConflictLabel": "TUN маршрут каршылыклары",
+    "unsupported": "Бу платформада хупланмый",
+    "noRouteConflict": "Каршылыклар табылмады",
+    "checking": "Тикшерелә…",
+    "serviceLabel": "Хезмәт компоненты"
+  },
+  "actions": {
+    "backTo": "Артка: {{name}}",
+    "startComponent": "Хезмәтне җибәрү",
+    "repairNow": "Хәзер төзәтү",
+    "recheck": "Яңадан тикшерү",
+    "openLogDir": "Төш журналы папкасын ачу"
+  },
+  "toast": {
+    "rechecked": "Диагностика тәмамланды; халәт яңартылды"
+  }
+}

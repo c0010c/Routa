@@ -1,0 +1,73 @@
+{
+  "portConflict": "{{port}} порты «{{target}}» тарафыннан биләнгән",
+  "controllerPort": "Идарә порты",
+  "duplicateName": "«{{name}}» исеме инде бар",
+  "danglingRef": "Һаман кулланыла: {{target}}",
+  "coreRejected": "mihomo бу көйләүне кире какты: {{message}}",
+  "ruleInterfaceMismatch": "«{{rule}}» кагыйдәсе Tailscale төене «{{node}}» белән бер үк челтәр интерфейсын кулланырга тиеш",
+  "interfaceMismatch": "«{{exit}}» чыгу юлы һәм Tailscale «{{node}}» төрле челтәр интерфейсларын куллана",
+  "invalidProxy": "«{{name}}» төене: {{reason}}",
+  "duplicateProcessRule": "{{exePath}} башка кагыйдәдә инде бар; һәр процесс исеме яки юлы бары бер кагыйдәгә керә ала",
+  "invalidExePath": "«{{exePath}}» яраксыз: {{reason}}",
+  "emptyProcessRule": "Ким дигәндә бер процесс өстәгез",
+  "appProcess": "{{exePath}} «{{app}}» кушымтасы тарафыннан идарә ителә; аны Кушымталар битендә үзгәртегез",
+  "intervalOutOfRange": "{{field}} өчен {{value}} кыйммәте рөхсәт ителгән диапазонда түгел",
+  "nameProblem": {
+    "Empty": "Исем буш була алмый",
+    "ReservedDoubleUnderscore": "Исем \"__\" белән башлана алмый (резервланган)",
+    "ContainsSlash": "Исемдә \"/\" була алмый",
+    "ReservedManualPrefix": "«手动» префиксы кулдан өстәлгән төеннәр өчен резервланган",
+    "ReservedMihomoBuiltin": "mihomo-ның эчке исеме белән каршылыкка керә",
+    "InvalidGroupId": "Төркем ID-ы яраксыз",
+    "DuplicateGroupId": "Кабатланган төркем ID-ы",
+    "DirectFaultPolicyMustBeDirect": "Туры чыгу юлы өчен өзелү сәясәте «Туры» булырга тиеш",
+    "AppRuleEditInAppsPage": "Кушымта кагыйдәләрен Кушымталар битендә үзгәртегез"
+  },
+  "proxyProblem": {
+    "InvalidNodeId": "Төен ID-ы яраксыз",
+    "DuplicateNodeId": "Кабатланган төен ID-ы",
+    "MustBeObject": "Прокси көйләве объект булырга тиеш",
+    "MissingType": "type күрсәтелмәгән",
+    "TailscaleUseTailscalePage": "Tailscale төеннәрен Tailscale битендә ясагыз",
+    "MissingName": "name күрсәтелмәгән",
+    "HostnameEmpty": "Хост исеме буш була алмый",
+    "InvalidDomainOrCidr": "Яраксыз домен / IPv4 CIDR кагыйдәсе: {{value}}"
+  },
+  "exePathProblem": {
+    "Empty": "Юл буш була алмый",
+    "InvalidChars": "Юлда \",\" яки \";\" була алмый",
+    "NetworkOrDevicePath": "Челтәр (UNC) яки җиһаз юллары хупланмый; җирле дисктагы программаны сайлагыз",
+    "NotAbsoluteLocalPath": "Абсолют җирле юл булырга тиеш (мәсәлән, C:\\…)",
+    "NotExe": ".exe файлы булырга тиеш",
+    "ProcessNameEmpty": "Процесс исеме буш була алмый",
+    "ProcessNameContainsPath": "Исем буенча сайлаганда бары процесс исемен генә языгыз, мәсәлән app.exe",
+    "ProcessNameInvalidChars": "Процесс исемендә , ; * ? \" була алмый",
+    "ControlChars": "Процесс исемендә яки юлында идарә символлары була алмый",
+    "ForbiddenSelfOrCore": "Routa-ның үзен яки mihomo төшен маршрутизацияләп булмый",
+    "GuardFileNameMismatch": "Файл исеме {{expected}} процесс исеменә туры килми"
+  },
+  "intervalField": {
+    "DelayTestIntervalMins": "Тоткарлык тикшерү аралыгы",
+    "SubscriptionUpdateIntervalMins": "«{{subscription}}» язылуын яңарту аралыгы",
+    "NodeMonitorIntervalSecs": "Төен мониторингы аралыгы",
+    "NodeMonitorFailThreshold": "Төен мониторингы хата чиге",
+    "NodeMonitorLatencyLimitMs": "Төен мониторингы тоткарлык чиге"
+  },
+  "danglingTarget": {
+    "ManualNodeGroup": "«{{node}}» кулдан өстәлгән төене күрсәткән төркем юк",
+    "ListenerExit": "«{{listener}}» тыңлаучысы күрсәткән чыгу юлы юк",
+    "SubscriptionFallbackListener": "«{{subscription}}» язылуы өчен резерв прокси юк",
+    "SubscriptionFallbackExit": "«{{subscription}}» язылуы өчен резерв чыгу юлы юк",
+    "ExitNotFound": "Чыгу юлы табылмады",
+    "NotGroupMember": "Бу төен чыгу төркеме әгъзасы түгел",
+    "ExitNotGroup": "Бу чыгу юлы чыгу төркеме түгел",
+    "ReplacementIsDeletedNode": "Алмаш төен бетерелә торган төеннең үзе була алмый",
+    "ShuttingDown": "Кушымта ябыла; соңрак кабатлап карагыз",
+    "SubscriptionPreviewStale": "Язылу үзгәрде; яңадан алдан карагыз",
+    "SubscriptionUrlDuplicate": "Бу URL инде өстәлгән; булган язылуны яңартыгыз",
+    "ReplacementRequired": "Башта актив кулланылган төеннәргә алмаш сайлагыз",
+    "ReplacementUnavailable": "Алмаш төен эшләми; башкасын сайлагыз",
+    "ReplacementFromOtherSource": "Башка язылудан яки кулдан өстәлгән төеннәрдән алмаш сайлагыз",
+    "SubscriptionRestoreExpired": "Көйләү үзгәрде яки кире кайтару вакыты чыкты; язылуны яңадан өстәгез"
+  }
+}

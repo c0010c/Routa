@@ -476,7 +476,7 @@ export function NodePickerModal({
             flex: 1,
             minHeight: 0,
             overflowY: "auto",
-            paddingRight: 4,
+            paddingInlineEnd: 4,
           }}
         >
           {sections.length === 0 ? (

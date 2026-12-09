@@ -1,0 +1,73 @@
+{
+  "portConflict": "Порт {{port}} уже занят («{{target}}»)",
+  "controllerPort": "Порт управления",
+  "duplicateName": "Имя «{{name}}» уже существует",
+  "danglingRef": "Всё ещё используется: {{target}}",
+  "coreRejected": "mihomo отклонил конфигурацию: {{message}}",
+  "ruleInterfaceMismatch": "Правило «{{rule}}» должно использовать тот же сетевой интерфейс, что и узел Tailscale «{{node}}»",
+  "interfaceMismatch": "Выход «{{exit}}» и Tailscale «{{node}}» используют разные сетевые интерфейсы",
+  "invalidProxy": "Узел «{{name}}»: {{reason}}",
+  "duplicateProcessRule": "{{exePath}} уже есть в другом правиле; имя процесса или путь может входить только в одно правило",
+  "invalidExePath": "Некорректный путь «{{exePath}}»: {{reason}}",
+  "emptyProcessRule": "Добавьте хотя бы один процесс",
+  "appProcess": "{{exePath}} управляется приложением «{{app}}»; измените его на странице «Приложения»",
+  "intervalOutOfRange": "Значение {{value}} для «{{field}}» вне допустимого диапазона",
+  "nameProblem": {
+    "Empty": "Имя не может быть пустым",
+    "ReservedDoubleUnderscore": "Имя не может начинаться с \"__\" (зарезервировано)",
+    "ContainsSlash": "Имя не может содержать \"/\"",
+    "ReservedManualPrefix": "Префикс «手动» зарезервирован для ручных узлов",
+    "ReservedMihomoBuiltin": "Конфликтует со встроенным именем mihomo",
+    "InvalidGroupId": "Некорректный ID группы",
+    "DuplicateGroupId": "Дублирующийся ID группы",
+    "DirectFaultPolicyMustBeDirect": "Для прямого выхода политика при сбое должна быть «Напрямую»",
+    "AppRuleEditInAppsPage": "Измените правила приложения на странице «Приложения»"
+  },
+  "proxyProblem": {
+    "InvalidNodeId": "Некорректный ID узла",
+    "DuplicateNodeId": "Дублирующийся ID узла",
+    "MustBeObject": "Конфигурация прокси должна быть объектом",
+    "MissingType": "Отсутствует type",
+    "TailscaleUseTailscalePage": "Создайте узлы Tailscale на странице Tailscale",
+    "MissingName": "Отсутствует name",
+    "HostnameEmpty": "Имя хоста не может быть пустым",
+    "InvalidDomainOrCidr": "Некорректное правило домена / IPv4 CIDR: {{value}}"
+  },
+  "exePathProblem": {
+    "Empty": "Путь не может быть пустым",
+    "InvalidChars": "Путь не может содержать \",\" или \";\"",
+    "NetworkOrDevicePath": "Сетевые (UNC) и пути устройств не поддерживаются; выберите программу на локальном диске",
+    "NotAbsoluteLocalPath": "Укажите абсолютный локальный путь (например, C:\\…)",
+    "NotExe": "Файл должен иметь расширение .exe",
+    "ProcessNameEmpty": "Имя процесса не может быть пустым",
+    "ProcessNameContainsPath": "При поиске по имени введите только имя процесса, например app.exe",
+    "ProcessNameInvalidChars": "Имя процесса не может содержать , ; * ? \"",
+    "ControlChars": "Имя процесса или путь не могут содержать управляющие символы",
+    "ForbiddenSelfOrCore": "Нельзя маршрутизировать сам Routa или ядро mihomo",
+    "GuardFileNameMismatch": "Имя файла не соответствует имени процесса {{expected}}"
+  },
+  "intervalField": {
+    "DelayTestIntervalMins": "Интервал замера задержки",
+    "SubscriptionUpdateIntervalMins": "Интервал обновления подписки «{{subscription}}»",
+    "NodeMonitorIntervalSecs": "Интервал мониторинга узлов",
+    "NodeMonitorFailThreshold": "Порог сбоев мониторинга узлов",
+    "NodeMonitorLatencyLimitMs": "Лимит задержки мониторинга узлов"
+  },
+  "danglingTarget": {
+    "ManualNodeGroup": "Группа, указанная в ручном узле «{{node}}», не существует",
+    "ListenerExit": "Выход, указанный для слушателя «{{listener}}», не существует",
+    "SubscriptionFallbackListener": "Резервный прокси для подписки «{{subscription}}» не существует",
+    "SubscriptionFallbackExit": "Резервный выход для подписки «{{subscription}}» не существует",
+    "ExitNotFound": "Выход не существует",
+    "NotGroupMember": "Этот узел не входит в данную группу выходов",
+    "ExitNotGroup": "Этот выход не является группой выходов",
+    "ReplacementIsDeletedNode": "Узел для замены не может совпадать с удаляемым узлом",
+    "ShuttingDown": "Программа завершает работу; повторите позже",
+    "SubscriptionPreviewStale": "Подписка изменилась; выполните предпросмотр заново",
+    "SubscriptionUrlDuplicate": "Этот URL уже добавлен; обновите существующую подписку",
+    "ReplacementRequired": "Сначала выберите замену для используемых узлов",
+    "ReplacementUnavailable": "Выбранный узел замены недоступен; выберите другой",
+    "ReplacementFromOtherSource": "Выберите замену из другой подписки или ручных узлов",
+    "SubscriptionRestoreExpired": "Конфигурация изменилась или отмена истекла; добавьте подписку заново"
+  }
+}

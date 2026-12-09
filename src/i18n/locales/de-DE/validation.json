@@ -1,0 +1,73 @@
+{
+  "portConflict": "Port {{port}} wird bereits von „{{target}}“ verwendet",
+  "controllerPort": "Controller-Port",
+  "duplicateName": "Name „{{name}}“ existiert bereits",
+  "danglingRef": "Noch referenziert: {{target}}",
+  "coreRejected": "mihomo hat diese Konfiguration abgelehnt: {{message}}",
+  "ruleInterfaceMismatch": "Regel „{{rule}}“ muss dieselbe Netzwerkschnittstelle wie Tailscale-Knoten „{{node}}“ verwenden",
+  "interfaceMismatch": "Ausgang „{{exit}}“ und Tailscale „{{node}}“ verwenden unterschiedliche Netzwerkschnittstellen",
+  "invalidProxy": "Knoten „{{name}}“: {{reason}}",
+  "duplicateProcessRule": "{{exePath}} ist bereits in einer anderen Regel; jeder Prozessname oder Pfad darf nur zu einer Regel gehören",
+  "invalidExePath": "„{{exePath}}“ ist ungültig: {{reason}}",
+  "emptyProcessRule": "Mindestens einen Prozess hinzufügen",
+  "appProcess": "{{exePath}} wird von App „{{app}}“ verwaltet; auf der Seite „Apps“ bearbeiten",
+  "intervalOutOfRange": "Wert {{value}} für {{field}} liegt außerhalb des zulässigen Bereichs",
+  "nameProblem": {
+    "Empty": "Name darf nicht leer sein",
+    "ReservedDoubleUnderscore": "Name darf nicht mit \"__\" beginnen (reserviert)",
+    "ContainsSlash": "Name darf kein \"/\" enthalten",
+    "ReservedManualPrefix": "„手动“ ist für manuelle Knoten reserviert",
+    "ReservedMihomoBuiltin": "Konflikt mit einem integrierten mihomo-Namen",
+    "InvalidGroupId": "Ungültige Gruppen-ID",
+    "DuplicateGroupId": "Doppelte Gruppen-ID",
+    "DirectFaultPolicyMustBeDirect": "Ausfallrichtlinie für ein direktes Ziel muss „Direkt“ sein",
+    "AppRuleEditInAppsPage": "App-Regeln bitte auf der Seite „Apps“ bearbeiten"
+  },
+  "proxyProblem": {
+    "InvalidNodeId": "Ungültige Knoten-ID",
+    "DuplicateNodeId": "Doppelte Knoten-ID",
+    "MustBeObject": "Proxy-Konfiguration muss ein Objekt sein",
+    "MissingType": "Fehlender type",
+    "TailscaleUseTailscalePage": "Tailscale-Knoten auf der Tailscale-Seite erstellen",
+    "MissingName": "Fehlender name",
+    "HostnameEmpty": "Hostname darf nicht leer sein",
+    "InvalidDomainOrCidr": "Ungültige Domain- / IPv4-CIDR-Regel: {{value}}"
+  },
+  "exePathProblem": {
+    "Empty": "Pfad darf nicht leer sein",
+    "InvalidChars": "Pfad darf weder \",\" noch \";\" enthalten",
+    "NetworkOrDevicePath": "Netzwerk- (UNC) oder Gerätepfade werden nicht unterstützt; Programm auf lokalem Laufwerk wählen",
+    "NotAbsoluteLocalPath": "Muss ein absoluter lokaler Pfad sein (z. B. C:\\…)",
+    "NotExe": "Muss eine .exe-Datei sein",
+    "ProcessNameEmpty": "Prozessname darf nicht leer sein",
+    "ProcessNameContainsPath": "Beim Abgleich nach Name nur den Prozessnamen eingeben, z. B. app.exe",
+    "ProcessNameInvalidChars": "Prozessname darf nicht , ; * ? \" enthalten",
+    "ControlChars": "Prozessname oder Pfad darf keine Steuerzeichen enthalten",
+    "ForbiddenSelfOrCore": "Routa selbst oder der mihomo-Kern kann nicht geroutet werden",
+    "GuardFileNameMismatch": "Dateiname stimmt nicht mit Prozessname {{expected}} überein"
+  },
+  "intervalField": {
+    "DelayTestIntervalMins": "Latenztest-Intervall",
+    "SubscriptionUpdateIntervalMins": "Update-Intervall für Abonnement „{{subscription}}“",
+    "NodeMonitorIntervalSecs": "Überwachungsintervall",
+    "NodeMonitorFailThreshold": "Fehlerschwelle der Überwachung",
+    "NodeMonitorLatencyLimitMs": "Latenzlimit der Überwachung"
+  },
+  "danglingTarget": {
+    "ManualNodeGroup": "Die von manuellem Knoten „{{node}}“ referenzierte Gruppe existiert nicht",
+    "ListenerExit": "Der von Listener „{{listener}}“ referenzierte Ausgang existiert nicht",
+    "SubscriptionFallbackListener": "Fallback-Proxy für Abonnement „{{subscription}}“ existiert nicht",
+    "SubscriptionFallbackExit": "Fallback-Ausgang für Abonnement „{{subscription}}“ existiert nicht",
+    "ExitNotFound": "Ausgang existiert nicht",
+    "NotGroupMember": "Dieser Knoten gehört nicht zu dieser Ausgangsgruppe",
+    "ExitNotGroup": "Dieser Ausgang ist keine Ausgangsgruppe",
+    "ReplacementIsDeletedNode": "Ersatzknoten darf nicht der gelöschte Knoten selbst sein",
+    "ShuttingDown": "Anwendung wird beendet; bitte später erneut versuchen",
+    "SubscriptionPreviewStale": "Abonnement geändert; bitte Vorschau erneut laden",
+    "SubscriptionUrlDuplicate": "Diese URL wurde bereits hinzugefügt; aktualisieren Sie das bestehende Abonnement",
+    "ReplacementRequired": "Wählen Sie zuerst einen Ersatzknoten für aktive Referenzen",
+    "ReplacementUnavailable": "Ersatzknoten ist nicht verfügbar; bitte anderen wählen",
+    "ReplacementFromOtherSource": "Wählen Sie einen Ersatzknoten aus einem anderen Abonnement oder manuellen Knoten",
+    "SubscriptionRestoreExpired": "Konfiguration geändert oder Rückgängigmachen abgelaufen; bitte Abonnement erneut hinzufügen"
+  }
+}

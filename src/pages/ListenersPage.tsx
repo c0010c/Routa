@@ -1,5 +1,6 @@
 import { useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { isRtlLocale } from "../i18n";
 import {
   Button,
   Card,
@@ -626,7 +627,7 @@ export function ListenerFormModal({
                       alignItems: "center",
                       justifyContent: "space-between",
                       width: "100%",
-                      paddingRight: 8,
+                      paddingInlineEnd: 8,
                     }}
                   >
                     <span>{t("form.advanced")}</span>
@@ -782,7 +783,7 @@ function EndpointChip({ endpoint, protoLabel }: { endpoint: string; protoLabel: 
           style={{
             height: 20,
             padding: "0 4px",
-            marginLeft: -4,
+            marginInlineStart: -4,
             fontSize: 12,
             fontWeight: 400,
             color: "var(--semi-color-text-2)",
@@ -882,12 +883,12 @@ function ListenerActionsMenu({
   onEdit: () => void;
   onDelete: () => void;
 }) {
-  const { t } = useTranslation("listeners");
+  const { t, i18n } = useTranslation("listeners");
   return (
     <Dropdown
       trigger="click"
       clickToHide
-      position="bottomRight"
+      position={isRtlLocale(i18n.language) ? "bottomLeft" : "bottomRight"}
       render={
         <Dropdown.Menu>
           <Dropdown.Item onClick={onEdit}>{t("menu.edit")}</Dropdown.Item>
@@ -1152,14 +1153,14 @@ export function ListenersPage() {
             <Typography.Text
               type="tertiary"
               size="small"
-              style={{ fontSize: 11.5, textAlign: "right" }}
+              style={{ fontSize: 11.5, textAlign: "end" }}
             >
               {t("columns.traffic")}
             </Typography.Text>
             <Typography.Text
               type="tertiary"
               size="small"
-              style={{ fontSize: 11.5, textAlign: "right" }}
+              style={{ fontSize: 11.5, textAlign: "end" }}
             >
               {t("columns.actions")}
             </Typography.Text>

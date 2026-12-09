@@ -44,6 +44,17 @@ impl NameProblem {
             (ZhCn, Self::DuplicateGroupId) => "分组 id 重复",
             (ZhCn, Self::DirectFaultPolicyMustBeDirect) => "直连目标的故障策略必须为直连",
             (ZhCn, Self::AppRuleEditInAppsPage) => "应用的规则请在应用页修改",
+
+            (ZhTw, Self::Empty) => "名稱不能為空",
+            (ZhTw, Self::ReservedDoubleUnderscore) => "名稱不能以 \"__\" 開頭（保留給內部使用）",
+            (ZhTw, Self::ContainsSlash) => "名稱不能包含 \"/\"",
+            (ZhTw, Self::ReservedManualPrefix) => "「手动」保留給手動節點",
+            (ZhTw, Self::ReservedMihomoBuiltin) => "與 mihomo 內建名稱衝突",
+            (ZhTw, Self::InvalidGroupId) => "群組 ID 無效",
+            (ZhTw, Self::DuplicateGroupId) => "群組 ID 重複",
+            (ZhTw, Self::DirectFaultPolicyMustBeDirect) => "直連目標的故障原則必須為直連",
+            (ZhTw, Self::AppRuleEditInAppsPage) => "應用程式的規則請在應用程式頁修改",
+
             (EnUs, Self::Empty) => "Name cannot be empty",
             (EnUs, Self::ReservedDoubleUnderscore) => "Name cannot start with \"__\" (reserved)",
             (EnUs, Self::ContainsSlash) => "Name cannot contain \"/\"",
@@ -53,6 +64,116 @@ impl NameProblem {
             (EnUs, Self::DuplicateGroupId) => "Duplicate group ID",
             (EnUs, Self::DirectFaultPolicyMustBeDirect) => "Fault policy for a direct target must be Direct",
             (EnUs, Self::AppRuleEditInAppsPage) => "Please edit app rules on the Apps page",
+
+            (RuRu, Self::Empty) => "Имя не может быть пустым",
+            (RuRu, Self::ReservedDoubleUnderscore) => "Имя не может начинаться с \"__\" (зарезервировано)",
+            (RuRu, Self::ContainsSlash) => "Имя не может содержать \"/\"",
+            (RuRu, Self::ReservedManualPrefix) => "\"手动\" зарезервировано для ручных узлов",
+            (RuRu, Self::ReservedMihomoBuiltin) => "Конфликт со встроенным именем mihomo",
+            (RuRu, Self::InvalidGroupId) => "Недопустимый ID группы",
+            (RuRu, Self::DuplicateGroupId) => "Повторяющийся ID группы",
+            (RuRu, Self::DirectFaultPolicyMustBeDirect) => "Политика сбоя для прямого соединения должна быть «Прямо»",
+            (RuRu, Self::AppRuleEditInAppsPage) => "Изменяйте правила приложений на странице «Приложения»",
+
+            (FaIr, Self::Empty) => "نام نمی‌تواند خالی باشد",
+            (FaIr, Self::ReservedDoubleUnderscore) => "نام نمی‌تواند با \"__\" شروع شود (رزرو شده)",
+            (FaIr, Self::ContainsSlash) => "نام نمی‌تواند شامل \"/\" باشد",
+            (FaIr, Self::ReservedManualPrefix) => "عبارت \"手动\" برای گره‌های دستی رزرو شده است",
+            (FaIr, Self::ReservedMihomoBuiltin) => "تداخل با نام داخلی mihomo",
+            (FaIr, Self::InvalidGroupId) => "شناسه گروه نامعتبر است",
+            (FaIr, Self::DuplicateGroupId) => "شناسه گروه تکراری است",
+            (FaIr, Self::DirectFaultPolicyMustBeDirect) => "سیاست خطا برای هدف مستقیم باید «مستقیم» باشد",
+            (FaIr, Self::AppRuleEditInAppsPage) => "لطفاً قوانین برنامه را در صفحه برنامه‌ها ویرایش کنید",
+
+            (TtRu, Self::Empty) => "Исем буш була алмый",
+            (TtRu, Self::ReservedDoubleUnderscore) => "Исем \"__\" белән башлана алмый (резервланган)",
+            (TtRu, Self::ContainsSlash) => "Исемдә \"/\" булырга тиеш түгел",
+            (TtRu, Self::ReservedManualPrefix) => "\"手动\" кулдан өстәлгән төеннәр өчен резервланган",
+            (TtRu, Self::ReservedMihomoBuiltin) => "mihomo эчке исеме белән каршылык",
+            (TtRu, Self::InvalidGroupId) => "Төркем ID-сы дөрес түгел",
+            (TtRu, Self::DuplicateGroupId) => "Кабатланган төркем ID-сы",
+            (TtRu, Self::DirectFaultPolicyMustBeDirect) => "Туры максат өчен хата сәясәте «Туры» булырга тиеш",
+            (TtRu, Self::AppRuleEditInAppsPage) => "Кушымта кагыйдәләрен Кушымталар битендә үзгәртегез",
+
+            (IdId, Self::Empty) => "Nama tidak boleh kosong",
+            (IdId, Self::ReservedDoubleUnderscore) => "Nama tidak boleh diawali \"__\" (direservasi)",
+            (IdId, Self::ContainsSlash) => "Nama tidak boleh berisi \"/\"",
+            (IdId, Self::ReservedManualPrefix) => "\"手动\" dicadangkan untuk node manual",
+            (IdId, Self::ReservedMihomoBuiltin) => "Bentrok dengan nama bawaan mihomo",
+            (IdId, Self::InvalidGroupId) => "ID grup tidak valid",
+            (IdId, Self::DuplicateGroupId) => "ID grup duplikat",
+            (IdId, Self::DirectFaultPolicyMustBeDirect) => "Kebijakan kegagalan untuk target langsung harus Langsung",
+            (IdId, Self::AppRuleEditInAppsPage) => "Edit aturan aplikasi di halaman Aplikasi",
+
+            (Ar, Self::Empty) => "لا يمكن أن يكون الاسم فارغًا",
+            (Ar, Self::ReservedDoubleUnderscore) => "لا يمكن أن يبدأ الاسم بـ \"__\" (محجوز)",
+            (Ar, Self::ContainsSlash) => "لا يمكن أن يحتوي الاسم على \"/\"",
+            (Ar, Self::ReservedManualPrefix) => "\"手动\" محجوز للعقد اليدوية",
+            (Ar, Self::ReservedMihomoBuiltin) => "يتعارض مع اسم مدمج في mihomo",
+            (Ar, Self::InvalidGroupId) => "معرّف المجموعة غير صالح",
+            (Ar, Self::DuplicateGroupId) => "معرّف المجموعة مكرر",
+            (Ar, Self::DirectFaultPolicyMustBeDirect) => "يجب أن تكون سياسة الفشل للوجهة المباشرة هي مباشر",
+            (Ar, Self::AppRuleEditInAppsPage) => "يرجى تعديل قواعد التطبيقات من صفحة التطبيقات",
+
+            (KoKr, Self::Empty) => "이름은 비워 둘 수 없습니다",
+            (KoKr, Self::ReservedDoubleUnderscore) => "이름은 \"__\"로 시작할 수 없습니다 (예약됨)",
+            (KoKr, Self::ContainsSlash) => "이름에 \"/\"를 포함할 수 없습니다",
+            (KoKr, Self::ReservedManualPrefix) => "\"手动\"은 수동 노드용으로 예약되어 있습니다",
+            (KoKr, Self::ReservedMihomoBuiltin) => "내장 mihomo 이름과 충돌합니다",
+            (KoKr, Self::InvalidGroupId) => "그룹 ID가 올바르지 않습니다",
+            (KoKr, Self::DuplicateGroupId) => "중복된 그룹 ID입니다",
+            (KoKr, Self::DirectFaultPolicyMustBeDirect) => "직접 연결 대상의 장애 정책은 직접 연결이어야 합니다",
+            (KoKr, Self::AppRuleEditInAppsPage) => "앱 규칙은 앱 페이지에서 편집하세요",
+
+            (TrTr, Self::Empty) => "Ad boş olamaz",
+            (TrTr, Self::ReservedDoubleUnderscore) => "Ad \"__\" ile başlayamaz (ayrılmıştır)",
+            (TrTr, Self::ContainsSlash) => "Ad \"/\" içeremez",
+            (TrTr, Self::ReservedManualPrefix) => "\"手动\" manuel düğümler için ayrılmıştır",
+            (TrTr, Self::ReservedMihomoBuiltin) => "Yerleşik bir mihomo adıyla çakışıyor",
+            (TrTr, Self::InvalidGroupId) => "Geçersiz grup kimliği",
+            (TrTr, Self::DuplicateGroupId) => "Yinelenen grup kimliği",
+            (TrTr, Self::DirectFaultPolicyMustBeDirect) => "Doğrudan hedef için hata politikası Doğrudan olmalıdır",
+            (TrTr, Self::AppRuleEditInAppsPage) => "Lütfen uygulama kurallarını Uygulamalar sayfasında düzenleyin",
+
+            (DeDe, Self::Empty) => "Name darf nicht leer sein",
+            (DeDe, Self::ReservedDoubleUnderscore) => "Name darf nicht mit \"__\" beginnen (reserviert)",
+            (DeDe, Self::ContainsSlash) => "Name darf kein \"/\" enthalten",
+            (DeDe, Self::ReservedManualPrefix) => "\"手动\" ist für manuelle Knoten reserviert",
+            (DeDe, Self::ReservedMihomoBuiltin) => "Kollidiert mit einem integrierten mihomo-Namen",
+            (DeDe, Self::InvalidGroupId) => "Ungültige Gruppen-ID",
+            (DeDe, Self::DuplicateGroupId) => "Doppelte Gruppen-ID",
+            (DeDe, Self::DirectFaultPolicyMustBeDirect) => "Fehlerstrategie für ein direktes Ziel muss Direkt sein",
+            (DeDe, Self::AppRuleEditInAppsPage) => "Bitte bearbeiten Sie App-Regeln auf der Seite Apps",
+
+            (EsEs, Self::Empty) => "El nombre no puede estar vacío",
+            (EsEs, Self::ReservedDoubleUnderscore) => "El nombre no puede empezar por \"__\" (reservado)",
+            (EsEs, Self::ContainsSlash) => "El nombre no puede contener \"/\"",
+            (EsEs, Self::ReservedManualPrefix) => "\"手动\" está reservado para nodos manuales",
+            (EsEs, Self::ReservedMihomoBuiltin) => "Entra en conflicto con un nombre integrado de mihomo",
+            (EsEs, Self::InvalidGroupId) => "ID de grupo no válido",
+            (EsEs, Self::DuplicateGroupId) => "ID de grupo duplicado",
+            (EsEs, Self::DirectFaultPolicyMustBeDirect) => "La política ante fallos para un destino directo debe ser Directo",
+            (EsEs, Self::AppRuleEditInAppsPage) => "Edite las reglas de aplicación en la página Aplicaciones",
+
+            (JaJp, Self::Empty) => "名前を入力してください",
+            (JaJp, Self::ReservedDoubleUnderscore) => "名前を \"__\" で始めることはできません（予約済み）",
+            (JaJp, Self::ContainsSlash) => "名前に \"/\" を含めることはできません",
+            (JaJp, Self::ReservedManualPrefix) => "\"手动\" は手動ノード用に予約されています",
+            (JaJp, Self::ReservedMihomoBuiltin) => "mihomo の組み込み名と競合しています",
+            (JaJp, Self::InvalidGroupId) => "グループ ID が無効です",
+            (JaJp, Self::DuplicateGroupId) => "グループ ID が重複しています",
+            (JaJp, Self::DirectFaultPolicyMustBeDirect) => "ダイレクト宛先の障害時ポリシーはダイレクトである必要があります",
+            (JaJp, Self::AppRuleEditInAppsPage) => "アプリルールは「アプリ」ページで編集してください",
+
+            (PtBr, Self::Empty) => "O nome não pode estar vazio",
+            (PtBr, Self::ReservedDoubleUnderscore) => "O nome não pode começar com \"__\" (reservado)",
+            (PtBr, Self::ContainsSlash) => "O nome não pode conter \"/\"",
+            (PtBr, Self::ReservedManualPrefix) => "\"手动\" é reservado para nós manuais",
+            (PtBr, Self::ReservedMihomoBuiltin) => "Conflita com um nome integrado do mihomo",
+            (PtBr, Self::InvalidGroupId) => "ID de grupo inválido",
+            (PtBr, Self::DuplicateGroupId) => "ID de grupo duplicado",
+            (PtBr, Self::DirectFaultPolicyMustBeDirect) => "A política de falha para um destino direto deve ser Direto",
+            (PtBr, Self::AppRuleEditInAppsPage) => "Edite as regras do aplicativo na página Aplicativos",
         }
     }
 
@@ -85,6 +206,16 @@ impl ProxyProblem {
             (ZhCn, Self::MissingName) => "缺少 name".into(),
             (ZhCn, Self::HostnameEmpty) => "hostname 不能为空".into(),
             (ZhCn, Self::InvalidDomainOrCidr { value }) => format!("无效的域名 / IPv4 CIDR 规则：{value}"),
+
+            (ZhTw, Self::InvalidNodeId) => "節點 ID 無效".into(),
+            (ZhTw, Self::DuplicateNodeId) => "節點 ID 重複".into(),
+            (ZhTw, Self::MustBeObject) => "代理設定必須是物件".into(),
+            (ZhTw, Self::MissingType) => "缺少 type".into(),
+            (ZhTw, Self::TailscaleUseTailscalePage) => "Tailscale 節點請在 Tailscale 頁建立".into(),
+            (ZhTw, Self::MissingName) => "缺少 name".into(),
+            (ZhTw, Self::HostnameEmpty) => "hostname 不能為空".into(),
+            (ZhTw, Self::InvalidDomainOrCidr { value }) => format!("無效的網域 / IPv4 CIDR 規則：{value}"),
+
             (EnUs, Self::InvalidNodeId) => "Invalid node ID".into(),
             (EnUs, Self::DuplicateNodeId) => "Duplicate node ID".into(),
             (EnUs, Self::MustBeObject) => "Proxy config must be an object".into(),
@@ -93,6 +224,105 @@ impl ProxyProblem {
             (EnUs, Self::MissingName) => "Missing name".into(),
             (EnUs, Self::HostnameEmpty) => "Hostname cannot be empty".into(),
             (EnUs, Self::InvalidDomainOrCidr { value }) => format!("Invalid domain / IPv4 CIDR rule: {value}"),
+
+            (RuRu, Self::InvalidNodeId) => "Недопустимый ID узла".into(),
+            (RuRu, Self::DuplicateNodeId) => "Повторяющийся ID узла".into(),
+            (RuRu, Self::MustBeObject) => "Конфигурация прокси должна быть объектом".into(),
+            (RuRu, Self::MissingType) => "Отсутствует поле type".into(),
+            (RuRu, Self::TailscaleUseTailscalePage) => "Создавайте узлы Tailscale на странице Tailscale".into(),
+            (RuRu, Self::MissingName) => "Отсутствует поле name".into(),
+            (RuRu, Self::HostnameEmpty) => "Поле hostname не может быть пустым".into(),
+            (RuRu, Self::InvalidDomainOrCidr { value }) => format!("Недопустимое правило домена / IPv4 CIDR: {value}"),
+
+            (FaIr, Self::InvalidNodeId) => "شناسه گره نامعتبر است".into(),
+            (FaIr, Self::DuplicateNodeId) => "شناسه گره تکراری است".into(),
+            (FaIr, Self::MustBeObject) => "پیکربندی پروکسی باید یک شیء باشد".into(),
+            (FaIr, Self::MissingType) => "فیلد type موجود نیست".into(),
+            (FaIr, Self::TailscaleUseTailscalePage) => "گره‌های Tailscale را در صفحه Tailscale ایجاد کنید".into(),
+            (FaIr, Self::MissingName) => "فیلد name موجود نیست".into(),
+            (FaIr, Self::HostnameEmpty) => "فیلد hostname نمی‌تواند خالی باشد".into(),
+            (FaIr, Self::InvalidDomainOrCidr { value }) => format!("قانون دامنه / IPv4 CIDR نامعتبر: {value}"),
+
+            (TtRu, Self::InvalidNodeId) => "Төен ID-сы дөрес түгел".into(),
+            (TtRu, Self::DuplicateNodeId) => "Кабатланган төен ID-сы".into(),
+            (TtRu, Self::MustBeObject) => "Прокси көйләве объект булырга тиеш".into(),
+            (TtRu, Self::MissingType) => "type кыры җитми".into(),
+            (TtRu, Self::TailscaleUseTailscalePage) => "Tailscale төеннәрен Tailscale битендә ясагыз".into(),
+            (TtRu, Self::MissingName) => "name кыры җитми".into(),
+            (TtRu, Self::HostnameEmpty) => "hostname буш була алмый".into(),
+            (TtRu, Self::InvalidDomainOrCidr { value }) => format!("Домен / IPv4 CIDR кагыйдәсе дөрес түгел: {value}"),
+
+            (IdId, Self::InvalidNodeId) => "ID node tidak valid".into(),
+            (IdId, Self::DuplicateNodeId) => "ID node duplikat".into(),
+            (IdId, Self::MustBeObject) => "Konfigurasi proksi harus berupa objek".into(),
+            (IdId, Self::MissingType) => "Bidang type tidak ada".into(),
+            (IdId, Self::TailscaleUseTailscalePage) => "Buat node Tailscale di halaman Tailscale".into(),
+            (IdId, Self::MissingName) => "Bidang name tidak ada".into(),
+            (IdId, Self::HostnameEmpty) => "Hostname tidak boleh kosong".into(),
+            (IdId, Self::InvalidDomainOrCidr { value }) => format!("Aturan domain / IPv4 CIDR tidak valid: {value}"),
+
+            (Ar, Self::InvalidNodeId) => "معرّف العقدة غير صالح".into(),
+            (Ar, Self::DuplicateNodeId) => "معرّف العقدة مكرر".into(),
+            (Ar, Self::MustBeObject) => "يجب أن يكون تكوين الوكيل كائنًا".into(),
+            (Ar, Self::MissingType) => "الحقل type مفقود".into(),
+            (Ar, Self::TailscaleUseTailscalePage) => "أنشئ عقد Tailscale من صفحة Tailscale".into(),
+            (Ar, Self::MissingName) => "الحقل name مفقود".into(),
+            (Ar, Self::HostnameEmpty) => "لا يمكن أن يكون hostname فارغًا".into(),
+            (Ar, Self::InvalidDomainOrCidr { value }) => format!("قاعدة نطاق / IPv4 CIDR غير صالحة: {value}"),
+
+            (KoKr, Self::InvalidNodeId) => "노드 ID가 올바르지 않습니다".into(),
+            (KoKr, Self::DuplicateNodeId) => "중복된 노드 ID입니다".into(),
+            (KoKr, Self::MustBeObject) => "프록시 구성은 객체여야 합니다".into(),
+            (KoKr, Self::MissingType) => "type 항목이 없습니다".into(),
+            (KoKr, Self::TailscaleUseTailscalePage) => "Tailscale 노드는 Tailscale 페이지에서 만드세요".into(),
+            (KoKr, Self::MissingName) => "name 항목이 없습니다".into(),
+            (KoKr, Self::HostnameEmpty) => "hostname은 비워 둘 수 없습니다".into(),
+            (KoKr, Self::InvalidDomainOrCidr { value }) => format!("유효하지 않은 도메인 / IPv4 CIDR 규칙: {value}"),
+
+            (TrTr, Self::InvalidNodeId) => "Geçersiz düğüm kimliği".into(),
+            (TrTr, Self::DuplicateNodeId) => "Yinelenen düğüm kimliği".into(),
+            (TrTr, Self::MustBeObject) => "Proxy yapılandırması bir nesne olmalıdır".into(),
+            (TrTr, Self::MissingType) => "type alanı eksik".into(),
+            (TrTr, Self::TailscaleUseTailscalePage) => "Tailscale düğümlerini Tailscale sayfasında oluşturun".into(),
+            (TrTr, Self::MissingName) => "name alanı eksik".into(),
+            (TrTr, Self::HostnameEmpty) => "Hostname boş olamaz".into(),
+            (TrTr, Self::InvalidDomainOrCidr { value }) => format!("Geçersiz alan adı / IPv4 CIDR kuralı: {value}"),
+
+            (DeDe, Self::InvalidNodeId) => "Ungültige Knoten-ID".into(),
+            (DeDe, Self::DuplicateNodeId) => "Doppelte Knoten-ID".into(),
+            (DeDe, Self::MustBeObject) => "Proxy-Konfiguration muss ein Objekt sein".into(),
+            (DeDe, Self::MissingType) => "Feld type fehlt".into(),
+            (DeDe, Self::TailscaleUseTailscalePage) => "Erstellen Sie Tailscale-Knoten auf der Tailscale-Seite".into(),
+            (DeDe, Self::MissingName) => "Feld name fehlt".into(),
+            (DeDe, Self::HostnameEmpty) => "Hostname darf nicht leer sein".into(),
+            (DeDe, Self::InvalidDomainOrCidr { value }) => format!("Ungültige Domain- / IPv4-CIDR-Regel: {value}"),
+
+            (EsEs, Self::InvalidNodeId) => "ID de nodo no válido".into(),
+            (EsEs, Self::DuplicateNodeId) => "ID de nodo duplicado".into(),
+            (EsEs, Self::MustBeObject) => "La configuración del proxy debe ser un objeto".into(),
+            (EsEs, Self::MissingType) => "Falta el campo type".into(),
+            (EsEs, Self::TailscaleUseTailscalePage) => "Cree nodos Tailscale en la página Tailscale".into(),
+            (EsEs, Self::MissingName) => "Falta el campo name".into(),
+            (EsEs, Self::HostnameEmpty) => "El nombre de host no puede estar vacío".into(),
+            (EsEs, Self::InvalidDomainOrCidr { value }) => format!("Regla de dominio / IPv4 CIDR no válida: {value}"),
+
+            (JaJp, Self::InvalidNodeId) => "ノード ID が無効です".into(),
+            (JaJp, Self::DuplicateNodeId) => "ノード ID が重複しています".into(),
+            (JaJp, Self::MustBeObject) => "プロキシ設定はオブジェクトである必要があります".into(),
+            (JaJp, Self::MissingType) => "type がありません".into(),
+            (JaJp, Self::TailscaleUseTailscalePage) => "Tailscale ノードは Tailscale ページで作成してください".into(),
+            (JaJp, Self::MissingName) => "name がありません".into(),
+            (JaJp, Self::HostnameEmpty) => "hostname を入力してください".into(),
+            (JaJp, Self::InvalidDomainOrCidr { value }) => format!("無効なドメイン / IPv4 CIDR ルール: {value}"),
+
+            (PtBr, Self::InvalidNodeId) => "ID de nó inválido".into(),
+            (PtBr, Self::DuplicateNodeId) => "ID de nó duplicado".into(),
+            (PtBr, Self::MustBeObject) => "A configuração do proxy deve ser um objeto".into(),
+            (PtBr, Self::MissingType) => "Campo type ausente".into(),
+            (PtBr, Self::TailscaleUseTailscalePage) => "Crie nós Tailscale na página Tailscale".into(),
+            (PtBr, Self::MissingName) => "Campo name ausente".into(),
+            (PtBr, Self::HostnameEmpty) => "O hostname não pode estar vazio".into(),
+            (PtBr, Self::InvalidDomainOrCidr { value }) => format!("Regra de domínio / IPv4 CIDR inválida: {value}"),
         }
     }
 
@@ -153,52 +383,190 @@ pub enum ValidationError {
 
 impl ValidationError {
     pub fn message_in(&self, lang: routa_procsvc_proto::ResolvedLanguage) -> String {
+        use routa_procsvc_proto::Localized;
         use routa_procsvc_proto::ResolvedLanguage::*;
         match (lang, self) {
             (ZhCn, Self::DuplicateName { name, .. }) => format!("名称「{name}」已存在"),
+            (ZhTw, Self::DuplicateName { name, .. }) => format!("名稱「{name}」已存在"),
             (EnUs, Self::DuplicateName { name, .. }) => format!("Name \"{name}\" already exists"),
+            (RuRu, Self::DuplicateName { name, .. }) => format!("Имя «{name}» уже существует"),
+            (FaIr, Self::DuplicateName { name, .. }) => format!("نام «{name}» از قبل وجود دارد"),
+            (TtRu, Self::DuplicateName { name, .. }) => format!("«{name}» исеме инде бар"),
+            (IdId, Self::DuplicateName { name, .. }) => format!("Nama \"{name}\" sudah ada"),
+            (Ar, Self::DuplicateName { name, .. }) => format!("الاسم \"{name}\" موجود بالفعل"),
+            (KoKr, Self::DuplicateName { name, .. }) => format!("이름 \"{name}\"이(가) 이미 존재합니다"),
+            (TrTr, Self::DuplicateName { name, .. }) => format!("\"{name}\" adı zaten mevcut"),
+            (DeDe, Self::DuplicateName { name, .. }) => format!("Name \"{name}\" existiert bereits"),
+            (EsEs, Self::DuplicateName { name, .. }) => format!("El nombre \"{name}\" ya existe"),
+            (JaJp, Self::DuplicateName { name, .. }) => format!("名前「{name}」は既に存在します"),
+            (PtBr, Self::DuplicateName { name, .. }) => format!("O nome \"{name}\" já existe"),
+
             (lang, Self::PortConflict { port, with }) => {
                 let target = match with {
-                    PortConflictTarget::Controller => crate::i18n::t_in(lang, "控制端口", "Controller port"),
+                    PortConflictTarget::Controller => crate::i18n::t_in(lang, Localized {
+                        zh_cn: "控制端口",
+                        zh_tw: "控制連接埠",
+                        en_us: "Controller port",
+                        ru_ru: "Порт контроллера",
+                        fa_ir: "پورت کنترلر",
+                        tt_ru: "Контроллер порты",
+                        id_id: "Port pengontrol",
+                        ar: "منفذ وحدة التحكم",
+                        ko_kr: "컨트롤러 포트",
+                        tr_tr: "Denetleyici bağlantı noktası",
+                        de_de: "Controller-Port",
+                        es_es: "Puerto del controlador",
+                        ja_jp: "コントローラーポート",
+                        pt_br: "Porta do controlador",
+                    }),
                     PortConflictTarget::Listener(name) => name.as_str(),
                 };
                 match lang {
                     ZhCn => format!("端口 {port} 已被「{target}」占用"),
+                    ZhTw => format!("連接埠 {port} 已被「{target}」佔用"),
                     EnUs => format!("Port {port} is already used by \"{target}\""),
+                    RuRu => format!("Порт {port} уже используется: «{target}»"),
+                    FaIr => format!("پورت {port} توسط «{target}» در حال استفاده است"),
+                    TtRu => format!("{port} порты «{target}» тарафыннан кулланыла"),
+                    IdId => format!("Port {port} sudah digunakan oleh \"{target}\""),
+                    Ar => format!("المنفذ {port} مستخدم بالفعل من قبل \"{target}\""),
+                    KoKr => format!("포트 {port}이(가) \"{target}\"에서 이미 사용 중입니다"),
+                    TrTr => format!("{port} bağlantı noktası \"{target}\" tarafından zaten kullanılıyor"),
+                    DeDe => format!("Port {port} wird bereits von \"{target}\" verwendet"),
+                    EsEs => format!("El puerto {port} ya está siendo usado por \"{target}\""),
+                    JaJp => format!("ポート {port} は「{target}」によって使用中です"),
+                    PtBr => format!("A porta {port} já está em uso por \"{target}\""),
                 }
             }
             (lang, Self::InvalidName { reason, .. }) => reason.message_in(lang).to_string(),
             (lang, Self::InvalidProxy { reason, .. }) => reason.message_in(lang),
             (lang, Self::InvalidExePath { reason, .. }) => reason.message_in(lang),
-            (ZhCn, Self::IntervalOutOfRange { .. }) => "更新间隔不在允许范围内".into(),
-            (EnUs, Self::IntervalOutOfRange { .. }) => "Interval is out of allowed range".into(),
-            (ZhCn, Self::DanglingRef { .. }) => "引用的监听器、出口或节点已不存在，请重新选择".into(),
-            (EnUs, Self::DanglingRef { .. }) => "Referenced proxy, exit, or node no longer exists; please re-select".into(),
-            (ZhCn, Self::InterfaceMismatch { exit, node }) => {
-                format!("出口「{exit}」与 Tailscale 节点「{node}」绑定的网卡不一致")
-            }
-            (EnUs, Self::InterfaceMismatch { exit, node }) => {
-                format!("Exit \"{exit}\" and Tailscale node \"{node}\" use different network interfaces")
-            }
-            (ZhCn, Self::RuleInterfaceMismatch { rule, node }) => {
-                format!("规则「{rule}」与 Tailscale 节点「{node}」绑定的网卡不一致")
-            }
-            (EnUs, Self::RuleInterfaceMismatch { rule, node }) => {
-                format!("Rule \"{rule}\" and Tailscale node \"{node}\" use different network interfaces")
-            }
+
+            (lang, Self::IntervalOutOfRange { .. }) => crate::i18n::t_in(lang, Localized {
+                zh_cn: "更新间隔不在允许范围内",
+                zh_tw: "更新間隔不在允許範圍內",
+                en_us: "Interval is out of allowed range",
+                ru_ru: "Интервал вне допустимого диапазона",
+                fa_ir: "بازه زمانی خارج از محدوده مجاز است",
+                tt_ru: "Яңарту интервалы рөхсәт ителгән чиктән тыш",
+                id_id: "Interval di luar rentang yang diizinkan",
+                ar: "الفاصل الزمني خارج النطاق المسموح به",
+                ko_kr: "간격이 허용 범위를 벗어났습니다",
+                tr_tr: "Aralık izin verilen sınırların dışında",
+                de_de: "Intervall liegt außerhalb des zulässigen Bereichs",
+                es_es: "El intervalo está fuera del rango permitido",
+                ja_jp: "間隔が許容範囲外です",
+                pt_br: "O intervalo está fora do limite permitido",
+            }).into(),
+
+            (lang, Self::DanglingRef { .. }) => crate::i18n::t_in(lang, Localized {
+                zh_cn: "引用的监听器、出口或节点已不存在，请重新选择",
+                zh_tw: "參照的監聽器、出口或節點已不存在，請重新選擇",
+                en_us: "Referenced proxy, exit, or node no longer exists; please re-select",
+                ru_ru: "Указанный прокси, выход или узел больше не существует; выберите другой",
+                fa_ir: "پروکسی، خروجی یا گره ارجاع‌شده دیگر وجود ندارد؛ لطفاً دوباره انتخاب کنید",
+                tt_ru: "Күрсәтелгән прокси, чыгу яки төен бүтән юк; яңадан сайлагыз",
+                id_id: "Proksi, exit, atau node yang direferensikan tidak ada lagi; pilih ulang",
+                ar: "الوكيل أو المخرج أو العقدة المشار إليها لم تعد موجودة؛ يرجى إعادة الاختيار",
+                ko_kr: "참조된 프록시, 출구 또는 노드가 더 이상 존재하지 않습니다. 다시 선택하세요",
+                tr_tr: "Başvurulan proxy, çıkış veya düğüm artık yok; lütfen yeniden seçin",
+                de_de: "Referenzierter Proxy, Exit oder Knoten existiert nicht mehr; bitte neu wählen",
+                es_es: "El proxy, salida o nodo referenciado ya no existe; vuelva a seleccionarlo",
+                ja_jp: "参照先のプロキシ、出口、またはノードが存在しません。選択し直してください",
+                pt_br: "O proxy, saída ou nó referenciado não existe mais; selecione novamente",
+            }).into(),
+
+            (ZhCn, Self::InterfaceMismatch { exit, node }) => format!("出口「{exit}」与 Tailscale 节点「{node}」绑定的网卡不一致"),
+            (ZhTw, Self::InterfaceMismatch { exit, node }) => format!("出口「{exit}」與 Tailscale 節點「{node}」繫結的網卡不一致"),
+            (EnUs, Self::InterfaceMismatch { exit, node }) => format!("Exit \"{exit}\" and Tailscale node \"{node}\" use different network interfaces"),
+            (RuRu, Self::InterfaceMismatch { exit, node }) => format!("Выход «{exit}» и узел Tailscale «{node}» используют разные сетевые интерфейсы"),
+            (FaIr, Self::InterfaceMismatch { exit, node }) => format!("خروجی «{exit}» و گره Tailscale «{node}» از رابط‌های شبکه متفاوتی استفاده می‌کنند"),
+            (TtRu, Self::InterfaceMismatch { exit, node }) => format!("«{exit}» чыгуы һәм «{node}» Tailscale төене төрле челтәр интерфейсларын куллана"),
+            (IdId, Self::InterfaceMismatch { exit, node }) => format!("Exit \"{exit}\" dan node Tailscale \"{node}\" menggunakan antarmuka jaringan berbeda"),
+            (Ar, Self::InterfaceMismatch { exit, node }) => format!("المخرج \"{exit}\" وعقدة Tailscale \"{node}\" يستخدمان واجهتي شبكة مختلفتين"),
+            (KoKr, Self::InterfaceMismatch { exit, node }) => format!("출구 \"{exit}\"와(과) Tailscale 노드 \"{node}\"가 서로 다른 네트워크 인터페이스를 사용합니다"),
+            (TrTr, Self::InterfaceMismatch { exit, node }) => format!("\"{exit}\" çıkışı ve \"{node}\" Tailscale düğümü farklı ağ arayüzleri kullanıyor"),
+            (DeDe, Self::InterfaceMismatch { exit, node }) => format!("Exit \"{exit}\" und Tailscale-Knoten \"{node}\" verwenden unterschiedliche Netzwerkschnittstellen"),
+            (EsEs, Self::InterfaceMismatch { exit, node }) => format!("La salida \"{exit}\" y el nodo Tailscale \"{node}\" usan interfaces de red diferentes"),
+            (JaJp, Self::InterfaceMismatch { exit, node }) => format!("出口「{exit}」と Tailscale ノード「{node}」が異なるネットワークインターフェースを使用しています"),
+            (PtBr, Self::InterfaceMismatch { exit, node }) => format!("A saída \"{exit}\" e o nó Tailscale \"{node}\" usam interfaces de rede diferentes"),
+
+            (ZhCn, Self::RuleInterfaceMismatch { rule, node }) => format!("规则「{rule}」与 Tailscale 节点「{node}」绑定的网卡不一致"),
+            (ZhTw, Self::RuleInterfaceMismatch { rule, node }) => format!("規則「{rule}」與 Tailscale 節點「{node}」繫結的網卡不一致"),
+            (EnUs, Self::RuleInterfaceMismatch { rule, node }) => format!("Rule \"{rule}\" and Tailscale node \"{node}\" use different network interfaces"),
+            (RuRu, Self::RuleInterfaceMismatch { rule, node }) => format!("Правило «{rule}» и узел Tailscale «{node}» используют разные сетевые интерфейсы"),
+            (FaIr, Self::RuleInterfaceMismatch { rule, node }) => format!("قانون «{rule}» و گره Tailscale «{node}» از رابط‌های شبکه متفاوتی استفاده می‌کنند"),
+            (TtRu, Self::RuleInterfaceMismatch { rule, node }) => format!("«{rule}» кагыйдәсе һәм «{node}» Tailscale төене төрле челтәр интерфейсларын куллана"),
+            (IdId, Self::RuleInterfaceMismatch { rule, node }) => format!("Aturan \"{rule}\" dan node Tailscale \"{node}\" menggunakan antarmuka jaringan berbeda"),
+            (Ar, Self::RuleInterfaceMismatch { rule, node }) => format!("القاعدة \"{rule}\" وعقدة Tailscale \"{node}\" تستخدمان واجهتي شبكة مختلفتين"),
+            (KoKr, Self::RuleInterfaceMismatch { rule, node }) => format!("규칙 \"{rule}\"와(과) Tailscale 노드 \"{node}\"가 서로 다른 네트워크 인터페이스를 사용합니다"),
+            (TrTr, Self::RuleInterfaceMismatch { rule, node }) => format!("\"{rule}\" kuralı ve \"{node}\" Tailscale düğümü farklı ağ arayüzleri kullanıyor"),
+            (DeDe, Self::RuleInterfaceMismatch { rule, node }) => format!("Regel \"{rule}\" und Tailscale-Knoten \"{node}\" verwenden unterschiedliche Netzwerkschnittstellen"),
+            (EsEs, Self::RuleInterfaceMismatch { rule, node }) => format!("La regla \"{rule}\" y el nodo Tailscale \"{node}\" usan interfaces de red diferentes"),
+            (JaJp, Self::RuleInterfaceMismatch { rule, node }) => format!("ルール「{rule}」と Tailscale ノード「{node}」が異なるネットワークインターフェースを使用しています"),
+            (PtBr, Self::RuleInterfaceMismatch { rule, node }) => format!("A regra \"{rule}\" e o nó Tailscale \"{node}\" usam interfaces de rede diferentes"),
+
             (_, Self::TunUnavailable { message }) => message.clone(),
+
             (ZhCn, Self::CoreRejected { message }) => format!("内核未接受配置：{message}"),
+            (ZhTw, Self::CoreRejected { message }) => format!("核心未接受設定：{message}"),
             (EnUs, Self::CoreRejected { message }) => format!("Core rejected config: {message}"),
+            (RuRu, Self::CoreRejected { message }) => format!("Ядро отклонило конфигурацию: {message}"),
+            (FaIr, Self::CoreRejected { message }) => format!("هسته پیکربندی را رد کرد: {message}"),
+            (TtRu, Self::CoreRejected { message }) => format!("Үзәк көйләүне кире какты: {message}"),
+            (IdId, Self::CoreRejected { message }) => format!("Inti menolak konfigurasi: {message}"),
+            (Ar, Self::CoreRejected { message }) => format!("رفضت النواة التكوين: {message}"),
+            (KoKr, Self::CoreRejected { message }) => format!("코어가 구성을 거부했습니다: {message}"),
+            (TrTr, Self::CoreRejected { message }) => format!("Çekirdek yapılandırmayı reddetti: {message}"),
+            (DeDe, Self::CoreRejected { message }) => format!("Kern hat die Konfiguration abgelehnt: {message}"),
+            (EsEs, Self::CoreRejected { message }) => format!("El núcleo rechazó la configuración: {message}"),
+            (JaJp, Self::CoreRejected { message }) => format!("コアが設定を拒否しました: {message}"),
+            (PtBr, Self::CoreRejected { message }) => format!("O núcleo rejeitou a configuração: {message}"),
+
             (ZhCn, Self::DuplicateProcessRule { exe_path }) => format!("{exe_path} 已有分流规则"),
+            (ZhTw, Self::DuplicateProcessRule { exe_path }) => format!("{exe_path} 已有分流規則"),
             (EnUs, Self::DuplicateProcessRule { exe_path }) => format!("{exe_path} already has a routing rule"),
+            (RuRu, Self::DuplicateProcessRule { exe_path }) => format!("Для {exe_path} уже задано правило маршрутизации"),
+            (FaIr, Self::DuplicateProcessRule { exe_path }) => format!("برای {exe_path} از قبل قانون مسیریابی وجود دارد"),
+            (TtRu, Self::DuplicateProcessRule { exe_path }) => format!("{exe_path} өчен маршрутизация кагыйдәсе инде бар"),
+            (IdId, Self::DuplicateProcessRule { exe_path }) => format!("{exe_path} sudah memiliki aturan perutean"),
+            (Ar, Self::DuplicateProcessRule { exe_path }) => format!("{exe_path} لديه قاعدة توجيه بالفعل"),
+            (KoKr, Self::DuplicateProcessRule { exe_path }) => format!("{exe_path}에 이미 라우팅 규칙이 있습니다"),
+            (TrTr, Self::DuplicateProcessRule { exe_path }) => format!("{exe_path} için zaten bir yönlendirme kuralı var"),
+            (DeDe, Self::DuplicateProcessRule { exe_path }) => format!("{exe_path} hat bereits eine Routing-Regel"),
+            (EsEs, Self::DuplicateProcessRule { exe_path }) => format!("{exe_path} ya tiene una regla de enrutamiento"),
+            (JaJp, Self::DuplicateProcessRule { exe_path }) => format!("{exe_path} には既にルーティングルールがあります"),
+            (PtBr, Self::DuplicateProcessRule { exe_path }) => format!("{exe_path} já possui uma regra de roteamento"),
+
             (ZhCn, Self::EmptyProcessRule { rule }) => format!("规则「{rule}」至少要有一个进程"),
+            (ZhTw, Self::EmptyProcessRule { rule }) => format!("規則「{rule}」至少要有一個處理程序"),
             (EnUs, Self::EmptyProcessRule { rule }) => format!("Rule \"{rule}\" must have at least one process"),
-            (ZhCn, Self::AppProcess { exe_path, app }) => {
-                format!("{exe_path} 已由应用「{app}」管理，请在应用页操作")
-            }
-            (EnUs, Self::AppProcess { exe_path, app }) => {
-                format!("{exe_path} is managed by app \"{app}\"; edit it on the Apps page")
-            }
+            (RuRu, Self::EmptyProcessRule { rule }) => format!("Правило «{rule}» должно содержать хотя бы один процесс"),
+            (FaIr, Self::EmptyProcessRule { rule }) => format!("قانون «{rule}» باید حداقل یک فرآیند داشته باشد"),
+            (TtRu, Self::EmptyProcessRule { rule }) => format!("«{rule}» кагыйдәсендә кимендә бер процесс булырга тиеш"),
+            (IdId, Self::EmptyProcessRule { rule }) => format!("Aturan \"{rule}\" harus memiliki setidaknya satu proses"),
+            (Ar, Self::EmptyProcessRule { rule }) => format!("يجب أن تحتوي القاعدة \"{rule}\" على عملية واحدة على الأقل"),
+            (KoKr, Self::EmptyProcessRule { rule }) => format!("규칙 \"{rule}\"에는 최소 하나의 프로세스가 있어야 합니다"),
+            (TrTr, Self::EmptyProcessRule { rule }) => format!("\"{rule}\" kuralında en az bir işlem bulunmalıdır"),
+            (DeDe, Self::EmptyProcessRule { rule }) => format!("Regel \"{rule}\" muss mindestens einen Prozess enthalten"),
+            (EsEs, Self::EmptyProcessRule { rule }) => format!("La regla \"{rule}\" debe tener al menos un proceso"),
+            (JaJp, Self::EmptyProcessRule { rule }) => format!("ルール「{rule}」には少なくとも 1 つのプロセスが必要です"),
+            (PtBr, Self::EmptyProcessRule { rule }) => format!("A regra \"{rule}\" deve ter pelo menos um processo"),
+
+            (ZhCn, Self::AppProcess { exe_path, app }) => format!("{exe_path} 已由应用「{app}」管理，请在应用页操作"),
+            (ZhTw, Self::AppProcess { exe_path, app }) => format!("{exe_path} 已由應用程式「{app}」管理，請在應用程式頁操作"),
+            (EnUs, Self::AppProcess { exe_path, app }) => format!("{exe_path} is managed by app \"{app}\"; edit it on the Apps page"),
+            (RuRu, Self::AppProcess { exe_path, app }) => format!("{exe_path} управляется приложением «{app}»; измените его на странице «Приложения»"),
+            (FaIr, Self::AppProcess { exe_path, app }) => format!("{exe_path} توسط برنامه «{app}» مدیریت می‌شود؛ آن را در صفحه برنامه‌ها ویرایش کنید"),
+            (TtRu, Self::AppProcess { exe_path, app }) => format!("{exe_path} «{app}» кушымтасы тарафыннан идарә ителә; Кушымталар битендә үзгәртегез"),
+            (IdId, Self::AppProcess { exe_path, app }) => format!("{exe_path} dikelola oleh aplikasi \"{app}\"; edit di halaman Aplikasi"),
+            (Ar, Self::AppProcess { exe_path, app }) => format!("{exe_path} يُدار بواسطة التطبيق \"{app}\"؛ عدّله من صفحة التطبيقات"),
+            (KoKr, Self::AppProcess { exe_path, app }) => format!("{exe_path}은(는) \"{app}\" 앱에서 관리합니다. 앱 페이지에서 편집하세요"),
+            (TrTr, Self::AppProcess { exe_path, app }) => format!("{exe_path}, \"{app}\" uygulaması tarafından yönetiliyor; Uygulamalar sayfasından düzenleyin"),
+            (DeDe, Self::AppProcess { exe_path, app }) => format!("{exe_path} wird von der App \"{app}\" verwaltet; auf der Seite Apps bearbeiten"),
+            (EsEs, Self::AppProcess { exe_path, app }) => format!("{exe_path} es administrado por la aplicación \"{app}\"; edítelo en la página Aplicaciones"),
+            (JaJp, Self::AppProcess { exe_path, app }) => format!("{exe_path} はアプリ「{app}」で管理されています。「アプリ」ページで編集してください"),
+            (PtBr, Self::AppProcess { exe_path, app }) => format!("{exe_path} é gerenciado pelo aplicativo \"{app}\"; edite na página Aplicativos"),
         }
     }
 
@@ -1215,5 +1583,18 @@ mod tests {
         assert!(errs(&m).contains(&ValidationError::InterfaceMismatch { exit: "e".into(), node: "ts".into() }));
         m.exits[0].interface = a;
         assert_eq!(validate(&m), Ok(()));
+    }
+
+    #[test]
+    fn validation_messages_cover_all_14_languages() {
+        for lang in routa_procsvc_proto::ResolvedLanguage::ALL {
+            assert!(!NameProblem::Empty.message_in(lang).trim().is_empty());
+            assert!(!ProxyProblem::MissingType.message_in(lang).trim().is_empty());
+            let err = ValidationError::PortConflict {
+                port: 7890,
+                with: PortConflictTarget::Controller,
+            };
+            assert!(err.message_in(lang).contains("7890"), "{lang:?}");
+        }
     }
 }

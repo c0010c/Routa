@@ -1,0 +1,46 @@
+{
+  "pageTitle": "Diagnóstico",
+  "capture": {
+    "system": "Proxy do Sistema ativado",
+    "tun": "Adaptador virtual TUN ativado",
+    "autoTun": "TUN ativo para roteamento de aplicativos",
+    "off": "Desativado (apenas portas locais)"
+  },
+  "core": {
+    "running": "Em execução",
+    "starting": "Iniciando…",
+    "stopped": "Parado",
+    "crashed": "Encerrou inesperadamente"
+  },
+  "rows": {
+    "coreLabel": "Núcleo mihomo",
+    "coreValue": "{{state}} ({{version}} · :{{port}})",
+    "defaultEntryLabel": "Entrada de Captura Padrão",
+    "defaultEntryValue": "{{name}} ({{listen}}:{{port}})",
+    "defaultEntryUnbound": "Não vinculado",
+    "entryStatusLabel": "Status do Listener",
+    "effective": "Ativo",
+    "notEffective": "Inativo",
+    "portConflictLabel": "Conflitos de Portas Locais",
+    "portConflictFound": "Conflito na porta {{port}}",
+    "portConflictNone": "Sem conflitos",
+    "captureLabel": "Proxy do Sistema / TUN",
+    "tunAdapterLabel": "Adaptador TUN",
+    "guardLabel": "Bloqueio do Sistema",
+    "tunRouteConflictLabel": "Conflitos de Rota TUN",
+    "unsupported": "Não suportado nesta plataforma",
+    "noRouteConflict": "Nenhum conflito encontrado",
+    "checking": "Verificando…",
+    "serviceLabel": "Componente de Serviço"
+  },
+  "actions": {
+    "backTo": "Voltar para {{name}}",
+    "startComponent": "Iniciar Serviço",
+    "repairNow": "Reparar Agora",
+    "recheck": "Verificar Novamente",
+    "openLogDir": "Abrir Pasta de Logs do Núcleo"
+  },
+  "toast": {
+    "rechecked": "Diagnóstico concluído; status atualizado"
+  }
+}

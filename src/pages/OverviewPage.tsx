@@ -13,10 +13,11 @@ import {
   Tooltip,
   Typography,
 } from "@douyinfe/semi-ui-19";
-import { IconChevronRight, IconRefresh } from "@douyinfe/semi-icons";
+import { IconChevronLeft, IconChevronRight, IconRefresh } from "@douyinfe/semi-icons";
 import { useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
+import { isRtlLocale } from "../i18n";
 import {
   commands,
   type AppConflict,
@@ -80,7 +81,8 @@ interface PendingAppModalState {
 }
 
 export function OverviewPage() {
-  const { t } = useTranslation("overview");
+  const { t, i18n } = useTranslation("overview");
+  const rtl = isRtlLocale(i18n.language);
   const navigate = useNavigate();
   const qc = useQueryClient();
   const { showError } = useApplyResult();
@@ -474,7 +476,7 @@ export function OverviewPage() {
   const colPadding = compactHeight ? "12px 14px" : "14px 16px";
   const colDividerStyle = narrowLayout
     ? { borderBottom: "1px solid var(--semi-color-border)" }
-    : { borderRight: "1px solid var(--semi-color-border)" };
+    : { borderInlineEnd: "1px solid var(--semi-color-border)" };
 
   return (
     <PageFrame title={t("title")} maxWidth={1060} extra={headerExtra}>
@@ -504,7 +506,7 @@ export function OverviewPage() {
                 style={{
                   background:
                     "linear-gradient(135deg, var(--semi-color-primary-light-default) 0%, var(--semi-color-bg-0) 75%)",
-                  borderLeft: "3px solid var(--semi-color-primary)",
+                  borderInlineStart: "3px solid var(--semi-color-primary)",
                   padding: compactHeight ? "14px 18px" : "18px 20px",
                   display: "flex",
                   flexDirection: "column",
@@ -932,7 +934,7 @@ export function OverviewPage() {
                         color: coreRunning
                           ? "var(--semi-color-primary)"
                           : "var(--semi-color-text-3)",
-                        marginRight: 4,
+                        marginInlineEnd: 4,
                       }}
                     >
                       ↓
@@ -957,7 +959,7 @@ export function OverviewPage() {
                         color: coreRunning
                           ? "var(--semi-color-success)"
                           : "var(--semi-color-text-3)",
-                        marginRight: 3,
+                        marginInlineEnd: 3,
                       }}
                     >
                       ↑
@@ -994,7 +996,7 @@ export function OverviewPage() {
                     visible={confirmClearOpen}
                     onVisibleChange={setConfirmClearOpen}
                     trigger="click"
-                    position="bottomRight"
+                    position={rtl ? "bottomLeft" : "bottomRight"}
                     getPopupContainer={getWindowBodyContainer}
                     content={
                       <div
@@ -1134,7 +1136,13 @@ export function OverviewPage() {
                 <Button
                   size="small"
                   theme="borderless"
-                  icon={<IconChevronRight size="extra-small" />}
+                  icon={
+                    rtl ? (
+                      <IconChevronLeft size="extra-small" />
+                    ) : (
+                      <IconChevronRight size="extra-small" />
+                    )
+                  }
                   iconPosition="right"
                   style={{ height: 22, padding: 0, fontSize: 12, flexShrink: 0 }}
                   onClick={() => navigate("/apps")}
@@ -1152,7 +1160,7 @@ export function OverviewPage() {
                   display: "flex",
                   flexDirection: "column",
                   gap: 4,
-                  paddingRight: 2,
+                  paddingInlineEnd: 2,
                 }}
               >
                 {appEntries.length === 0 ? (
@@ -1289,7 +1297,7 @@ export function OverviewPage() {
                           </div>
                           <Tooltip
                             content={nMissing ? `${nName} · ${t("takeover.nodeMissingHint")}` : nName}
-                            position="bottomLeft"
+                            position={rtl ? "bottomRight" : "bottomLeft"}
                           >
                             <Typography.Text
                               ellipsis={{ showTooltip: false }}
@@ -1313,7 +1321,7 @@ export function OverviewPage() {
                           className="tabular-nums"
                           style={{
                             minWidth: 42,
-                            textAlign: "right",
+                            textAlign: "end",
                             fontSize: 11.5,
                             fontWeight: appStatus.tone === "ok" || hasIssue ? 600 : 400,
                             color: hasIssue
@@ -1390,7 +1398,13 @@ export function OverviewPage() {
                 <Button
                   size="small"
                   theme="borderless"
-                  icon={<IconChevronRight size="extra-small" />}
+                  icon={
+                    rtl ? (
+                      <IconChevronLeft size="extra-small" />
+                    ) : (
+                      <IconChevronRight size="extra-small" />
+                    )
+                  }
                   iconPosition="right"
                   style={{ height: 22, padding: 0, fontSize: 12, flexShrink: 0 }}
                   onClick={() => navigate("/listeners")}
@@ -1408,7 +1422,7 @@ export function OverviewPage() {
                   display: "flex",
                   flexDirection: "column",
                   gap: 4,
-                  paddingRight: 2,
+                  paddingInlineEnd: 2,
                 }}
               >
                 {listeners.length === 0 ? (
@@ -1459,7 +1473,7 @@ export function OverviewPage() {
                               className="tabular-nums"
                               style={{ fontSize: 11.5, whiteSpace: "nowrap", display: "block" }}
                             >
-                              :{l.port} · {TYPE_LABEL[l.listener_type]}
+                              <span dir="ltr">:{l.port}</span> · {TYPE_LABEL[l.listener_type]}
                             </Typography.Text>
                           </div>
                         </div>
@@ -1528,7 +1542,13 @@ export function OverviewPage() {
                   <Button
                     size="small"
                     theme="borderless"
-                    icon={<IconChevronRight size="extra-small" />}
+                    icon={
+                      rtl ? (
+                        <IconChevronLeft size="extra-small" />
+                      ) : (
+                        <IconChevronRight size="extra-small" />
+                      )
+                    }
                     iconPosition="right"
                     style={{ height: 22, padding: 0, fontSize: 12, flexShrink: 0 }}
                     onClick={() => navigate("/subscriptions")}

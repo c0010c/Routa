@@ -10,6 +10,7 @@ import { useDesktopState } from "../api/desktop";
 import { commands } from "../bindings";
 import { errorMessage } from "../api/client";
 import { useApplyResult } from "./ApplyResultSnackbar";
+import { isRtlLocale } from "../i18n";
 
 function isMacOS(): boolean {
   if (typeof navigator === "undefined") return false;
@@ -57,7 +58,8 @@ function CloseIcon() {
 }
 
 function TitleBarUpdatePill() {
-  const { t } = useTranslation("common");
+  const { t, i18n } = useTranslation("common");
+  const rtl = isRtlLocale(i18n.language);
   const { data: update } = useUpdate();
   const { showError } = useApplyResult();
   const [open, setOpen] = useState(false);
@@ -128,7 +130,7 @@ function TitleBarUpdatePill() {
         if (next) setViewedVersion(state.version);
       }}
       trigger="click"
-      position="bottomRight"
+      position={rtl ? "bottomLeft" : "bottomRight"}
       spacing={8}
       content={
         <div style={{ width: 324, padding: 16, display: "flex", flexDirection: "column", gap: 10 }}>
@@ -144,7 +146,7 @@ function TitleBarUpdatePill() {
             <ul
               style={{
                 margin: 0,
-                paddingLeft: 16,
+                paddingInlineStart: 16,
                 color: "var(--semi-color-text-1)",
                 fontSize: 12.5,
                 lineHeight: 1.65,
@@ -204,13 +206,14 @@ function TitleBarUpdatePill() {
 }
 
 export function WindowTitleBar() {
-  const { t } = useTranslation("common");
+  const { t, i18n } = useTranslation("common");
   const { data: desktop } = useDesktopState();
   const { showError } = useApplyResult();
   const [maximized, setMaximized] = useState(false);
   const [closeHover, setCloseHover] = useState(false);
   const closeToTray = desktop?.preferences.close_to_tray ?? true;
   const mac = isMacOS();
+  const rtl = isRtlLocale(i18n.language);
 
   useEffect(() => {
     if (!isTauri()) return;
@@ -293,7 +296,7 @@ export function WindowTitleBar() {
 
       <Tooltip
         content={closeToTray ? t("titleBar.closeToTray") : t("titleBar.closeAndExit")}
-        position={mac ? "bottomLeft" : "bottomRight"}
+        position={rtl ? (mac ? "bottomRight" : "bottomLeft") : mac ? "bottomLeft" : "bottomRight"}
       >
         <span
           style={{ display: "inline-flex", height: "100%" }}
@@ -345,7 +348,7 @@ export function WindowTitleBar() {
           display: "flex",
           alignItems: "center",
           gap: 10,
-          paddingLeft: mac ? 0 : 16,
+          paddingInlineStart: mac ? 0 : 16,
           flex: 1,
           minWidth: 0,
           height: "100%",
@@ -356,7 +359,7 @@ export function WindowTitleBar() {
       </div>
 
       <div style={{ display: "flex", alignItems: "center", height: "100%" }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 6, paddingRight: mac ? 12 : 8 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 6, paddingInlineEnd: mac ? 12 : 8 }}>
           <TitleBarUpdatePill />
           <Tooltip content={t("titleBar.githubTooltip")} position="bottom">
             <span style={{ display: "inline-flex" }}>

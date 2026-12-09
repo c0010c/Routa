@@ -1,0 +1,46 @@
+{
+  "pageTitle": "診断",
+  "capture": {
+    "system": "システムプロキシ有効",
+    "tun": "TUN 仮想アダプター有効",
+    "autoTun": "アプリ振り分けで TUN を使用中",
+    "off": "オフ（ローカルポートのみ）"
+  },
+  "core": {
+    "running": "正常稼働中",
+    "starting": "起動中…",
+    "stopped": "停止中",
+    "crashed": "異常終了"
+  },
+  "rows": {
+    "coreLabel": "mihomo コア",
+    "coreValue": "{{state}}（{{version}} · :{{port}}）",
+    "defaultEntryLabel": "既定の制御入口",
+    "defaultEntryValue": "{{name}}（{{listen}}:{{port}}）",
+    "defaultEntryUnbound": "未バインド",
+    "entryStatusLabel": "リスナー有効状態",
+    "effective": "有効",
+    "notEffective": "無効",
+    "portConflictLabel": "ローカルポート競合チェック",
+    "portConflictFound": "ポート {{port}} が競合",
+    "portConflictNone": "競合なし",
+    "captureLabel": "システムプロキシ / TUN",
+    "tunAdapterLabel": "TUN アダプター",
+    "guardLabel": "システムレベルの遮断",
+    "tunRouteConflictLabel": "TUN ルート競合",
+    "unsupported": "このプラットフォームでは非対応",
+    "noRouteConflict": "競合なし",
+    "checking": "確認中…",
+    "serviceLabel": "サービスコンポーネント"
+  },
+  "actions": {
+    "backTo": "{{name}} に戻る",
+    "startComponent": "コンポーネントを起動",
+    "repairNow": "今すぐ修復",
+    "recheck": "再確認",
+    "openLogDir": "コアログフォルダを開く"
+  },
+  "toast": {
+    "rechecked": "診断チェックが完了し、現在の状態を更新しました"
+  }
+}

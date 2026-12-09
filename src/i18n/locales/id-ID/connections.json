@@ -1,0 +1,53 @@
+{
+  "title": "Koneksi",
+  "unknownApp": "Aplikasi Tidak Dikenal",
+  "total": "Total {{value}}",
+  "closeOneTooltip": "Tutup koneksi",
+  "closeOneAria": "Tutup {{target}}",
+  "groupAriaCollapse": "{{name}}, {{count}} koneksi, klik untuk menciutkan",
+  "groupAriaExpand": "{{name}}, {{count}} koneksi, klik untuk meluaskan",
+  "count": "{{count}} koneksi",
+  "countFiltered": "{{filtered}} / {{total}} koneksi",
+  "fetchError": "Gagal mengambil koneksi (daftar mungkin kedaluwarsa): {{error}}",
+  "retry": "Coba Lagi",
+  "currentConnections": "Koneksi Aktif",
+  "searchPlaceholder": "Cari tujuan, aplikasi, atau node",
+  "groupByApp": "Kelompokkan per aplikasi",
+  "cancel": "Batal",
+  "closeFilteredBtn": "Tutup yang cocok ({{count}})",
+  "closeAllFilteredBtn": "Tutup semua ({{count}})",
+  "closeAllBtn": "Tutup semua",
+  "emptyFiltered": "Tidak ada koneksi yang cocok",
+  "empty": "Tidak ada koneksi aktif",
+  "clearFilters": "Hapus filter",
+  "confirmCloseFiltered": {
+    "title": "Tutup {{count}} koneksi tersaring?",
+    "desc": "Hanya koneksi yang cocok yang akan ditutup. {{unmatched}} koneksi lain akan tetap aktif.",
+    "confirm": "Tutup"
+  },
+  "confirmCloseAllFiltered": {
+    "title": "Tutup semua {{count}} koneksi aktif?",
+    "desc": "Termasuk {{unmatched}} koneksi yang tidak tampil pada filter saat ini.",
+    "confirm": "Tutup semua"
+  },
+  "confirmCloseAll": {
+    "title": "Tutup semua {{count}} koneksi aktif?",
+    "desc": "Transfer aktif akan langsung terputus dan aplikasi mungkin terhubung ulang sejenak.",
+    "confirm": "Tutup semua"
+  },
+  "toast": {
+    "closedOne": "Koneksi ditutup",
+    "closedAll": "Semua koneksi aktif ditutup",
+    "closedFiltered": "Menutup {{count}} koneksi yang cocok",
+    "closedFilteredPartial": "Menutup {{succeeded}} koneksi, {{failed}} gagal"
+  },
+  "columns": {
+    "appTargetGrouped": "Aplikasi / Tujuan",
+    "appTargetFlat": "Aplikasi · Tujuan",
+    "protocol": "Protokol",
+    "nodeListener": "Node / Proksi",
+    "upload": "Unggah",
+    "download": "Unduh",
+    "actions": "Tindakan"
+  }
+}

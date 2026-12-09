@@ -1,0 +1,73 @@
+{
+  "portConflict": "포트 {{port}}은(는) \"{{target}}\"에서 이미 사용 중입니다",
+  "controllerPort": "제어 포트",
+  "duplicateName": "이름 \"{{name}}\"이(가) 이미 존재합니다",
+  "danglingRef": "여전히 참조됨: {{target}}",
+  "coreRejected": "mihomo가 이 구성을 거부했습니다: {{message}}",
+  "ruleInterfaceMismatch": "규칙 \"{{rule}}\"의 네트워크 인터페이스는 Tailscale 노드 \"{{node}}\"와(과) 일치해야 합니다",
+  "interfaceMismatch": "출구 \"{{exit}}\"와(과) Tailscale \"{{node}}\"의 네트워크 인터페이스가 서로 다릅니다",
+  "invalidProxy": "노드 \"{{name}}\": {{reason}}",
+  "duplicateProcessRule": "{{exePath}}은(는) 이미 다른 규칙에 있습니다. 동일한 프로세스 이름이나 경로는 하나의 규칙에만 속할 수 있습니다",
+  "invalidExePath": "\"{{exePath}}\"이(가) 올바르지 않습니다: {{reason}}",
+  "emptyProcessRule": "프로세스를 하나 이상 추가하세요",
+  "appProcess": "{{exePath}}은(는) 앱 \"{{app}}\"에서 관리됩니다. 앱 페이지에서 수정하세요",
+  "intervalOutOfRange": "{{field}}의 값 {{value}}이(가) 허용 범위를 벗어났습니다",
+  "nameProblem": {
+    "Empty": "이름은 비워 둘 수 없습니다",
+    "ReservedDoubleUnderscore": "이름은 \"__\"로 시작할 수 없습니다 (내부 예약됨)",
+    "ContainsSlash": "이름에 \"/\"를 포함할 수 없습니다",
+    "ReservedManualPrefix": "\"手动\"은 수동 노드용으로 예약되어 있습니다",
+    "ReservedMihomoBuiltin": "mihomo 기본 내장 이름과 충돌합니다",
+    "InvalidGroupId": "유효하지 않은 그룹 ID입니다",
+    "DuplicateGroupId": "중복된 그룹 ID입니다",
+    "DirectFaultPolicyMustBeDirect": "직접 연결 대상의 장애 정책은 직접 연결이어야 합니다",
+    "AppRuleEditInAppsPage": "앱 규칙은 앱 페이지에서 수정하세요"
+  },
+  "proxyProblem": {
+    "InvalidNodeId": "유효하지 않은 노드 ID입니다",
+    "DuplicateNodeId": "중복된 노드 ID입니다",
+    "MustBeObject": "프록시 구성은 객체여야 합니다",
+    "MissingType": "type이 누락되었습니다",
+    "TailscaleUseTailscalePage": "Tailscale 노드는 Tailscale 페이지에서 생성하세요",
+    "MissingName": "name이 누락되었습니다",
+    "HostnameEmpty": "hostname은 비워 둘 수 없습니다",
+    "InvalidDomainOrCidr": "유효하지 않은 도메인 / IPv4 CIDR 규칙: {{value}}"
+  },
+  "exePathProblem": {
+    "Empty": "경로는 비워 둘 수 없습니다",
+    "InvalidChars": "경로에 \",\" 또는 \";\"를 포함할 수 없습니다",
+    "NetworkOrDevicePath": "네트워크(UNC) 또는 장치 경로는 지원되지 않습니다. 로컬 드라이브의 프로그램을 선택하세요",
+    "NotAbsoluteLocalPath": "로컬 드라이브의 절대 경로여야 합니다 (예: C:\\…)",
+    "NotExe": ".exe 파일이어야 합니다",
+    "ProcessNameEmpty": "프로세스 이름은 비워 둘 수 없습니다",
+    "ProcessNameContainsPath": "이름으로 일치시킬 때는 app.exe처럼 프로세스 이름만 입력하세요",
+    "ProcessNameInvalidChars": "프로세스 이름에 , ; * ? \" 문자를 포함할 수 없습니다",
+    "ControlChars": "프로세스 이름이나 경로에 제어 문자를 포함할 수 없습니다",
+    "ForbiddenSelfOrCore": "Routa 자체나 mihomo 코어에는 프로세스 라우팅을 적용할 수 없습니다",
+    "GuardFileNameMismatch": "파일 이름이 프로세스 이름 {{expected}}와(과) 일치하지 않습니다"
+  },
+  "intervalField": {
+    "DelayTestIntervalMins": "지연 측정 간격",
+    "SubscriptionUpdateIntervalMins": "구독 \"{{subscription}}\" 업데이트 간격",
+    "NodeMonitorIntervalSecs": "노드 모니터링 간격",
+    "NodeMonitorFailThreshold": "노드 모니터링 실패 임계값",
+    "NodeMonitorLatencyLimitMs": "노드 모니터링 지연 상한"
+  },
+  "danglingTarget": {
+    "ManualNodeGroup": "수동 노드 \"{{node}}\"이(가) 참조하는 그룹이 존재하지 않습니다",
+    "ListenerExit": "리스너 \"{{listener}}\"이(가) 참조하는 출구가 존재하지 않습니다",
+    "SubscriptionFallbackListener": "구독 \"{{subscription}}\"의 대체 프록시가 존재하지 않습니다",
+    "SubscriptionFallbackExit": "구독 \"{{subscription}}\"의 대체 출구가 존재하지 않습니다",
+    "ExitNotFound": "출구가 존재하지 않습니다",
+    "NotGroupMember": "이 노드는 해당 출구 그룹의 멤버가 아닙니다",
+    "ExitNotGroup": "이 출구는 출구 그룹이 아닙니다",
+    "ReplacementIsDeletedNode": "대체 노드는 삭제되는 노드 자신일 수 없습니다",
+    "ShuttingDown": "프로그램을 종료하는 중입니다. 잠시 후 다시 시도하세요",
+    "SubscriptionPreviewStale": "구독 내용이 변경되었습니다. 다시 미리 보기를 실행하세요",
+    "SubscriptionUrlDuplicate": "이미 추가된 URL입니다. 기존 구독을 업데이트하세요",
+    "ReplacementRequired": "사용 중인 노드에 대한 대체 노드를 먼저 선택하세요",
+    "ReplacementUnavailable": "선택한 대체 노드를 사용할 수 없습니다. 다른 노드를 선택하세요",
+    "ReplacementFromOtherSource": "다른 구독 또는 수동 노드에서 대체 노드를 선택하세요",
+    "SubscriptionRestoreExpired": "설정이 변경되었거나 되돌리기 기한이 만료되었습니다. 덮어쓰기를 방지하려면 구독을 다시 추가하세요"
+  }
+}

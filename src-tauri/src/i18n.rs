@@ -2,7 +2,7 @@
 //! and test-isolated current language state.
 
 use serde::{Deserialize, Serialize};
-pub use routa_procsvc_proto::ResolvedLanguage;
+pub use routa_procsvc_proto::{Localized, ResolvedLanguage};
 
 /// User-selected language preference persisted in `ui-preferences.json`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize, specta::Type)]
@@ -10,7 +10,19 @@ pub enum Language {
     #[default]
     Auto,
     ZhCn,
+    ZhTw,
     EnUs,
+    RuRu,
+    FaIr,
+    TtRu,
+    IdId,
+    Ar,
+    KoKr,
+    TrTr,
+    DeDe,
+    EsEs,
+    JaJp,
+    PtBr,
 }
 
 #[cfg(not(test))]
@@ -18,24 +30,14 @@ mod state {
     use super::ResolvedLanguage;
     use std::sync::atomic::{AtomicU8, Ordering};
 
-    const ZH_CN: u8 = 0;
-    const EN_US: u8 = 1;
-
-    static GLOBAL_LANG: AtomicU8 = AtomicU8::new(ZH_CN);
+    static GLOBAL_LANG: AtomicU8 = AtomicU8::new(ResolvedLanguage::ZhCn.to_u8());
 
     pub fn current_lang() -> ResolvedLanguage {
-        match GLOBAL_LANG.load(Ordering::Relaxed) {
-            EN_US => ResolvedLanguage::EnUs,
-            _ => ResolvedLanguage::ZhCn,
-        }
+        ResolvedLanguage::from_u8(GLOBAL_LANG.load(Ordering::Relaxed))
     }
 
     pub fn set_global(lang: ResolvedLanguage) {
-        let code = match lang {
-            ResolvedLanguage::ZhCn => ZH_CN,
-            ResolvedLanguage::EnUs => EN_US,
-        };
-        GLOBAL_LANG.store(code, Ordering::Relaxed);
+        GLOBAL_LANG.store(lang.to_u8(), Ordering::Relaxed);
     }
 }
 
@@ -77,34 +79,21 @@ pub use state::with_lang;
 
 /// Selects the localized string literal for the given `ResolvedLanguage`.
 #[inline]
-pub fn t_in(lang: ResolvedLanguage, zh: &'static str, en: &'static str) -> &'static str {
-    match lang {
-        ResolvedLanguage::ZhCn => zh,
-        ResolvedLanguage::EnUs => en,
-    }
+pub const fn t_in(lang: ResolvedLanguage, texts: Localized<&'static str>) -> &'static str {
+    texts.get(lang)
 }
 
 /// Selects the localized string literal for the current global (or thread-local test) language.
 #[inline]
-pub fn t(zh: &'static str, en: &'static str) -> &'static str {
-    t_in(current_lang(), zh, en)
+pub fn t(texts: Localized<&'static str>) -> &'static str {
+    t_in(current_lang(), texts)
 }
 
 /// Maps any BCP-47 or POSIX locale tag to `ResolvedLanguage`.
-/// Chinese variants (`zh`, `zh-CN`, `zh_CN.UTF-8`, `zh-Hans`, `zh-Hant`, etc.) map to `ZhCn`;
-/// all other locales map to `EnUs`.
+/// Distinguishes `zh-Hans` (`ZhCn`) from `zh-Hant` / `zh-TW` / `zh-HK` / `zh-MO` (`ZhTw`),
+/// maps all 14 supported languages, and falls back to `EnUs` for unsupported tags.
 pub fn parse_locale_tag(tag: &str) -> ResolvedLanguage {
-    let trimmed = tag.trim();
-    let base = trimmed
-        .split(['.', '@'])
-        .next()
-        .unwrap_or("")
-        .to_ascii_lowercase();
-    if base == "zh" || base.starts_with("zh-") || base.starts_with("zh_") {
-        ResolvedLanguage::ZhCn
-    } else {
-        ResolvedLanguage::EnUs
-    }
+    ResolvedLanguage::from_tag(tag).unwrap_or(ResolvedLanguage::EnUs)
 }
 
 fn is_c_or_posix(value: &str) -> bool {
@@ -146,8 +135,18 @@ pub fn resolve_locale_from_env(
 
     if !c_lang {
         if let Some(list) = non_empty(language) {
-            if let Some(first) = list.split(':').map(str::trim).find(|s| !s.is_empty()) {
-                return Some(parse_locale_tag(first));
+            let mut had_any = false;
+            for item in list.split(':').map(str::trim).filter(|s| !s.is_empty()) {
+                had_any = true;
+                if is_c_or_posix(item) {
+                    return Some(ResolvedLanguage::EnUs);
+                }
+                if let Some(resolved) = ResolvedLanguage::from_tag(item) {
+                    return Some(resolved);
+                }
+            }
+            if had_any && effective_messages.is_none() && non_empty(lang).is_none() {
+                return Some(ResolvedLanguage::EnUs);
             }
         }
     }
@@ -177,9 +176,8 @@ pub fn detect_system_language() -> ResolvedLanguage {
         }
     }
 
-    sys_locale::get_locale()
-        .as_deref()
-        .map(parse_locale_tag)
+    sys_locale::get_locales()
+        .find_map(|tag| ResolvedLanguage::from_tag(&tag))
         .unwrap_or(ResolvedLanguage::EnUs)
 }
 
@@ -188,7 +186,19 @@ pub fn resolve_language(pref: Language) -> ResolvedLanguage {
     match pref {
         Language::Auto => detect_system_language(),
         Language::ZhCn => ResolvedLanguage::ZhCn,
+        Language::ZhTw => ResolvedLanguage::ZhTw,
         Language::EnUs => ResolvedLanguage::EnUs,
+        Language::RuRu => ResolvedLanguage::RuRu,
+        Language::FaIr => ResolvedLanguage::FaIr,
+        Language::TtRu => ResolvedLanguage::TtRu,
+        Language::IdId => ResolvedLanguage::IdId,
+        Language::Ar => ResolvedLanguage::Ar,
+        Language::KoKr => ResolvedLanguage::KoKr,
+        Language::TrTr => ResolvedLanguage::TrTr,
+        Language::DeDe => ResolvedLanguage::DeDe,
+        Language::EsEs => ResolvedLanguage::EsEs,
+        Language::JaJp => ResolvedLanguage::JaJp,
+        Language::PtBr => ResolvedLanguage::PtBr,
     }
 }
 
@@ -197,12 +207,70 @@ mod tests {
     use super::*;
 
     #[test]
-    fn parse_locale_tag_handles_chinese_and_english_variants() {
-        for zh in ["zh", "zh-CN", "zh_CN", "zh_CN.UTF-8", "zh-Hans", "zh-Hans-CN", "zh-Hant-TW", "ZH-HK"] {
-            assert_eq!(parse_locale_tag(zh), ResolvedLanguage::ZhCn, "{zh}");
+    fn parse_locale_tag_handles_all_14_languages_and_chinese_scripts() {
+        for zh_cn in ["zh", "zh-CN", "zh_CN", "zh_CN.UTF-8", "zh-Hans", "zh-Hans-CN", "zh-SG"] {
+            assert_eq!(parse_locale_tag(zh_cn), ResolvedLanguage::ZhCn, "{zh_cn}");
         }
-        for en in ["en", "en-US", "en_US.UTF-8", "en-GB", "ja-JP", "C", "POSIX", "C.UTF-8", ""] {
-            assert_eq!(parse_locale_tag(en), ResolvedLanguage::EnUs, "{en}");
+        for zh_tw in ["zh-Hant", "zh-Hant-TW", "zh-Hant-HK", "zh-TW", "zh_TW.UTF-8", "ZH-HK", "zh_MO"] {
+            assert_eq!(parse_locale_tag(zh_tw), ResolvedLanguage::ZhTw, "{zh_tw}");
+        }
+        for (tag, want) in [
+            ("en", ResolvedLanguage::EnUs),
+            ("en-US", ResolvedLanguage::EnUs),
+            ("en_US.UTF-8", ResolvedLanguage::EnUs),
+            ("en-GB", ResolvedLanguage::EnUs),
+            ("ru", ResolvedLanguage::RuRu),
+            ("ru_RU.UTF-8", ResolvedLanguage::RuRu),
+            ("fa", ResolvedLanguage::FaIr),
+            ("fa-IR", ResolvedLanguage::FaIr),
+            ("tt", ResolvedLanguage::TtRu),
+            ("tt_RU.UTF-8", ResolvedLanguage::TtRu),
+            ("id", ResolvedLanguage::IdId),
+            ("id-ID", ResolvedLanguage::IdId),
+            ("ar", ResolvedLanguage::Ar),
+            ("ar-SA", ResolvedLanguage::Ar),
+            ("ko", ResolvedLanguage::KoKr),
+            ("ko_KR.UTF-8", ResolvedLanguage::KoKr),
+            ("tr", ResolvedLanguage::TrTr),
+            ("tr-TR", ResolvedLanguage::TrTr),
+            ("de", ResolvedLanguage::DeDe),
+            ("de_DE.UTF-8", ResolvedLanguage::DeDe),
+            ("es", ResolvedLanguage::EsEs),
+            ("es-419", ResolvedLanguage::EsEs),
+            ("ja", ResolvedLanguage::JaJp),
+            ("ja_JP.UTF-8", ResolvedLanguage::JaJp),
+            ("pt", ResolvedLanguage::PtBr),
+            ("pt-BR", ResolvedLanguage::PtBr),
+            ("pt-PT", ResolvedLanguage::PtBr),
+            ("fr-FR", ResolvedLanguage::EnUs),
+            ("C", ResolvedLanguage::EnUs),
+            ("POSIX", ResolvedLanguage::EnUs),
+            ("C.UTF-8", ResolvedLanguage::EnUs),
+            ("", ResolvedLanguage::EnUs),
+        ] {
+            assert_eq!(parse_locale_tag(tag), want, "{tag}");
+        }
+    }
+
+    #[test]
+    fn resolve_language_maps_all_explicit_preferences() {
+        for (pref, want) in [
+            (Language::ZhCn, ResolvedLanguage::ZhCn),
+            (Language::ZhTw, ResolvedLanguage::ZhTw),
+            (Language::EnUs, ResolvedLanguage::EnUs),
+            (Language::RuRu, ResolvedLanguage::RuRu),
+            (Language::FaIr, ResolvedLanguage::FaIr),
+            (Language::TtRu, ResolvedLanguage::TtRu),
+            (Language::IdId, ResolvedLanguage::IdId),
+            (Language::Ar, ResolvedLanguage::Ar),
+            (Language::KoKr, ResolvedLanguage::KoKr),
+            (Language::TrTr, ResolvedLanguage::TrTr),
+            (Language::DeDe, ResolvedLanguage::DeDe),
+            (Language::EsEs, ResolvedLanguage::EsEs),
+            (Language::JaJp, ResolvedLanguage::JaJp),
+            (Language::PtBr, ResolvedLanguage::PtBr),
+        ] {
+            assert_eq!(resolve_language(pref), want, "{pref:?}");
         }
     }
 
@@ -227,19 +295,19 @@ mod tests {
             resolve_locale_from_env(None, None, Some("zh_CN:en"), Some("POSIX")),
             Some(ResolvedLanguage::EnUs)
         );
-        // Normal LANG allows LANGUAGE to win
+        // Normal LANG allows LANGUAGE to win, skipping unsupported entries
         assert_eq!(
-            resolve_locale_from_env(None, None, Some("zh_CN:en"), Some("en_US.UTF-8")),
-            Some(ResolvedLanguage::ZhCn)
+            resolve_locale_from_env(None, None, Some("fr:tt_RU:en"), Some("en_US.UTF-8")),
+            Some(ResolvedLanguage::TtRu)
         );
-        // Empty LANGUAGE falls through to LC_MESSAGES then LANG
+        // Empty LANGUAGE falls through to LC_MESSAGES then LANG (distinguishing zh-TW)
         assert_eq!(
             resolve_locale_from_env(None, Some("zh_TW.UTF-8"), Some(""), Some("en_US.UTF-8")),
-            Some(ResolvedLanguage::ZhCn)
+            Some(ResolvedLanguage::ZhTw)
         );
         assert_eq!(
-            resolve_locale_from_env(None, None, None, Some("en_US.UTF-8")),
-            Some(ResolvedLanguage::EnUs)
+            resolve_locale_from_env(None, None, None, Some("ja_JP.UTF-8")),
+            Some(ResolvedLanguage::JaJp)
         );
         assert_eq!(resolve_locale_from_env(None, None, None, None), None);
     }
@@ -247,11 +315,13 @@ mod tests {
     #[test]
     fn test_lang_is_thread_local_and_defaults_to_zh_cn() {
         assert_eq!(current_lang(), ResolvedLanguage::ZhCn);
-        let out = with_lang(ResolvedLanguage::EnUs, || {
-            assert_eq!(current_lang(), ResolvedLanguage::EnUs);
-            42
-        });
-        assert_eq!(out, 42);
-        assert_eq!(current_lang(), ResolvedLanguage::ZhCn);
+        for lang in ResolvedLanguage::ALL {
+            let out = with_lang(lang, || {
+                assert_eq!(current_lang(), lang);
+                lang.as_tag()
+            });
+            assert_eq!(out, lang.as_tag());
+            assert_eq!(current_lang(), ResolvedLanguage::ZhCn);
+        }
     }
 }

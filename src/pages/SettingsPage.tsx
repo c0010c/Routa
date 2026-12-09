@@ -12,7 +12,7 @@ import {
   Toast,
   Typography,
 } from "@douyinfe/semi-ui-19";
-import { IconChevronRight, IconExternalOpen } from "@douyinfe/semi-icons";
+import { IconChevronLeft, IconChevronRight, IconExternalOpen } from "@douyinfe/semi-icons";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import {
@@ -25,7 +25,7 @@ import {
 } from "../bindings";
 import { errorMessage, useModel, useOpenLogDir, useStatus } from "../api/client";
 import { useTranslation } from "react-i18next";
-import { syncResolvedLanguage } from "../i18n";
+import { isResolvedLanguage, isRtlLocale, syncResolvedLanguage } from "../i18n";
 import { desktopApi, type Language, useDesktopMutation, useDesktopState } from "../api/desktop";
 import {
   useProcRouteCleanup,
@@ -575,7 +575,8 @@ export function UpdateSection() {
 }
 
 export function SettingsPage() {
-  const { t } = useTranslation("settings");
+  const { t, i18n } = useTranslation("settings");
+  const rtl = isRtlLocale(i18n.language);
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const { show: showOutcome, showError } = useApplyResult();
@@ -760,7 +761,7 @@ export function SettingsPage() {
       }
     >
       <div
-        style={{ flex: 1, minHeight: 0, overflowY: "auto", paddingRight: 4, paddingBottom: 12 }}
+        style={{ flex: 1, minHeight: 0, overflowY: "auto", paddingInlineEnd: 4, paddingBottom: 12 }}
       >
         {activeTab === "general" && (
           <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
@@ -801,23 +802,35 @@ export function SettingsPage() {
               {[
                 <SettingsRow key="language" label={t("language.label")}>
                   <Select
-                    style={{ width: 150 }}
+                    style={{ width: 200 }}
                     value={prefs?.language ?? "Auto"}
                     onChange={(v) => {
                       const nextLang = v as Language;
                       void desktopMut
                         .mutateAsync(() => desktopApi.setLanguage(nextLang))
                         .then((resolved) => {
-                          if (resolved === "ZhCn" || resolved === "EnUs") {
-                            syncResolvedLanguage(resolved);
+                          if (isResolvedLanguage(resolved)) {
+                            return syncResolvedLanguage(resolved);
                           }
                         })
                         .catch((e) => showError(errorMessage(e)));
                     }}
                     optionList={[
                       { value: "Auto", label: t("language.auto") },
-                      { value: "ZhCn", label: t("language.zhCn") },
                       { value: "EnUs", label: t("language.enUs") },
+                      { value: "RuRu", label: t("language.ruRu") },
+                      { value: "ZhCn", label: t("language.zhCn") },
+                      { value: "FaIr", label: t("language.faIr") },
+                      { value: "TtRu", label: t("language.ttRu") },
+                      { value: "IdId", label: t("language.idId") },
+                      { value: "Ar", label: t("language.ar") },
+                      { value: "KoKr", label: t("language.koKr") },
+                      { value: "TrTr", label: t("language.trTr") },
+                      { value: "DeDe", label: t("language.deDe") },
+                      { value: "EsEs", label: t("language.esEs") },
+                      { value: "JaJp", label: t("language.jaJp") },
+                      { value: "ZhTw", label: t("language.zhTw") },
+                      { value: "PtBr", label: t("language.ptBr") },
                     ]}
                   />
                 </SettingsRow>,
@@ -1158,7 +1171,7 @@ export function SettingsPage() {
                   hint={t("about.diagnosticsHint")}
                 >
                   <Button
-                    icon={<IconChevronRight />}
+                    icon={rtl ? <IconChevronLeft /> : <IconChevronRight />}
                     iconPosition="right"
                     onClick={() => navigate("/diagnostics")}
                   >

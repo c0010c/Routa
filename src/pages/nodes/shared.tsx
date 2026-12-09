@@ -2383,7 +2383,7 @@ export function TailscaleModal({
                         alignItems: "center",
                         justifyContent: "space-between",
                         width: "100%",
-                        paddingRight: 8,
+                        paddingInlineEnd: 8,
                       }}
                     >
                       <span>{t("tsModal.advancedOptions")}</span>

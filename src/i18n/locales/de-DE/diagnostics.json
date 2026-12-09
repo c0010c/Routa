@@ -1,0 +1,46 @@
+{
+  "pageTitle": "Diagnose",
+  "capture": {
+    "system": "Systemproxy aktiviert",
+    "tun": "Virtueller TUN-Adapter aktiviert",
+    "autoTun": "TUN für App-Routing aktiv",
+    "off": "Aus (nur lokale Ports)"
+  },
+  "core": {
+    "running": "Läuft",
+    "starting": "Startet…",
+    "stopped": "Gestoppt",
+    "crashed": "Unerwartet beendet"
+  },
+  "rows": {
+    "coreLabel": "mihomo-Kern",
+    "coreValue": "{{state}} ({{version}} · :{{port}})",
+    "defaultEntryLabel": "Standard-Erfassungseingang",
+    "defaultEntryValue": "{{name}} ({{listen}}:{{port}})",
+    "defaultEntryUnbound": "Nicht gebunden",
+    "entryStatusLabel": "Listener-Status",
+    "effective": "Aktiv",
+    "notEffective": "Inaktiv",
+    "portConflictLabel": "Lokale Portkonflikte",
+    "portConflictFound": "Port-{{port}}-Konflikt",
+    "portConflictNone": "Keine Konflikte",
+    "captureLabel": "Systemproxy / TUN",
+    "tunAdapterLabel": "TUN-Adapter",
+    "guardLabel": "Systemweite Sperre",
+    "tunRouteConflictLabel": "TUN-Routenkonflikte",
+    "unsupported": "Auf dieser Plattform nicht unterstützt",
+    "noRouteConflict": "Keine Konflikte gefunden",
+    "checking": "Wird geprüft…",
+    "serviceLabel": "Dienstkomponente"
+  },
+  "actions": {
+    "backTo": "Zurück zu {{name}}",
+    "startComponent": "Dienst starten",
+    "repairNow": "Jetzt reparieren",
+    "recheck": "Erneut prüfen",
+    "openLogDir": "Kernprotokoll-Ordner öffnen"
+  },
+  "toast": {
+    "rechecked": "Diagnose abgeschlossen; Status aktualisiert"
+  }
+}

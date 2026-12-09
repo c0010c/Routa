@@ -2,6 +2,7 @@ import type { CSSProperties, ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Banner, Button, Dropdown, Tooltip, Typography } from "@douyinfe/semi-ui-19";
 import { IconChevronDown, IconInfoCircle, IconMore } from "@douyinfe/semi-icons";
+import { isRtlLocale } from "../i18n";
 
 /** Returns the dedicated overlay portal root inside the window body below the 40px titlebar. */
 export function getWindowBodyContainer(): HTMLElement {
@@ -172,7 +173,7 @@ export function PageFrame({
           overflowY: scrollable ? "auto" : undefined,
           display: scrollable ? "block" : "flex",
           flexDirection: scrollable ? undefined : "column",
-          paddingRight: scrollable ? 4 : 0,
+          paddingInlineEnd: scrollable ? 4 : 0,
         }}
       >
         {children}
@@ -241,12 +242,12 @@ export function ActionMenu({
   items: ActionMenuItem[];
   size?: "small" | "default";
 }) {
-  const { t } = useTranslation("common");
+  const { t, i18n } = useTranslation("common");
   return (
     <Dropdown
       trigger="click"
       clickToHide
-      position="bottomRight"
+      position={isRtlLocale(i18n.language) ? "bottomLeft" : "bottomRight"}
       render={
         <Dropdown.Menu>
           {items.map((item, idx) => (
@@ -327,7 +328,7 @@ export function PickerTrigger({
           overflow: "hidden",
           textOverflow: "ellipsis",
           whiteSpace: "nowrap",
-          textAlign: "left",
+          textAlign: "start",
         }}
       >
         {hasValue ? label : resolvedPlaceholder}

@@ -1,0 +1,273 @@
+{
+  "appName": "Routa",
+  "actions": {
+    "cancel": "İptal",
+    "confirm": "Onayla",
+    "save": "Kaydet",
+    "delete": "Sil",
+    "edit": "Düzenle",
+    "close": "Kapat",
+    "retry": "Yeniden Dene",
+    "refresh": "Yenile",
+    "add": "Ekle",
+    "copy": "Kopyala",
+    "reset": "Sıfırla",
+    "enable": "Etkinleştir",
+    "disable": "Devre Dışı Bırak",
+    "start": "Başlat",
+    "stop": "Durdur",
+    "restart": "Yeniden Başlat",
+    "minimize": "Simge Durumuna Küçült",
+    "exit": "Çıkış"
+  },
+  "errors": {
+    "operationFailed": "İşlem başarısız",
+    "unknownNode": "Bilinmeyen düğüm"
+  },
+  "duration": {
+    "sec": "{{s}} sn",
+    "minSec": "{{m}} dk {{s}} sn",
+    "hourMin": "{{h}} sa {{m}} dk"
+  },
+  "exitStatus": {
+    "Ok": "Sağlıklı",
+    "NodeMissing": "Düğüm eksik",
+    "AllMembersMissing": "Tüm düğümler eksik",
+    "InterfaceUnavailable": "Arayüz kullanılamıyor",
+    "broken": "Çıkış hatası"
+  },
+  "listenerStatus": {
+    "notEffective": "Etkin değil",
+    "portFailed": "Port kullanımda",
+    "active": "Çalışıyor",
+    "disabled": "Devre dışı",
+    "noExit": "Çıkış yok",
+    "nodeMissing": "Düğüm eksik, yeniden seçin"
+  },
+  "applyOutcome": {
+    "uncut": "Bazı bağlantılar kapatılamadı; çekirdek durumunu kontrol edin",
+    "portBusy": "\"{{name}}\" dinleyicisinin portu kullanımda; başka bir port seçin",
+    "keptPrevious": "Kaydedildi ancak uygulanmadı; önceki yapılandırma kullanılmaya devam ediyor",
+    "failedClosed": "Kaydedildi ancak uygulanmadı; proxy portları kapatıldı. Yapılandırmayı kontrol edip tekrar deneyin",
+    "savedOffline": "Kaydedildi; çekirdek başlatıldığında etkinleşecek",
+    "startFailed": "Kaydedildi ancak çekirdek başlatılamadı; ayarları kontrol edip tekrar deneyin",
+    "coreStopped": "Kaydedildi ancak uygulanmadı; çekirdek durduruldu. Yapılandırmayı kontrol edip tekrar deneyin"
+  },
+  "delayFailure": {
+    "timeoutText": "Zaman aşımı",
+    "timeoutDetail": "Gecikme testi URL'sinden süre içinde yanıt alınamadı",
+    "failedText": "Başarısız",
+    "failedDetail": "Test URL'sine ulaşılamadı: bağlantı reddedildi, DNS hatası veya el sıkışma başarısız",
+    "notFoundText": "Etkin değil",
+    "notFoundDetail": "Bu düğüm henüz çekirdeğe yüklenmedi",
+    "noCoreText": "Çekirdek durduruldu",
+    "noCoreDetail": "Çekirdek çalışmıyor; gecikme ölçülemiyor",
+    "unreachableText": "Ulaşılamıyor",
+    "unreachableDetail": "Çekirdek denetim API'sine ulaşılamıyor: {{error}}",
+    "otherText": "Test başarısız"
+  },
+  "problems": {
+    "coreStopped": "durduruldu",
+    "coreStarting": "başlatılıyor",
+    "coreRunning": "çalışıyor",
+    "coreCrashed": "beklenmedik şekilde kapandı (çıkış kodu {{code}})",
+    "unknownCode": "bilinmiyor",
+    "coreLine": "mihomo {{status}}",
+    "exitLine": "\"{{name}}\" çıkışı: {{status}}",
+    "listenerPortBusy": "\"{{name}}\" dinleyicisinin {{port}} portu kullanımda",
+    "subscriptionFailed": "\"{{name}}\" aboneliği güncellenemedi: {{reason}}",
+    "startupError": "Başlatma sorunu: {{error}}",
+    "saveError": "Durum dosyası kaydedilemedi: {{error}}"
+  },
+  "routingStatus": {
+    "checking": "Denetleniyor…",
+    "error": "Hata · {{message}}",
+    "Running": "Çalışıyor",
+    "NotInstalled": "Kurulu değil",
+    "Stopped": "Durduruldu",
+    "NeedsUpdate": "Güncelleme gerekli",
+    "OwnedByOtherUser": "Başka bir kullanıcı tarafından kullanılıyor",
+    "guardDegraded": "Kısıtlı · {{reason}}",
+    "guardActive": "Etkin",
+    "guardInactive": "Etkin değil",
+    "unsupported": "Desteklenmiyor",
+    "tunReady": "Hazır",
+    "tunNotReady": "Hazır değil"
+  },
+  "nav": {
+    "ariaLabel": "Ana gezinme",
+    "groupCore": "Temel",
+    "groupResources": "Kaynaklar",
+    "groupMonitor": "İzleme",
+    "overview": "Ana Sayfa",
+    "listeners": "Proxy'ler",
+    "apps": "Uygulamalar",
+    "processRouting": "İşlem Kuralları",
+    "subscriptions": "Abonelikler",
+    "nodes": "Düğümler",
+    "connections": "Bağlantılar",
+    "logs": "Günlükler",
+    "settings": "Ayarlar",
+    "diagnostics": "Tanılama",
+    "collapseSidebar": "Kenar çubuğunu daralt",
+    "expandSidebar": "Kenar çubuğunu genişlet",
+    "coreRunning": "Çekirdek çalışıyor",
+    "coreStarting": "Çekirdek başlatılıyor",
+    "coreStopped": "Çekirdek durduruldu",
+    "coreCrashed": "Çekirdek çöktü"
+  },
+  "delayBadge": {
+    "untested": "Test edilmedi",
+    "testing": "Ölçülüyor…",
+    "coreStopped": "Çekirdek durduruldu",
+    "stale": "Yeniden test et",
+    "ariaRetest": "{{target}} için gecikmeyi yeniden ölç, mevcut {{text}}"
+  },
+  "exitDialog": {
+    "title": "Routa'dan çıkılsın mı?",
+    "body": "Aşağıdaki kurallar çıkışta trafiği engeller. Etkilenen uygulamalar Routa yeniden başlatılana kadar bağlantısını kaybedecektir: ",
+    "listSep": ", ",
+    "hint": "\"Engeli Kaldır ve Çık\" seçilirse Routa kapalıyken doğrudan erişime izin verilir ve bir sonraki açılışta engelleme geri yüklenir.",
+    "dontAskAgain": "Bir daha sorma",
+    "dontAskHint": "Ayarlar → İşlem Yönlendirme altından \"Çıkışta sor\" seçeneğini yeniden etkinleştirebilirsiniz.",
+    "disableAndQuit": "Engeli Kaldır ve Çık",
+    "quitDirectly": "Çık",
+    "cancel": "İptal"
+  },
+  "confirmDelete": {
+    "title": "Silmeyi Onayla",
+    "confirm": "Sil",
+    "cancel": "İptal"
+  },
+  "titleBar": {
+    "ariaLabel": "Pencere başlık çubuğu",
+    "minimize": "Simge Durumuna Küçült",
+    "maximize": "Ekranı Kapla",
+    "restore": "Önceki Boyut",
+    "close": "Kapat",
+    "closeToTray": "Kapat (Sistem tepsisine küçült)",
+    "closeAndExit": "Kapat ve çık",
+    "githubTooltip": "GitHub Deposu · github.com/c0010c/Routa",
+    "githubAria": "Routa GitHub deposunu aç",
+    "checkingUpdate": "Güncellemeler denetleniyor…",
+    "downloading": "İndiriliyor v{{version}}{{pct}}",
+    "upgrading": "Yükseltiliyor v{{version}}…",
+    "readyTitle": "v{{version}} hazır",
+    "upgradable": "Güncelle",
+    "upgradeHint": "Güncelleme sırasında Routa kapanıp yeniden başlatılacak ve proxy bağlantıları kısa süre kesilecektir. Kurulum öncesi imza doğrulanır.",
+    "later": "Sonra",
+    "upgradeNow": "Şimdi Güncelle",
+    "newVersionAria": "Yeni sürüm v{{version}} mevcut; ayrıntılar ve güncelleme için tıklayın",
+    "upgradeTo": "v{{version}} sürümüne güncelle"
+  },
+  "charts": {
+    "peak": "Tepe {{rate}}"
+  },
+  "routingEditor": {
+    "emptyValue": "{{index}}. kuralın eşleşme değeri boş olamaz",
+    "invalidCidr": "{{index}}. kuraldaki \"{{value}}\" geçerli bir IPv4 CIDR değil (ör. 192.168.0.0/16)",
+    "actionProxy": "Proxy",
+    "actionDirect": "Doğrudan",
+    "actionReject": "Engelle",
+    "matched": "Eşleşti: {{value}}",
+    "unmatchedRule": "Eşleşen kural yok",
+    "orderHeading": "Kurallar (sırayla eşleştirilir)",
+    "addRule": "Kural Ekle",
+    "matcherDomain": "Tam Alan Adı",
+    "matcherDomainSuffix": "Alan Adı Soneki",
+    "matcherIpv4Cidr": "IPv4 CIDR",
+    "valuePlaceholder": "example.com veya 192.168.0.0/16",
+    "moveUp": "Yukarı taşı",
+    "moveDown": "Aşağı taşı",
+    "removeRule": "Kuralı kaldır",
+    "unmatchedTarget": "Varsayılan eylem",
+    "verifyPanel": "Kuralı Test Et",
+    "verifyPlaceholder": "Bir alan adı veya IPv4 adresi yazıp Enter'a basın, ör. api.openai.com",
+    "verifyButton": "Test Et",
+    "savedToast": "Yönlendirme kuralları kaydedildi",
+    "modalTitle": "Sistem Proxy'si · Yönlendirme Kuralları"
+  },
+  "primitives": {
+    "infoLabel": "Daha fazla bilgi",
+    "moreActionsAria": "{{label}} için diğer işlemler",
+    "selectNode": "Düğüm seç"
+  },
+  "nodePicker": {
+    "defaultHint": "Seçmek için bir karta tıklayın",
+    "current": "Mevcut",
+    "selected": "Seçili",
+    "candidateCount": "{{shown}} / {{total}} düğüm",
+    "searchPlaceholder": "Düğüm, kaynak veya protokole göre ara",
+    "testDelay": "Gecikmeyi Ölç",
+    "resetSort": "Varsayılan sıralama",
+    "sortByDelay": "Gecikmeye göre sırala",
+    "singleSectionHint": "Tek grup görünümünde genişletilemez veya daraltılamaz",
+    "expandAll": "Tümünü genişlet",
+    "collapseAll": "Tümünü daralt",
+    "failedCount": "{{count}} başarısız",
+    "syncFailed": "Eşitleme başarısız",
+    "noMatch": "Eşleşen düğüm bulunamadı",
+    "clearFilters": "Filtreleri temizle",
+    "emptySubTitle": "Düğüm almak için bir abonelik ekleyin",
+    "emptySubDesc": "Abonelikler sayfasında içe aktarmaya devam etmek için bir abonelik URL'si yapıştırın",
+    "import": "İçe Aktar",
+    "openSubscriptions": "Abonelikleri Aç",
+    "addManualNode": "Manuel Düğüm Ekle",
+    "listAria": "Aday düğümler"
+  },
+  "routingForm": {
+    "tipLabel": "{{label}} hakkında",
+    "matchScopeTitle": "{{name}} eşleşme kapsamı",
+    "allLocations": "Tüm konumlar (işlem adına göre)",
+    "pastePathPlaceholder": "{{name}} tam yolunu yapıştırın…",
+    "addPath": "Yol Ekle",
+    "removeProcess": "{{name}} öğesini kaldır",
+    "processTip": "Ad veya tam yola göre eşleşmeyi daraltmak için ekledikten sonra işlem etiketine tıklayın.",
+    "processTipLabel": "İşlem eşleştirme hakkında",
+    "processInputPlaceholder": "İşlem adı veya tam yol girin, eklemek için Enter'a basın",
+    "runningPlaceholder": "Çalışıyor",
+    "pickFile": "Gözat",
+    "atLeastOneProcess": "En az bir işlem ekleyin",
+    "noProcessAdded": "Eklenen işlem yok",
+    "summaryFaultBlock": "Hatada engelle",
+    "summaryFaultDirect": "Hatada doğrudan",
+    "summaryResetOnChange": "Değişimde sıfırla",
+    "summaryDefault": "Varsayılan",
+    "advancedOptions": "Gelişmiş Seçenekler",
+    "faultPolicyTip": "Çekirdek durduğunda veya başarısız olduğunda engelleme, uygulamanın doğrudan trafik üzerinden gerçek IP'nizi sızdırmasını önler.",
+    "faultPolicyTipLabel": "Hata politikası hakkında",
+    "onFaultLabel": "Proxy kullanılamadığında",
+    "faultDirect": "Doğrudan bağlantıya dön",
+    "faultBlock": "Trafiği engelle",
+    "resetConnTipLabel": "Mevcut bağlantıları sıfırlama hakkında",
+    "outboundInterface": "Çıkış arayüzü",
+    "defaultInterface": "Sistem varsayılan arayüzü"
+  },
+  "update": {
+    "checkFailed": "Güncellemeler denetlenemedi"
+  },
+  "connectionsLib": {
+    "unknownApp": "Bilinmeyen uygulama"
+  },
+  "nodeGroups": {
+    "ungrouped": "Gruplanmamış"
+  },
+  "processRule": {
+    "chipNameAndPaths": "{{name}} + {{count}} yol",
+    "chipPaths": "{{name}} · {{count}} yol",
+    "unnamedRule": "Adsız kural",
+    "multiProcessLabel": "{{first}} ({{count}} işlem)",
+    "notFullPath": "Tam yol değil (C:\\ gibi bir sürücü harfiyle başlamalıdır)",
+    "notExe": "{{name}} bir .exe yürütülebilir dosyası değil",
+    "alreadyInRule": "Zaten bu kuralda",
+    "nameConflict": "\"{{rule}}\" kuralında ad ile zaten eşleşiyor; tek bir konumu ayrı yönlendirmek için belirli bir yol seçin",
+    "pathConflict": "Bu yol zaten \"{{rule}}\" kuralında"
+  },
+  "tailnet": {
+    "noExitNode": "Yok (yalnızca tailnet cihazlarına eriş)"
+  },
+  "vlessReality": {
+    "publicKeyError": "43 karakter olmalıdır (xray x25519 çıktısındaki Public key)",
+    "shortIdError": "En fazla 16 karakter uzunluğunda, çift haneli onaltılık (hex) olmalıdır"
+  }
+}

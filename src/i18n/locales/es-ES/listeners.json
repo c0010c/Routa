@@ -1,0 +1,116 @@
+{
+  "title": "Proxies",
+  "subtitle": "{{running}} / {{total}} en ejecución",
+  "addButton": "Añadir proxy",
+  "searchPlaceholder": "Buscar proxy por nombre o puerto",
+  "emptyFiltered": "No hay proxies coincidentes",
+  "empty": "Aún no hay proxies. Haz clic en Añadir proxy para crear uno.",
+  "clearFilters": "Limpiar filtros",
+  "strategy": {
+    "UrlTest": "Auto (prueba de URL)",
+    "Fallback": "Conmutación por fallo",
+    "LoadBalance": "Balanceo de carga",
+    "Select": "Selección manual"
+  },
+  "memberSelect": {
+    "subGroups": "Grupos de suscripción",
+    "customGroups": "Grupos personalizados",
+    "manualNodes": "Nodos manuales",
+    "groupItem": "{{name}} (Grupo · {{count}})",
+    "placeholder": "Selecciona nodos o grupos como miembros"
+  },
+  "form": {
+    "editTitle": "Editar proxy",
+    "addTitle": "Añadir proxy",
+    "cancel": "Cancelar",
+    "save": "Guardar",
+    "name": "Nombre",
+    "namePlaceholder": "p. ej., Mixto diario",
+    "port": "Puerto",
+    "protocol": "Protocolo",
+    "protocolMixed": "Mixed (HTTP + SOCKS5)",
+    "trafficMode": "Modo de tráfico",
+    "modeRules": "Reglas",
+    "modeForward": "Reenvío",
+    "modeDirect": "Directo",
+    "destType": "Tipo de destino",
+    "destNode": "Nodo único",
+    "destGroup": "Grupo de salida",
+    "targetNode": "Nodo destino",
+    "strategy": "Estrategia",
+    "members": "Miembros del grupo",
+    "selectedNode": "Nodo seleccionado",
+    "selectNode": "Seleccionar nodo",
+    "advanced": "Avanzado",
+    "advLan": "0.0.0.0 LAN",
+    "advLocal": "Solo local",
+    "advAuth": "Con autenticación",
+    "advNoAuth": "Sin autenticación",
+    "enableProxy": "Activar proxy",
+    "allowLan": "Permitir conexiones LAN (0.0.0.0)",
+    "outboundInterface": "Interfaz de salida",
+    "defaultInterface": "Predeterminada del sistema",
+    "ifaceDownSuffix": " (Desconectada)",
+    "enableAuth": "Requerir autenticación",
+    "usernamePlaceholder": "Usuario",
+    "passwordPlaceholder": "Contraseña",
+    "pickTargetTitle": "Seleccionar nodo destino",
+    "pickGroupDefaultTitle": "Seleccionar nodo predeterminado del grupo",
+    "errors": {
+      "nameRequired": "Introduce un nombre para el proxy",
+      "portRange": "El puerto debe estar entre 1 y 65535",
+      "portUsedBySystem": "El puerto {{port}} ya lo usa el proxy del sistema",
+      "portUsedByOther": "El puerto {{port}} ya lo usa otro proxy",
+      "nodeRequired": "Selecciona un nodo de salida",
+      "membersRequired": "Añade al menos un miembro al grupo"
+    }
+  },
+  "endpoint": {
+    "copyTooltip": "Haz clic para copiar la dirección local de escucha",
+    "copied": "Copiado {{endpoint}}"
+  },
+  "menu": {
+    "edit": "Editar proxy",
+    "delete": "Eliminar proxy",
+    "moreAria": "Más acciones para {{name}}"
+  },
+  "exit": {
+    "direct": "Directo",
+    "fixedNode": "Nodo fijo",
+    "unset": "Sin configurar",
+    "notSelected": "No seleccionado",
+    "autoByCore": "Selección automática del núcleo",
+    "manualNode": "Nodo manual",
+    "ifaceUnavailable": "Interfaz no disponible"
+  },
+  "columns": {
+    "entry": "Entrada proxy",
+    "exit": "Ruta de salida",
+    "traffic": "Tráfico en vivo",
+    "actions": "Acciones"
+  },
+  "card": {
+    "iface": "Interfaz: {{name}}",
+    "routingTag": "Reglas",
+    "exitInvalid": "Salida no válida, inactivo",
+    "uploadRateTitle": "Velocidad de subida",
+    "downloadRateTitle": "Velocidad de bajada",
+    "totalTrafficTitle": "Tráfico acumulado",
+    "totalTraffic": "Total {{value}}",
+    "enableAria": "Activar {{name}}"
+  },
+  "picker": {
+    "title": "Cambiar nodo · {{name}}",
+    "hint": "Haz clic en una tarjeta para cambiar al instante"
+  },
+  "deleteModal": {
+    "title": "Eliminar proxy",
+    "text": "¿Eliminar el proxy «{{name}}»? Se quitarán las referencias de respaldo en suscripciones; las referencias de reglas de proceso deben eliminarse antes."
+  },
+  "toast": {
+    "updated": "Proxy «{{name}}» actualizado",
+    "created": "Proxy «{{name}}» añadido",
+    "switchedNode": "Nodo cambiado a «{{name}}»",
+    "deleted": "Proxy «{{name}}» eliminado"
+  }
+}

@@ -1,0 +1,273 @@
+{
+  "appName": "Routa",
+  "actions": {
+    "cancel": "Batal",
+    "confirm": "Konfirmasi",
+    "save": "Simpan",
+    "delete": "Hapus",
+    "edit": "Edit",
+    "close": "Tutup",
+    "retry": "Coba Lagi",
+    "refresh": "Segarkan",
+    "add": "Tambah",
+    "copy": "Salin",
+    "reset": "Atur Ulang",
+    "enable": "Aktifkan",
+    "disable": "Nonaktifkan",
+    "start": "Mulai",
+    "stop": "Hentikan",
+    "restart": "Mulai Ulang",
+    "minimize": "Perkecil",
+    "exit": "Keluar"
+  },
+  "errors": {
+    "operationFailed": "Operasi gagal",
+    "unknownNode": "Node tidak dikenal"
+  },
+  "duration": {
+    "sec": "{{s}} dtk",
+    "minSec": "{{m}} mnt {{s}} dtk",
+    "hourMin": "{{h}} j {{m}} mnt"
+  },
+  "exitStatus": {
+    "Ok": "Sehat",
+    "NodeMissing": "Node tidak ditemukan",
+    "AllMembersMissing": "Semua node tidak ditemukan",
+    "InterfaceUnavailable": "Antarmuka tidak tersedia",
+    "broken": "Kesalahan jalur keluar"
+  },
+  "listenerStatus": {
+    "notEffective": "Tidak aktif",
+    "portFailed": "Port sedang digunakan",
+    "active": "Berjalan",
+    "disabled": "Dinonaktifkan",
+    "noExit": "Tanpa jalur keluar",
+    "nodeMissing": "Node tidak ditemukan, pilih ulang"
+  },
+  "applyOutcome": {
+    "uncut": "Sebagian koneksi tidak dapat ditutup; periksa status inti",
+    "portBusy": "Port listener \"{{name}}\" sedang digunakan; pilih port lain",
+    "keptPrevious": "Tersimpan, tetapi belum diterapkan; masih memakai konfigurasi sebelumnya",
+    "failedClosed": "Tersimpan, tetapi belum diterapkan; port proksi ditutup. Periksa konfigurasi lalu coba lagi",
+    "savedOffline": "Tersimpan; akan berlaku saat inti dijalankan",
+    "startFailed": "Tersimpan, tetapi inti gagal dimulai; periksa pengaturan lalu coba lagi",
+    "coreStopped": "Tersimpan, tetapi belum diterapkan; inti berhenti. Periksa konfigurasi lalu coba lagi"
+  },
+  "delayFailure": {
+    "timeoutText": "Waktu habis",
+    "timeoutDetail": "Tidak ada respons dari URL uji latensi hingga batas waktu berakhir",
+    "failedText": "Gagal",
+    "failedDetail": "Tidak dapat menjangkau URL uji: koneksi ditolak, kesalahan DNS, atau jabat tangan gagal",
+    "notFoundText": "Tidak aktif",
+    "notFoundDetail": "Node ini belum dimuat di dalam inti",
+    "noCoreText": "Inti berhenti",
+    "noCoreDetail": "Inti tidak berjalan; tidak dapat menguji latensi",
+    "unreachableText": "Tidak terjangkau",
+    "unreachableDetail": "Tidak dapat menjangkau API pengontrol inti: {{error}}",
+    "otherText": "Pengujian gagal"
+  },
+  "problems": {
+    "coreStopped": "berhenti",
+    "coreStarting": "sedang memulai",
+    "coreRunning": "berjalan",
+    "coreCrashed": "berhenti mendadak (kode keluar {{code}})",
+    "unknownCode": "tidak diketahui",
+    "coreLine": "mihomo {{status}}",
+    "exitLine": "Jalur keluar \"{{name}}\": {{status}}",
+    "listenerPortBusy": "Port {{port}} pada listener \"{{name}}\" sedang digunakan",
+    "subscriptionFailed": "Pembaruan langganan \"{{name}}\" gagal: {{reason}}",
+    "startupError": "Masalah saat memulai: {{error}}",
+    "saveError": "Gagal menyimpan berkas status: {{error}}"
+  },
+  "routingStatus": {
+    "checking": "Memeriksa…",
+    "error": "Kesalahan · {{message}}",
+    "Running": "Berjalan",
+    "NotInstalled": "Belum terpasang",
+    "Stopped": "Berhenti",
+    "NeedsUpdate": "Perlu pembaruan",
+    "OwnedByOtherUser": "Dimiliki pengguna lain",
+    "guardDegraded": "Terdegradasi · {{reason}}",
+    "guardActive": "Aktif",
+    "guardInactive": "Tidak aktif",
+    "unsupported": "Tidak didukung",
+    "tunReady": "Siap",
+    "tunNotReady": "Belum siap"
+  },
+  "nav": {
+    "ariaLabel": "Navigasi utama",
+    "groupCore": "Utama",
+    "groupResources": "Sumber Daya",
+    "groupMonitor": "Pemantauan",
+    "overview": "Beranda",
+    "listeners": "Proksi",
+    "apps": "Aplikasi",
+    "processRouting": "Aturan Proses",
+    "subscriptions": "Langganan",
+    "nodes": "Node",
+    "connections": "Koneksi",
+    "logs": "Log",
+    "settings": "Pengaturan",
+    "diagnostics": "Diagnostik",
+    "collapseSidebar": "Ciutkan bilah samping",
+    "expandSidebar": "Luaskan bilah samping",
+    "coreRunning": "Inti berjalan",
+    "coreStarting": "Inti memulai",
+    "coreStopped": "Inti berhenti",
+    "coreCrashed": "Inti bermasalah"
+  },
+  "delayBadge": {
+    "untested": "Belum diuji",
+    "testing": "Menguji…",
+    "coreStopped": "Inti berhenti",
+    "stale": "Uji ulang",
+    "ariaRetest": "Uji ulang latensi untuk {{target}}, saat ini {{text}}"
+  },
+  "exitDialog": {
+    "title": "Keluar dari Routa?",
+    "body": "Aturan berikut memblokir lalu lintas saat keluar. Aplikasi terdampak akan kehilangan koneksi hingga Routa berjalan kembali: ",
+    "listSep": ", ",
+    "hint": "Memilih \"Buka Blokir & Keluar\" mengizinkan akses langsung selama Routa ditutup dan memulihkan pemblokiran saat dijalankan lagi.",
+    "dontAskAgain": "Jangan tanya lagi",
+    "dontAskHint": "Anda dapat mengaktifkan kembali \"Konfirmasi saat keluar\" di Pengaturan → Perutean Proses.",
+    "disableAndQuit": "Buka Blokir & Keluar",
+    "quitDirectly": "Tetap Keluar",
+    "cancel": "Batal"
+  },
+  "confirmDelete": {
+    "title": "Konfirmasi Hapus",
+    "confirm": "Hapus",
+    "cancel": "Batal"
+  },
+  "titleBar": {
+    "ariaLabel": "Bilah judul jendela",
+    "minimize": "Perkecil",
+    "maximize": "Perbesar",
+    "restore": "Pulihkan",
+    "close": "Tutup",
+    "closeToTray": "Tutup (Perkecil ke baki sistem)",
+    "closeAndExit": "Tutup dan keluar",
+    "githubTooltip": "Repositori GitHub · github.com/c0010c/Routa",
+    "githubAria": "Buka repositori GitHub Routa",
+    "checkingUpdate": "Memeriksa pembaruan…",
+    "downloading": "Mengunduh v{{version}}{{pct}}",
+    "upgrading": "Memperbarui v{{version}}…",
+    "readyTitle": "v{{version}} siap dipasang",
+    "upgradable": "Perbarui",
+    "upgradeHint": "Routa akan keluar dan dimulai ulang saat pembaruan; koneksi proksi akan terputus sejenak. Tanda tangan diverifikasi sebelum pemasangan.",
+    "later": "Nanti",
+    "upgradeNow": "Perbarui Sekarang",
+    "newVersionAria": "Versi baru v{{version}} tersedia; klik untuk melihat detail dan memperbarui",
+    "upgradeTo": "Perbarui v{{version}}"
+  },
+  "charts": {
+    "peak": "Puncak {{rate}}"
+  },
+  "routingEditor": {
+    "emptyValue": "Nilai pencocokan aturan #{{index}} tidak boleh kosong",
+    "invalidCidr": "Aturan #{{index}} \"{{value}}\" bukan IPv4 CIDR yang valid (mis. 192.168.0.0/16)",
+    "actionProxy": "Proksi",
+    "actionDirect": "Langsung",
+    "actionReject": "Tolak",
+    "matched": "Cocok {{value}}",
+    "unmatchedRule": "Tidak ada aturan yang cocok",
+    "orderHeading": "Aturan (dicocokkan berurutan)",
+    "addRule": "Tambah Aturan",
+    "matcherDomain": "Domain Persis",
+    "matcherDomainSuffix": "Akhiran Domain",
+    "matcherIpv4Cidr": "IPv4 CIDR",
+    "valuePlaceholder": "example.com atau 192.168.0.0/16",
+    "moveUp": "Pindah ke atas",
+    "moveDown": "Pindah ke bawah",
+    "removeRule": "Hapus aturan",
+    "unmatchedTarget": "Tindakan default",
+    "verifyPanel": "Uji Aturan",
+    "verifyPlaceholder": "Masukkan domain atau alamat IPv4 lalu tekan Enter, mis. api.openai.com",
+    "verifyButton": "Uji",
+    "savedToast": "Aturan perutean disimpan",
+    "modalTitle": "Proksi Sistem · Aturan Perutean"
+  },
+  "primitives": {
+    "infoLabel": "Info selengkapnya",
+    "moreActionsAria": "Tindakan lainnya untuk {{label}}",
+    "selectNode": "Pilih node"
+  },
+  "nodePicker": {
+    "defaultHint": "Klik kartu untuk memilih",
+    "current": "Saat ini",
+    "selected": "Dipilih",
+    "candidateCount": "{{shown}} / {{total}} node",
+    "searchPlaceholder": "Cari berdasarkan node, sumber, atau protokol",
+    "testDelay": "Uji Latensi",
+    "resetSort": "Atur ulang urutan",
+    "sortByDelay": "Urutkan menurut latensi",
+    "singleSectionHint": "Tampilan grup tunggal tidak dapat diluaskan atau diciutkan",
+    "expandAll": "Luaskan semua",
+    "collapseAll": "Ciutkan semua",
+    "failedCount": "{{count}} gagal",
+    "syncFailed": "Sinkronisasi gagal",
+    "noMatch": "Tidak ada node yang cocok",
+    "clearFilters": "Hapus filter",
+    "emptySubTitle": "Tambahkan langganan untuk mendapatkan node",
+    "emptySubDesc": "Tempel URL langganan untuk melanjutkan impor di halaman Langganan",
+    "import": "Impor",
+    "openSubscriptions": "Buka Halaman Langganan",
+    "addManualNode": "Tambah Node Manual",
+    "listAria": "Daftar kandidat node"
+  },
+  "routingForm": {
+    "tipLabel": "Tentang {{label}}",
+    "matchScopeTitle": "Cakupan pencocokan {{name}}",
+    "allLocations": "Semua lokasi (berdasarkan nama proses)",
+    "pastePathPlaceholder": "Tempel jalur lengkap ke {{name}}…",
+    "addPath": "Tambah Jalur",
+    "removeProcess": "Hapus {{name}}",
+    "processTip": "Klik chip proses setelah ditambahkan untuk menyaring berdasarkan nama atau jalur persis.",
+    "processTipLabel": "Tentang pencocokan proses",
+    "processInputPlaceholder": "Masukkan nama proses atau jalur lengkap, tekan Enter untuk menambah",
+    "runningPlaceholder": "Berjalan",
+    "pickFile": "Telusuri",
+    "atLeastOneProcess": "Tambahkan setidaknya satu proses",
+    "noProcessAdded": "Belum ada proses yang ditambahkan",
+    "summaryFaultBlock": "Blokir saat gagal",
+    "summaryFaultDirect": "Langsung saat gagal",
+    "summaryResetOnChange": "Putus saat berubah",
+    "summaryDefault": "Default",
+    "advancedOptions": "Opsi Lanjutan",
+    "faultPolicyTip": "Saat inti berhenti atau gagal, pemblokiran mencegah aplikasi membocorkan IP asli Anda melalui koneksi langsung.",
+    "faultPolicyTipLabel": "Tentang kebijakan kegagalan",
+    "onFaultLabel": "Saat proksi tidak tersedia",
+    "faultDirect": "Alihkan ke langsung",
+    "faultBlock": "Blokir lalu lintas",
+    "resetConnTipLabel": "Tentang memutus koneksi lama",
+    "outboundInterface": "Antarmuka keluar",
+    "defaultInterface": "Antarmuka default sistem"
+  },
+  "update": {
+    "checkFailed": "Gagal memeriksa pembaruan"
+  },
+  "connectionsLib": {
+    "unknownApp": "Aplikasi tidak dikenal"
+  },
+  "nodeGroups": {
+    "ungrouped": "Tanpa Grup"
+  },
+  "processRule": {
+    "chipNameAndPaths": "{{name}} + {{count}} jalur",
+    "chipPaths": "{{name}} · {{count}} jalur",
+    "unnamedRule": "Aturan tanpa judul",
+    "multiProcessLabel": "{{first}} ({{count}} aplikasi)",
+    "notFullPath": "Bukan jalur lengkap (harus diawali huruf drive seperti C:\\)",
+    "notExe": "{{name}} bukan program .exe",
+    "alreadyInRule": "Sudah ada dalam aturan ini",
+    "nameConflict": "Sudah dicocokkan berdasarkan nama di aturan \"{{rule}}\"; pilih jalur tertentu untuk merutekan satu lokasi secara terpisah",
+    "pathConflict": "Jalur ini sudah ada dalam aturan \"{{rule}}\""
+  },
+  "tailnet": {
+    "noExitNode": "Tidak ada (akses perangkat Tailnet saja)"
+  },
+  "vlessReality": {
+    "publicKeyError": "Harus 43 karakter (output Public key dari xray x25519)",
+    "shortIdError": "Harus heksadesimal berpanjang genap, maksimal 16 karakter"
+  }
+}

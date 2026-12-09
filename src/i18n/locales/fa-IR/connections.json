@@ -1,0 +1,53 @@
+{
+  "title": "اتصال‌ها",
+  "unknownApp": "برنامه ناشناس",
+  "total": "مجموع {{value}}",
+  "closeOneTooltip": "بستن اتصال",
+  "closeOneAria": "بستن {{target}}",
+  "groupAriaCollapse": "{{name}}، {{count}} اتصال، برای جمع‌کردن کلیک کنید",
+  "groupAriaExpand": "{{name}}، {{count}} اتصال، برای بازکردن کلیک کنید",
+  "count": "{{count}} اتصال",
+  "countFiltered": "{{filtered}} / {{total}} اتصال",
+  "fetchError": "دریافت اتصال‌ها ناموفق بود (فهرست ممکن است قدیمی باشد): {{error}}",
+  "retry": "تلاش مجدد",
+  "currentConnections": "اتصال‌های فعال",
+  "searchPlaceholder": "جستجوی مقصد، برنامه یا گره",
+  "groupByApp": "گروه‌بندی بر اساس برنامه",
+  "cancel": "لغو",
+  "closeFilteredBtn": "بستن موارد مطابق ({{count}})",
+  "closeAllFilteredBtn": "بستن همه ({{count}})",
+  "closeAllBtn": "بستن همه",
+  "emptyFiltered": "اتصال مطابقی یافت نشد",
+  "empty": "اتصال فعالی وجود ندارد",
+  "clearFilters": "پاک‌کردن فیلترها",
+  "confirmCloseFiltered": {
+    "title": "{{count}} اتصال فیلترشده بسته شود؟",
+    "desc": "فقط اتصال‌های مطابق بسته می‌شوند. {{unmatched}} اتصال دیگر فعال باقی می‌مانند.",
+    "confirm": "بستن"
+  },
+  "confirmCloseAllFiltered": {
+    "title": "همه {{count}} اتصال فعال بسته شوند؟",
+    "desc": "شامل {{unmatched}} اتصالی که در فیلتر فعلی نمایش داده نشده‌اند نیز می‌شود.",
+    "confirm": "بستن همه"
+  },
+  "confirmCloseAll": {
+    "title": "همه {{count}} اتصال فعال بسته شوند؟",
+    "desc": "انتقال‌های فعال فوراً قطع می‌شوند و برنامه‌ها ممکن است لحظه‌ای دوباره متصل شوند.",
+    "confirm": "بستن همه"
+  },
+  "toast": {
+    "closedOne": "اتصال بسته شد",
+    "closedAll": "همه اتصال‌های فعال بسته شدند",
+    "closedFiltered": "{{count}} اتصال مطابق بسته شد",
+    "closedFilteredPartial": "{{succeeded}} اتصال بسته شد، {{failed}} مورد ناموفق بود"
+  },
+  "columns": {
+    "appTargetGrouped": "برنامه / مقصد",
+    "appTargetFlat": "برنامه · مقصد",
+    "protocol": "پروتکل",
+    "nodeListener": "گره / پراکسی",
+    "upload": "ارسال",
+    "download": "دریافت",
+    "actions": "عملکرد"
+  }
+}

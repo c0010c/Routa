@@ -32,8 +32,15 @@ code,
   box-sizing: border-box;
 }
 
+pre,
+code {
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+
 .tabular-nums {
   font-variant-numeric: tabular-nums;
+  unicode-bidi: isolate;
 }
 
 /* Portal host below the 40px custom titlebar so Semi Modal/SideSheet/Toast stay inside window body */

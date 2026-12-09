@@ -1,0 +1,53 @@
+{
+  "title": "Подключения",
+  "unknownApp": "Неизвестное приложение",
+  "total": "Всего {{value}}",
+  "closeOneTooltip": "Закрыть подключение",
+  "closeOneAria": "Закрыть {{target}}",
+  "groupAriaCollapse": "{{name}}, подключений: {{count}}, нажмите, чтобы свернуть",
+  "groupAriaExpand": "{{name}}, подключений: {{count}}, нажмите, чтобы развернуть",
+  "count": "Подключений: {{count}}",
+  "countFiltered": "{{filtered}} / {{total}} подключений",
+  "fetchError": "Не удалось получить подключения (список может быть устаревшим): {{error}}",
+  "retry": "Повторить",
+  "currentConnections": "Активные подключения",
+  "searchPlaceholder": "Поиск по адресу, приложению или узлу",
+  "groupByApp": "По приложениям",
+  "cancel": "Отмена",
+  "closeFilteredBtn": "Закрыть найденные ({{count}})",
+  "closeAllFilteredBtn": "Закрыть все ({{count}})",
+  "closeAllBtn": "Закрыть все",
+  "emptyFiltered": "Подходящих подключений нет",
+  "empty": "Нет активных подключений",
+  "clearFilters": "Сбросить фильтры",
+  "confirmCloseFiltered": {
+    "title": "Закрыть отфильтрованные подключения ({{count}})?",
+    "desc": "Будут закрыты только подходящие подключения. Остальные ({{unmatched}}) продолжат работу.",
+    "confirm": "Закрыть"
+  },
+  "confirmCloseAllFiltered": {
+    "title": "Закрыть все активные подключения ({{count}})?",
+    "desc": "Будут также закрыты подключения ({{unmatched}}), не попавшие в текущий фильтр.",
+    "confirm": "Закрыть все"
+  },
+  "confirmCloseAll": {
+    "title": "Закрыть все активные подключения ({{count}})?",
+    "desc": "Текущие передачи данных будут немедленно прерваны, приложения могут ненадолго переподключиться.",
+    "confirm": "Закрыть все"
+  },
+  "toast": {
+    "closedOne": "Подключение закрыто",
+    "closedAll": "Все активные подключения закрыты",
+    "closedFiltered": "Закрыто подходящих подключений: {{count}}",
+    "closedFilteredPartial": "Закрыто: {{succeeded}}, ошибок: {{failed}}"
+  },
+  "columns": {
+    "appTargetGrouped": "Приложение / Цель",
+    "appTargetFlat": "Приложение · Цель",
+    "protocol": "Протокол",
+    "nodeListener": "Узел / Прокси",
+    "upload": "Отдача",
+    "download": "Загрузка",
+    "actions": "Действия"
+  }
+}

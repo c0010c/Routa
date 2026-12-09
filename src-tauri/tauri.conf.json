@@ -40,10 +40,35 @@
     "targets": ["nsis"],
     "externalBin": ["binaries/mihomo", "binaries/routa-procsvc"],
     "icon": ["icons/icon.ico"],
+    "linux": {
+      "deb": {
+        "recommends": ["fonts-noto-core", "fonts-noto-cjk"]
+      }
+    },
     "windows": {
       "nsis": {
         "installerHooks": "nsis/hooks.nsh",
-        "languages": ["SimpChinese", "English"]
+        "languages": [
+          "English",
+          "Russian",
+          "SimpChinese",
+          "Farsi",
+          "Tatar",
+          "Indonesian",
+          "Arabic",
+          "Korean",
+          "Turkish",
+          "German",
+          "Spanish",
+          "Japanese",
+          "TradChinese",
+          "PortugueseBR"
+        ],
+        "customLanguageFiles": {
+          "Farsi": "nsis/languages/Farsi.nsh",
+          "Tatar": "nsis/languages/Tatar.nsh",
+          "Indonesian": "nsis/languages/Indonesian.nsh"
+        }
       }
     }
   }

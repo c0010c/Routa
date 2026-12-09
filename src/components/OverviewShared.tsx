@@ -10,6 +10,7 @@ import {
 } from "@douyinfe/semi-icons";
 import { Link, useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
+import { isRtlLocale } from "../i18n";
 import type { CaptureMode, CoreState, DesktopState, ProxyMode, RuntimeStatus } from "../bindings";
 import type { OverviewProblem } from "../lib/overviewModel";
 import { getWindowBodyContainer } from "./Primitives";
@@ -27,7 +28,7 @@ export function ProblemsCapsule({
   onRetrySubscription: (id: string) => Promise<void>;
   onResolvePortConflict?: (listenerId: string) => Promise<void>;
 }) {
-  const { t } = useTranslation("overview");
+  const { t, i18n } = useTranslation("overview");
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -90,7 +91,7 @@ export function ProblemsCapsule({
       visible={open}
       onVisibleChange={setOpen}
       trigger="click"
-      position="topRight"
+      position={isRtlLocale(i18n.language) ? "topLeft" : "topRight"}
       getPopupContainer={getWindowBodyContainer}
       content={
         <div style={{ width: 350, padding: 14, display: "flex", flexDirection: "column", gap: 10 }}>
@@ -236,7 +237,7 @@ export function CoreActionGroup({
   onRestart: () => void;
   onStop: () => void;
 }) {
-  const { t } = useTranslation("overview");
+  const { t, i18n } = useTranslation("overview");
   const [confirmStop, setConfirmStop] = useState(false);
 
   const statusLabel =
@@ -291,7 +292,7 @@ export function CoreActionGroup({
           visible={confirmStop}
           onVisibleChange={setConfirmStop}
           trigger="click"
-          position="topLeft"
+          position={isRtlLocale(i18n.language) ? "topRight" : "topLeft"}
           getPopupContainer={getWindowBodyContainer}
           content={
             <div style={{ width: 284, padding: 12, display: "flex", flexDirection: "column", gap: 10 }}>

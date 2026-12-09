@@ -1,0 +1,273 @@
+{
+  "appName": "Routa",
+  "actions": {
+    "cancel": "취소",
+    "confirm": "확인",
+    "save": "저장",
+    "delete": "삭제",
+    "edit": "편집",
+    "close": "닫기",
+    "retry": "재시도",
+    "refresh": "새로 고침",
+    "add": "추가",
+    "copy": "복사",
+    "reset": "재설정",
+    "enable": "활성화",
+    "disable": "비활성화",
+    "start": "시작",
+    "stop": "중지",
+    "restart": "재시작",
+    "minimize": "최소화",
+    "exit": "종료"
+  },
+  "errors": {
+    "operationFailed": "작업에 실패했습니다",
+    "unknownNode": "알 수 없는 노드"
+  },
+  "duration": {
+    "sec": "{{s}}초",
+    "minSec": "{{m}}분 {{s}}초",
+    "hourMin": "{{h}}시간 {{m}}분"
+  },
+  "exitStatus": {
+    "Ok": "정상",
+    "NodeMissing": "노드 없음",
+    "AllMembersMissing": "모든 노드 없음",
+    "InterfaceUnavailable": "인터페이스 사용 불가",
+    "broken": "출구 오류"
+  },
+  "listenerStatus": {
+    "notEffective": "미적용",
+    "portFailed": "포트 사용 중",
+    "active": "실행 중",
+    "disabled": "비활성화됨",
+    "noExit": "출구 미설정",
+    "nodeMissing": "노드 없음, 다시 선택하세요"
+  },
+  "applyOutcome": {
+    "uncut": "일부 연결을 닫지 못했습니다. 코어 상태를 확인하세요",
+    "portBusy": "리스너 \"{{name}}\" 포트가 이미 사용 중입니다. 다른 포트를 선택하세요",
+    "keptPrevious": "저장되었으나 적용되지 않았습니다. 이전 설정을 계속 사용합니다",
+    "failedClosed": "저장되었으나 적용되지 않았고 프록시 포트가 닫혔습니다. 설정을 확인한 후 다시 시도하세요",
+    "savedOffline": "저장되었습니다. 코어를 시작하면 적용됩니다",
+    "startFailed": "저장되었으나 코어를 시작하지 못했습니다. 설정을 확인한 후 다시 시도하세요",
+    "coreStopped": "저장되었으나 적용되지 않았습니다. 코어가 중지되었습니다. 설정을 확인한 후 다시 시도하세요"
+  },
+  "delayFailure": {
+    "timeoutText": "시간 초과",
+    "timeoutDetail": "제한 시간 내에 지연 테스트 URL에서 응답을 받지 못했습니다",
+    "failedText": "연결 실패",
+    "failedDetail": "테스트 URL에 연결할 수 없습니다: 연결 거부, DNS 오류 또는 핸드셰이크 실패",
+    "notFoundText": "미적용",
+    "notFoundDetail": "이 노드가 아직 코어에 로드되지 않았습니다",
+    "noCoreText": "코어 중지됨",
+    "noCoreDetail": "코어가 실행 중이 아니므로 지연 시간을 측정할 수 없습니다",
+    "unreachableText": "응답 없음",
+    "unreachableDetail": "코어 제어 API에 접근할 수 없습니다: {{error}}",
+    "otherText": "측정 실패"
+  },
+  "problems": {
+    "coreStopped": "중지됨",
+    "coreStarting": "시작 중",
+    "coreRunning": "실행 중",
+    "coreCrashed": "비정상 종료 (종료 코드 {{code}})",
+    "unknownCode": "알 수 없음",
+    "coreLine": "mihomo {{status}}",
+    "exitLine": "출구 \"{{name}}\": {{status}}",
+    "listenerPortBusy": "리스너 \"{{name}}\"의 포트 {{port}} 사용 중",
+    "subscriptionFailed": "구독 \"{{name}}\" 업데이트 실패: {{reason}}",
+    "startupError": "시작 오류: {{error}}",
+    "saveError": "상태 파일 저장 실패: {{error}}"
+  },
+  "routingStatus": {
+    "checking": "확인 중…",
+    "error": "오류 · {{message}}",
+    "Running": "실행 중",
+    "NotInstalled": "설치되지 않음",
+    "Stopped": "중지됨",
+    "NeedsUpdate": "업데이트 필요",
+    "OwnedByOtherUser": "다른 사용자가 사용 중",
+    "guardDegraded": "제한됨 · {{reason}}",
+    "guardActive": "활성",
+    "guardInactive": "비활성",
+    "unsupported": "지원되지 않음",
+    "tunReady": "준비됨",
+    "tunNotReady": "준비되지 않음"
+  },
+  "nav": {
+    "ariaLabel": "주 탐색",
+    "groupCore": "기본",
+    "groupResources": "리소스",
+    "groupMonitor": "모니터링",
+    "overview": "홈",
+    "listeners": "프록시",
+    "apps": "앱",
+    "processRouting": "프로세스 라우팅",
+    "subscriptions": "구독",
+    "nodes": "노드",
+    "connections": "연결",
+    "logs": "로그",
+    "settings": "설정",
+    "diagnostics": "진단",
+    "collapseSidebar": "사이드바 접기",
+    "expandSidebar": "사이드바 펼치기",
+    "coreRunning": "코어 실행 중",
+    "coreStarting": "코어 시작 중",
+    "coreStopped": "코어 중지됨",
+    "coreCrashed": "코어 오류"
+  },
+  "delayBadge": {
+    "untested": "미측정",
+    "testing": "측정 중…",
+    "coreStopped": "코어 중지됨",
+    "stale": "재측정 필요",
+    "ariaRetest": "{{target}} 지연 시간 재측정, 현재 {{text}}"
+  },
+  "exitDialog": {
+    "title": "Routa를 종료하시겠습니까?",
+    "body": "다음 규칙은 종료 시 통신 차단이 활성화되어 있습니다. Routa가 다시 실행될 때까지 해당 앱의 인터넷 연결이 끊어집니다: ",
+    "listSep": ", ",
+    "hint": "'차단 해제 후 종료'를 선택하면 종료된 동안 직접 연결이 허용되며, 다음 Routa 실행 시 차단 보호가 자동으로 복원됩니다.",
+    "dontAskAgain": "다시 묻지 않기",
+    "dontAskHint": "설정 → 프로세스 라우팅에서 '종료 시 확인'을 다시 켤 수 있습니다.",
+    "disableAndQuit": "차단 해제 후 종료",
+    "quitDirectly": "차단 유지하고 종료",
+    "cancel": "취소"
+  },
+  "confirmDelete": {
+    "title": "삭제 확인",
+    "confirm": "삭제",
+    "cancel": "취소"
+  },
+  "titleBar": {
+    "ariaLabel": "창 제목 표시줄",
+    "minimize": "최소화",
+    "maximize": "최대화",
+    "restore": "이전 크기로 복원",
+    "close": "닫기",
+    "closeToTray": "닫기 (트레이로 최소화)",
+    "closeAndExit": "닫고 종료",
+    "githubTooltip": "GitHub 저장소 · github.com/c0010c/Routa",
+    "githubAria": "Routa GitHub 저장소 열기",
+    "checkingUpdate": "업데이트 확인 중…",
+    "downloading": "v{{version}} 다운로드 중{{pct}}",
+    "upgrading": "v{{version}} 업그레이드 중…",
+    "readyTitle": "v{{version}} 설치 준비 완료",
+    "upgradable": "업데이트",
+    "upgradeHint": "업데이트 중에는 Routa가 종료 후 재시작되어 프록시 연결이 잠시 끊깁니다. 설치 전 서명을 자동으로 검증합니다.",
+    "later": "나중에",
+    "upgradeNow": "지금 업데이트",
+    "newVersionAria": "새 버전 v{{version}} 사용 가능, 클릭하여 세부 정보 확인 및 업데이트",
+    "upgradeTo": "v{{version}} 업데이트"
+  },
+  "charts": {
+    "peak": "최고 {{rate}}"
+  },
+  "routingEditor": {
+    "emptyValue": "규칙 #{{index}}의 일치 값은 비워 둘 수 없습니다",
+    "invalidCidr": "규칙 #{{index}}의 \"{{value}}\"은(는) 올바른 IPv4 CIDR이 아닙니다 (예: 192.168.0.0/16)",
+    "actionProxy": "프록시",
+    "actionDirect": "직접 연결",
+    "actionReject": "차단",
+    "matched": "일치: {{value}}",
+    "unmatchedRule": "일치하는 규칙 없음",
+    "orderHeading": "규칙 (순서대로 일치)",
+    "addRule": "규칙 추가",
+    "matcherDomain": "전체 도메인",
+    "matcherDomainSuffix": "도메인 접미사",
+    "matcherIpv4Cidr": "IPv4 CIDR",
+    "valuePlaceholder": "example.com 또는 192.168.0.0/16",
+    "moveUp": "위로 이동",
+    "moveDown": "아래로 이동",
+    "removeRule": "규칙 제거",
+    "unmatchedTarget": "미일치 시 기본 동작",
+    "verifyPanel": "규칙 테스트",
+    "verifyPlaceholder": "도메인 또는 IPv4 주소를 입력하고 Enter를 누르세요 (예: api.openai.com)",
+    "verifyButton": "테스트",
+    "savedToast": "라우팅 규칙이 저장되었습니다",
+    "modalTitle": "시스템 프록시 · 라우팅 규칙"
+  },
+  "primitives": {
+    "infoLabel": "자세한 정보",
+    "moreActionsAria": "{{label}} 추가 작업",
+    "selectNode": "노드 선택"
+  },
+  "nodePicker": {
+    "defaultHint": "카드를 클릭하여 선택",
+    "current": "현재",
+    "selected": "선택됨",
+    "candidateCount": "{{shown}} / {{total}}개 노드",
+    "searchPlaceholder": "노드, 출처 또는 프로토콜 검색",
+    "testDelay": "지연 측정",
+    "resetSort": "정렬 초기화",
+    "sortByDelay": "지연 시간순 정렬",
+    "singleSectionHint": "단일 그룹 보기에서는 펼치기/접기를 사용할 수 없습니다",
+    "expandAll": "모두 펼치기",
+    "collapseAll": "모두 접기",
+    "failedCount": "{{count}}개 오류",
+    "syncFailed": "동기화 실패",
+    "noMatch": "일치하는 노드가 없습니다",
+    "clearFilters": "필터 초기화",
+    "emptySubTitle": "구독을 추가하여 노드 가져오기",
+    "emptySubDesc": "구독 URL을 붙여넣으면 구독 페이지로 이동해 가져오기를 완료합니다",
+    "import": "가져오기",
+    "openSubscriptions": "구독 페이지 열기",
+    "addManualNode": "수동으로 노드 추가",
+    "listAria": "후보 노드 목록"
+  },
+  "routingForm": {
+    "tipLabel": "{{label}} 설명",
+    "matchScopeTitle": "{{name}} 일치 범위",
+    "allLocations": "모든 위치 (프로세스 이름으로)",
+    "pastePathPlaceholder": "{{name}} 전체 경로 붙여넣기…",
+    "addPath": "경로 추가",
+    "removeProcess": "{{name}} 제거",
+    "processTip": "추가한 후 프로세스 칩을 클릭하여 이름 또는 특정 경로 기준으로 세밀하게 설정할 수 있습니다.",
+    "processTipLabel": "프로세스 일치 설명",
+    "processInputPlaceholder": "프로세스 이름 또는 전체 경로 입력 후 Enter로 추가",
+    "runningPlaceholder": "실행 중",
+    "pickFile": "찾아보기",
+    "atLeastOneProcess": "프로세스를 하나 이상 추가하세요",
+    "noProcessAdded": "추가된 프로세스 없음",
+    "summaryFaultBlock": "장애 시 차단",
+    "summaryFaultDirect": "장애 시 직접 연결",
+    "summaryResetOnChange": "변경 시 재연결",
+    "summaryDefault": "기본값",
+    "advancedOptions": "고급 옵션",
+    "faultPolicyTip": "코어가 중지되거나 실패할 때 차단 옵션을 선택하면 직접 연결로 실제 IP가 유출되는 것을 방지합니다.",
+    "faultPolicyTipLabel": "장애 정책 설명",
+    "onFaultLabel": "프록시 사용 불가 시",
+    "faultDirect": "직접 연결로 전환",
+    "faultBlock": "통신 차단",
+    "resetConnTipLabel": "기존 연결 끊기 설명",
+    "outboundInterface": "송신 인터페이스",
+    "defaultInterface": "시스템 기본 인터페이스"
+  },
+  "update": {
+    "checkFailed": "업데이트 확인에 실패했습니다"
+  },
+  "connectionsLib": {
+    "unknownApp": "알 수 없는 앱"
+  },
+  "nodeGroups": {
+    "ungrouped": "미분류"
+  },
+  "processRule": {
+    "chipNameAndPaths": "{{name}} + {{count}}개 위치",
+    "chipPaths": "{{name}} · {{count}}개 위치",
+    "unnamedRule": "이름 없는 규칙",
+    "multiProcessLabel": "{{first}} 외 {{count}}개",
+    "notFullPath": "전체 경로가 아닙니다 (C:\\ 같은 드라이브 문자로 시작해야 합니다)",
+    "notExe": "{{name}} 파일은 .exe 실행 파일이 아닙니다",
+    "alreadyInRule": "이미 이 규칙에 포함되어 있습니다",
+    "nameConflict": "규칙 \"{{rule}}\"에서 프로세스 이름으로 일치 중입니다. 특정 위치만 별도로 라우팅하려면 해당 경로를 선택하세요",
+    "pathConflict": "이 경로는 이미 규칙 \"{{rule}}\"에 포함되어 있습니다"
+  },
+  "tailnet": {
+    "noExitNode": "사용 안 함 (tailnet 내부 기기만 접근)"
+  },
+  "vlessReality": {
+    "publicKeyError": "43자여야 합니다 (xray x25519의 Public key 출력값)",
+    "shortIdError": "짝수 길이의 16진수여야 하며 최대 16자입니다"
+  }
+}

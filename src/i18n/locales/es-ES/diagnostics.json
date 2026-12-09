@@ -1,0 +1,46 @@
+{
+  "pageTitle": "Diagnóstico",
+  "capture": {
+    "system": "Proxy del sistema activado",
+    "tun": "Adaptador virtual TUN activado",
+    "autoTun": "TUN activo para enrutamiento de apps",
+    "off": "Desactivado (solo puertos locales)"
+  },
+  "core": {
+    "running": "En ejecución",
+    "starting": "Iniciando…",
+    "stopped": "Detenido",
+    "crashed": "Se cerró inesperadamente"
+  },
+  "rows": {
+    "coreLabel": "Núcleo mihomo",
+    "coreValue": "{{state}} ({{version}} · :{{port}})",
+    "defaultEntryLabel": "Entrada de captura predeterminada",
+    "defaultEntryValue": "{{name}} ({{listen}}:{{port}})",
+    "defaultEntryUnbound": "Sin vincular",
+    "entryStatusLabel": "Estado del listener",
+    "effective": "Activo",
+    "notEffective": "Inactivo",
+    "portConflictLabel": "Conflictos de puertos locales",
+    "portConflictFound": "Conflicto en puerto {{port}}",
+    "portConflictNone": "Sin conflictos",
+    "captureLabel": "Proxy del sistema / TUN",
+    "tunAdapterLabel": "Adaptador TUN",
+    "guardLabel": "Bloqueo del sistema",
+    "tunRouteConflictLabel": "Conflictos de ruta TUN",
+    "unsupported": "No compatible en esta plataforma",
+    "noRouteConflict": "No se encontraron conflictos",
+    "checking": "Comprobando…",
+    "serviceLabel": "Componente de servicio"
+  },
+  "actions": {
+    "backTo": "Volver a {{name}}",
+    "startComponent": "Iniciar servicio",
+    "repairNow": "Reparar ahora",
+    "recheck": "Volver a comprobar",
+    "openLogDir": "Abrir carpeta de registros del núcleo"
+  },
+  "toast": {
+    "rechecked": "Diagnóstico completado; estado actualizado"
+  }
+}

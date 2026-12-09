@@ -1,0 +1,116 @@
+{
+  "title": "Proxies",
+  "subtitle": "{{running}} / {{total}} em execução",
+  "addButton": "Adicionar Proxy",
+  "searchPlaceholder": "Buscar proxy por nome ou porta",
+  "emptyFiltered": "Nenhum proxy correspondente",
+  "empty": "Ainda não há proxies. Clique em Adicionar Proxy para criar um.",
+  "clearFilters": "Limpar filtros",
+  "strategy": {
+    "UrlTest": "Auto (teste de URL)",
+    "Fallback": "Fallback",
+    "LoadBalance": "Balanceamento de carga",
+    "Select": "Seleção manual"
+  },
+  "memberSelect": {
+    "subGroups": "Grupos de Assinatura",
+    "customGroups": "Grupos Personalizados",
+    "manualNodes": "Nós Manuais",
+    "groupItem": "{{name}} (Grupo · {{count}})",
+    "placeholder": "Selecione nós ou grupos como membros"
+  },
+  "form": {
+    "editTitle": "Editar Proxy",
+    "addTitle": "Adicionar Proxy",
+    "cancel": "Cancelar",
+    "save": "Salvar",
+    "name": "Nome",
+    "namePlaceholder": "ex.: Mixed Diário",
+    "port": "Porta",
+    "protocol": "Protocolo",
+    "protocolMixed": "Mixed (HTTP + SOCKS5)",
+    "trafficMode": "Modo de Tráfego",
+    "modeRules": "Regras",
+    "modeForward": "Encaminhar",
+    "modeDirect": "Direto",
+    "destType": "Tipo de Destino",
+    "destNode": "Nó Único",
+    "destGroup": "Grupo de Saída",
+    "targetNode": "Nó de Destino",
+    "strategy": "Estratégia",
+    "members": "Membros do Grupo",
+    "selectedNode": "Nó Selecionado",
+    "selectNode": "Selecionar nó",
+    "advanced": "Avançado",
+    "advLan": "0.0.0.0 LAN",
+    "advLocal": "Somente local",
+    "advAuth": "Com autenticação",
+    "advNoAuth": "Sem autenticação",
+    "enableProxy": "Ativar proxy",
+    "allowLan": "Permitir conexões LAN (0.0.0.0)",
+    "outboundInterface": "Interface de Saída",
+    "defaultInterface": "Padrão do Sistema",
+    "ifaceDownSuffix": " (Desconectada)",
+    "enableAuth": "Exigir autenticação",
+    "usernamePlaceholder": "Usuário",
+    "passwordPlaceholder": "Senha",
+    "pickTargetTitle": "Selecionar Nó de Destino",
+    "pickGroupDefaultTitle": "Selecionar Nó Padrão do Grupo",
+    "errors": {
+      "nameRequired": "Informe um nome para o proxy",
+      "portRange": "A porta deve estar entre 1 e 65535",
+      "portUsedBySystem": "A porta {{port}} já está sendo usada pelo proxy do sistema",
+      "portUsedByOther": "A porta {{port}} já está sendo usada por outro proxy",
+      "nodeRequired": "Selecione um nó de saída",
+      "membersRequired": "Adicione pelo menos um membro ao grupo"
+    }
+  },
+  "endpoint": {
+    "copyTooltip": "Clique para copiar o endereço local de escuta",
+    "copied": "{{endpoint}} copiado"
+  },
+  "menu": {
+    "edit": "Editar Proxy",
+    "delete": "Excluir Proxy",
+    "moreAria": "Mais ações para {{name}}"
+  },
+  "exit": {
+    "direct": "Direto",
+    "fixedNode": "Nó Fixo",
+    "unset": "Não definido",
+    "notSelected": "Não selecionado",
+    "autoByCore": "Seleção automática pelo núcleo",
+    "manualNode": "Nó Manual",
+    "ifaceUnavailable": "Interface indisponível"
+  },
+  "columns": {
+    "entry": "Entrada do Proxy",
+    "exit": "Rota de Saída",
+    "traffic": "Tráfego ao Vivo",
+    "actions": "Ações"
+  },
+  "card": {
+    "iface": "Interface: {{name}}",
+    "routingTag": "Regras",
+    "exitInvalid": "Saída inválida, inativo",
+    "uploadRateTitle": "Taxa de upload",
+    "downloadRateTitle": "Taxa de download",
+    "totalTrafficTitle": "Tráfego total",
+    "totalTraffic": "Total {{value}}",
+    "enableAria": "Ativar {{name}}"
+  },
+  "picker": {
+    "title": "Trocar Nó · {{name}}",
+    "hint": "Clique em um card para trocar imediatamente"
+  },
+  "deleteModal": {
+    "title": "Excluir Proxy",
+    "text": "Excluir o proxy \"{{name}}\"? Referências de fallback em assinaturas serão limpas; referências em roteamento por processo devem ser removidas antes."
+  },
+  "toast": {
+    "updated": "Proxy \"{{name}}\" atualizado",
+    "created": "Proxy \"{{name}}\" adicionado",
+    "switchedNode": "Nó alterado para \"{{name}}\"",
+    "deleted": "Proxy \"{{name}}\" excluído"
+  }
+}

@@ -1,0 +1,273 @@
+{
+  "appName": "Routa",
+  "actions": {
+    "cancel": "إلغاء",
+    "confirm": "تأكيد",
+    "save": "حفظ",
+    "delete": "حذف",
+    "edit": "تعديل",
+    "close": "إغلاق",
+    "retry": "إعادة المحاولة",
+    "refresh": "تحديث",
+    "add": "إضافة",
+    "copy": "نسخ",
+    "reset": "إعادة تعيين",
+    "enable": "تفعيل",
+    "disable": "تعطيل",
+    "start": "بدء",
+    "stop": "إيقاف",
+    "restart": "إعادة تشغيل",
+    "minimize": "تصغير",
+    "exit": "خروج"
+  },
+  "errors": {
+    "operationFailed": "فشلت العملية",
+    "unknownNode": "عقدة غير معروفة"
+  },
+  "duration": {
+    "sec": "{{s}} ث",
+    "minSec": "{{m}} د {{s}} ث",
+    "hourMin": "{{h}} س {{m}} د"
+  },
+  "exitStatus": {
+    "Ok": "سليم",
+    "NodeMissing": "العقدة مفقودة",
+    "AllMembersMissing": "جميع العقد مفقودة",
+    "InterfaceUnavailable": "الواجهة غير متاحة",
+    "broken": "خطأ في المخرج"
+  },
+  "listenerStatus": {
+    "notEffective": "غير نشط",
+    "portFailed": "المنفذ قيد الاستخدام",
+    "active": "قيد التشغيل",
+    "disabled": "معطّل",
+    "noExit": "بلا مخرج",
+    "nodeMissing": "العقدة مفقودة، أعد الاختيار"
+  },
+  "applyOutcome": {
+    "uncut": "تعذّر إغلاق بعض الاتصالات؛ تحقق من حالة النواة",
+    "portBusy": "منفذ المستمع \"{{name}}\" قيد الاستخدام؛ اختر منفذًا آخر",
+    "keptPrevious": "تم الحفظ دون تطبيق؛ لا يزال التكوين السابق قيد الاستخدام",
+    "failedClosed": "تم الحفظ دون تطبيق؛ أُغلقت منافذ الوكيل. راجع التكوين وأعد المحاولة",
+    "savedOffline": "تم الحفظ؛ سيسري المفعول عند بدء تشغيل النواة",
+    "startFailed": "تم الحفظ، لكن تعذّر بدء تشغيل النواة؛ راجع الإعدادات وأعد المحاولة",
+    "coreStopped": "تم الحفظ دون تطبيق؛ النواة متوقفة. راجع التكوين وأعد المحاولة"
+  },
+  "delayFailure": {
+    "timeoutText": "انتهت المهلة",
+    "timeoutDetail": "لم يرد رابط اختبار الكمون ضمن المهلة المحددة",
+    "failedText": "فشل",
+    "failedDetail": "تعذّر الوصول إلى رابط الاختبار: تم رفض الاتصال أو فشل DNS أو المصافحة",
+    "notFoundText": "غير نشط",
+    "notFoundDetail": "هذه العقدة غير محمّلة في النواة بعد",
+    "noCoreText": "النواة متوقفة",
+    "noCoreDetail": "النواة لا تعمل؛ يتعذّر اختبار الكمون",
+    "unreachableText": "يتعذّر الوصول",
+    "unreachableDetail": "تعذّر الوصول إلى واجهة تحكم النواة: {{error}}",
+    "otherText": "فشل الاختبار"
+  },
+  "problems": {
+    "coreStopped": "متوقفة",
+    "coreStarting": "قيد البدء",
+    "coreRunning": "قيد التشغيل",
+    "coreCrashed": "تعطّلت (رمز الخروج {{code}})",
+    "unknownCode": "غير معروف",
+    "coreLine": "mihomo {{status}}",
+    "exitLine": "المخرج \"{{name}}\": {{status}}",
+    "listenerPortBusy": "المنفذ {{port}} للمستمع \"{{name}}\" قيد الاستخدام",
+    "subscriptionFailed": "فشل تحديث الاشتراك \"{{name}}\": {{reason}}",
+    "startupError": "مشكلة عند البدء: {{error}}",
+    "saveError": "فشل حفظ ملف الحالة: {{error}}"
+  },
+  "routingStatus": {
+    "checking": "جارٍ الفحص…",
+    "error": "خطأ · {{message}}",
+    "Running": "قيد التشغيل",
+    "NotInstalled": "غير مثبّت",
+    "Stopped": "متوقف",
+    "NeedsUpdate": "يتطلب تحديثًا",
+    "OwnedByOtherUser": "مملوك لمستخدم آخر",
+    "guardDegraded": "وضع مخفّض · {{reason}}",
+    "guardActive": "نشط",
+    "guardInactive": "غير نشط",
+    "unsupported": "غير مدعوم",
+    "tunReady": "جاهز",
+    "tunNotReady": "غير جاهز"
+  },
+  "nav": {
+    "ariaLabel": "التنقل الرئيسي",
+    "groupCore": "الأساسية",
+    "groupResources": "الموارد",
+    "groupMonitor": "المراقبة",
+    "overview": "الرئيسية",
+    "listeners": "الوكلاء",
+    "apps": "التطبيقات",
+    "processRouting": "قواعد العمليات",
+    "subscriptions": "الاشتراكات",
+    "nodes": "العقد",
+    "connections": "الاتصالات",
+    "logs": "السجلات",
+    "settings": "الإعدادات",
+    "diagnostics": "التشخيص",
+    "collapseSidebar": "طي الشريط الجانبي",
+    "expandSidebar": "توسيع الشريط الجانبي",
+    "coreRunning": "النواة تعمل",
+    "coreStarting": "النواة قيد البدء",
+    "coreStopped": "النواة متوقفة",
+    "coreCrashed": "تعطّلت النواة"
+  },
+  "delayBadge": {
+    "untested": "غير مختبر",
+    "testing": "جارٍ الاختبار…",
+    "coreStopped": "النواة متوقفة",
+    "stale": "أعد الاختبار",
+    "ariaRetest": "إعادة اختبار الكمون لـ {{target}}، الحالي {{text}}"
+  },
+  "exitDialog": {
+    "title": "هل تريد الخروج من Routa؟",
+    "body": "القواعد التالية تحظر حركة المرور عند الخروج. ستفقد التطبيقات المتأثرة الاتصال حتى يعمل Routa مجددًا: ",
+    "listSep": "، ",
+    "hint": "اختيار \"رفع الحظر والخروج\" يتيح الوصول المباشر أثناء إغلاق Routa ويستعيد الحظر عند التشغيل التالي.",
+    "dontAskAgain": "عدم السؤال مرة أخرى",
+    "dontAskHint": "يمكنك إعادة تفعيل \"التنبيه عند الخروج\" من الإعدادات ← توجيه العمليات.",
+    "disableAndQuit": "رفع الحظر والخروج",
+    "quitDirectly": "خروج",
+    "cancel": "إلغاء"
+  },
+  "confirmDelete": {
+    "title": "تأكيد الحذف",
+    "confirm": "حذف",
+    "cancel": "إلغاء"
+  },
+  "titleBar": {
+    "ariaLabel": "شريط عنوان النافذة",
+    "minimize": "تصغير",
+    "maximize": "تكبير",
+    "restore": "استعادة",
+    "close": "إغلاق",
+    "closeToTray": "إغلاق (تصغير إلى شريط النظام)",
+    "closeAndExit": "إغلاق وخروج",
+    "githubTooltip": "مستودع GitHub · github.com/c0010c/Routa",
+    "githubAria": "فتح مستودع Routa على GitHub",
+    "checkingUpdate": "جارٍ التحقق من التحديثات…",
+    "downloading": "جارٍ تنزيل v{{version}}{{pct}}",
+    "upgrading": "جارٍ الترقية إلى v{{version}}…",
+    "readyTitle": "الإصدار v{{version}} جاهز",
+    "upgradable": "تحديث",
+    "upgradeHint": "سيغلق Routa ويعيد التشغيل أثناء التحديث؛ قد تنقطع اتصالات الوكيل للحظات. يتم التحقق من التوقيع قبل التثبيت.",
+    "later": "لاحقًا",
+    "upgradeNow": "التحديث الآن",
+    "newVersionAria": "يتوفر إصدار جديد v{{version}}؛ انقر لعرض التفاصيل والتحديث",
+    "upgradeTo": "تحديث v{{version}}"
+  },
+  "charts": {
+    "peak": "الذروة {{rate}}"
+  },
+  "routingEditor": {
+    "emptyValue": "لا يمكن أن تكون قيمة مطابقة القاعدة #{{index}} فارغة",
+    "invalidCidr": "القاعدة #{{index}} \"{{value}}\" ليست عنوان IPv4 CIDR صالحًا (مثل 192.168.0.0/16)",
+    "actionProxy": "وكيل",
+    "actionDirect": "مباشر",
+    "actionReject": "رفض",
+    "matched": "تطابق مع {{value}}",
+    "unmatchedRule": "لم تتطابق أي قاعدة",
+    "orderHeading": "القواعد (تُطابق بالترتيب)",
+    "addRule": "إضافة قاعدة",
+    "matcherDomain": "نطاق كامل",
+    "matcherDomainSuffix": "لاحقة نطاق",
+    "matcherIpv4Cidr": "IPv4 CIDR",
+    "valuePlaceholder": "example.com أو 192.168.0.0/16",
+    "moveUp": "تحريك لأعلى",
+    "moveDown": "تحريك لأسفل",
+    "removeRule": "إزالة القاعدة",
+    "unmatchedTarget": "الإجراء الافتراضي",
+    "verifyPanel": "اختبار قاعدة",
+    "verifyPlaceholder": "أدخل نطاقًا أو عنوان IPv4 واضغط Enter، مثل api.openai.com",
+    "verifyButton": "اختبار",
+    "savedToast": "تم حفظ قواعد التوجيه",
+    "modalTitle": "وكيل النظام · قواعد التوجيه"
+  },
+  "primitives": {
+    "infoLabel": "مزيد من المعلومات",
+    "moreActionsAria": "مزيد من الإجراءات لـ {{label}}",
+    "selectNode": "اختر عقدة"
+  },
+  "nodePicker": {
+    "defaultHint": "انقر على بطاقة للاختيار",
+    "current": "الحالية",
+    "selected": "مختارة",
+    "candidateCount": "{{shown}} / {{total}} عقدة",
+    "searchPlaceholder": "ابحث بالعقدة أو المصدر أو البروتوكول",
+    "testDelay": "اختبار الكمون",
+    "resetSort": "استعادة الترتيب الافتراضي",
+    "sortByDelay": "فرز حسب الكمون",
+    "singleSectionHint": "لا يمكن توسيع أو طي عرض المجموعة الواحدة",
+    "expandAll": "توسيع الكل",
+    "collapseAll": "طي الكل",
+    "failedCount": "{{count}} فشل",
+    "syncFailed": "فشلت المزامنة",
+    "noMatch": "لم يتم العثور على عقد مطابقة",
+    "clearFilters": "مسح الفلاتر",
+    "emptySubTitle": "أضف اشتراكًا للحصول على العقد",
+    "emptySubDesc": "الصق رابط اشتراك لمتابعة الاستيراد في صفحة الاشتراكات",
+    "import": "استيراد",
+    "openSubscriptions": "فتح الاشتراكات",
+    "addManualNode": "إضافة عقدة يدويًا",
+    "listAria": "العقد المرشحة"
+  },
+  "routingForm": {
+    "tipLabel": "حول {{label}}",
+    "matchScopeTitle": "نطاق مطابقة {{name}}",
+    "allLocations": "جميع المسارات (حسب اسم العملية)",
+    "pastePathPlaceholder": "الصق المسار الكامل لـ {{name}}…",
+    "addPath": "إضافة مسار",
+    "removeProcess": "إزالة {{name}}",
+    "processTip": "انقر على شريحة العملية بعد إضافتها لتخصيص المطابقة بالاسم أو المسار الدقيق.",
+    "processTipLabel": "حول مطابقة العمليات",
+    "processInputPlaceholder": "أدخل اسم العملية أو المسار الكامل، واضغط Enter للإضافة",
+    "runningPlaceholder": "قيد التشغيل",
+    "pickFile": "استعراض",
+    "atLeastOneProcess": "أضف عملية واحدة على الأقل",
+    "noProcessAdded": "لم تُضف أي عمليات",
+    "summaryFaultBlock": "حظر عند التعطل",
+    "summaryFaultDirect": "مباشر عند التعطل",
+    "summaryResetOnChange": "فصل عند التغيير",
+    "summaryDefault": "افتراضي",
+    "advancedOptions": "خيارات متقدمة",
+    "faultPolicyTip": "عند توقف النواة أو تعطلها، يمنع الحظر تسرب عنوان IP الحقيقي عبر الاتصال المباشر.",
+    "faultPolicyTipLabel": "حول سياسة التعطل",
+    "onFaultLabel": "عند عدم توفر الوكيل",
+    "faultDirect": "الرجوع إلى مباشر",
+    "faultBlock": "حظر حركة المرور",
+    "resetConnTipLabel": "حول فصل الاتصالات الحالية",
+    "outboundInterface": "واجهة الخروج",
+    "defaultInterface": "واجهة النظام الافتراضية"
+  },
+  "update": {
+    "checkFailed": "تعذّر التحقق من التحديثات"
+  },
+  "connectionsLib": {
+    "unknownApp": "تطبيق غير معروف"
+  },
+  "nodeGroups": {
+    "ungrouped": "غير مصنّف"
+  },
+  "processRule": {
+    "chipNameAndPaths": "{{name}} + {{count}} مسار",
+    "chipPaths": "{{name}} · {{count}} مسار",
+    "unnamedRule": "قاعدة بلا عنوان",
+    "multiProcessLabel": "{{first}} ({{count}} تطبيقات)",
+    "notFullPath": "ليس مسارًا كاملًا (يجب أن يبدأ بحرف محرك أقراص مثل C:\\)",
+    "notExe": "{{name}} ليس ملفًا تنفيذيًا بصيغة .exe",
+    "alreadyInRule": "موجود بالفعل في هذه القاعدة",
+    "nameConflict": "مطابق بالفعل بالاسم في القاعدة \"{{rule}}\"؛ اختر مسارًا محددًا لتوجيه موقع واحد بشكل مستقل",
+    "pathConflict": "هذا المسار موجود بالفعل في القاعدة \"{{rule}}\""
+  },
+  "tailnet": {
+    "noExitNode": "بدون (الوصول لأجهزة Tailnet فقط)"
+  },
+  "vlessReality": {
+    "publicKeyError": "يجب أن يتكون من 43 حرفًا (مخرج Public key من xray x25519)",
+    "shortIdError": "يجب أن يكون سداسي عشري بطول زوجي وبحد أقصى 16 حرفًا"
+  }
+}

@@ -1,0 +1,273 @@
+{
+  "appName": "Routa",
+  "actions": {
+    "cancel": "Отмена",
+    "confirm": "Подтвердить",
+    "save": "Сохранить",
+    "delete": "Удалить",
+    "edit": "Изменить",
+    "close": "Закрыть",
+    "retry": "Повторить",
+    "refresh": "Обновить",
+    "add": "Добавить",
+    "copy": "Копировать",
+    "reset": "Сбросить",
+    "enable": "Включить",
+    "disable": "Отключить",
+    "start": "Запустить",
+    "stop": "Остановить",
+    "restart": "Перезапустить",
+    "minimize": "Свернуть",
+    "exit": "Выйти"
+  },
+  "errors": {
+    "operationFailed": "Сбой операции",
+    "unknownNode": "Неизвестный узел"
+  },
+  "duration": {
+    "sec": "{{s}} с",
+    "minSec": "{{m}} мин {{s}} с",
+    "hourMin": "{{h}} ч {{m}} мин"
+  },
+  "exitStatus": {
+    "Ok": "Исправен",
+    "NodeMissing": "Узел недоступен",
+    "AllMembersMissing": "Все узлы недоступны",
+    "InterfaceUnavailable": "Интерфейс недоступен",
+    "broken": "Ошибка выхода"
+  },
+  "listenerStatus": {
+    "notEffective": "Неактивен",
+    "portFailed": "Порт занят",
+    "active": "Работает",
+    "disabled": "Отключён",
+    "noExit": "Нет выхода",
+    "nodeMissing": "Узел недоступен, выберите другой"
+  },
+  "applyOutcome": {
+    "uncut": "Некоторые подключения не удалось закрыть; проверьте состояние ядра",
+    "portBusy": "Порт слушателя «{{name}}» занят; выберите другой порт",
+    "keptPrevious": "Сохранено, но не применено; действует прежняя конфигурация",
+    "failedClosed": "Сохранено, но не применено; порты прокси закрыты. Проверьте конфигурацию и повторите",
+    "savedOffline": "Сохранено; вступит в силу после запуска ядра",
+    "startFailed": "Сохранено, но ядро не запустилось; проверьте настройки и повторите",
+    "coreStopped": "Сохранено, но не применено; ядро остановлено. Проверьте конфигурацию и повторите"
+  },
+  "delayFailure": {
+    "timeoutText": "Тайм-аут",
+    "timeoutDetail": "URL проверки задержки не ответил за отведённое время",
+    "failedText": "Сбой",
+    "failedDetail": "Нет доступа к URL проверки: соединение отклонено, ошибка DNS или рукопожатия",
+    "notFoundText": "Неактивен",
+    "notFoundDetail": "Этот узел ещё не загружен в ядро",
+    "noCoreText": "Ядро остановлено",
+    "noCoreDetail": "Ядро не запущено; невозможно измерить задержку",
+    "unreachableText": "Нет ответа от ядра",
+    "unreachableDetail": "Не удалось связаться с API управления ядра: {{error}}",
+    "otherText": "Ошибка замера"
+  },
+  "problems": {
+    "coreStopped": "остановлено",
+    "coreStarting": "запускается",
+    "coreRunning": "работает",
+    "coreCrashed": "аварийный выход (код {{code}})",
+    "unknownCode": "неизвестно",
+    "coreLine": "mihomo {{status}}",
+    "exitLine": "Выход «{{name}}»: {{status}}",
+    "listenerPortBusy": "Порт {{port}} слушателя «{{name}}» занят",
+    "subscriptionFailed": "Ошибка обновления подписки «{{name}}»: {{reason}}",
+    "startupError": "Ошибка при запуске: {{error}}",
+    "saveError": "Не удалось сохранить файл состояния: {{error}}"
+  },
+  "routingStatus": {
+    "checking": "Проверка…",
+    "error": "Ошибка · {{message}}",
+    "Running": "Работает",
+    "NotInstalled": "Не установлен",
+    "Stopped": "Остановлен",
+    "NeedsUpdate": "Требуется обновление",
+    "OwnedByOtherUser": "Занят другим пользователем",
+    "guardDegraded": "Ограничен · {{reason}}",
+    "guardActive": "Активна",
+    "guardInactive": "Отключена",
+    "unsupported": "Не поддерживается",
+    "tunReady": "Готов",
+    "tunNotReady": "Не готов"
+  },
+  "nav": {
+    "ariaLabel": "Основная навигация",
+    "groupCore": "Основное",
+    "groupResources": "Ресурсы",
+    "groupMonitor": "Мониторинг",
+    "overview": "Главная",
+    "listeners": "Прокси",
+    "apps": "Приложения",
+    "processRouting": "Правила процессов",
+    "subscriptions": "Подписки",
+    "nodes": "Узлы",
+    "connections": "Подключения",
+    "logs": "Журнал",
+    "settings": "Настройки",
+    "diagnostics": "Диагностика",
+    "collapseSidebar": "Свернуть боковую панель",
+    "expandSidebar": "Развернуть боковую панель",
+    "coreRunning": "Ядро работает",
+    "coreStarting": "Ядро запускается",
+    "coreStopped": "Ядро остановлено",
+    "coreCrashed": "Сбой ядра"
+  },
+  "delayBadge": {
+    "untested": "Не проверен",
+    "testing": "Замер…",
+    "coreStopped": "Ядро остановлено",
+    "stale": "Повторить",
+    "ariaRetest": "Повторить замер задержки для {{target}}, текущее значение: {{text}}"
+  },
+  "exitDialog": {
+    "title": "Выйти из Routa?",
+    "body": "Следующие правила блокируют трафик при выходе. Эти программы потеряют доступ к сети до следующего запуска Routa: ",
+    "listSep": ", ",
+    "hint": "Если выбрать «Разблокировать и выйти», программы смогут работать напрямую, а защита автоматически восстановится при следующем запуске Routa.",
+    "dontAskAgain": "Больше не спрашивать",
+    "dontAskHint": "Опцию «Спрашивать при выходе» можно снова включить в Настройки → Маршрутизация процессов.",
+    "disableAndQuit": "Разблокировать и выйти",
+    "quitDirectly": "Выйти",
+    "cancel": "Отмена"
+  },
+  "confirmDelete": {
+    "title": "Подтверждение удаления",
+    "confirm": "Удалить",
+    "cancel": "Отмена"
+  },
+  "titleBar": {
+    "ariaLabel": "Заголовок окна",
+    "minimize": "Свернуть",
+    "maximize": "Развернуть",
+    "restore": "Восстановить",
+    "close": "Закрыть",
+    "closeToTray": "Закрыть (свернуть в трей)",
+    "closeAndExit": "Закрыть и выйти",
+    "githubTooltip": "Репозиторий GitHub · github.com/c0010c/Routa",
+    "githubAria": "Открыть репозиторий Routa на GitHub",
+    "checkingUpdate": "Проверка обновлений…",
+    "downloading": "Загрузка v{{version}}{{pct}}",
+    "upgrading": "Обновление до v{{version}}…",
+    "readyTitle": "Версия v{{version}} готова",
+    "upgradable": "Обновить",
+    "upgradeHint": "Во время обновления Routa закроется и перезапустится, прокси ненадолго прервётся. Перед установкой проверяется цифровая подпись.",
+    "later": "Позже",
+    "upgradeNow": "Обновить сейчас",
+    "newVersionAria": "Доступна новая версия v{{version}}, нажмите для подробностей и обновления",
+    "upgradeTo": "Обновить до v{{version}}"
+  },
+  "charts": {
+    "peak": "Пик {{rate}}"
+  },
+  "routingEditor": {
+    "emptyValue": "Значение в правиле №{{index}} не может быть пустым",
+    "invalidCidr": "Правило №{{index}} «{{value}}» не является корректным IPv4 CIDR (например, 192.168.0.0/16)",
+    "actionProxy": "Прокси",
+    "actionDirect": "Напрямую",
+    "actionReject": "Блокировать",
+    "matched": "Совпадение: {{value}}",
+    "unmatchedRule": "Совпадений нет",
+    "orderHeading": "Правила (по порядку)",
+    "addRule": "Добавить правило",
+    "matcherDomain": "Точный домен",
+    "matcherDomainSuffix": "Суффикс домена",
+    "matcherIpv4Cidr": "IPv4 CIDR",
+    "valuePlaceholder": "example.com или 192.168.0.0/16",
+    "moveUp": "Выше",
+    "moveDown": "Ниже",
+    "removeRule": "Удалить правило",
+    "unmatchedTarget": "По умолчанию",
+    "verifyPanel": "Проверка правила",
+    "verifyPlaceholder": "Введите домен или IPv4 и нажмите Enter, например api.openai.com",
+    "verifyButton": "Проверить",
+    "savedToast": "Правила маршрутизации сохранены",
+    "modalTitle": "Системный прокси · Правила маршрутизации"
+  },
+  "primitives": {
+    "infoLabel": "Подробнее",
+    "moreActionsAria": "Дополнительные действия для {{label}}",
+    "selectNode": "Выбрать узел"
+  },
+  "nodePicker": {
+    "defaultHint": "Нажмите на карточку, чтобы выбрать",
+    "current": "Текущий",
+    "selected": "Выбран",
+    "candidateCount": "{{shown}} / {{total}} узлов",
+    "searchPlaceholder": "Поиск по узлу, источнику или протоколу",
+    "testDelay": "Замер задержки",
+    "resetSort": "Сбросить сортировку",
+    "sortByDelay": "Сортировать по задержке",
+    "singleSectionHint": "В виде одной группы сворачивание недоступно",
+    "expandAll": "Развернуть все",
+    "collapseAll": "Свернуть все",
+    "failedCount": "Ошибок: {{count}}",
+    "syncFailed": "Сбой синхронизации",
+    "noMatch": "Подходящих узлов не найдено",
+    "clearFilters": "Сбросить фильтры",
+    "emptySubTitle": "Добавьте подписку для получения узлов",
+    "emptySubDesc": "Вставьте URL подписки для перехода к импорту на странице подписок",
+    "import": "Импорт",
+    "openSubscriptions": "Открыть подписки",
+    "addManualNode": "Добавить узел вручную",
+    "listAria": "Доступные узлы"
+  },
+  "routingForm": {
+    "tipLabel": "О параметре «{{label}}»",
+    "matchScopeTitle": "Область совпадения: {{name}}",
+    "allLocations": "Все пути (по имени процесса)",
+    "pastePathPlaceholder": "Вставьте полный путь к {{name}}…",
+    "addPath": "Добавить путь",
+    "removeProcess": "Удалить {{name}}",
+    "processTip": "После добавления нажмите на тег процесса, чтобы выбрать сопоставление по имени или точному пути.",
+    "processTipLabel": "О сопоставлении процессов",
+    "processInputPlaceholder": "Введите имя процесса или полный путь и нажмите Enter",
+    "runningPlaceholder": "Запущен",
+    "pickFile": "Обзор",
+    "atLeastOneProcess": "Добавьте хотя бы один процесс",
+    "noProcessAdded": "Процессы не добавлены",
+    "summaryFaultBlock": "Блокировка при сбое",
+    "summaryFaultDirect": "Напрямую при сбое",
+    "summaryResetOnChange": "Сброс при смене",
+    "summaryDefault": "По умолчанию",
+    "advancedOptions": "Дополнительно",
+    "faultPolicyTip": "Когда ядро остановлено или дало сбой, блокировка не даст программе выйти напрямую и раскрыть реальный IP.",
+    "faultPolicyTipLabel": "О политике при сбое",
+    "onFaultLabel": "Если прокси недоступен",
+    "faultDirect": "Пустить напрямую",
+    "faultBlock": "Блокировать трафик",
+    "resetConnTipLabel": "О сбросе старых подключений",
+    "outboundInterface": "Исходящий интерфейс",
+    "defaultInterface": "Системный интерфейс по умолчанию"
+  },
+  "update": {
+    "checkFailed": "Не удалось проверить обновления"
+  },
+  "connectionsLib": {
+    "unknownApp": "Неизвестное приложение"
+  },
+  "nodeGroups": {
+    "ungrouped": "Без группы"
+  },
+  "processRule": {
+    "chipNameAndPaths": "{{name}} + путей: {{count}}",
+    "chipPaths": "{{name}} · путей: {{count}}",
+    "unnamedRule": "Правило без названия",
+    "multiProcessLabel": "{{first}} (всего: {{count}})",
+    "notFullPath": "Укажите полный путь (начинающийся с буквы диска, например C:\\)",
+    "notExe": "{{name}} не является программой .exe",
+    "alreadyInRule": "Уже есть в этом правиле",
+    "nameConflict": "Уже сопоставляется по имени в правиле «{{rule}}»; выберите конкретный путь для отдельной маршрутизации",
+    "pathConflict": "Этот путь уже используется в правиле «{{rule}}»"
+  },
+  "tailnet": {
+    "noExitNode": "Нет (только доступ к устройствам Tailnet)"
+  },
+  "vlessReality": {
+    "publicKeyError": "Должно быть 43 символа (Public key из вывода xray x25519)",
+    "shortIdError": "Только шестнадцатеричная строка чётной длины, не более 16 символов"
+  }
+}

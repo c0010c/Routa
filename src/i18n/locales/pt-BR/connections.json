@@ -1,0 +1,53 @@
+{
+  "title": "Conexões",
+  "unknownApp": "Aplicativo Desconhecido",
+  "total": "Total {{value}}",
+  "closeOneTooltip": "Fechar conexão",
+  "closeOneAria": "Fechar {{target}}",
+  "groupAriaCollapse": "{{name}}, {{count}} conexões, clique para recolher",
+  "groupAriaExpand": "{{name}}, {{count}} conexões, clique para expandir",
+  "count": "{{count}} conexões",
+  "countFiltered": "{{filtered}} / {{total}} conexões",
+  "fetchError": "Falha ao buscar conexões (a lista pode estar desatualizada): {{error}}",
+  "retry": "Tentar novamente",
+  "currentConnections": "Conexões Ativas",
+  "searchPlaceholder": "Buscar destino, aplicativo ou nó",
+  "groupByApp": "Agrupar por app",
+  "cancel": "Cancelar",
+  "closeFilteredBtn": "Fechar correspondentes ({{count}})",
+  "closeAllFilteredBtn": "Fechar todas ({{count}})",
+  "closeAllBtn": "Fechar todas",
+  "emptyFiltered": "Nenhuma conexão correspondente",
+  "empty": "Nenhuma conexão ativa",
+  "clearFilters": "Limpar filtros",
+  "confirmCloseFiltered": {
+    "title": "Fechar {{count}} conexões filtradas?",
+    "desc": "Apenas as conexões correspondentes serão encerradas. As outras {{unmatched}} conexões permanecerão ativas.",
+    "confirm": "Fechar"
+  },
+  "confirmCloseAllFiltered": {
+    "title": "Fechar todas as {{count}} conexões ativas?",
+    "desc": "Inclui {{unmatched}} conexões não exibidas no filtro atual.",
+    "confirm": "Fechar todas"
+  },
+  "confirmCloseAll": {
+    "title": "Fechar todas as {{count}} conexões ativas?",
+    "desc": "As transferências ativas serão interrompidas imediatamente e os aplicativos podem reconectar brevemente.",
+    "confirm": "Fechar todas"
+  },
+  "toast": {
+    "closedOne": "Conexão fechada",
+    "closedAll": "Todas as conexões ativas foram fechadas",
+    "closedFiltered": "{{count}} conexões correspondentes fechadas",
+    "closedFilteredPartial": "{{succeeded}} conexões fechadas, {{failed}} falharam"
+  },
+  "columns": {
+    "appTargetGrouped": "App / Destino",
+    "appTargetFlat": "App · Destino",
+    "protocol": "Proto",
+    "nodeListener": "Nó / Proxy",
+    "upload": "Upload",
+    "download": "Download",
+    "actions": "Ação"
+  }
+}

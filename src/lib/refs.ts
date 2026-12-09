@@ -49,9 +49,6 @@ export function nodeMissing(model: Model, r: NodeRef): boolean {
   return !resolves(model, r);
 }
 
-export const NODE_MISSING_BADGE = "已失效";
-export const NODE_MISSING_HINT = "订阅更新后，该节点已不在订阅中，请重新选择";
-
 /** Key into the delay table: `<订阅>/<节点>` or `手动/<名>`. */
 export function proxyNameOf(model: Model, r: NodeRef): string | null {
   if (isSubRef(r)) {

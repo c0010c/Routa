@@ -1,0 +1,273 @@
+{
+  "appName": "Routa",
+  "actions": {
+    "cancel": "取消",
+    "confirm": "確定",
+    "save": "儲存",
+    "delete": "刪除",
+    "edit": "編輯",
+    "close": "關閉",
+    "retry": "重試",
+    "refresh": "重新整理",
+    "add": "新增",
+    "copy": "複製",
+    "reset": "重設",
+    "enable": "啟用",
+    "disable": "停用",
+    "start": "啟動",
+    "stop": "停止",
+    "restart": "重新啟動",
+    "minimize": "最小化",
+    "exit": "結束"
+  },
+  "errors": {
+    "operationFailed": "操作失敗",
+    "unknownNode": "未知節點"
+  },
+  "duration": {
+    "sec": "{{s}} 秒",
+    "minSec": "{{m}} 分 {{s}} 秒",
+    "hourMin": "{{h}} 小時 {{m}} 分"
+  },
+  "exitStatus": {
+    "Ok": "正常",
+    "NodeMissing": "節點已失效",
+    "AllMembersMissing": "群組內節點全部失效",
+    "InterfaceUnavailable": "網路卡不可用",
+    "broken": "出口異常"
+  },
+  "listenerStatus": {
+    "notEffective": "未生效",
+    "portFailed": "通訊埠被佔用",
+    "active": "執行中",
+    "disabled": "已停用",
+    "noExit": "未接出口",
+    "nodeMissing": "節點已失效，請重選"
+  },
+  "applyOutcome": {
+    "uncut": "部分連線未能關閉，請檢查核心執行狀態",
+    "portBusy": "監聽器「{{name}}」通訊埠被佔用，請更換通訊埠",
+    "keptPrevious": "已儲存，但未生效，目前仍使用原設定",
+    "failedClosed": "已儲存，但未生效，代理通訊埠已關閉，請檢查設定後手動重試",
+    "savedOffline": "已儲存，啟動核心後生效",
+    "startFailed": "已儲存，但核心未能啟動，請檢查設定後手動重試",
+    "coreStopped": "已儲存，但未生效，核心已停止，請檢查設定後手動重試"
+  },
+  "delayFailure": {
+    "timeoutText": "逾時",
+    "timeoutDetail": "在逾時時間內沒有收到延遲測試網址的回應",
+    "failedText": "連線失敗",
+    "failedDetail": "節點連不上延遲測試網址：連線被拒、網域解析失敗或交握出錯",
+    "notFoundText": "未生效",
+    "notFoundDetail": "核心中還沒有這個節點，設定可能尚未套用",
+    "noCoreText": "核心未執行",
+    "noCoreDetail": "核心未執行，無法測試延遲",
+    "unreachableText": "核心無回應",
+    "unreachableDetail": "無法存取核心控制介面：{{error}}",
+    "otherText": "測試失敗"
+  },
+  "problems": {
+    "coreStopped": "已停止",
+    "coreStarting": "啟動中",
+    "coreRunning": "執行中",
+    "coreCrashed": "已當機（結束代碼 {{code}}）",
+    "unknownCode": "未知",
+    "coreLine": "mihomo {{status}}",
+    "exitLine": "出口「{{name}}」{{status}}",
+    "listenerPortBusy": "監聽器「{{name}}」通訊埠 {{port}} 被佔用",
+    "subscriptionFailed": "訂閱「{{name}}」更新失敗：{{reason}}",
+    "startupError": "啟動時發現問題：{{error}}",
+    "saveError": "儲存狀態檔案失敗：{{error}}"
+  },
+  "routingStatus": {
+    "checking": "檢測中…",
+    "error": "異常 · {{message}}",
+    "Running": "執行中",
+    "NotInstalled": "未安裝",
+    "Stopped": "已停止",
+    "NeedsUpdate": "需要更新",
+    "OwnedByOtherUser": "被其他使用者佔用",
+    "guardDegraded": "降級 · {{reason}}",
+    "guardActive": "生效中",
+    "guardInactive": "未啟用",
+    "unsupported": "本平台不支援",
+    "tunReady": "已就緒",
+    "tunNotReady": "未就緒"
+  },
+  "nav": {
+    "ariaLabel": "主導覽",
+    "groupCore": "常用",
+    "groupResources": "資源",
+    "groupMonitor": "觀測",
+    "overview": "首頁",
+    "listeners": "代理",
+    "apps": "應用程式",
+    "processRouting": "處理程序分流",
+    "subscriptions": "訂閱",
+    "nodes": "節點",
+    "connections": "連線",
+    "logs": "紀錄",
+    "settings": "設定",
+    "diagnostics": "故障診斷",
+    "collapseSidebar": "收合側邊欄",
+    "expandSidebar": "展開側邊欄",
+    "coreRunning": "核心執行中",
+    "coreStarting": "核心啟動中",
+    "coreStopped": "核心已停止",
+    "coreCrashed": "核心執行異常"
+  },
+  "delayBadge": {
+    "untested": "未測試",
+    "testing": "測試中…",
+    "coreStopped": "核心未執行",
+    "stale": "待重測",
+    "ariaRetest": "重新測量 {{target}} 延遲，目前 {{text}}"
+  },
+  "exitDialog": {
+    "title": "結束 Routa？",
+    "body": "以下規則開啟了故障阻斷，結束後對應程式將無法上網直到 Routa 再次執行：",
+    "listSep": "、",
+    "hint": "選擇「本次結束解除阻斷」後，結束期間相關程式可正常直連，下次啟動 Routa 時自動恢復阻斷保護。",
+    "dontAskAgain": "不再提示",
+    "dontAskHint": "可在設定的「處理程序分流」中重新開啟「結束時提示」。",
+    "disableAndQuit": "本次結束解除阻斷",
+    "quitDirectly": "保持阻斷並結束",
+    "cancel": "取消"
+  },
+  "confirmDelete": {
+    "title": "確認刪除",
+    "confirm": "刪除",
+    "cancel": "取消"
+  },
+  "titleBar": {
+    "ariaLabel": "視窗標題列",
+    "minimize": "最小化",
+    "maximize": "最大化",
+    "restore": "還原視窗",
+    "close": "關閉",
+    "closeToTray": "關閉（最小化到系統匣）",
+    "closeAndExit": "關閉並結束",
+    "githubTooltip": "GitHub 儲存庫 · github.com/c0010c/Routa",
+    "githubAria": "開啟 Routa GitHub 儲存庫",
+    "checkingUpdate": "檢查更新中…",
+    "downloading": "下載 v{{version}}{{pct}}",
+    "upgrading": "正在升級 v{{version}}…",
+    "readyTitle": "新版本 v{{version}} 已就緒",
+    "upgradable": "可升級",
+    "upgradeHint": "升級時 Routa 會結束並重新啟動，代理將短暫中斷；安裝前會自動驗證簽章。",
+    "later": "稍後",
+    "upgradeNow": "立即升級",
+    "newVersionAria": "發現新版本 v{{version}}，點擊查看詳情並升級",
+    "upgradeTo": "升級至 v{{version}}"
+  },
+  "charts": {
+    "peak": "峰值 {{rate}}"
+  },
+  "routingEditor": {
+    "emptyValue": "第 {{index}} 條規則的比對內容不能為空",
+    "invalidCidr": "第 {{index}} 條規則「{{value}}」不是有效的 IPv4 CIDR（例如 192.168.0.0/16）",
+    "actionProxy": "代理",
+    "actionDirect": "直連",
+    "actionReject": "阻斷",
+    "matched": "符合 {{value}}",
+    "unmatchedRule": "無符合規則",
+    "orderHeading": "依序比對規則",
+    "addRule": "新增規則",
+    "matcherDomain": "完整網域",
+    "matcherDomainSuffix": "網域後綴",
+    "matcherIpv4Cidr": "IPv4 CIDR",
+    "valuePlaceholder": "example.com 或 192.168.0.0/16",
+    "moveUp": "上移規則",
+    "moveDown": "下移規則",
+    "removeRule": "移除規則",
+    "unmatchedTarget": "未符合去向",
+    "verifyPanel": "驗證規則",
+    "verifyPlaceholder": "輸入網域或 IPv4 位址後按 Enter，例如 api.openai.com",
+    "verifyButton": "驗證",
+    "savedToast": "已儲存分流規則",
+    "modalTitle": "系統代理 · 分流規則"
+  },
+  "primitives": {
+    "infoLabel": "查看說明",
+    "moreActionsAria": "{{label}}更多操作",
+    "selectNode": "選擇節點"
+  },
+  "nodePicker": {
+    "defaultHint": "點選卡片立即選用",
+    "current": "目前",
+    "selected": "已選",
+    "candidateCount": "{{shown}} / {{total}} 個候選節點",
+    "searchPlaceholder": "搜尋節點、來源或協定",
+    "testDelay": "測延遲",
+    "resetSort": "恢復預設排序",
+    "sortByDelay": "依延遲排序",
+    "singleSectionHint": "單組檢視無需展開或收合",
+    "expandAll": "全部展開",
+    "collapseAll": "全部收合",
+    "failedCount": "{{count}} 異常",
+    "syncFailed": "同步失敗",
+    "noMatch": "未找到符合的節點",
+    "clearFilters": "清除篩選條件",
+    "emptySubTitle": "新增訂閱以取得節點",
+    "emptySubDesc": "貼上訂閱網址後將跳轉至訂閱頁完成匯入",
+    "import": "匯入",
+    "openSubscriptions": "開啟完整訂閱頁",
+    "addManualNode": "手動新增節點",
+    "listAria": "候選節點清單"
+  },
+  "routingForm": {
+    "tipLabel": "{{label}}說明",
+    "matchScopeTitle": "{{name}} 比對範圍",
+    "allLocations": "所有位置（依處理程序名稱）",
+    "pastePathPlaceholder": "貼上 {{name}} 完整路徑…",
+    "addPath": "新增路徑",
+    "removeProcess": "移除 {{name}}",
+    "processTip": "新增後點擊處理程序標籤，可細調依處理程序名稱或依指定路徑比對。",
+    "processTipLabel": "處理程序比對說明",
+    "processInputPlaceholder": "輸入處理程序名稱或完整路徑，按 Enter 新增",
+    "runningPlaceholder": "執行中",
+    "pickFile": "選取檔案",
+    "atLeastOneProcess": "請至少新增一個處理程序",
+    "noProcessAdded": "尚未新增處理程序",
+    "summaryFaultBlock": "故障阻斷",
+    "summaryFaultDirect": "故障直連",
+    "summaryResetOnChange": "切換斷線",
+    "summaryDefault": "預設",
+    "advancedOptions": "進階選項",
+    "faultPolicyTip": "核心停止或異常時，選擇阻斷可防止程式未經代理直接連線而洩漏真實 IP。",
+    "faultPolicyTipLabel": "故障策略說明",
+    "onFaultLabel": "代理不可用時",
+    "faultDirect": "退回直連",
+    "faultBlock": "阻斷連線",
+    "resetConnTipLabel": "中斷舊連線說明",
+    "outboundInterface": "連外網路卡",
+    "defaultInterface": "系統預設網路卡"
+  },
+  "update": {
+    "checkFailed": "檢查更新失敗"
+  },
+  "connectionsLib": {
+    "unknownApp": "未識別應用程式"
+  },
+  "nodeGroups": {
+    "ungrouped": "未分組"
+  },
+  "processRule": {
+    "chipNameAndPaths": "{{name}} + {{count}} 個位置",
+    "chipPaths": "{{name}} · {{count}} 個位置",
+    "unnamedRule": "未命名規則",
+    "multiProcessLabel": "{{first}} 等 {{count}} 個",
+    "notFullPath": "不是完整路徑（應以 C:\\ 之類的磁碟機代號開頭）",
+    "notExe": "{{name}} 不是 .exe 程式",
+    "alreadyInRule": "已經在這條規則裡",
+    "nameConflict": "已在規則「{{rule}}」中依處理程序名稱比對；若要單獨分流某個位置，請勾選其路徑",
+    "pathConflict": "這個位置已在規則「{{rule}}」中"
+  },
+  "tailnet": {
+    "noExitNode": "不使用（僅存取 tailnet 內裝置）"
+  },
+  "vlessReality": {
+    "publicKeyError": "應為 43 個字元（xray x25519 輸出的 Public key）",
+    "shortIdError": "只能是十六進位字元，長度為偶數且不超過 16 位"
+  }
+}

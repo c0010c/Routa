@@ -176,7 +176,7 @@ function OverflowProcessesPopover({
                       textOverflow: "ellipsis",
                       whiteSpace: "nowrap",
                       minWidth: 0,
-                      textAlign: "right",
+                      textAlign: "end",
                     }}
                   >
                     {g.paths.length > 0 ? g.paths[0] : t("overflow.matchByName")}
@@ -510,7 +510,7 @@ export function SchemePipeline({
           width: 284,
           maxWidth: "100%",
           flexShrink: 0,
-          paddingRight: rule.target !== "Direct" ? 4 : 0,
+          paddingInlineEnd: rule.target !== "Direct" ? 4 : 0,
           borderRadius: "var(--semi-border-radius-small)",
           background: nodeHasError
             ? "var(--semi-color-danger-light-default)"
@@ -702,7 +702,7 @@ export function SchemePipeline({
               justifyContent: "flex-end",
               gap: 10,
               minWidth: 164,
-              marginLeft: "auto",
+              marginInlineStart: "auto",
               flexShrink: 0,
             }}
           >
@@ -757,7 +757,7 @@ export function SchemePipeline({
               <Typography.Text
                 type="tertiary"
                 size="small"
-                style={{ minWidth: 76, textAlign: "right", padding: "0 4px" }}
+                style={{ minWidth: 76, textAlign: "end", padding: "0 4px" }}
               >
                 {t("card.disabled")}
               </Typography.Text>

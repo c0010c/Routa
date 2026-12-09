@@ -1,0 +1,53 @@
+{
+  "title": "Тоташулар",
+  "unknownApp": "Билгесез кушымта",
+  "total": "Барысы {{value}}",
+  "closeOneTooltip": "Тоташуны ябу",
+  "closeOneAria": "{{target}} тоташуын ябу",
+  "groupAriaCollapse": "{{name}}, {{count}} тоташу, җыю өчен басыгыз",
+  "groupAriaExpand": "{{name}}, {{count}} тоташу, ачу өчен басыгыз",
+  "count": "{{count}} тоташу",
+  "countFiltered": "{{filtered}} / {{total}} тоташу",
+  "fetchError": "Тоташуларны алып булмады (исемлек искергән булырга мөмкин): {{error}}",
+  "retry": "Кабатлау",
+  "currentConnections": "Актив тоташулар",
+  "searchPlaceholder": "Максат, кушымта яки төен буенча эзләү",
+  "groupByApp": "Кушымталар буенча",
+  "cancel": "Баш тарту",
+  "closeFilteredBtn": "Табылганнарны ябу ({{count}})",
+  "closeAllFilteredBtn": "Барысын ябу ({{count}})",
+  "closeAllBtn": "Барысын ябу",
+  "emptyFiltered": "Туры килгән тоташулар юк",
+  "empty": "Актив тоташулар юк",
+  "clearFilters": "Фильтрларны чистарту",
+  "confirmCloseFiltered": {
+    "title": "Фильтрланган {{count}} тоташуны ябаргамы?",
+    "desc": "Бары тик туры килгән тоташулар гына ябылачак. Калган {{unmatched}} тоташу актив кала.",
+    "confirm": "Ябу"
+  },
+  "confirmCloseAllFiltered": {
+    "title": "Барлык {{count}} актив тоташуны ябаргамы?",
+    "desc": "Хәзерге фильтрда күрсәтелмәгән {{unmatched}} тоташуны да кертә.",
+    "confirm": "Барысын ябу"
+  },
+  "confirmCloseAll": {
+    "title": "Барлык {{count}} актив тоташуны ябаргамы?",
+    "desc": "Актив тапшырулар шунда ук өзеләчәк, кушымталар кыска вакытка яңадан тоташырга мөмкин.",
+    "confirm": "Барысын ябу"
+  },
+  "toast": {
+    "closedOne": "Тоташу ябылды",
+    "closedAll": "Барлык актив тоташулар ябылды",
+    "closedFiltered": "Туры килгән {{count}} тоташу ябылды",
+    "closedFilteredPartial": "{{succeeded}} тоташу ябылды, {{failed}} хата"
+  },
+  "columns": {
+    "appTargetGrouped": "Кушымта / Максат",
+    "appTargetFlat": "Кушымта · Максат",
+    "protocol": "Протокол",
+    "nodeListener": "Төен / Прокси",
+    "upload": "Тапшыру",
+    "download": "Йөкләү",
+    "actions": "Гамәл"
+  }
+}

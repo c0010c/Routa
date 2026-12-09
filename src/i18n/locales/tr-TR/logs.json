@@ -1,0 +1,29 @@
+{
+  "levels": {
+    "error": "Hata",
+    "warning": "Uyarı",
+    "info": "Bilgi",
+    "debug": "Hata Ayıklama",
+    "unknown": "Bilinmiyor"
+  },
+  "unknownTime": "Bilinmeyen zaman",
+  "title": "Günlükler",
+  "coreLogs": "Çekirdek Günlükleri",
+  "rawLog": "Ham günlük",
+  "copy": "Kopyala",
+  "copiedRawLog": "Ham günlük kopyalandı",
+  "countPaused": "{{count}} kayıt · Duraklatıldı",
+  "countLive": "{{count}} kayıt · En yeniler üstte",
+  "resumeWithPending": "Sürdür (+{{count}})",
+  "resume": "Sürdür",
+  "pause": "Duraklat",
+  "refresh": "Yenile",
+  "searchPlaceholder": "Günlük iletilerinde ara",
+  "filter": {
+    "all": "Tüm düzeyler",
+    "problems": "Uyarılar ve Hatalar"
+  },
+  "emptyFiltered": "Eşleşen günlük yok",
+  "empty": "Henüz çekirdek günlüğü yok",
+  "clearFilters": "Filtreleri temizle"
+}

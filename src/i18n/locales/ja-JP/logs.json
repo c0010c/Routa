@@ -1,0 +1,29 @@
+{
+  "levels": {
+    "error": "エラー",
+    "warning": "警告",
+    "info": "情報",
+    "debug": "デバッグ",
+    "unknown": "不明"
+  },
+  "unknownTime": "時刻不明",
+  "title": "ログ",
+  "coreLogs": "コアログ",
+  "rawLog": "生ログ",
+  "copy": "コピー",
+  "copiedRawLog": "生ログをコピーしました",
+  "countPaused": "{{count}} 件 · 一時停止中",
+  "countLive": "{{count}} 件 · 新着順",
+  "resumeWithPending": "再開 (+{{count}})",
+  "resume": "更新を再開",
+  "pause": "一時停止",
+  "refresh": "更新",
+  "searchPlaceholder": "ログメッセージを検索",
+  "filter": {
+    "all": "すべてのレベル",
+    "problems": "警告とエラー"
+  },
+  "emptyFiltered": "一致するログがありません",
+  "empty": "コアログはまだありません",
+  "clearFilters": "フィルターをクリア"
+}

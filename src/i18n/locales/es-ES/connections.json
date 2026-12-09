@@ -1,0 +1,53 @@
+{
+  "title": "Conexiones",
+  "unknownApp": "Aplicación desconocida",
+  "total": "Total {{value}}",
+  "closeOneTooltip": "Cerrar conexión",
+  "closeOneAria": "Cerrar {{target}}",
+  "groupAriaCollapse": "{{name}}, {{count}} conexiones, haz clic para contraer",
+  "groupAriaExpand": "{{name}}, {{count}} conexiones, haz clic para expandir",
+  "count": "{{count}} conexiones",
+  "countFiltered": "{{filtered}} / {{total}} conexiones",
+  "fetchError": "Error al obtener conexiones (la lista puede estar desactualizada): {{error}}",
+  "retry": "Reintentar",
+  "currentConnections": "Conexiones activas",
+  "searchPlaceholder": "Buscar destino, aplicación o nodo",
+  "groupByApp": "Agrupar por app",
+  "cancel": "Cancelar",
+  "closeFilteredBtn": "Cerrar coincidentes ({{count}})",
+  "closeAllFilteredBtn": "Cerrar todas ({{count}})",
+  "closeAllBtn": "Cerrar todas",
+  "emptyFiltered": "No hay conexiones coincidentes",
+  "empty": "No hay conexiones activas",
+  "clearFilters": "Limpiar filtros",
+  "confirmCloseFiltered": {
+    "title": "¿Cerrar {{count}} conexiones filtradas?",
+    "desc": "Solo se cerrarán las conexiones coincidentes. Las otras {{unmatched}} conexiones permanecerán activas.",
+    "confirm": "Cerrar"
+  },
+  "confirmCloseAllFiltered": {
+    "title": "¿Cerrar las {{count}} conexiones activas?",
+    "desc": "Incluye {{unmatched}} conexiones que no aparecen en el filtro actual.",
+    "confirm": "Cerrar todas"
+  },
+  "confirmCloseAll": {
+    "title": "¿Cerrar las {{count}} conexiones activas?",
+    "desc": "Las transferencias en curso se interrumpirán de inmediato y las aplicaciones podrían reconectarse brevemente.",
+    "confirm": "Cerrar todas"
+  },
+  "toast": {
+    "closedOne": "Conexión cerrada",
+    "closedAll": "Todas las conexiones activas cerradas",
+    "closedFiltered": "Se cerraron {{count}} conexiones coincidentes",
+    "closedFilteredPartial": "Se cerraron {{succeeded}} conexiones; {{failed}} fallaron"
+  },
+  "columns": {
+    "appTargetGrouped": "App / Destino",
+    "appTargetFlat": "App · Destino",
+    "protocol": "Prot.",
+    "nodeListener": "Nodo / Proxy",
+    "upload": "Subida",
+    "download": "Bajada",
+    "actions": "Acción"
+  }
+}

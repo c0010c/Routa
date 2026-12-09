@@ -1,0 +1,273 @@
+{
+  "appName": "Routa",
+  "actions": {
+    "cancel": "キャンセル",
+    "confirm": "確定",
+    "save": "保存",
+    "delete": "削除",
+    "edit": "編集",
+    "close": "閉じる",
+    "retry": "再試行",
+    "refresh": "更新",
+    "add": "追加",
+    "copy": "コピー",
+    "reset": "リセット",
+    "enable": "有効化",
+    "disable": "無効化",
+    "start": "起動",
+    "stop": "停止",
+    "restart": "再起動",
+    "minimize": "最小化",
+    "exit": "終了"
+  },
+  "errors": {
+    "operationFailed": "操作に失敗しました",
+    "unknownNode": "不明なノード"
+  },
+  "duration": {
+    "sec": "{{s}} 秒",
+    "minSec": "{{m}} 分 {{s}} 秒",
+    "hourMin": "{{h}} 時間 {{m}} 分"
+  },
+  "exitStatus": {
+    "Ok": "正常",
+    "NodeMissing": "ノード無効",
+    "AllMembersMissing": "全ノード無効",
+    "InterfaceUnavailable": "インターフェース利用不可",
+    "broken": "出口エラー"
+  },
+  "listenerStatus": {
+    "notEffective": "未適用",
+    "portFailed": "ポート使用中",
+    "active": "稼働中",
+    "disabled": "無効",
+    "noExit": "出口未設定",
+    "nodeMissing": "ノード無効、再選択してください"
+  },
+  "applyOutcome": {
+    "uncut": "一部の接続を切断できませんでした。コアの状態を確認してください",
+    "portBusy": "リスナー「{{name}}」のポートが使用中です。別のポートを指定してください",
+    "keptPrevious": "保存しましたが未適用です。引き続き前の設定を使用しています",
+    "failedClosed": "保存しましたが未適用です。プロキシポートは閉じられました。設定を確認して再試行してください",
+    "savedOffline": "保存しました。コアを起動すると有効になります",
+    "startFailed": "保存しましたが、コアの起動に失敗しました。設定を確認して再試行してください",
+    "coreStopped": "保存しましたが未適用です。コアが停止しています。設定を確認して再試行してください"
+  },
+  "delayFailure": {
+    "timeoutText": "タイムアウト",
+    "timeoutDetail": "遅延テスト URL からタイムアウト時間内に応答がありませんでした",
+    "failedText": "接続失敗",
+    "failedDetail": "テスト URL に到達できません: 接続拒否、DNS エラー、またはハンドシェイク失敗",
+    "notFoundText": "未適用",
+    "notFoundDetail": "このノードはまだコアに読み込まれていません",
+    "noCoreText": "コア停止中",
+    "noCoreDetail": "コアが停止しているため遅延を測定できません",
+    "unreachableText": "応答なし",
+    "unreachableDetail": "コア制御 API にアクセスできません: {{error}}",
+    "otherText": "測定失敗"
+  },
+  "problems": {
+    "coreStopped": "停止中",
+    "coreStarting": "起動中",
+    "coreRunning": "稼働中",
+    "coreCrashed": "異常終了（終了コード {{code}}）",
+    "unknownCode": "不明",
+    "coreLine": "mihomo {{status}}",
+    "exitLine": "出口「{{name}}」: {{status}}",
+    "listenerPortBusy": "リスナー「{{name}}」のポート {{port}} が使用中です",
+    "subscriptionFailed": "サブスクリプション「{{name}}」の更新に失敗しました: {{reason}}",
+    "startupError": "起動時の問題: {{error}}",
+    "saveError": "状態ファイルの保存に失敗しました: {{error}}"
+  },
+  "routingStatus": {
+    "checking": "確認中…",
+    "error": "エラー · {{message}}",
+    "Running": "稼働中",
+    "NotInstalled": "未インストール",
+    "Stopped": "停止中",
+    "NeedsUpdate": "要更新",
+    "OwnedByOtherUser": "他ユーザーが使用中",
+    "guardDegraded": "制限中 · {{reason}}",
+    "guardActive": "有効",
+    "guardInactive": "無効",
+    "unsupported": "非対応",
+    "tunReady": "準備完了",
+    "tunNotReady": "未準備"
+  },
+  "nav": {
+    "ariaLabel": "メインナビゲーション",
+    "groupCore": "基本",
+    "groupResources": "リソース",
+    "groupMonitor": "モニター",
+    "overview": "ホーム",
+    "listeners": "プロキシ",
+    "apps": "アプリ",
+    "processRouting": "プロセス振り分け",
+    "subscriptions": "サブスクリプション",
+    "nodes": "ノード",
+    "connections": "接続",
+    "logs": "ログ",
+    "settings": "設定",
+    "diagnostics": "診断",
+    "collapseSidebar": "サイドバーを折りたたむ",
+    "expandSidebar": "サイドバーを展開",
+    "coreRunning": "コア稼働中",
+    "coreStarting": "コア起動中",
+    "coreStopped": "コア停止中",
+    "coreCrashed": "コア異常終了"
+  },
+  "delayBadge": {
+    "untested": "未測定",
+    "testing": "測定中…",
+    "coreStopped": "コア停止中",
+    "stale": "要再測定",
+    "ariaRetest": "{{target}} の遅延を再測定、現在 {{text}}"
+  },
+  "exitDialog": {
+    "title": "Routa を終了しますか？",
+    "body": "以下のルールでは終了時の通信ブロックが有効です。該当アプリは Routa を再起動するまで通信できなくなります：",
+    "listSep": "、",
+    "hint": "「ブロック解除して終了」を選ぶと、終了中は直接接続が許可され、次回 Routa 起動時に保護が自動で復元されます。",
+    "dontAskAgain": "次回から表示しない",
+    "dontAskHint": "設定 → プロセス振り分け で「終了時に確認する」を再度有効にできます。",
+    "disableAndQuit": "ブロック解除して終了",
+    "quitDirectly": "そのまま終了",
+    "cancel": "キャンセル"
+  },
+  "confirmDelete": {
+    "title": "削除の確認",
+    "confirm": "削除",
+    "cancel": "キャンセル"
+  },
+  "titleBar": {
+    "ariaLabel": "ウィンドウタイトルバー",
+    "minimize": "最小化",
+    "maximize": "最大化",
+    "restore": "元に戻す",
+    "close": "閉じる",
+    "closeToTray": "閉じる（トレイに最小化）",
+    "closeAndExit": "閉じて終了",
+    "githubTooltip": "GitHub リポジトリ · github.com/c0010c/Routa",
+    "githubAria": "Routa GitHub リポジトリを開く",
+    "checkingUpdate": "更新を確認中…",
+    "downloading": "v{{version}} をダウンロード中{{pct}}",
+    "upgrading": "v{{version}} へ更新中…",
+    "readyTitle": "v{{version}} の準備が整いました",
+    "upgradable": "更新あり",
+    "upgradeHint": "更新中に Routa は一度終了して再起動するため、プロキシ接続が一時的に切断されます。インストール前に署名が検証されます。",
+    "later": "あとで",
+    "upgradeNow": "今すぐ更新",
+    "newVersionAria": "新バージョン v{{version}} が利用可能です。クリックして詳細を確認し更新します",
+    "upgradeTo": "v{{version}} に更新"
+  },
+  "charts": {
+    "peak": "ピーク {{rate}}"
+  },
+  "routingEditor": {
+    "emptyValue": "ルール #{{index}} の一致条件を入力してください",
+    "invalidCidr": "ルール #{{index}} の「{{value}}」は有効な IPv4 CIDR ではありません（例: 192.168.0.0/16）",
+    "actionProxy": "プロキシ",
+    "actionDirect": "直接接続",
+    "actionReject": "ブロック",
+    "matched": "一致: {{value}}",
+    "unmatchedRule": "一致するルールなし",
+    "orderHeading": "ルール（上から順に評価）",
+    "addRule": "ルールを追加",
+    "matcherDomain": "完全一致ドメイン",
+    "matcherDomainSuffix": "ドメインサフィックス",
+    "matcherIpv4Cidr": "IPv4 CIDR",
+    "valuePlaceholder": "example.com または 192.168.0.0/16",
+    "moveUp": "上へ移動",
+    "moveDown": "下へ移動",
+    "removeRule": "ルールを削除",
+    "unmatchedTarget": "不一致時の動作",
+    "verifyPanel": "ルールをテスト",
+    "verifyPlaceholder": "ドメインまたは IPv4 アドレスを入力して Enter（例: api.openai.com）",
+    "verifyButton": "テスト",
+    "savedToast": "振り分けルールを保存しました",
+    "modalTitle": "システムプロキシ · 振り分けルール"
+  },
+  "primitives": {
+    "infoLabel": "詳細情報",
+    "moreActionsAria": "{{label}} のその他の操作",
+    "selectNode": "ノードを選択"
+  },
+  "nodePicker": {
+    "defaultHint": "カードをクリックして選択",
+    "current": "現在",
+    "selected": "選択中",
+    "candidateCount": "{{shown}} / {{total}} ノード",
+    "searchPlaceholder": "ノード名、ソース、プロトコルを検索",
+    "testDelay": "遅延測定",
+    "resetSort": "並び順をリセット",
+    "sortByDelay": "遅延順に並び替え",
+    "singleSectionHint": "単一グループ表示では展開・折りたたみできません",
+    "expandAll": "すべて展開",
+    "collapseAll": "すべて折りたたむ",
+    "failedCount": "{{count}} エラー",
+    "syncFailed": "同期失敗",
+    "noMatch": "一致するノードがありません",
+    "clearFilters": "フィルターをクリア",
+    "emptySubTitle": "サブスクリプションを追加してノードを取得",
+    "emptySubDesc": "URL を貼り付けるとサブスクリプション画面へ移動してインポートを完了します",
+    "import": "インポート",
+    "openSubscriptions": "サブスクリプションを開く",
+    "addManualNode": "手動でノードを追加",
+    "listAria": "候補ノード一覧"
+  },
+  "routingForm": {
+    "tipLabel": "{{label}} について",
+    "matchScopeTitle": "{{name}} の一致範囲",
+    "allLocations": "すべての場所（プロセス名で一致）",
+    "pastePathPlaceholder": "{{name}} のフルパスを貼り付け…",
+    "addPath": "パスを追加",
+    "removeProcess": "{{name}} を削除",
+    "processTip": "追加後にプロセスチップをクリックすると、プロセス名または特定パスでの一致を細かく指定できます。",
+    "processTipLabel": "プロセス一致について",
+    "processInputPlaceholder": "プロセス名またはフルパスを入力し Enter で追加",
+    "runningPlaceholder": "実行中",
+    "pickFile": "参照",
+    "atLeastOneProcess": "プロセスを 1 つ以上追加してください",
+    "noProcessAdded": "プロセスが追加されていません",
+    "summaryFaultBlock": "障害時ブロック",
+    "summaryFaultDirect": "障害時直接",
+    "summaryResetOnChange": "切替時切断",
+    "summaryDefault": "既定",
+    "advancedOptions": "詳細オプション",
+    "faultPolicyTip": "コアが停止または異常終了した際、ブロックを選ぶと直接接続による実 IP 漏洩を防げます。",
+    "faultPolicyTipLabel": "障害時ポリシーについて",
+    "onFaultLabel": "プロキシ利用不可時",
+    "faultDirect": "直接接続にフォールバック",
+    "faultBlock": "通信をブロック",
+    "resetConnTipLabel": "既存接続の切断について",
+    "outboundInterface": "送信インターフェース",
+    "defaultInterface": "システム既定のインターフェース"
+  },
+  "update": {
+    "checkFailed": "更新の確認に失敗しました"
+  },
+  "connectionsLib": {
+    "unknownApp": "不明なアプリ"
+  },
+  "nodeGroups": {
+    "ungrouped": "未分類"
+  },
+  "processRule": {
+    "chipNameAndPaths": "{{name}} + {{count}} か所",
+    "chipPaths": "{{name}} · {{count}} か所",
+    "unnamedRule": "無題のルール",
+    "multiProcessLabel": "{{first}} ほか {{count}} 件",
+    "notFullPath": "フルパスではありません（C:\\ などのドライブ文字から始まる必要があります）",
+    "notExe": "{{name}} は .exe 実行ファイルではありません",
+    "alreadyInRule": "このルールに既に含まれています",
+    "nameConflict": "ルール「{{rule}}」でプロセス名により一致しています。特定の場所だけ分ける場合はパスを選択してください",
+    "pathConflict": "このパスは既にルール「{{rule}}」に含まれています"
+  },
+  "tailnet": {
+    "noExitNode": "使用しない（tailnet 内デバイスのみアクセス）"
+  },
+  "vlessReality": {
+    "publicKeyError": "43 文字である必要があります（xray x25519 が出力する Public key）",
+    "shortIdError": "偶数桁の 16 進数で 16 文字以内である必要があります"
+  }
+}
