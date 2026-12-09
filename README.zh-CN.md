@@ -5,6 +5,7 @@
 
   <p>
     <a href="https://github.com/c0010c/Routa/releases"><img src="https://img.shields.io/github/v/release/c0010c/Routa?style=flat-square" alt="Latest Release" /></a>
+    <a href="https://github.com/c0010c/Routa/releases"><img src="https://img.shields.io/github/downloads/c0010c/Routa/total?style=flat-square" alt="Downloads" /></a>
     <img src="https://img.shields.io/badge/platform-Windows%20x64-0078D6?style=flat-square" alt="Platform: Windows x64" />
     <a href="LICENSE"><img src="https://img.shields.io/github/license/c0010c/Routa?style=flat-square" alt="MIT License" /></a>
     <a href="https://www.routa.cn"><img src="https://img.shields.io/badge/website-routa.cn-2563EB?style=flat-square" alt="Website" /></a>
@@ -18,7 +19,7 @@
   </p>
 </div>
 
-> 仅支持 Windows x64，应用界面目前为简体中文。
+> 仅支持 Windows x64。应用界面支持 14 种语言（含阿拉伯语、波斯语 RTL 布局），默认跟随系统语言自动切换。
 
 <p align="center">
   <img src="assets/screenshots/overview.png" width="820" alt="Routa 首页" />
@@ -44,6 +45,7 @@
 - **系统代理与分流模式**：在 **首页** 一键切换「关闭 / 系统代理 / TUN」与「规则 / 全局 / 直连」。系统代理与 TUN 内置托管本地混合端口（默认 `7881`，可在 **设置 → 常规** 修改），无需手动先建监听器。
 - **订阅、节点与策略组**：支持 Clash/mihomo YAML 与 base64 分享链接订阅（定时更新、更新预览、下载备用代理）；表单创建或 YAML 批量导入节点；支持 `url-test`、`fallback`、`load-balance`、`select` 策略组及 Tailscale 节点管理。
 - **可观测性与告警**：独立的 **连接** 与 **日志** 页面实时查看流量与路由路径；支持定时 **节点监测**，连续失败时发送系统通知。
+- **多语言界面**：内置 14 种语言（简体中文、繁體中文、English、Русский、فارسی、Татар、Bahasa Indonesia、العربية、한국어、Türkçe、Deutsch、Español、日本語、Português），支持跟随系统自动切换、阿拉伯语与波斯语 RTL 布局，以及托盘菜单、任务栏状态栏与系统通知本地化（可在 **设置 → 常规** 切换）。
 - **Windows 深度集成**：内置 mihomo 内核、热重载与崩溃自启；托盘图标随接管模式（TUN / 系统代理 / 关闭）着色并支持快捷切换；可选 Windows 11 任务栏状态栏（实时速率数值/折线图、节点与延迟，空间不足自动隐藏）；支持后台自动检查与安装更新。
 
 ## 典型使用场景

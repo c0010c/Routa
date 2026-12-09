@@ -5,6 +5,7 @@
 
   <p>
     <a href="https://github.com/c0010c/Routa/releases"><img src="https://img.shields.io/github/v/release/c0010c/Routa?style=flat-square" alt="Latest Release" /></a>
+    <a href="https://github.com/c0010c/Routa/releases"><img src="https://img.shields.io/github/downloads/c0010c/Routa/total?style=flat-square" alt="Downloads" /></a>
     <img src="https://img.shields.io/badge/platform-Windows%20x64-0078D6?style=flat-square" alt="Platform: Windows x64" />
     <a href="LICENSE"><img src="https://img.shields.io/github/license/c0010c/Routa?style=flat-square" alt="MIT License" /></a>
     <a href="https://www.routa.cn"><img src="https://img.shields.io/badge/website-routa.cn-2563EB?style=flat-square" alt="Website" /></a>
@@ -18,7 +19,7 @@
   </p>
 </div>
 
-> Windows x64 only; the application UI is currently in Simplified Chinese.
+> Windows x64 only. The application UI supports 14 languages (including RTL layouts for Arabic and Persian), with automatic system-language detection.
 
 <p align="center">
   <img src="assets/screenshots/overview.png" width="820" alt="Routa Overview" />
@@ -31,28 +32,29 @@
 ## Key Features
 
 ### 1. App & Process Routing with Leak Protection
-- **Per-app control**: manage built-in presets and custom programs on the **应用** (Apps) page with independent toggles, fault-blocking (leak protection), and pre-launch readiness checks for protected apps.
-- **Process-level rules**: route programs by full executable path or process name on **进程分流** (Process routing) to a chosen node or directly, with an optional outbound network interface.
+- **Per-app control**: manage built-in presets and custom programs on the **Apps** page with independent toggles, fault-blocking (leak protection), and pre-launch readiness checks for protected apps.
+- **Process-level rules**: route programs by full executable path or process name on **Process Rules** to a chosen node or directly, with an optional outbound network interface.
 - **On-demand automatic TUN**: no global capture required — enabling the first app or process rule starts managed TUN automatically while unmatched and LAN traffic stays direct; disabling the last rule stops automatic TUN.
 - **System-level WFP guard**: the `RoutaProcSvc` Windows service enforces Windows Filtering Platform (WFP) rules so protected programs stay blocked from direct public access even if the core or UI exits unexpectedly.
 
 ### 2. Independent Proxy Ports & Strict NIC Isolation
-- **One port, one profile**: create multiple `mixed` (HTTP + SOCKS5), `http`, or `socks` listeners on the **代理** (Proxies) page, each with its own outbound (node, proxy group, or direct), domain/IPv4 CIDR routing rules, outbound interface, authentication, and LAN access.
+- **One port, one profile**: create multiple `mixed` (HTTP + SOCKS5), `http`, or `socks` listeners on the **Proxies** page, each with its own outbound (node, proxy group, or direct), domain/IPv4 CIDR routing rules, outbound interface, authentication, and LAN access.
 - **No silent fallback**: if a configured outbound fails or its bound network adapter disconnects, Routa disables the affected listener instead of silently falling back to direct or the default adapter, and resumes it when the adapter returns.
 
 ### 3. Ready-to-Use Desktop Experience
-- **System proxy & proxy modes**: switch between Off / System proxy / TUN and Rule / Global / Direct modes on **首页** (Overview). System proxy and TUN share a managed local Mixed port (default `7881`, configurable under **设置 → 常规**), with no manual listener required.
+- **System proxy & proxy modes**: switch between Off / System Proxy / TUN and Rule / Global / Direct modes on **Home**. System proxy and TUN share a managed local Mixed port (default `7881`, configurable under **Settings → General**), with no manual listener required.
 - **Subscriptions, nodes & proxy groups**: import Clash/mihomo YAML or base64 subscriptions with scheduled updates, update previews, and a fallback download proxy; create HTTP/SOCKS5 nodes via form or batch-import YAML nodes; manage `url-test`, `fallback`, `load-balance`, `select` groups and Tailscale nodes.
-- **Observability & alerts**: inspect active connections, routes, and core logs on dedicated **连接** (Connections) and **日志** (Logs) pages; enable periodic **node monitoring** for system notifications on outage.
+- **Observability & alerts**: inspect active connections, routes, and core logs on dedicated **Connections** and **Logs** pages; enable periodic **node monitoring** for system notifications on outage.
+- **Multi-language UI**: built-in support for 14 languages (English, Simplified/Traditional Chinese, Russian, Persian, Tatar, Indonesian, Arabic, Korean, Turkish, German, Spanish, Japanese, and Portuguese) with automatic system-language detection, RTL layout support for Arabic and Persian, and localized tray menus, taskbar status bar, and notifications (switchable under **Settings → General**).
 - **Windows integration**: bundled mihomo core with hot reload and crash recovery; capture-mode-aware tray icons (TUN / System / Off) with quick switching; optional Windows 11 taskbar status bar (live speed values or chart, node, and latency, auto-hidden when space is tight); background auto-updates.
 
 ## Common Use Cases
 
 | Use Case | Recommended Setup |
 | --- | --- |
-| Route specific desktop apps through a node and prevent leaks on failure | Enable rules with fault-blocking on **应用** (Apps) or **进程分流** (Process routing) |
-| Assign separate nodes and physical NICs to different browsers or CLI tools | Create dedicated listeners on **代理** (Proxies) bound to each outbound & interface |
-| Route general system traffic globally or by domain rules | Pick a default outbound on **首页** (Overview) and enable **系统代理** or **TUN** |
+| Route specific desktop apps through a node and prevent leaks on failure | Enable rules with fault-blocking on **Apps** or **Process Rules** |
+| Assign separate nodes and physical NICs to different browsers or CLI tools | Create dedicated listeners on **Proxies** bound to each outbound & interface |
+| Route general system traffic globally or by domain rules | Pick a default outbound on **Home** and enable **System Proxy** or **TUN** |
 
 ## Install
 
@@ -65,10 +67,10 @@ Requires the [WebView2 runtime](https://developer.microsoft.com/microsoft-edge/w
 
 ## Quick Start
 
-1. **Add resources**: import subscriptions or nodes on **订阅** (Subscriptions) or **节点** (Nodes).
-2. **Enable System proxy or TUN**: pick a default outbound on **首页** (Overview), enable **系统代理** or **TUN**, and choose **规则** / **全局** / **直连** mode (adjust the managed port and rules under **设置 → 常规**).
-3. **Configure app routing**: enable per-app routing and leak protection on **应用** (Apps) or **进程分流** (Process routing).
-4. **Create dedicated ports (optional)**: add listeners on **代理** (Proxies) with their own outbound, rules, and NIC; inspect routes and traffic on **连接** (Connections) and **日志** (Logs).
+1. **Add resources**: import subscriptions or nodes on **Subscriptions** or **Nodes**.
+2. **Enable System Proxy or TUN**: pick a default outbound on **Home**, enable **System Proxy** or **TUN**, and choose **Rule** / **Global** / **Direct** mode (adjust the managed port and rules under **Settings → General**).
+3. **Configure app routing**: enable per-app routing and leak protection on **Apps** or **Process Rules**.
+4. **Create dedicated ports (optional)**: add listeners on **Proxies** with their own outbound, rules, and NIC; inspect routes and traffic on **Connections** and **Logs**.
 
 ---
 
@@ -77,7 +79,7 @@ Requires the [WebView2 runtime](https://developer.microsoft.com/microsoft-edge/w
 
 The `RoutaProcSvc` Windows service hosts mihomo and uses Windows Filtering Platform (WFP) to guard protected apps. The installer requests administrator approval to register the service; if declined, port listeners and the system proxy can still run with a local core, and the component can be enabled later for TUN and app routing.
 
-Uninstalling removes the service as well, and you can also clean up residual block rules or uninstall the component from **设置 → 进程分流** (Settings → Process routing). If uninstallation fails, run the following in an administrator PowerShell, then remove `%ProgramFiles%\Routa\ProcessRouting`:
+Uninstalling removes the service as well, and you can also clean up residual block rules or uninstall the component from **Settings → Process Routing**. If uninstallation fails, run the following in an administrator PowerShell, then remove `%ProgramFiles%\Routa\ProcessRouting`:
 
 ```powershell
 & "$env:ProgramFiles\Routa\ProcessRouting\routa-procsvc.exe" --uninstall
@@ -86,7 +88,7 @@ Uninstalling removes the service as well, and you can also clean up residual blo
 Notes:
 
 - **VPN conflict check**: before enabling TUN, Routa checks for a full-tunnel VPN and identifies the conflicting adapter. Split tunnels can coexist; conflicts appearing while TUN is active trigger a warning.
-- **TUN DNS mode**: choose Fake-IP (default) or system DNS under **设置 → 网络与内核 → TUN DNS 模式**. Changing it reloads an active TUN. In system DNS mode, the system resolver can see domains queried by protected apps.
+- **TUN DNS mode**: choose Fake-IP (default) or System DNS under **Settings → Network & Core → TUN DNS Mode**. Changing it reloads an active TUN. In System DNS mode, the system resolver can see domains queried by protected apps.
 - **Path matching & learning**: full-path rules take precedence over executable names. WFP guards confirmed executable paths; for name-based rules, Routa learns paths from live TUN connections. Protected paths can reach loopback and LAN, while public traffic must use TUN.
 - **Persistence boundaries**: Windows registers persistent and boot-time filters for protected paths. In Windows Sandbox testing, protected programs remained blocked after forced termination of the core or app, during same-version repair, and after reboot. Continuous protection from power-on through service startup still needs verification, and DNS queries issued by the system DNS service when TUN stops may still reveal domains.
 
