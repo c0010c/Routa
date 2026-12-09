@@ -29,7 +29,7 @@ pub(crate) fn verify_binary(p: &Path) -> Result<(), String> {
     io::copy(&mut File::open(p).map_err(|e| e.to_string())?, &mut hasher)
         .map_err(|e| e.to_string())?;
     if format!("{:x}", hasher.finalize()) != include_str!("../mihomo.sha256").trim() {
-        return Err("托管内核的 SHA-256 与 Routa 随附版本不符".into());
+        return Err("managed core SHA-256 does not match bundled version".into());
     }
     Ok(())
 }
@@ -93,7 +93,7 @@ impl Work {
             }
         })
         .await
-        .map_err(|_| ControllerError::Other("托管内核响应超时".to_string()))?
+        .map_err(|_| ControllerError::Other("managed core response timed out".to_string()))?
     }
     fn endpoint(&self) -> &Endpoint {
         match self {
@@ -137,11 +137,11 @@ impl CoreHost {
     }
     fn start(&mut self, port: u16) -> Result<Work, String> {
         if port == 0 {
-            return Err("无效的控制端口".into());
+            return Err("invalid controller port".into());
         }
         if let Some(r) = &self.live {
             if r.endpoint.port != port {
-                return Err("请先停止使用旧控制端口的内核".into());
+                return Err("stop the core running on the previous controller port first".into());
             }
             return Ok(Work::Ready(r.endpoint.clone()));
         }
@@ -150,7 +150,7 @@ impl CoreHost {
         verify_binary(&exe)?;
         let dir = self.dir()?;
         let mut random = [0u8; 32];
-        getrandom::fill(&mut random).map_err(|_| "无法生成控制密钥")?;
+        getrandom::fill(&mut random).map_err(|_| "failed to generate controller secret")?;
         let secret = random
             .iter()
             .map(|b| format!("{b:02x}"))
@@ -164,7 +164,7 @@ impl CoreHost {
         write_file(&pending, &empty)?;
         fs::rename(&pending, dir.join("config.yaml")).map_err(|e| e.to_string())?;
         let (child, pipe) =
-            job::Child::spawn(&exe, &dir).map_err(|e| format!("启动托管内核失败：{e}"))?;
+            job::Child::spawn(&exe, &dir).map_err(|e| format!("failed to spawn managed core: {e}"))?;
         let endpoint = Endpoint {
             pid: child.pid,
             port,
@@ -215,11 +215,11 @@ impl CoreHost {
                 url,
                 timeout_ms,
             } => {
-                let run = self.live.as_mut().ok_or("托管内核未运行")?;
+                let run = self.live.as_mut().ok_or("managed core is not running")?;
                 run.delays
                     .retain(|_, job| job.started.elapsed() < Duration::from_secs(60));
                 if run.delays.len() >= 64 {
-                    return Err("测速请求过多，请稍后重试".into());
+                    return Err("too many concurrent delay probes; retry shortly".into());
                 }
                 self.next_ticket += 1;
                 let ticket = self.next_ticket;
@@ -247,14 +247,14 @@ impl CoreHost {
             }
             CoreRequest::PollDelay { ticket } => {
                 use tokio::sync::oneshot::error::TryRecvError;
-                let run = self.live.as_mut().ok_or("托管内核未运行")?;
-                let job = run.delays.get_mut(&ticket).ok_or("测速请求已过期")?;
+                let run = self.live.as_mut().ok_or("managed core is not running")?;
+                let job = run.delays.get_mut(&ticket).ok_or("delay probe ticket expired")?;
                 let result = match job.result.try_recv() {
                     Ok(result) => result,
                     Err(TryRecvError::Empty) => {
                         return Ok(Prepared::Immediate(Response::CoreData(Value::Null)))
                     }
-                    Err(TryRecvError::Closed) => Err(ControllerError::Other("测速任务中断".into())),
+                    Err(TryRecvError::Closed) => Err(ControllerError::Other("delay probe task aborted".into())),
                 };
                 run.delays.remove(&ticket);
                 return Ok(Prepared::Immediate(match result {
@@ -279,7 +279,7 @@ impl CoreHost {
                 )))
             }
             op => {
-                let r = self.live.as_ref().ok_or("托管内核未运行")?;
+                let r = self.live.as_ref().ok_or("managed core is not running")?;
                 match op {
                     CoreRequest::ApplyConfig { config: value } => {
                         let enable_tun = value["tun"]["enable"].as_bool() == Some(true);
@@ -311,7 +311,7 @@ impl CoreHost {
             .as_mut()
             .filter(|r| Arc::ptr_eq(&r.endpoint._process, &work.endpoint()._process))
         else {
-            return Response::Error("托管内核已停止".into());
+            return Response::Error("managed core stopped".into());
         };
         if matches!(work, Work::Query(..)) {
             return match result {

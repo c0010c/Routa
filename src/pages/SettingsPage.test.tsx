@@ -100,7 +100,7 @@ describe("SettingsPage system proxy section", () => {
 
   it("reverts the field when saving the port fails", async () => {
     mockInvoke.mockImplementation(async (cmd: string) => {
-      if (cmd === "set_system_proxy_port") throw "端口 7999 已被占用";
+      if (cmd === "set_system_proxy_port") throw { code: "InvalidPortRange" };
       return structuredClone(DESKTOP);
     });
     renderPage();

@@ -111,8 +111,8 @@ fn check_failure_message(output: &str, code: Option<i32>) -> String {
     let text = redact_urls(&picked.join("; "));
     if text.is_empty() {
         return match code {
-            Some(c) => format!("mihomo -t 失败（退出码 {c}）"),
-            None => "mihomo -t 失败".to_string(),
+            Some(c) => format!("mihomo -t failed (exit code {c})"),
+            None => "mihomo -t failed".to_string(),
         };
     }
     if text.chars().count() > CHECK_MESSAGE_MAX_CHARS {
@@ -138,11 +138,11 @@ pub async fn check_config_with(bin: &Path, workdir: &Path, config: &Path) -> Res
     cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
     let child = cmd
         .spawn()
-        .map_err(|e| CheckError::Unavailable(format!("无法运行 mihomo: {e}")))?;
+        .map_err(|e| CheckError::Unavailable(format!("failed to spawn mihomo: {e}")))?;
     // On timeout the dropped future drops the child: kill_on_drop kills it.
     match tokio::time::timeout(CHECK_TIMEOUT, child.wait_with_output()).await {
-        Err(_) => Err(CheckError::Unavailable("mihomo 校验超时（15 秒）".into())),
-        Ok(Err(e)) => Err(CheckError::Unavailable(format!("mihomo 校验失败: {e}"))),
+        Err(_) => Err(CheckError::Unavailable("mihomo config check timed out (15s)".into())),
+        Ok(Err(e)) => Err(CheckError::Unavailable(format!("mihomo config check failed: {e}"))),
         Ok(Ok(out)) if out.status.success() => Ok(()),
         Ok(Ok(out)) => {
             let text = format!(
@@ -581,7 +581,7 @@ mod tests {
         assert_eq!(check_failure_message("plain problem\n", Some(1)), "plain problem");
         assert_eq!(
             check_failure_message("configuration file x test failed", Some(2)),
-            "mihomo -t 失败（退出码 2）"
+            "mihomo -t failed (exit code 2)"
         );
         let long = format!("level=error msg=\"{}\"", "x".repeat(600));
         assert_eq!(check_failure_message(&long, None).chars().count(), CHECK_MESSAGE_MAX_CHARS + 1);

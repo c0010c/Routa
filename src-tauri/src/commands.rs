@@ -10,6 +10,7 @@ use tauri::{AppHandle, State};
 use tauri_plugin_autostart::ManagerExt;
 
 use crate::core::apply::ApplyOutcome;
+use crate::error::{BackendError, ErrorCode};
 use crate::model::*;
 use crate::procroute;
 use crate::procroute::processes::RunningProcess;
@@ -391,16 +392,30 @@ pub mod ops {
 
     /// Through the connected service when there is one, else an elevated
     /// one-shot `--cleanup` (works without the service running).
-    pub async fn procroute_cleanup(pr: &Arc<ProcRouteManager>) -> Result<(), String> {
+    pub async fn procroute_cleanup(pr: &Arc<ProcRouteManager>) -> Result<(), BackendError> {
         pr.cleanup().await
     }
 
-    pub fn parse_proxy_yaml_batch(text: String) -> Result<Vec<ParsedProxy>, String> {
-        let value: serde_json::Value = serde_yaml_ng::from_str(&text).map_err(|e| format!("YAML 解析失败：{e}"))?;
+    pub fn parse_proxy_yaml_batch(text: String) -> Result<Vec<ParsedProxy>, BackendError> {
+        let value: serde_json::Value = serde_yaml_ng::from_str(&text)
+            .map_err(|e| BackendError::detail(ErrorCode::YamlParseFailed, e.to_string()))?;
         let value = value.get("proxies").cloned().unwrap_or(value);
-        let items = match value { serde_json::Value::Array(items) => items, other => vec![other] };
-        if items.is_empty() { return Err("没有找到节点".into()); }
-        items.into_iter().map(|item| parse_proxy_yaml(serde_json::to_string(&item).map_err(|e| e.to_string())?)).collect()
+        let items = match value {
+            serde_json::Value::Array(items) => items,
+            other => vec![other],
+        };
+        if items.is_empty() {
+            return Err(ErrorCode::NoNodesFound.into());
+        }
+        items
+            .into_iter()
+            .map(|item| {
+                parse_proxy_yaml(
+                    serde_json::to_string(&item)
+                        .map_err(|e| BackendError::detail(ErrorCode::YamlParseFailed, e.to_string()))?,
+                )
+            })
+            .collect()
     }
     pub async fn save_manual_nodes(rt: &Runtime, nodes: Vec<ManualNode>) -> CmdResult {
         rt.mutate(|m| {
@@ -410,11 +425,18 @@ pub mod ops {
 
     /// Parses the first non-empty line of `text` as a share link
     /// (`vless://`, `vmess://`, `ss://`, ...) into a mihomo proxy mapping.
-    pub fn parse_share_link(text: String) -> Result<ParsedProxy, String> {
-        let line = text.lines().map(str::trim).find(|l| !l.is_empty()).ok_or("没有找到链接")?;
+    pub fn parse_share_link(text: String) -> Result<ParsedProxy, BackendError> {
+        let line = text
+            .lines()
+            .map(str::trim)
+            .find(|l| !l.is_empty())
+            .ok_or(ErrorCode::NoShareLinkFound)?;
         let raw = crate::subscription::parse_share_link(line)
-            .ok_or("无法识别这条链接，支持 vless、vmess、ss、trojan、hysteria2、tuic")?;
-        parse_proxy_yaml(serde_json::to_string(&raw).map_err(|e| e.to_string())?)
+            .ok_or(ErrorCode::UnrecognizedShareLink)?;
+        parse_proxy_yaml(
+            serde_json::to_string(&raw)
+                .map_err(|e| BackendError::detail(ErrorCode::YamlParseFailed, e.to_string()))?,
+        )
     }
 
     /// Keys a pasted proxy must not carry: the exit decides the interface,
@@ -423,23 +445,29 @@ pub mod ops {
 
     /// Parses one pasted mihomo proxy: a mapping, or a one-element sequence
     /// (`- {...}`). `type: tailscale` is returned as-is (the UI converts it).
-    pub fn parse_proxy_yaml(text: String) -> Result<ParsedProxy, String> {
+    pub fn parse_proxy_yaml(text: String) -> Result<ParsedProxy, BackendError> {
         use serde_json::Value;
-        let v: Value = serde_yaml_ng::from_str(&text).map_err(|e| format!("YAML 解析失败：{e}"))?;
+        let v: Value = serde_yaml_ng::from_str(&text)
+            .map_err(|e| BackendError::detail(ErrorCode::YamlParseFailed, e.to_string()))?;
         let v = match v {
             Value::Array(mut items) => match items.len() {
                 1 => items.remove(0),
-                0 => return Err("没有找到节点".into()),
-                n => return Err(format!("一次只能添加一个节点，这里有 {n} 个")),
+                0 => return Err(ErrorCode::NoNodesFound.into()),
+                n => {
+                    return Err(BackendError::params(
+                        ErrorCode::SingleNodeExpected,
+                        [("count", n.to_string())],
+                    ))
+                }
             },
             other => other,
         };
         let Value::Object(mut map) = v else {
-            return Err("节点必须是一个映射（如 name: …、type: …）".into());
+            return Err(ErrorCode::NodeMustBeMapping.into());
         };
         for key in ["name", "type"] {
             if map.get(key).and_then(Value::as_str).is_none_or(|s| s.trim().is_empty()) {
-                return Err(format!("节点缺少 {key}"));
+                return Err(BackendError::params(ErrorCode::NodeMissingField, [("field", key)]));
             }
         }
         let stripped = STRIPPED_KEYS
@@ -531,7 +559,10 @@ pub async fn refresh_subscription(rt: Rt<'_>, id: SubscriptionId) -> Result<Fetc
 
 #[tauri::command]
 #[specta::specta]
-pub async fn preview_subscription(rt: Rt<'_>, s: Subscription) -> Result<crate::subscription::review::SubscriptionPreview, String> {
+pub async fn preview_subscription(
+    rt: Rt<'_>,
+    s: Subscription,
+) -> Result<crate::subscription::review::SubscriptionPreview, BackendError> {
     rt.preview_subscription(s).await
 }
 
@@ -555,7 +586,7 @@ pub async fn restore_subscription(rt: Rt<'_>, token: String) -> CmdResult {
 
 #[tauri::command]
 #[specta::specta]
-pub async fn retry_subscription_apply(rt: Rt<'_>, id: SubscriptionId) -> Result<ApplyOutcome, String> {
+pub async fn retry_subscription_apply(rt: Rt<'_>, id: SubscriptionId) -> Result<ApplyOutcome, BackendError> {
     rt.retry_subscription_apply(id).await
 }
 
@@ -634,20 +665,24 @@ pub async fn delete_node_group(rt: Rt<'_>, id: NodeGroupId) -> CmdResult {
 
 #[tauri::command]
 #[specta::specta]
-pub fn parse_proxy_yaml_batch(text: String) -> Result<Vec<ParsedProxy>, String> { ops::parse_proxy_yaml_batch(text) }
+pub fn parse_proxy_yaml_batch(text: String) -> Result<Vec<ParsedProxy>, BackendError> {
+    ops::parse_proxy_yaml_batch(text)
+}
 #[tauri::command]
 #[specta::specta]
-pub async fn save_manual_nodes(rt: Rt<'_>, nodes: Vec<ManualNode>) -> CmdResult { ops::save_manual_nodes(&rt, nodes).await }
+pub async fn save_manual_nodes(rt: Rt<'_>, nodes: Vec<ManualNode>) -> CmdResult {
+    ops::save_manual_nodes(&rt, nodes).await
+}
 
 #[tauri::command]
 #[specta::specta]
-pub fn parse_proxy_yaml(text: String) -> Result<ParsedProxy, String> {
+pub fn parse_proxy_yaml(text: String) -> Result<ParsedProxy, BackendError> {
     ops::parse_proxy_yaml(text)
 }
 
 #[tauri::command]
 #[specta::specta]
-pub fn parse_share_link(text: String) -> Result<ParsedProxy, String> {
+pub fn parse_share_link(text: String) -> Result<ParsedProxy, BackendError> {
     ops::parse_share_link(text)
 }
 
@@ -687,21 +722,31 @@ pub async fn core_restart(rt: Rt<'_>) -> Result<(), ()> {
     Ok(())
 }
 
-#[tauri::command]
-#[specta::specta]
-pub async fn open_log_dir(rt: Rt<'_>) -> Result<(), String> {
-    std::process::Command::new("explorer.exe")
-        .arg(rt.core_workdir())
+pub(crate) fn open_in_os(target: impl AsRef<std::ffi::OsStr>) -> std::io::Result<()> {
+    #[cfg(windows)]
+    let prog = "explorer.exe";
+    #[cfg(target_os = "macos")]
+    let prog = "open";
+    #[cfg(all(not(windows), not(target_os = "macos")))]
+    let prog = "xdg-open";
+    std::process::Command::new(prog)
+        .arg(target)
         .spawn()
         .map(|_| ())
-        .map_err(|e| format!("无法打开日志目录: {e}"))
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn open_log_dir(rt: Rt<'_>) -> Result<(), BackendError> {
+    open_in_os(rt.core_workdir())
+        .map_err(|e| BackendError::detail(ErrorCode::OpenLogDirFailed, e.to_string()))
 }
 
 /// Devices of the system Tailscale client's tailnet (exit node choices and
 /// the instances' own addresses). An error says why there is no list.
 #[tauri::command]
 #[specta::specta]
-pub async fn tailnet_peers() -> Result<Vec<crate::tailnet::TailnetPeer>, String> {
+pub async fn tailnet_peers() -> Result<Vec<crate::tailnet::TailnetPeer>, BackendError> {
     crate::tailnet::system_peers().await
 }
 
@@ -716,15 +761,11 @@ pub async fn retry_tailscale_exit_nodes(rt: Rt<'_>) -> Result<ApplyOutcome, ()> 
 /// Opens a Tailscale login link in the default browser.
 #[tauri::command]
 #[specta::specta]
-pub fn open_login_url(url: String) -> Result<(), String> {
+pub fn open_login_url(url: String) -> Result<(), BackendError> {
     if !crate::tailnet::is_login_url(&url) {
-        return Err("不是 Tailscale 登录链接".into());
+        return Err(ErrorCode::InvalidTailscaleLoginUrl.into());
     }
-    std::process::Command::new("explorer.exe")
-        .arg(&url)
-        .spawn()
-        .map(|_| ())
-        .map_err(|e| format!("无法打开浏览器: {e}"))
+    open_in_os(&url).map_err(|e| BackendError::detail(ErrorCode::OpenBrowserFailed, e.to_string()))
 }
 
 /// A project page linked from Settings → About; the URLs live here so the
@@ -747,12 +788,9 @@ impl ProjectLink {
 /// Opens the project website or GitHub repository in the default browser.
 #[tauri::command]
 #[specta::specta]
-pub fn open_project_link(link: ProjectLink) -> Result<(), String> {
-    std::process::Command::new("explorer.exe")
-        .arg(link.url())
-        .spawn()
-        .map(|_| ())
-        .map_err(|e| format!("无法打开浏览器: {e}"))
+pub fn open_project_link(link: ProjectLink) -> Result<(), BackendError> {
+    open_in_os(link.url())
+        .map_err(|e| BackendError::detail(ErrorCode::OpenBrowserFailed, e.to_string()))
 }
 
 #[tauri::command]
@@ -800,7 +838,7 @@ pub async fn disable_routing_and_quit(
     rt: Rt<'_>,
     pr: Pr<'_>,
     dont_ask_again: bool,
-) -> Result<(), String> {
+) -> Result<(), BackendError> {
     crate::tray::disable_routing_and_quit(&app, &rt, &pr, dont_ask_again).await
 }
 
@@ -812,26 +850,26 @@ pub fn procroute_status(pr: Pr<'_>) -> ProcRouteStatus {
 
 #[tauri::command]
 #[specta::specta]
-pub async fn procroute_retry(pr: Pr<'_>) -> Result<(), String> {
+pub async fn procroute_retry(pr: Pr<'_>) -> Result<(), BackendError> {
     pr.retry().await
 }
 
 /// Registers the service (one UAC prompt), then connects right away.
 #[tauri::command]
 #[specta::specta]
-pub async fn procroute_install(pr: Pr<'_>) -> Result<(), String> {
+pub async fn procroute_install(pr: Pr<'_>) -> Result<(), BackendError> {
     pr.install().await
 }
 
 #[tauri::command]
 #[specta::specta]
-pub async fn procroute_uninstall(pr: Pr<'_>) -> Result<(), String> {
+pub async fn procroute_uninstall(pr: Pr<'_>) -> Result<(), BackendError> {
     pr.uninstall().await
 }
 
 #[tauri::command]
 #[specta::specta]
-pub async fn procroute_cleanup(pr: Pr<'_>) -> Result<(), String> {
+pub async fn procroute_cleanup(pr: Pr<'_>) -> Result<(), BackendError> {
     ops::procroute_cleanup(&pr).await
 }
 

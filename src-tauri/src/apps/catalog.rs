@@ -37,24 +37,25 @@ fn block() -> FaultPolicy {
 
 /// 任一校验失败 → Err，整份作废。
 pub fn parse_catalog(json: &str) -> Result<Catalog, String> {
-    let c: Catalog = serde_json::from_str(json).map_err(|e| format!("解析失败: {e}"))?;
+    let c: Catalog = serde_json::from_str(json).map_err(|e| format!("parse failed: {e}"))?;
     validate(&c)?;
     Ok(c)
 }
 
 pub fn bundled() -> Catalog {
-    parse_catalog(include_str!("../../../presets/ai-apps.json")).expect("内置 ai-apps.json 非法")
+    parse_catalog(include_str!("../../../presets/ai-apps.json"))
+        .expect("bundled ai-apps.json is invalid")
 }
 
 fn validate(c: &Catalog) -> Result<(), String> {
     if c.schema_version != SCHEMA_VERSION {
-        return Err(format!("不支持的 schema_version: {}", c.schema_version));
+        return Err(format!("unsupported schema_version: {}", c.schema_version));
     }
     let mut ids = HashSet::new();
     for a in &c.apps {
-        validate_app(a).map_err(|e| format!("应用 {:?}: {e}", a.id))?;
+        validate_app(a).map_err(|e| format!("app {:?}: {e}", a.id))?;
         if !ids.insert(a.id.as_str()) {
-            return Err(format!("重复的应用 id: {}", a.id));
+            return Err(format!("duplicate app id: {}", a.id));
         }
     }
     Ok(())
@@ -64,40 +65,40 @@ fn validate_app(a: &CatalogApp) -> Result<(), String> {
     let id_ok = (1..=32).contains(&a.id.len())
         && a.id.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-');
     if !id_ok {
-        return Err("id 须匹配 ^[a-z0-9-]{1,32}$".into());
+        return Err("id must match ^[a-z0-9-]{1,32}$".into());
     }
     if a.name.trim().is_empty() {
-        return Err("name 不能为空".into());
+        return Err("name must not be empty".into());
     }
     if !a.icon.starts_with("data:image/") || a.icon.len() > MAX_ICON_LEN {
-        return Err("icon 须为 data:image/ URI 且不超过 64 KiB".into());
+        return Err("icon must be a data:image/ URI <= 64 KiB".into());
     }
     if !is_https_url(&a.download_url) {
-        return Err("download_url 须为 https://，且不含 , \" ' ^ \\ ` 或空白".into());
+        return Err("download_url must be https:// without , \" ' ^ \\ ` or whitespace".into());
     }
     if a.install.is_empty() {
-        return Err("install 不能为空".into());
+        return Err("install must not be empty".into());
     }
     for s in &a.install {
         validate_install(s)?;
     }
     if a.processes.is_empty() {
-        return Err("processes 不能为空".into());
+        return Err("processes must not be empty".into());
     }
     let mut seen = HashSet::new();
     for p in &a.processes {
         if p.is_empty() || p.trim() != p || !routa_procsvc_proto::is_process_name(p) {
-            return Err(format!("非法进程名: {p}"));
+            return Err(format!("invalid process name: {p}"));
         }
         // 与模型校验一致，否则规则写入时会被拒绝。
         if let Some(reason) = routa_procsvc_proto::process_name_problem(p) {
-            return Err(format!("非法进程名 {p}: {reason}"));
+            return Err(format!("invalid process name {p}: {reason}"));
         }
         if !p.to_ascii_lowercase().ends_with(".exe") {
-            return Err(format!("进程名须以 .exe 结尾: {p}"));
+            return Err(format!("process name must end with .exe: {p}"));
         }
         if !seen.insert(p.to_lowercase()) {
-            return Err(format!("重复的进程名: {p}"));
+            return Err(format!("duplicate process name: {p}"));
         }
     }
     Ok(())
@@ -115,7 +116,7 @@ fn validate_install(s: &InstallSource) -> Result<(), String> {
         InstallSource::Store { family, app_id } => {
             let bad = |v: &str| v.is_empty() || v.contains(['!', '\\', '/']);
             if bad(family) || bad(app_id) {
-                return Err("store 的 family / app_id 非法".into());
+                return Err("invalid store family or app_id".into());
             }
         }
         InstallSource::Exe { path } => {
@@ -128,7 +129,7 @@ fn validate_install(s: &InstallSource) -> Result<(), String> {
                         && path.as_bytes()[r.len()] == b'\\'
                 });
             if !rooted || !path.to_ascii_lowercase().ends_with(".exe") || path.contains("..") {
-                return Err(format!("exe 路径非法: {path}"));
+                return Err(format!("invalid exe path: {path}"));
             }
         }
     }

@@ -10,6 +10,7 @@ use routa_procsvc_proto::{DesiredState, InterruptionReason, SvcStatus};
 use serde::Serialize;
 use tokio::sync::mpsc;
 
+use crate::error::BackendError;
 use crate::model::ProcessRuleId;
 
 #[derive(Serialize, Clone, Debug, PartialEq, specta::Type)]
@@ -21,7 +22,7 @@ pub enum ComponentState {
     NeedsUpdate,
     /// 管道只放行注册组件的用户：组件归其他 Windows 用户所有。
     OwnedByOtherUser,
-    Error { message: String },
+    Error { message: BackendError },
 }
 
 #[derive(Serialize, Clone, Debug, PartialEq, Eq, specta::Type)]
@@ -29,7 +30,7 @@ pub enum GuardState {
     /// 存在需要守护的规则且平台门卫已确认生效。
     Active,
     /// 存在需要守护的规则但平台门卫未就绪或出错。
-    Degraded { reason: String },
+    Degraded { reason: BackendError },
     /// 当前无需要守护的规则（无需门卫介入）。
     Inactive,
     /// 当前平台不支持原生防火墙门卫。
@@ -46,15 +47,15 @@ pub struct ProcRouteStatus {
     pub last_interruption: Option<InterruptionView>,
     pub conflicts: Vec<String>,
     /// 最近一次应用错误；由用户主动重试。
-    pub apply_errors: Vec<String>,
+    pub apply_errors: Vec<BackendError>,
 }
 
 #[derive(Serialize, Clone, Debug, PartialEq, specta::Type)]
 pub struct RuleView {
     /// "Proxy" | "Direct" | "Block" | "Pending" | "Failed" | "Unknown"
     pub action: String,
-    /// 回落、执行失败或无法确认状态的原因（中文）。
-    pub reason: Option<String>,
+    /// 回落、执行失败或无法确认状态的原因。
+    pub reason: Option<BackendError>,
     pub up_bps: u64,
     pub down_bps: u64,
 }
@@ -79,8 +80,10 @@ impl ProcRouteStatus {
     }
 }
 
-pub(crate) fn component_error(message: impl Into<String>) -> ComponentState {
-    ComponentState::Error { message: message.into() }
+pub(crate) fn component_error(message: impl Into<BackendError>) -> ComponentState {
+    ComponentState::Error {
+        message: message.into(),
+    }
 }
 
 /// [`ProcRouteManager::goodbye`](super::manager::ProcRouteManager::goodbye) 的结果。
@@ -180,7 +183,7 @@ pub trait PlatformBackend: Send + Sync {
     async fn settle_graceful(&self, pid: u32) -> SettleOutcome;
 
     /// 以提权方式执行一次性维护命令（安装 / 卸载 / 清理）。
-    async fn run_maintenance(&self, cmd: MaintenanceCmd) -> Result<(), String>;
+    async fn run_maintenance(&self, cmd: MaintenanceCmd) -> Result<(), BackendError>;
 
     /// 监听应用商店包安装/更新（Windows MSIX 专属；其他平台返回 `None`）。
     fn watch_package_updates(&self) -> Option<PackageUpdateWatcher>;

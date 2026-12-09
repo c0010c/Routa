@@ -108,7 +108,7 @@ fn private_dir(path: &Path, allow_read: bool) -> Result<localfile::Held, String>
         LocalFree(desc);
         if !valid || (!allow_read && !system_children) {
             return Err(format!(
-                "内核目录权限不满足服务托管要求：{}",
+                "core directory ACL does not satisfy managed service requirements: {}",
                 path.display()
             ));
         }

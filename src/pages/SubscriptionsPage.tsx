@@ -5,6 +5,7 @@ import { IconPlus, IconRefresh, IconSearch } from "@douyinfe/semi-icons";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { commands, type Subscription } from "../bindings";
 import {
+  formatBackendText,
   useDeleteSubscription,
   useModel,
   useRefreshSubscription,
@@ -131,7 +132,7 @@ export function SubscriptionsPage() {
           });
         }
       } else {
-        showError(t("toast.updateFailed", { name: s.name, reason: res.Failed.reason }));
+        showError(t("toast.updateFailed", { name: s.name, reason: formatBackendText(res.Failed.reason) }));
       }
     } catch (e) {
       showError(subscriptionError(e));

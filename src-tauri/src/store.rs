@@ -98,10 +98,14 @@ impl Store {
         let raw: Option<serde_json::Value> = read_json(&self.dir.join(STATE_FILE))?;
         let Some(mut raw) = raw else { return Ok(Model::default()); };
         let version = raw.get("process_routing_version").map_or(Ok(0), |v| {
-            v.as_u64().ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "应用规则格式版本无效"))
+            v.as_u64()
+                .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "invalid process_routing_version"))
         })?;
         if version > PROCESS_ROUTING_VERSION {
-            return Err(io::Error::new(io::ErrorKind::Unsupported, "应用规则来自更新版本"));
+            return Err(io::Error::new(
+                io::ErrorKind::Unsupported,
+                "process_routing_version is from a newer app release",
+            ));
         }
         let reset = version < PROCESS_ROUTING_VERSION;
         if reset { reset_legacy_rules(&mut raw); }

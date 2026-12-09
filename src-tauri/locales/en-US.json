@@ -1,0 +1,76 @@
+{
+  "admin_required": "Administrator privileges required",
+  "tray": {
+    "unknown_node": "Unknown node",
+    "timeout": "Timeout",
+    "starting_status": "Starting · Preparing proxy",
+    "no_node_selected": "No node selected",
+    "load_balanced": "Load balanced",
+    "auto_selected": "Auto-selected",
+    "direct": "Direct",
+    "no_exit_selected": "No exit selected",
+    "core_stopped": "Core stopped · Disconnected",
+    "warning_prefix": "Warning",
+    "running_prefix": "Running",
+    "untitled_rule": "Untitled rule",
+    "rule_more": "{first} +{more} more",
+    "open_window": "Open Routa",
+    "system_proxy": "System Proxy",
+    "tun_mode": "TUN Mode",
+    "disable_capture": "Disable Capture",
+    "switch_default_exit": "Switch Default Exit",
+    "no_nodes_available": "No nodes available",
+    "test_latency": "Test Latency",
+    "quit": "Quit"
+  },
+  "taskbar": {
+    "not_running": "Stopped",
+    "no_listeners": "No Proxy",
+    "deleted_suffix": "{name} (Deleted)",
+    "deleted_only": "(Deleted)",
+    "unset": "Unset",
+    "direct": "Direct",
+    "unselected": "Unselected",
+    "close_menu": "Close"
+  },
+  "updater": {
+    "dialog_title": "Routa Update",
+    "uac_note": "If the process routing component needs an update, Windows will ask for administrator permission (UAC).",
+    "dialog_body": "Version v{version} has been downloaded. Install now?\n\nDuring installation, process routing follows your \"On Routa exit\" policy.\n\n{uac_note}"
+  },
+  "file_picker": {
+    "dialog_title": "Select Application (.exe)",
+    "exe_filter": "Executable (*.exe)|*.exe|All files (*.*)|*.*"
+  },
+  "notifications": {
+    "system_proxy_disconnected_title": "System Proxy Disconnected",
+    "system_proxy_disconnected_body": "System proxy was modified by another application; Routa stopped managing it",
+    "monitor": {
+      "process_routing_user": "Process Routing · {name}",
+      "reason_timeout": "Timeout",
+      "reason_failed": "Connection failed",
+      "reason_over_limit": "Latency {ms} ms exceeded limit",
+      "down_under_one_min": "under 1 min",
+      "down_minutes": "~{mins} min",
+      "down_hours": "~{hours} hr",
+      "down_hours_minutes": "~{hours} hr {mins} min",
+      "node_down_title": "Node unavailable: {label}",
+      "node_down_body": "{fails} consecutive probe failures ({reason})",
+      "used_by_quote_open": "\"",
+      "used_by_quote_close": "\"",
+      "used_by_sep": ", ",
+      "node_down_used_by_suffix": " · Used by {users}",
+      "merged_down_title": "{count} nodes unavailable",
+      "merged_list_sep": ", ",
+      "merged_etc_suffix": ", etc.",
+      "network_offline_title": "Network may be offline",
+      "network_offline_os_body": "Windows reports no internet connection; node status updates paused.",
+      "network_offline_probes_body": "{count} monitored nodes failed simultaneously; check your network.",
+      "network_restored_title": "Network restored",
+      "network_restored_os_body": "Internet connection restored.",
+      "network_restored_probes_body": "Monitored nodes are reachable again.",
+      "node_recovered_title": "Node recovered: {label}",
+      "node_recovered_body": "Down for {down_for}, current latency {ms} ms"
+    }
+  }
+}

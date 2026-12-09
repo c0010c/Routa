@@ -278,7 +278,7 @@ impl Applier {
                     if let Err(e) = self.api.select(group, member).await {
                         // The new config is already loaded; keeping the previous plan is
                         // not a valid rollback. Reuse the existing fail-closed path.
-                        let error = format!("切换节点失败：策略组「{group}」无法切换到「{member}」：{e}");
+                        let error = format!("failed to switch proxy group \"{group}\" to \"{member}\": {e}");
                         return self
                             .fail_closed(error, &old_plan, &generated.plan, controller_port, secret, stop_core)
                             .await;
@@ -300,7 +300,7 @@ impl Applier {
                 let still_held = self.ports_still_held(&released, core_pid).await;
                 if !still_held.is_empty() {
                     let list: Vec<String> = still_held.iter().map(u16::to_string).collect();
-                    let error = format!("旧端口 {} 未能释放", list.join(", "));
+                    let error = format!("previous ports {} were not released", list.join(", "));
                     return self
                         .fail_closed(error, &old_plan, &generated.plan, controller_port, secret, stop_core)
                         .await;
@@ -695,7 +695,10 @@ mod tests {
         let out = a.apply(g, 9097, "s", PID, async || stopped.set(true)).await;
         match out {
             ApplyOutcome::FailedClosed { error, uncut: 0 } => {
-                assert!(error.contains("切换节点失败") && error.contains("second") && error.contains("second/m2"), "{error}");
+                assert!(
+                    error.contains("failed to switch") && error.contains("second") && error.contains("second/m2"),
+                    "{error}"
+                );
             }
             other => panic!("expected FailedClosed, got {other:?}"),
         }

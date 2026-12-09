@@ -4,7 +4,7 @@ use std::collections::{HashMap, VecDeque};
 use std::time::{Duration, Instant};
 
 use crate::desktop::{CaptureMode, TaskbarStatusMode};
-use crate::i18n::{self, ResolvedLanguage};
+use crate::i18n;
 use crate::model::{Exit, ExitKind, GroupStrategy, Listener, ListenerId, Model, NodeRef};
 use crate::stats::delay::DelayBook;
 use crate::stats::traffic::Rate;
@@ -102,7 +102,7 @@ fn exit_of<'a>(model: &'a Model, listener: &Listener) -> Option<&'a Exit> {
 }
 
 fn node_label(model: &Model, node: &NodeRef) -> String {
-    let lang = i18n::current_lang();
+    let tb = &i18n::native().taskbar;
     match node {
         NodeRef::Subscription { subscription_id, name } => {
             let known = model
@@ -112,115 +112,28 @@ fn node_label(model: &Model, node: &NodeRef) -> String {
             if known {
                 name.clone()
             } else {
-                use ResolvedLanguage::*;
-                match lang {
-                    ZhCn => format!("{name}（已删除）"),
-                    ZhTw => format!("{name}（已刪除）"),
-                    EnUs => format!("{name} (Deleted)"),
-                    RuRu => format!("{name} (Удалён)"),
-                    FaIr => format!("\u{2068}{name}\u{2069} (حذف شده)"),
-                    TtRu => format!("{name} (Бетерелгән)"),
-                    IdId => format!("{name} (Dihapus)"),
-                    Ar => format!("\u{2068}{name}\u{2069} (محذوف)"),
-                    KoKr => format!("{name} (삭제됨)"),
-                    TrTr => format!("{name} (Silindi)"),
-                    DeDe => format!("{name} (Gelöscht)"),
-                    EsEs => format!("{name} (Eliminado)"),
-                    JaJp => format!("{name}（削除済み）"),
-                    PtBr => format!("{name} (Excluído)"),
-                }
+                i18n::fmt_vars(&tb.deleted_suffix, &[("name", name)])
             }
         }
         NodeRef::Manual { manual_id } => model
             .manual_nodes
             .iter()
             .find(|n| &n.id == manual_id)
-            .map_or_else(
-                || {
-                    i18n::t_in(lang, i18n::Localized {
-                        zh_cn: "（已删除）",
-                        zh_tw: "（已刪除）",
-                        en_us: "(Deleted)",
-                        ru_ru: "(Удалён)",
-                        fa_ir: "(حذف شده)",
-                        tt_ru: "(Бетерелгән)",
-                        id_id: "(Dihapus)",
-                        ar: "(محذوف)",
-                        ko_kr: "(삭제됨)",
-                        tr_tr: "(Silindi)",
-                        de_de: "(Gelöscht)",
-                        es_es: "(Eliminado)",
-                        ja_jp: "（削除済み）",
-                        pt_br: "(Excluído)",
-                    })
-                    .into()
-                },
-                |n| n.name.clone(),
-            ),
+            .map_or_else(|| tb.deleted_only.clone(), |n| n.name.clone()),
     }
 }
 
 /// Auto groups show their own name: the live member is not looked up.
 pub fn node_text(model: &Model, listener: &Listener) -> String {
-    let lang = i18n::current_lang();
+    let tb = &i18n::native().taskbar;
     let Some(exit) = exit_of(model, listener) else {
-        return i18n::t_in(lang, i18n::Localized {
-            zh_cn: "未设置",
-            zh_tw: "未設定",
-            en_us: "Unset",
-            ru_ru: "Не задано",
-            fa_ir: "تنظیم‌نشده",
-            tt_ru: "Билгеләнмәгән",
-            id_id: "Belum diatur",
-            ar: "غير محدد",
-            ko_kr: "미설정",
-            tr_tr: "Ayarlanmadı",
-            de_de: "Nicht festgelegt",
-            es_es: "Sin configurar",
-            ja_jp: "未設定",
-            pt_br: "Não definido",
-        })
-        .into();
+        return tb.unset.clone();
     };
     match &exit.kind {
-        ExitKind::Direct => i18n::t_in(lang, i18n::Localized {
-            zh_cn: "直连",
-            zh_tw: "直連",
-            en_us: "Direct",
-            ru_ru: "Прямо",
-            fa_ir: "مستقیم",
-            tt_ru: "Туры",
-            id_id: "Langsung",
-            ar: "مباشر",
-            ko_kr: "직접 연결",
-            tr_tr: "Doğrudan",
-            de_de: "Direkt",
-            es_es: "Directo",
-            ja_jp: "ダイレクト",
-            pt_br: "Direto",
-        })
-        .into(),
+        ExitKind::Direct => tb.direct.clone(),
         ExitKind::Node { node } => node_label(model, node),
         ExitKind::Group { strategy: GroupStrategy::Select, selected: Some(node), .. } => node_label(model, node),
-        ExitKind::Group { strategy: GroupStrategy::Select, selected: None, .. } => {
-            i18n::t_in(lang, i18n::Localized {
-                zh_cn: "尚未选择",
-                zh_tw: "尚未選擇",
-                en_us: "Unselected",
-                ru_ru: "Не выбрано",
-                fa_ir: "انتخاب‌نشده",
-                tt_ru: "Сайланмаган",
-                id_id: "Belum dipilih",
-                ar: "غير محدد",
-                ko_kr: "선택 안 됨",
-                tr_tr: "Seçilmedi",
-                de_de: "Nicht ausgewählt",
-                es_es: "Sin seleccionar",
-                ja_jp: "未選択",
-                pt_br: "Não selecionado",
-            })
-            .into()
-        }
+        ExitKind::Group { strategy: GroupStrategy::Select, selected: None, .. } => tb.unselected.clone(),
         ExitKind::Group { .. } => exit.name.clone(),
     }
 }

@@ -3,6 +3,7 @@ pub mod commands;
 pub mod config_gen;
 pub mod core;
 pub mod desktop;
+pub mod error;
 pub mod i18n;
 pub mod model;
 pub mod monitor;
@@ -224,6 +225,7 @@ fn specta_builder() -> Builder<tauri::Wry> {
         .typ::<crate::monitor::InUseNodes>()
         .typ::<crate::monitor::MonitorStatus>()
         .typ::<crate::monitor::MonitorNotice>()
+        .typ::<crate::error::BackendError>()
 }
 
 /// Writes `src/bindings.ts` (debug builds do this at every start).

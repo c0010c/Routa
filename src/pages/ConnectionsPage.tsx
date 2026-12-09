@@ -48,7 +48,7 @@ function ConnectionRow({
   grouped: boolean;
   onClose: () => void;
 }) {
-  const { t } = useTranslation("connections");
+  const { t } = useTranslation(["connections", "common"]);
   return (
     <tr style={{ borderBottom: "1px solid var(--semi-color-border)", fontSize: 13 }}>
       <td style={{ padding: grouped ? "9px 14px 9px 32px" : "9px 14px", overflow: "hidden" }}>
@@ -78,10 +78,10 @@ function ConnectionRow({
       <td style={{ padding: "9px 10px", overflow: "hidden" }}>
         <Typography.Text
           ellipsis={{ showTooltip: false }}
-          title={row.node}
+          title={row.node === "DIRECT" ? t("common:routingEditor.actionDirect") : row.node}
           style={{ display: "block", fontSize: 12.5 }}
         >
-          {row.node}
+          {row.node === "DIRECT" ? t("common:routingEditor.actionDirect") : row.node}
         </Typography.Text>
         <Typography.Text
           type="tertiary"
@@ -148,7 +148,7 @@ function FragmentGroup({
   onToggle: () => void;
   onCloseRow: (id: string) => void;
 }) {
-  const { t, i18n } = useTranslation("connections");
+  const { t, i18n } = useTranslation(["connections", "common"]);
   const rtl = isRtlLocale(i18n.language);
   return (
     <>
@@ -231,7 +231,7 @@ const stickyHeaderCellStyle: CSSProperties = {
 };
 
 export function ConnectionsPage() {
-  const { t, i18n } = useTranslation("connections");
+  const { t, i18n } = useTranslation(["connections", "common"]);
   const rtl = isRtlLocale(i18n.language);
   const qc = useQueryClient();
   const { showError } = useApplyResult();
@@ -330,20 +330,22 @@ export function ConnectionsPage() {
 
   const filtered = useMemo(() => {
     const q = deferredSearch.trim().toLowerCase();
+    const directLabel = t("common:routingEditor.actionDirect");
     const base = !q
       ? rows
-      : rows.filter((c) =>
-          `${c.target} ${c.process} ${c.node} ${c.listener} ${c.protocol}`
+      : rows.filter((c) => {
+          const displayNode = c.node === "DIRECT" ? directLabel : c.node;
+          return `${c.target} ${c.process} ${displayNode} ${c.node} ${c.listener} ${c.protocol}`
             .toLowerCase()
-            .includes(q),
-        );
+            .includes(q);
+        });
     if (!sortKey) return base;
     return [...base].sort((a, b) => {
       const av = (sortKey === "down" ? a.downloadRate : a.uploadRate) ?? 0;
       const bv = (sortKey === "down" ? b.downloadRate : b.uploadRate) ?? 0;
       return sortDesc ? bv - av : av - bv;
     });
-  }, [rows, deferredSearch, sortKey, sortDesc]);
+  }, [rows, deferredSearch, sortKey, sortDesc, t]);
 
   const isFiltered = Boolean(deferredSearch.trim()) && filtered.length !== rows.length;
   const unmatchedCount = Math.max(0, rows.length - filtered.length);

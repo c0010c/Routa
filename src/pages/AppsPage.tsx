@@ -275,7 +275,7 @@ export function AppsPage() {
       setAppBusy(app.id, true);
       try {
         const res = await commands.appConflicts(app.id);
-        if (res.status === "error") { showError(res.error); return; }
+        if (res.status === "error") { showError(errorMessage(res.error)); return; }
         conflicts = res.data;
       } finally {
         setAppBusy(app.id, false);
@@ -384,7 +384,7 @@ export function AppsPage() {
     let conflicts: AppConflict[] = [];
     try {
       const res = await commands.appConflicts(app.id);
-      if (res.status === "error") { showError(res.error); return; }
+      if (res.status === "error") { showError(errorMessage(res.error)); return; }
       conflicts = res.data;
     } finally {
       setAppBusy(app.id, false);
@@ -514,7 +514,7 @@ export function AppsPage() {
           interface: app.interface, on_fault: app.on_fault, reset_on_change: app.reset_on_change,
           from_rule_id: null, keep_enabled: false,
         });
-        if (result.status === "error") throw new Error(result.error);
+        if (result.status === "error") throw new Error(errorMessage(result.error));
       }
       await Promise.all([
         qc.invalidateQueries({ queryKey: ["apps"] }),
@@ -620,7 +620,7 @@ export function AppsPage() {
   const doDeleteOrHide = async (app: AppView) => {
     const res = await commands.deleteOrHideApp(app.id);
     if (res.status === "error") {
-      showError(res.error);
+      showError(errorMessage(res.error));
       return;
     }
     await Promise.all([
@@ -658,7 +658,7 @@ export function AppsPage() {
   const handleRestore = async (app: AppView) => {
     const res = await commands.restoreHiddenApp(app.id);
     if (res.status === "error") {
-      showError(res.error);
+      showError(errorMessage(res.error));
       return;
     }
     await qc.invalidateQueries({ queryKey: ["apps"] });
@@ -681,7 +681,7 @@ export function AppsPage() {
     try {
       const res = await commands.resetBuiltinApp(resettingApp.id);
       if (res.status === "error") {
-        showError(res.error);
+        showError(errorMessage(res.error));
         return;
       }
       await Promise.all([

@@ -1289,7 +1289,7 @@ export function ManualNodeModal({
     }
     const res = await commands.parseShareLink(trimmed);
     if (res.status === "error") {
-      setLinkErr(res.error);
+      setLinkErr(errorMessage(res.error));
       return;
     }
     setLinkErr("");
@@ -1418,7 +1418,7 @@ export function ManualNodeModal({
       }
       const parsed = await commands.parseProxyYaml(yamlText);
       if (parsed.status === "error") {
-        setError(parsed.error);
+        setError(errorMessage(parsed.error));
         return;
       }
       if (!finalName && isRawMap(parsed.data.raw) && parsed.data.raw.name) {
@@ -2572,7 +2572,7 @@ export function BatchYamlModal({ onClose }: { onClose: () => void }) {
       const res = await commands.parseProxyYamlBatch(text);
       if (res.status === "error") {
         setParsed(null);
-        setParseErr(res.error);
+        setParseErr(errorMessage(res.error));
         return;
       }
       if (res.data.length === 0) {

@@ -41,11 +41,11 @@ pub fn check_default_routes(own_tun_active: bool) -> Result<(), String> {
     if conflicts.is_empty() {
         Ok(())
     } else {
-        Err(format!("{} 已接管默认路由，请在该 VPN 中关闭全局路由或使用分离隧道", conflicts.join("、")))
+        Err(format!("default route already owned by {}", conflicts.join(", ")))
     }
 }
 
-fn default_route_conflicts(own_tun_active: bool) -> Result<Vec<String>, String> {
+pub fn default_route_conflicts(own_tun_active: bool) -> Result<Vec<String>, String> {
     let mut table = std::ptr::null_mut();
     // IP Helper owns the returned rows until FreeMibTable. Read only the union
     // member for the address family returned in that row.
@@ -53,7 +53,7 @@ fn default_route_conflicts(own_tun_active: bool) -> Result<Vec<String>, String> 
         let rc = GetIpForwardTable2(AF_UNSPEC, &mut table);
         if rc != 0 {
             return Err(format!(
-                "读取默认路由失败：{}",
+                "failed to read default routes: {}",
                 std::io::Error::from_raw_os_error(rc as i32)
             ));
         }
@@ -92,7 +92,7 @@ fn default_route_conflicts(own_tun_active: bool) -> Result<Vec<String>, String> 
             let rc = GetIfEntry2(&mut nic);
             if rc != 0 {
                 return Err(format!(
-                    "读取默认路由网卡失败：{}",
+                    "failed to read default-route adapter: {}",
                     std::io::Error::from_raw_os_error(rc as i32)
                 ));
             }
@@ -102,7 +102,7 @@ fn default_route_conflicts(own_tun_active: bool) -> Result<Vec<String>, String> 
                 && vpn_interface(nic.Type, &wide_string(&nic.Description))
             {
                 let ip = if family == AF_INET { "IPv4" } else { "IPv6" };
-                conflicts.push(format!("{alias}（{ip}）"));
+                conflicts.push(format!("{alias} ({ip})"));
             }
         }
         Ok(conflicts)

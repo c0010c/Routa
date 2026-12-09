@@ -1,0 +1,76 @@
+{
+  "admin_required": "Yönetici izinleri gerekli",
+  "tray": {
+    "unknown_node": "Bilinmeyen düğüm",
+    "timeout": "Zaman aşımı",
+    "starting_status": "Başlatılıyor · Vekil hazırlanıyor",
+    "no_node_selected": "Düğüm seçilmedi",
+    "load_balanced": "Yük dengeleme",
+    "auto_selected": "Otomatik seçim",
+    "direct": "Doğrudan",
+    "no_exit_selected": "Çıkış seçilmedi",
+    "core_stopped": "Çekirdek durdu · Bağlantı kesildi",
+    "warning_prefix": "Uyarı",
+    "running_prefix": "Çalışıyor",
+    "untitled_rule": "Adsız kural",
+    "rule_more": "{first} ve {more} diğer",
+    "open_window": "Routa'yı Aç",
+    "system_proxy": "Sistem Vekili",
+    "tun_mode": "TUN Modu",
+    "disable_capture": "Yakalamayı Kapat",
+    "switch_default_exit": "Varsayılan Çıkışı Değiştir",
+    "no_nodes_available": "Kullanılabilir düğüm yok",
+    "test_latency": "Gecikmeyi Test Et",
+    "quit": "Çıkış"
+  },
+  "taskbar": {
+    "not_running": "Durdu",
+    "no_listeners": "Proxy Yok",
+    "deleted_suffix": "{name} (Silindi)",
+    "deleted_only": "(Silindi)",
+    "unset": "Ayarlanmadı",
+    "direct": "Doğrudan",
+    "unselected": "Seçilmedi",
+    "close_menu": "Kapat"
+  },
+  "updater": {
+    "dialog_title": "Routa Güncellemesi",
+    "uac_note": "İşlem yönlendirme bileşeninin güncellenmesi gerekiyorsa Windows yönetici izni (UAC) isteyecektir.",
+    "dialog_body": "Yeni sürüm v{version} indirildi. Şimdi yüklensin mi?\n\nKurulum sırasında işlem yönlendirmesi \"Routa'dan çıkarken\" politikanızı izler.\n\n{uac_note}"
+  },
+  "file_picker": {
+    "dialog_title": "Uygulama Seç (.exe)",
+    "exe_filter": "Yürütülebilir dosya (*.exe)|*.exe|Tüm dosyalar (*.*)|*.*"
+  },
+  "notifications": {
+    "system_proxy_disconnected_title": "Sistem Proxy Bağlantısı Kesildi",
+    "system_proxy_disconnected_body": "Sistem proxy başka bir uygulama tarafından değiştirildi; Routa yönetimi durdurdu",
+    "monitor": {
+      "process_routing_user": "İşlem Yönlendirme · {name}",
+      "reason_timeout": "Zaman aşımı",
+      "reason_failed": "Bağlantı başarısız",
+      "reason_over_limit": "{ms} ms gecikme sınırı aştı",
+      "down_under_one_min": "1 dk'dan az",
+      "down_minutes": "~{mins} dk",
+      "down_hours": "~{hours} sa",
+      "down_hours_minutes": "~{hours} sa {mins} dk",
+      "node_down_title": "Düğüm kullanılamıyor: {label}",
+      "node_down_body": "Art arda {fails} yoklama başarısız ({reason})",
+      "used_by_quote_open": "\"",
+      "used_by_quote_close": "\"",
+      "used_by_sep": ", ",
+      "node_down_used_by_suffix": " · Kullanan: {users}",
+      "merged_down_title": "{count} düğüm kullanılamıyor",
+      "merged_list_sep": ", ",
+      "merged_etc_suffix": " vb.",
+      "network_offline_title": "Ağ çevrimdışı olabilir",
+      "network_offline_os_body": "Windows internet bağlantısı olmadığını bildiriyor; düğüm durumu güncellemeleri duraklatıldı.",
+      "network_offline_probes_body": "İzlenen {count} düğüm aynı anda başarısız oldu; ağınızı kontrol edin.",
+      "network_restored_title": "Ağ geri geldi",
+      "network_restored_os_body": "İnternet bağlantısı geri geldi.",
+      "network_restored_probes_body": "İzlenen düğümlere tekrar ulaşılabiliyor.",
+      "node_recovered_title": "Düğüm düzeldi: {label}",
+      "node_recovered_body": "{down_for} kesinti, güncel gecikme {ms} ms"
+    }
+  }
+}

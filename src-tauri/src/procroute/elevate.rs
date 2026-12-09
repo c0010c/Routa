@@ -21,6 +21,8 @@ use windows_sys::Win32::UI::Shell::{
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::SW_HIDE;
 
+use crate::error::{BackendError, ErrorCode};
+
 const HELPER: &str = "routa-procsvc.exe";
 /// 组件安装目录（相对 Program Files），与 routa-procsvc 的 `install_dir` 一致。
 const INSTALLED_DIR: &str = r"Routa\ProcessRouting";
@@ -31,8 +33,8 @@ pub enum ElevatedCmd {
     Cleanup,
 }
 
-/// 经 UAC 以管理员身份运行组件命令并等它结束。用户取消 UAC 时为 `Err("已取消")`。
-pub async fn run_elevated(cmd: ElevatedCmd) -> Result<(), String> {
+/// 经 UAC 以管理员身份运行组件命令并等它结束。用户取消 UAC 时为 `Err(ErrorCode::UserCancelled)`。
+pub async fn run_elevated(cmd: ElevatedCmd) -> Result<(), BackendError> {
     let exe_dir = std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf));
     let manifest = dev_manifest_dir();
     let helper = locate_helper(exe_dir.as_deref(), manifest)?;
@@ -55,7 +57,7 @@ pub async fn run_elevated(cmd: ElevatedCmd) -> Result<(), String> {
     let params = command_line(&with_error_file(args, &error_file));
     let code = tokio::task::spawn_blocking(move || run_as_admin(&helper, &params))
         .await
-        .map_err(|e| format!("组件命令没有完成：{e}"))?;
+        .map_err(|e| BackendError::detail(ErrorCode::ServiceElevateFailed, e.to_string()))?;
     let detail = take_error_detail(&error_file);
     exit_status(code?, detail.as_deref())
 }
@@ -127,18 +129,27 @@ fn program_files() -> Option<PathBuf> {
 
 /// 组件命令的退出码（见 routa-procsvc 的用法说明）。
 /// `detail` 是组件写进错误文件的原因，有则附在后面（参数错误只取第一行，后面是用法说明）。
-fn exit_status(code: u32, detail: Option<&str>) -> Result<(), String> {
-    let base = match code {
-        0 => return Ok(()),
-        1 => "组件命令参数错误".to_string(),
-        2 => "组件命令需要管理员权限".to_string(),
-        3 => "组件命令执行失败".to_string(),
-        c => format!("组件命令异常退出（退出码 {c}）"),
-    };
+fn exit_status(code: u32, detail: Option<&str>) -> Result<(), BackendError> {
+    if code == 0 {
+        return Ok(());
+    }
     let detail = detail.map(|d| if code == 1 { d.lines().next().unwrap_or(d) } else { d });
-    Err(match detail {
-        Some(d) => format!("{base}：{d}"),
-        None => base,
+    let with_opt_detail = |err_code: ErrorCode| match detail {
+        Some(d) => BackendError::detail(err_code, d),
+        None => BackendError::new(err_code),
+    };
+    Err(match code {
+        1 => with_opt_detail(ErrorCode::ServiceCommandBadArgs),
+        2 => with_opt_detail(ErrorCode::ServiceCommandAdminRequired),
+        3 => with_opt_detail(ErrorCode::ServiceCommandFailed),
+        c => match detail {
+            Some(d) => BackendError::params_detail(
+                ErrorCode::ServiceCommandExited,
+                [("code", c.to_string())],
+                d,
+            ),
+            None => BackendError::params(ErrorCode::ServiceCommandExited, [("code", c.to_string())]),
+        },
     })
 }
 
@@ -156,12 +167,13 @@ fn dev_manifest_dir() -> Option<&'static Path> {
 }
 
 /// 与 Routa 同目录的 `routa-procsvc.exe`；有源码树（debug）时退回到 `target/{debug,release}` 里较新的那个。
-fn locate_helper(exe_dir: Option<&Path>, manifest: Option<&Path>) -> Result<PathBuf, String> {
+fn locate_helper(exe_dir: Option<&Path>, manifest: Option<&Path>) -> Result<PathBuf, BackendError> {
+    let missing = || BackendError::params(ErrorCode::ServiceHelperMissing, [("helper", HELPER)]);
     if let Some(p) = exe_dir.map(|d| d.join(HELPER)).filter(|p| p.is_file()) {
         return Ok(p);
     }
     let Some(manifest) = manifest else {
-        return Err(format!("找不到进程分流组件 {HELPER}"));
+        return Err(missing());
     };
     ["debug", "release"]
         .iter()
@@ -169,12 +181,12 @@ fn locate_helper(exe_dir: Option<&Path>, manifest: Option<&Path>) -> Result<Path
         .filter_map(|p| Some((p.metadata().ok()?.modified().ok()?, p)))
         .max_by_key(|(modified, _)| *modified)
         .map(|(_, p)| p)
-        .ok_or_else(|| format!("找不到进程分流组件 {HELPER}"))
+        .ok_or_else(missing)
 }
 
 /// Release packages put the two sidecars next to the GUI; development builds may
 /// use the target-suffixed binary under src-tauri/binaries.
-fn locate_source(exe_dir: Option<&Path>, manifest: Option<&Path>) -> Result<PathBuf, String> {
+fn locate_source(exe_dir: Option<&Path>, manifest: Option<&Path>) -> Result<PathBuf, BackendError> {
     exe_dir
         .filter(|d| d.join("mihomo.exe").is_file())
         .map(Path::to_owned)
@@ -183,7 +195,7 @@ fn locate_source(exe_dir: Option<&Path>, manifest: Option<&Path>) -> Result<Path
                 .map(|m| m.join("binaries"))
                 .filter(|d| d.join("mihomo-x86_64-pc-windows-msvc.exe").is_file())
         })
-        .ok_or_else(|| "找不到随附的 mihomo 内核".to_string())
+        .ok_or_else(|| ErrorCode::BundledCoreMissing.into())
 }
 
 /// 按 Windows 命令行的解析规则（CommandLineToArgvW / MSVC CRT）拼接参数。
@@ -219,7 +231,7 @@ fn wide(s: &std::ffi::OsStr) -> Vec<u16> {
 }
 
 /// ShellExecuteExW("runas") 并等待进程退出，返回退出码。
-fn run_as_admin(file: &Path, params: &str) -> Result<u32, String> {
+fn run_as_admin(file: &Path, params: &str) -> Result<u32, BackendError> {
     let verb = wide("runas".as_ref());
     let file = wide(file.as_os_str());
     let params = wide(params.as_ref());
@@ -235,28 +247,39 @@ fn run_as_admin(file: &Path, params: &str) -> Result<u32, String> {
         if ShellExecuteExW(&mut info) == 0 {
             let e = io::Error::last_os_error();
             if e.raw_os_error() == Some(ERROR_CANCELLED as i32) {
-                return Err("已取消".into());
+                return Err(ErrorCode::UserCancelled.into());
             }
-            return Err(format!("无法以管理员身份运行组件命令：{e}"));
+            return Err(BackendError::detail(ErrorCode::ServiceElevateFailed, e.to_string()));
         }
         let process: HANDLE = info.hProcess;
         if process.is_null() {
-            return Err("无法等待组件命令结束".into());
+            return Err(BackendError::detail(
+                ErrorCode::ServiceElevateFailed,
+                "elevated helper process handle was null",
+            ));
         }
         WaitForSingleObject(process, INFINITE);
         let mut code = 0u32;
         let ok = GetExitCodeProcess(process, &mut code);
         CloseHandle(process);
         if ok == 0 {
-            return Err(format!("无法读取组件命令的退出码：{}", io::Error::last_os_error()));
+            return Err(BackendError::detail(
+                ErrorCode::ServiceElevateFailed,
+                format!("failed to read helper exit code: {}", io::Error::last_os_error()),
+            ));
         }
         Ok(code)
     }
 }
 
 /// 当前用户的 SID 字符串（`S-1-5-21-…`）。
-fn current_user_sid() -> Result<String, String> {
-    let fail = |what: &str| format!("无法取得当前用户 SID（{what}）：{}", io::Error::last_os_error());
+fn current_user_sid() -> Result<String, BackendError> {
+    let fail = |what: &str| {
+        BackendError::detail(
+            ErrorCode::ServiceElevateFailed,
+            format!("failed to resolve current user SID ({what}): {}", io::Error::last_os_error()),
+        )
+    };
     // SAFETY: token 句柄在本函数内关闭；buf 按 8 字节对齐、大小如实传入；
     // ConvertSidToStringSidW 分配的字符串以 NUL 结尾，读完后 LocalFree。
     unsafe {
@@ -323,14 +346,28 @@ mod tests {
         for c in [1, 2, 3, 7] {
             assert!(exit_status(c, None).is_err());
         }
-        assert_eq!(exit_status(3, None), Err("组件命令执行失败".into()));
+        assert_eq!(exit_status(3, None), Err(BackendError::new(ErrorCode::ServiceCommandFailed)));
         assert_eq!(
-            exit_status(3, Some("服务在 10 秒内没有停止")),
-            Err("组件命令执行失败：服务在 10 秒内没有停止".into())
+            exit_status(3, Some("service did not stop within 10s")),
+            Err(BackendError::detail(
+                ErrorCode::ServiceCommandFailed,
+                "service did not stop within 10s",
+            ))
         );
         assert_eq!(
-            exit_status(1, Some("未知参数：--x\n用法：\n  routa-procsvc.exe --install")),
-            Err("组件命令参数错误：未知参数：--x".into())
+            exit_status(1, Some("unknown flag: --x\nusage:\n  routa-procsvc.exe --install")),
+            Err(BackendError::detail(
+                ErrorCode::ServiceCommandBadArgs,
+                "unknown flag: --x",
+            ))
+        );
+        assert_eq!(
+            exit_status(7, Some("crash")),
+            Err(BackendError::params_detail(
+                ErrorCode::ServiceCommandExited,
+                [("code", "7")],
+                "crash",
+            ))
         );
     }
 

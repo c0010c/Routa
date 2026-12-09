@@ -1,10 +1,11 @@
+import { formatBackendText } from "../api/client";
 import type { ComponentState, GuardState, ProcRouteStatus } from "../bindings";
 import i18n from "../i18n";
 
 export function serviceLabel(component?: ComponentState) {
   if (!component) return i18n.t("common:routingStatus.checking");
   if (typeof component === "object") {
-    return i18n.t("common:routingStatus.error", { message: component.Error.message });
+    return i18n.t("common:routingStatus.error", { message: formatBackendText(component.Error.message) });
   }
   return i18n.t(`common:routingStatus.${component}`);
 }
@@ -12,7 +13,7 @@ export function serviceLabel(component?: ComponentState) {
 export function guardLabel(guard?: GuardState) {
   if (!guard) return i18n.t("common:routingStatus.checking");
   if (typeof guard === "object") {
-    return i18n.t("common:routingStatus.guardDegraded", { reason: guard.Degraded.reason });
+    return i18n.t("common:routingStatus.guardDegraded", { reason: formatBackendText(guard.Degraded.reason) });
   }
   switch (guard) {
     case "Active": return i18n.t("common:routingStatus.guardActive");

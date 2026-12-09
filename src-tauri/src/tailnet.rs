@@ -11,6 +11,8 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
+use crate::error::{BackendError, ErrorCode};
+
 #[derive(Serialize, Clone, Debug, PartialEq, Eq, specta::Type)]
 pub struct TailnetPeer {
     /// The machine's requested hostname (what a Tailscale instance's
@@ -47,10 +49,14 @@ struct RawPeer {
 }
 
 /// Peers from `tailscale status --json` output, sorted by hostname.
-pub fn parse_status(json: &str) -> Result<Vec<TailnetPeer>, String> {
-    let raw: RawStatus = serde_json::from_str(json).map_err(|e| format!("无法解析 tailscale status 输出: {e}"))?;
+pub fn parse_status(json: &str) -> Result<Vec<TailnetPeer>, BackendError> {
+    let raw: RawStatus = serde_json::from_str(json)
+        .map_err(|e| BackendError::detail(ErrorCode::TailscaleParseFailed, e.to_string()))?;
     if raw.backend_state != "Running" {
-        return Err(format!("本机 Tailscale 客户端未连接（{}）", raw.backend_state));
+        return Err(BackendError::params(
+            ErrorCode::TailscaleDisconnected,
+            [("state", raw.backend_state)],
+        ));
     }
     let mut peers: Vec<TailnetPeer> = raw
         .peer
@@ -73,27 +79,29 @@ fn cli_candidates() -> Vec<PathBuf> {
     if let Some(pf) = std::env::var_os("ProgramFiles") {
         v.push(PathBuf::from(pf).join("Tailscale").join("tailscale.exe"));
     }
+    #[cfg(target_os = "macos")]
+    v.push(PathBuf::from("/Applications/Tailscale.app/Contents/MacOS/Tailscale"));
     v
 }
 
 /// Runs the system client's `status --json` (5 s limit).
-pub async fn system_peers() -> Result<Vec<TailnetPeer>, String> {
+pub async fn system_peers() -> Result<Vec<TailnetPeer>, BackendError> {
     for exe in cli_candidates() {
         let mut cmd = tokio::process::Command::new(&exe);
         cmd.args(["status", "--json"]).kill_on_drop(true);
         #[cfg(windows)]
         cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
         let out = match tokio::time::timeout(Duration::from_secs(5), cmd.output()).await {
-            Err(_) => return Err("本机 Tailscale 客户端无响应".into()),
+            Err(_) => return Err(ErrorCode::TailscaleNotResponding.into()),
             Ok(Err(e)) if e.kind() == std::io::ErrorKind::NotFound => continue,
-            Ok(Err(e)) => return Err(format!("无法运行本机 Tailscale 客户端: {e}")),
+            Ok(Err(e)) => return Err(BackendError::detail(ErrorCode::TailscaleRunFailed, e.to_string())),
             Ok(Ok(out)) => out,
         };
         // A stopped client still prints JSON (BackendState "Stopped") but
         // exits non-zero on some versions: parse whatever came out.
         return parse_status(&String::from_utf8_lossy(&out.stdout));
     }
-    Err("本机没有安装 Tailscale 客户端".into())
+    Err(ErrorCode::TailscaleNotInstalled.into())
 }
 
 /// Only Tailscale login pages may be opened from the UI.
@@ -134,8 +142,10 @@ mod tests {
     #[test]
     fn not_running_is_an_error() {
         let e = parse_status(r#"{"BackendState": "NeedsLogin", "Peer": null}"#).unwrap_err();
-        assert!(e.contains("NeedsLogin"), "{e}");
-        assert!(parse_status("not json").is_err());
+        assert_eq!(e.code, ErrorCode::TailscaleDisconnected);
+        assert_eq!(e.params.get("state").map(String::as_str), Some("NeedsLogin"));
+        let bad = parse_status("not json").unwrap_err();
+        assert_eq!(bad.code, ErrorCode::TailscaleParseFailed);
     }
 
     #[test]

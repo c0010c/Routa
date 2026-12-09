@@ -5,6 +5,7 @@ use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
 
+use crate::error::{BackendError, ErrorCode};
 use crate::model::InterfaceGuid;
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, specta::Type)]
@@ -49,7 +50,7 @@ fn is_routable_v6(a: Ipv6Addr) -> bool {
 pub trait InterfaceSource: Send + Sync {
     fn list(&self) -> Vec<NetInterface>;
 
-    fn check_tun_routes(&self, _own_tun_active: bool) -> Result<(), String> {
+    fn check_tun_routes(&self, _own_tun_active: bool) -> Result<(), BackendError> {
         Ok(())
     }
 
@@ -64,7 +65,7 @@ pub trait InterfaceSource: Send + Sync {
 #[derive(Default)]
 pub struct FakeInterfaces {
     pub interfaces: Mutex<Vec<NetInterface>>,
-    pub route_warning: Mutex<Option<String>>,
+    pub route_warning: Mutex<Option<BackendError>>,
 }
 impl FakeInterfaces {
     pub fn new(interfaces: Vec<NetInterface>) -> Self {
@@ -73,7 +74,7 @@ impl FakeInterfaces {
 }
 
 impl InterfaceSource for FakeInterfaces {
-    fn check_tun_routes(&self, _own_tun_active: bool) -> Result<(), String> {
+    fn check_tun_routes(&self, _own_tun_active: bool) -> Result<(), BackendError> {
         self.route_warning.lock().unwrap().clone().map_or(Ok(()), Err)
     }
 
@@ -88,8 +89,15 @@ pub struct WindowsInterfaces;
 
 #[cfg(windows)]
 impl InterfaceSource for WindowsInterfaces {
-    fn check_tun_routes(&self, own_tun_active: bool) -> Result<(), String> {
-        routa_procsvc_proto::netroute::check_default_routes(own_tun_active)
+    fn check_tun_routes(&self, own_tun_active: bool) -> Result<(), BackendError> {
+        match routa_procsvc_proto::netroute::default_route_conflicts(own_tun_active) {
+            Ok(conflicts) if conflicts.is_empty() => Ok(()),
+            Ok(conflicts) => Err(BackendError::params(
+                ErrorCode::TunRouteConflict,
+                [("adapters", conflicts.join(", "))],
+            )),
+            Err(detail) => Err(BackendError::detail(ErrorCode::TunRouteCheckFailed, detail)),
+        }
     }
 
     fn internet_access(&self) -> Option<bool> {

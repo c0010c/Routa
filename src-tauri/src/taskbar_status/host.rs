@@ -344,22 +344,7 @@ unsafe extern "system" fn status_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lpar
 unsafe fn show_menu(owner: HWND) -> bool {
     unsafe {
         let menu = CreatePopupMenu();
-        let close_label = i18n::t(i18n::Localized {
-            zh_cn: "关闭",
-            zh_tw: "關閉",
-            en_us: "Close",
-            ru_ru: "Закрыть",
-            fa_ir: "بستن",
-            tt_ru: "Ябу",
-            id_id: "Tutup",
-            ar: "إغلاق",
-            ko_kr: "닫기",
-            tr_tr: "Kapat",
-            de_de: "Schließen",
-            es_es: "Cerrar",
-            ja_jp: "閉じる",
-            pt_br: "Fechar",
-        });
+        let close_label = &i18n::native().taskbar.close_menu;
         AppendMenuW(menu, MF_STRING, CLOSE_COMMAND, wide(close_label).as_ptr());
         let mut at = POINT { x: 0, y: 0 };
         GetCursorPos(&mut at);

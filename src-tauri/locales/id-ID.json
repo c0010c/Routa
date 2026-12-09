@@ -1,0 +1,76 @@
+{
+  "admin_required": "Hak akses administrator diperlukan",
+  "tray": {
+    "unknown_node": "Node tidak dikenal",
+    "timeout": "Waktu habis",
+    "starting_status": "Memulai · Menyiapkan proksi",
+    "no_node_selected": "Belum ada node dipilih",
+    "load_balanced": "Penyeimbangan beban",
+    "auto_selected": "Dipilih otomatis",
+    "direct": "Langsung",
+    "no_exit_selected": "Keluar belum dipilih",
+    "core_stopped": "Core berhenti · Terputus",
+    "warning_prefix": "Peringatan",
+    "running_prefix": "Berjalan",
+    "untitled_rule": "Aturan tanpa nama",
+    "rule_more": "{first} +{more} lainnya",
+    "open_window": "Buka Routa",
+    "system_proxy": "Proksi Sistem",
+    "tun_mode": "Mode TUN",
+    "disable_capture": "Nonaktifkan Tangkapan",
+    "switch_default_exit": "Ganti Keluar Default",
+    "no_nodes_available": "Tidak ada node tersedia",
+    "test_latency": "Uji Latensi",
+    "quit": "Keluar"
+  },
+  "taskbar": {
+    "not_running": "Berhenti",
+    "no_listeners": "Nonproksi",
+    "deleted_suffix": "{name} (Dihapus)",
+    "deleted_only": "(Dihapus)",
+    "unset": "Belum diatur",
+    "direct": "Langsung",
+    "unselected": "Belum dipilih",
+    "close_menu": "Tutup"
+  },
+  "updater": {
+    "dialog_title": "Pembaruan Routa",
+    "uac_note": "Jika komponen perutean proses memerlukan pembaruan, Windows akan meminta izin administrator (UAC).",
+    "dialog_body": "Versi v{version} telah diunduh. Pasang sekarang?\n\nSelama pemasangan, perutean proses mengikuti kebijakan \"Saat keluar dari Routa\".\n\n{uac_note}"
+  },
+  "file_picker": {
+    "dialog_title": "Pilih Aplikasi (.exe)",
+    "exe_filter": "Berkas eksekusi (*.exe)|*.exe|Semua berkas (*.*)|*.*"
+  },
+  "notifications": {
+    "system_proxy_disconnected_title": "Proksi Sistem Terputus",
+    "system_proxy_disconnected_body": "Proksi sistem diubah oleh aplikasi lain; Routa berhenti mengelolanya",
+    "monitor": {
+      "process_routing_user": "Perutean Proses · {name}",
+      "reason_timeout": "Waktu habis",
+      "reason_failed": "Koneksi gagal",
+      "reason_over_limit": "Latensi {ms} ms melebihi batas",
+      "down_under_one_min": "kurang dari 1 mnt",
+      "down_minutes": "~{mins} mnt",
+      "down_hours": "~{hours} jam",
+      "down_hours_minutes": "~{hours} jam {mins} mnt",
+      "node_down_title": "Node tidak tersedia: {label}",
+      "node_down_body": "{fails} pemeriksaan gagal berturut-turut ({reason})",
+      "used_by_quote_open": "\"",
+      "used_by_quote_close": "\"",
+      "used_by_sep": ", ",
+      "node_down_used_by_suffix": " · Digunakan oleh {users}",
+      "merged_down_title": "{count} node tidak tersedia",
+      "merged_list_sep": ", ",
+      "merged_etc_suffix": ", dll.",
+      "network_offline_title": "Jaringan mungkin offline",
+      "network_offline_os_body": "Windows melaporkan tidak ada koneksi internet; pembaruan status node dijeda.",
+      "network_offline_probes_body": "{count} node pantauan gagal bersamaan; periksa jaringan Anda.",
+      "network_restored_title": "Jaringan pulih",
+      "network_restored_os_body": "Koneksi internet pulih.",
+      "network_restored_probes_body": "Node pantauan dapat dijangkau kembali.",
+      "node_recovered_title": "Node pulih: {label}",
+      "node_recovered_body": "Tidak aktif selama {down_for}, latensi saat ini {ms} ms"
+    }
+  }
+}

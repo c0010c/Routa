@@ -3,13 +3,30 @@ use crate::model::*;
 use std::collections::HashSet;
 use std::hash::{Hash, Hasher};
 
+#[derive(
+    serde::Serialize,
+    serde::Deserialize,
+    Clone,
+    Debug,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    specta::Type,
+)]
+pub enum AffectedRef {
+    Direct(String),
+    NodeGroup(String),
+    NodeMonitor,
+}
+
 #[derive(serde::Serialize, serde::Deserialize, Clone, Debug, specta::Type)]
 pub struct SubscriptionPreview {
     pub subscription: Subscription,
     pub base: String,
     pub added: Vec<String>,
     pub removed: Vec<String>,
-    pub affected: Vec<String>,
+    pub affected: Vec<AffectedRef>,
     pub skipped_tailscale: u32,
     pub via_proxy: bool,
 }
@@ -51,7 +68,7 @@ fn matches_member(member: &ExitMember, id: &SubscriptionId, removed: Option<&[St
     }
 }
 
-pub fn affected(model: &Model, id: &SubscriptionId, removed: Option<&[String]>) -> Vec<String> {
+pub fn affected(model: &Model, id: &SubscriptionId, removed: Option<&[String]>) -> Vec<AffectedRef> {
     let mut labels = vec![];
     for exit in &model.exits {
         let used = match &exit.kind {
@@ -72,7 +89,7 @@ pub fn affected(model: &Model, id: &SubscriptionId, removed: Option<&[String]>) 
                     .listeners
                     .iter()
                     .filter(|l| l.exit.as_ref() == Some(&exit.id))
-                    .map(|l| l.name.clone()),
+                    .map(|l| AffectedRef::Direct(l.name.clone())),
             );
         }
     }
@@ -80,12 +97,12 @@ pub fn affected(model: &Model, id: &SubscriptionId, removed: Option<&[String]>) 
         if rule.node()
             .is_some_and(|n| matches_node(n, id, removed))
         {
-            labels.push(crate::model::validate::process_rule_label(rule));
+            labels.push(AffectedRef::Direct(crate::model::validate::process_rule_label(rule)));
         }
     }
     for group in &model.node_groups {
         if group.members.iter().any(|m| matches_node(m, id, removed)) {
-            labels.push(format!("节点组「{}」", group.name));
+            labels.push(AffectedRef::NodeGroup(group.name.clone()));
         }
     }
     if model
@@ -95,7 +112,7 @@ pub fn affected(model: &Model, id: &SubscriptionId, removed: Option<&[String]>) 
         .iter()
         .any(|m| matches_member(m, id, removed))
     {
-        labels.push("节点监测".into());
+        labels.push(AffectedRef::NodeMonitor);
     }
     labels.sort();
     labels.dedup();
@@ -274,7 +291,10 @@ mod tests {
             record(
                 &mut s,
                 FetchResult::Failed {
-                    reason: "timeout".into(),
+                    reason: crate::error::BackendError::detail(
+                        crate::error::ErrorCode::SubscriptionHttpFailed,
+                        "timeout",
+                    ),
                 },
                 vec![],
                 vec![],

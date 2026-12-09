@@ -1,8 +1,194 @@
 //! Backend internationalization base: language preference, cross-platform OS locale detection,
-//! and test-isolated current language state.
+//! OS native shell dictionary (`src-tauri/locales/<tag>.json`), and test-isolated language state.
+
+use std::sync::OnceLock;
 
 use serde::{Deserialize, Serialize};
-pub use routa_procsvc_proto::{Localized, ResolvedLanguage};
+pub use routa_procsvc_proto::ResolvedLanguage;
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[allow(dead_code)]
+pub struct NativeCatalog {
+    pub admin_required: String,
+    pub tray: TrayCatalog,
+    pub taskbar: TaskbarCatalog,
+    pub updater: UpdaterCatalog,
+    pub file_picker: FilePickerCatalog,
+    pub notifications: NotificationsCatalog,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[allow(dead_code)]
+pub struct TrayCatalog {
+    pub unknown_node: String,
+    pub timeout: String,
+    pub starting_status: String,
+    pub no_node_selected: String,
+    pub load_balanced: String,
+    pub auto_selected: String,
+    pub direct: String,
+    pub no_exit_selected: String,
+    pub core_stopped: String,
+    pub warning_prefix: String,
+    pub running_prefix: String,
+    pub untitled_rule: String,
+    pub rule_more: String,
+    pub open_window: String,
+    pub system_proxy: String,
+    pub tun_mode: String,
+    pub disable_capture: String,
+    pub switch_default_exit: String,
+    pub no_nodes_available: String,
+    pub test_latency: String,
+    pub quit: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[allow(dead_code)]
+pub struct TaskbarCatalog {
+    pub not_running: String,
+    pub no_listeners: String,
+    pub deleted_suffix: String,
+    pub deleted_only: String,
+    pub unset: String,
+    pub direct: String,
+    pub unselected: String,
+    pub close_menu: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[allow(dead_code)]
+pub struct UpdaterCatalog {
+    pub dialog_title: String,
+    pub uac_note: String,
+    pub dialog_body: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[allow(dead_code)]
+pub struct FilePickerCatalog {
+    pub dialog_title: String,
+    pub exe_filter: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[allow(dead_code)]
+pub struct NotificationsCatalog {
+    pub system_proxy_disconnected_title: String,
+    pub system_proxy_disconnected_body: String,
+    pub monitor: MonitorCatalog,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[allow(dead_code)]
+pub struct MonitorCatalog {
+    pub process_routing_user: String,
+    pub reason_timeout: String,
+    pub reason_failed: String,
+    pub reason_over_limit: String,
+    pub down_under_one_min: String,
+    pub down_minutes: String,
+    pub down_hours: String,
+    pub down_hours_minutes: String,
+    pub node_down_title: String,
+    pub node_down_body: String,
+    pub used_by_quote_open: String,
+    pub used_by_quote_close: String,
+    pub used_by_sep: String,
+    pub node_down_used_by_suffix: String,
+    pub merged_down_title: String,
+    pub merged_list_sep: String,
+    pub merged_etc_suffix: String,
+    pub network_offline_title: String,
+    pub network_offline_os_body: String,
+    pub network_offline_probes_body: String,
+    pub network_restored_title: String,
+    pub network_restored_os_body: String,
+    pub network_restored_probes_body: String,
+    pub node_recovered_title: String,
+    pub node_recovered_body: String,
+}
+
+const fn raw_locale_json(lang: ResolvedLanguage) -> &'static str {
+    match lang {
+        ResolvedLanguage::ZhCn => include_str!("../locales/zh-CN.json"),
+        ResolvedLanguage::ZhTw => include_str!("../locales/zh-TW.json"),
+        ResolvedLanguage::EnUs => include_str!("../locales/en-US.json"),
+        ResolvedLanguage::RuRu => include_str!("../locales/ru-RU.json"),
+        ResolvedLanguage::FaIr => include_str!("../locales/fa-IR.json"),
+        ResolvedLanguage::TtRu => include_str!("../locales/tt-RU.json"),
+        ResolvedLanguage::IdId => include_str!("../locales/id-ID.json"),
+        ResolvedLanguage::Ar => include_str!("../locales/ar.json"),
+        ResolvedLanguage::KoKr => include_str!("../locales/ko-KR.json"),
+        ResolvedLanguage::TrTr => include_str!("../locales/tr-TR.json"),
+        ResolvedLanguage::DeDe => include_str!("../locales/de-DE.json"),
+        ResolvedLanguage::EsEs => include_str!("../locales/es-ES.json"),
+        ResolvedLanguage::JaJp => include_str!("../locales/ja-JP.json"),
+        ResolvedLanguage::PtBr => include_str!("../locales/pt-BR.json"),
+    }
+}
+
+/// Returns the parsed OS native shell catalog for `lang`.
+pub fn catalog(lang: ResolvedLanguage) -> &'static NativeCatalog {
+    static CATALOGS: [OnceLock<NativeCatalog>; 14] = [
+        OnceLock::new(),
+        OnceLock::new(),
+        OnceLock::new(),
+        OnceLock::new(),
+        OnceLock::new(),
+        OnceLock::new(),
+        OnceLock::new(),
+        OnceLock::new(),
+        OnceLock::new(),
+        OnceLock::new(),
+        OnceLock::new(),
+        OnceLock::new(),
+        OnceLock::new(),
+        OnceLock::new(),
+    ];
+    let slot = &CATALOGS[lang.to_u8() as usize];
+    slot.get_or_init(|| {
+        serde_json::from_str(raw_locale_json(lang))
+            .unwrap_or_else(|e| panic!("invalid native locale catalog {}: {e}", lang.as_tag()))
+    })
+}
+
+/// Returns the OS native shell catalog for the current global (or thread-local test) language.
+#[inline]
+pub fn native() -> &'static NativeCatalog {
+    catalog(current_lang())
+}
+
+/// Single-pass `{name}` variable substitution without recursive re-expansion.
+pub fn fmt_vars(tpl: &str, vars: &[(&str, &str)]) -> String {
+    let mut out = String::with_capacity(tpl.len() + 16);
+    let mut rest = tpl;
+    while let Some(open) = rest.find('{') {
+        out.push_str(&rest[..open]);
+        let after_open = &rest[open + 1..];
+        if let Some(close) = after_open.find('}') {
+            let key = &after_open[..close];
+            if !key.is_empty() && key.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') {
+                if let Some((_, val)) = vars.iter().find(|(k, _)| *k == key) {
+                    out.push_str(val);
+                    rest = &after_open[close + 1..];
+                    continue;
+                }
+            }
+        }
+        out.push('{');
+        rest = after_open;
+    }
+    out.push_str(rest);
+    out
+}
 
 /// User-selected language preference persisted in `ui-preferences.json`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize, specta::Type)]
@@ -76,18 +262,6 @@ mod state {
 pub use state::{current_lang, set_global};
 #[cfg(test)]
 pub use state::with_lang;
-
-/// Selects the localized string literal for the given `ResolvedLanguage`.
-#[inline]
-pub const fn t_in(lang: ResolvedLanguage, texts: Localized<&'static str>) -> &'static str {
-    texts.get(lang)
-}
-
-/// Selects the localized string literal for the current global (or thread-local test) language.
-#[inline]
-pub fn t(texts: Localized<&'static str>) -> &'static str {
-    t_in(current_lang(), texts)
-}
 
 /// Maps any BCP-47 or POSIX locale tag to `ResolvedLanguage`.
 /// Distinguishes `zh-Hans` (`ZhCn`) from `zh-Hant` / `zh-TW` / `zh-HK` / `zh-MO` (`ZhTw`),
@@ -323,5 +497,96 @@ mod tests {
             assert_eq!(out, lang.as_tag());
             assert_eq!(current_lang(), ResolvedLanguage::ZhCn);
         }
+    }
+
+    fn extract_placeholders(s: &str) -> std::collections::BTreeSet<String> {
+        let mut set = std::collections::BTreeSet::new();
+        let mut rest = s;
+        while let Some(open) = rest.find('{') {
+            let after = &rest[open + 1..];
+            if let Some(close) = after.find('}') {
+                let key = &after[..close];
+                if !key.is_empty() && key.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') {
+                    set.insert(key.to_string());
+                    rest = &after[close + 1..];
+                    continue;
+                }
+            }
+            rest = after;
+        }
+        set
+    }
+
+    fn collect_leaves(val: &serde_json::Value, prefix: &str, out: &mut std::collections::BTreeMap<String, String>) {
+        match val {
+            serde_json::Value::Object(map) => {
+                for (k, v) in map {
+                    let next = if prefix.is_empty() { k.clone() } else { format!("{prefix}.{k}") };
+                    collect_leaves(v, &next, out);
+                }
+            }
+            serde_json::Value::String(s) => {
+                out.insert(prefix.to_string(), s.clone());
+            }
+            other => panic!("unexpected non-string leaf at {prefix}: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn all_14_native_catalogs_parse_non_empty_with_matching_placeholders() {
+        let mut base_leaves = std::collections::BTreeMap::new();
+        let base_json: serde_json::Value = serde_json::from_str(raw_locale_json(ResolvedLanguage::ZhCn)).unwrap();
+        collect_leaves(&base_json, "", &mut base_leaves);
+        assert!(!base_leaves.is_empty());
+
+        for lang in ResolvedLanguage::ALL {
+            // Forces strict NativeCatalog deserialization (#[serde(deny_unknown_fields)]).
+            let parsed = catalog(lang);
+            assert!(!parsed.admin_required.trim().is_empty(), "{lang:?}");
+
+            let val: serde_json::Value = serde_json::from_str(raw_locale_json(lang)).unwrap();
+            let mut leaves = std::collections::BTreeMap::new();
+            collect_leaves(&val, "", &mut leaves);
+            assert_eq!(
+                leaves.keys().collect::<Vec<_>>(),
+                base_leaves.keys().collect::<Vec<_>>(),
+                "key mismatch in {}",
+                lang.as_tag()
+            );
+            for (key, text) in &leaves {
+                assert!(
+                    !text.trim().is_empty(),
+                    "empty value for {key} in {}",
+                    lang.as_tag()
+                );
+                let got = extract_placeholders(text);
+                if key == "tray.rule_more" {
+                    assert!(
+                        got.contains("first")
+                            && (got.contains("count") || got.contains("more"))
+                            && got.iter().all(|p| matches!(p.as_str(), "first" | "count" | "more")),
+                        "invalid placeholders {got:?} for {key} in {}",
+                        lang.as_tag()
+                    );
+                } else {
+                    let want = extract_placeholders(&base_leaves[key]);
+                    assert_eq!(
+                        got,
+                        want,
+                        "placeholder mismatch for {key} in {}: got {got:?}, want {want:?}",
+                        lang.as_tag()
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn fmt_vars_substitutes_single_pass_without_recursion() {
+        let rendered = fmt_vars(
+            "Hello {name}, note: {note}, literal {unknown}!",
+            &[("name", "{note}"), ("note", "UAC")],
+        );
+        assert_eq!(rendered, "Hello {note}, note: UAC, literal {unknown}!");
     }
 }

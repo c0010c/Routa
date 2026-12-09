@@ -169,7 +169,7 @@ fn check(what: &str, rc: u32) -> Result<(), String> {
     if rc == 0 {
         Ok(())
     } else {
-        Err(format!("{what} 失败：0x{rc:08X}"))
+        Err(format!("{what} failed: 0x{rc:08X}"))
     }
 }
 

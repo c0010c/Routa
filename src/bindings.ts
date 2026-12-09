@@ -75,7 +75,7 @@ async refreshSubscription(id: SubscriptionId) : Promise<Result<FetchResult, null
     else return { status: "error", error: e  as any };
 }
 },
-async previewSubscription(s: Subscription) : Promise<Result<SubscriptionPreview, string>> {
+async previewSubscription(s: Subscription) : Promise<Result<SubscriptionPreview, BackendError>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("preview_subscription", { s }) };
 } catch (e) {
@@ -107,7 +107,7 @@ async restoreSubscription(token: string) : Promise<Result<ApplyOutcome, Validati
     else return { status: "error", error: e  as any };
 }
 },
-async retrySubscriptionApply(id: SubscriptionId) : Promise<Result<ApplyOutcome, string>> {
+async retrySubscriptionApply(id: SubscriptionId) : Promise<Result<ApplyOutcome, BackendError>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("retry_subscription_apply", { id }) };
 } catch (e) {
@@ -195,7 +195,7 @@ async deleteNodeGroup(id: NodeGroupId) : Promise<Result<ApplyOutcome, Validation
     else return { status: "error", error: e  as any };
 }
 },
-async parseProxyYaml(text: string) : Promise<Result<ParsedProxy, string>> {
+async parseProxyYaml(text: string) : Promise<Result<ParsedProxy, BackendError>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("parse_proxy_yaml", { text }) };
 } catch (e) {
@@ -203,7 +203,7 @@ async parseProxyYaml(text: string) : Promise<Result<ParsedProxy, string>> {
     else return { status: "error", error: e  as any };
 }
 },
-async parseProxyYamlBatch(text: string) : Promise<Result<ParsedProxy[], string>> {
+async parseProxyYamlBatch(text: string) : Promise<Result<ParsedProxy[], BackendError>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("parse_proxy_yaml_batch", { text }) };
 } catch (e) {
@@ -211,7 +211,7 @@ async parseProxyYamlBatch(text: string) : Promise<Result<ParsedProxy[], string>>
     else return { status: "error", error: e  as any };
 }
 },
-async parseShareLink(text: string) : Promise<Result<ParsedProxy, string>> {
+async parseShareLink(text: string) : Promise<Result<ParsedProxy, BackendError>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("parse_share_link", { text }) };
 } catch (e) {
@@ -270,7 +270,7 @@ async coreRestart() : Promise<Result<null, null>> {
     else return { status: "error", error: e  as any };
 }
 },
-async openLogDir() : Promise<Result<null, string>> {
+async openLogDir() : Promise<Result<null, BackendError>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("open_log_dir") };
 } catch (e) {
@@ -282,7 +282,7 @@ async openLogDir() : Promise<Result<null, string>> {
  * Devices of the system Tailscale client's tailnet (exit node choices and
  * the instances' own addresses). An error says why there is no list.
  */
-async tailnetPeers() : Promise<Result<TailnetPeer[], string>> {
+async tailnetPeers() : Promise<Result<TailnetPeer[], BackendError>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("tailnet_peers") };
 } catch (e) {
@@ -293,7 +293,7 @@ async tailnetPeers() : Promise<Result<TailnetPeer[], string>> {
 /**
  * Opens a Tailscale login link in the default browser.
  */
-async openLoginUrl(url: string) : Promise<Result<null, string>> {
+async openLoginUrl(url: string) : Promise<Result<null, BackendError>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("open_login_url", { url }) };
 } catch (e) {
@@ -304,7 +304,7 @@ async openLoginUrl(url: string) : Promise<Result<null, string>> {
 /**
  * Opens the project website or GitHub repository in the default browser.
  */
-async openProjectLink(link: ProjectLink) : Promise<Result<null, string>> {
+async openProjectLink(link: ProjectLink) : Promise<Result<null, BackendError>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("open_project_link", { link }) };
 } catch (e) {
@@ -367,7 +367,7 @@ async quitApp() : Promise<void> {
  * returns why Routa did not exit. `dont_ask_again` turns the exit prompt off
  * only when Routa really exits.
  */
-async disableRoutingAndQuit(dontAskAgain: boolean) : Promise<Result<null, string>> {
+async disableRoutingAndQuit(dontAskAgain: boolean) : Promise<Result<null, BackendError>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("disable_routing_and_quit", { dontAskAgain }) };
 } catch (e) {
@@ -378,7 +378,7 @@ async disableRoutingAndQuit(dontAskAgain: boolean) : Promise<Result<null, string
 async procrouteStatus() : Promise<ProcRouteStatus> {
     return await TAURI_INVOKE("procroute_status");
 },
-async procrouteRetry() : Promise<Result<null, string>> {
+async procrouteRetry() : Promise<Result<null, BackendError>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("procroute_retry") };
 } catch (e) {
@@ -389,7 +389,7 @@ async procrouteRetry() : Promise<Result<null, string>> {
 /**
  * Registers the service (one UAC prompt), then connects right away.
  */
-async procrouteInstall() : Promise<Result<null, string>> {
+async procrouteInstall() : Promise<Result<null, BackendError>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("procroute_install") };
 } catch (e) {
@@ -397,7 +397,7 @@ async procrouteInstall() : Promise<Result<null, string>> {
     else return { status: "error", error: e  as any };
 }
 },
-async procrouteUninstall() : Promise<Result<null, string>> {
+async procrouteUninstall() : Promise<Result<null, BackendError>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("procroute_uninstall") };
 } catch (e) {
@@ -405,7 +405,7 @@ async procrouteUninstall() : Promise<Result<null, string>> {
     else return { status: "error", error: e  as any };
 }
 },
-async procrouteCleanup() : Promise<Result<null, string>> {
+async procrouteCleanup() : Promise<Result<null, BackendError>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("procroute_cleanup") };
 } catch (e) {
@@ -419,7 +419,7 @@ async procrouteCleanup() : Promise<Result<null, string>> {
 async listRunningProcesses() : Promise<RunningProcess[]> {
     return await TAURI_INVOKE("list_running_processes");
 },
-async desktopState() : Promise<Result<DesktopState, string>> {
+async desktopState() : Promise<Result<DesktopState, BackendError>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("desktop_state") };
 } catch (e) {
@@ -427,7 +427,7 @@ async desktopState() : Promise<Result<DesktopState, string>> {
     else return { status: "error", error: e  as any };
 }
 },
-async saveUiPreferences(input: UiPreferences) : Promise<Result<UiPreferences, string>> {
+async saveUiPreferences(input: UiPreferences) : Promise<Result<UiPreferences, BackendError>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("save_ui_preferences", { input }) };
 } catch (e) {
@@ -435,7 +435,7 @@ async saveUiPreferences(input: UiPreferences) : Promise<Result<UiPreferences, st
     else return { status: "error", error: e  as any };
 }
 },
-async setLanguage(lang: Language) : Promise<Result<ResolvedLanguage, string>> {
+async setLanguage(lang: Language) : Promise<Result<ResolvedLanguage, BackendError>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("set_language", { lang }) };
 } catch (e) {
@@ -443,7 +443,7 @@ async setLanguage(lang: Language) : Promise<Result<ResolvedLanguage, string>> {
     else return { status: "error", error: e  as any };
 }
 },
-async setDesktopConnection(mode: CaptureMode | null) : Promise<Result<DesktopState, string>> {
+async setDesktopConnection(mode: CaptureMode | null) : Promise<Result<DesktopState, BackendError>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("set_desktop_connection", { mode }) };
 } catch (e) {
@@ -451,7 +451,7 @@ async setDesktopConnection(mode: CaptureMode | null) : Promise<Result<DesktopSta
     else return { status: "error", error: e  as any };
 }
 },
-async setSystemProxyPort(port: number) : Promise<Result<DesktopState, string>> {
+async setSystemProxyPort(port: number) : Promise<Result<DesktopState, BackendError>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("set_system_proxy_port", { port }) };
 } catch (e) {
@@ -459,7 +459,7 @@ async setSystemProxyPort(port: number) : Promise<Result<DesktopState, string>> {
     else return { status: "error", error: e  as any };
 }
 },
-async setSystemProxyMode(mode: ProxyMode) : Promise<Result<DesktopState, string>> {
+async setSystemProxyMode(mode: ProxyMode) : Promise<Result<DesktopState, BackendError>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("set_system_proxy_mode", { mode }) };
 } catch (e) {
@@ -467,7 +467,7 @@ async setSystemProxyMode(mode: ProxyMode) : Promise<Result<DesktopState, string>
     else return { status: "error", error: e  as any };
 }
 },
-async selectSystemNode(node: NodeRef) : Promise<Result<DesktopState, string>> {
+async selectSystemNode(node: NodeRef) : Promise<Result<DesktopState, BackendError>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("select_system_node", { node }) };
 } catch (e) {
@@ -475,7 +475,7 @@ async selectSystemNode(node: NodeRef) : Promise<Result<DesktopState, string>> {
     else return { status: "error", error: e  as any };
 }
 },
-async changeProcessNode(id: ProcessRuleId, node: NodeRef) : Promise<Result<null, string>> {
+async changeProcessNode(id: ProcessRuleId, node: NodeRef) : Promise<Result<null, BackendError>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("change_process_node", { id, node }) };
 } catch (e) {
@@ -483,7 +483,7 @@ async changeProcessNode(id: ProcessRuleId, node: NodeRef) : Promise<Result<null,
     else return { status: "error", error: e  as any };
 }
 },
-async setProcessRuleEnabled(id: ProcessRuleId, enabled: boolean) : Promise<Result<null, string>> {
+async setProcessRuleEnabled(id: ProcessRuleId, enabled: boolean) : Promise<Result<null, BackendError>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("set_process_rule_enabled", { id, enabled }) };
 } catch (e) {
@@ -499,7 +499,7 @@ async saveProcessRuleConfirmed(rule: ProcessRule) : Promise<Result<ApplyOutcome 
     else return { status: "error", error: e  as any };
 }
 },
-async getConnectionDetails() : Promise<Result<ConnectionInfo[], string>> {
+async getConnectionDetails() : Promise<Result<ConnectionInfo[], BackendError>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("get_connection_details") };
 } catch (e) {
@@ -507,7 +507,7 @@ async getConnectionDetails() : Promise<Result<ConnectionInfo[], string>> {
     else return { status: "error", error: e  as any };
 }
 },
-async closeConnection(id: string) : Promise<Result<null, string>> {
+async closeConnection(id: string) : Promise<Result<null, BackendError>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("close_connection", { id }) };
 } catch (e) {
@@ -515,7 +515,7 @@ async closeConnection(id: string) : Promise<Result<null, string>> {
     else return { status: "error", error: e  as any };
 }
 },
-async closeAllConnections() : Promise<Result<null, string>> {
+async closeAllConnections() : Promise<Result<null, BackendError>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("close_all_connections") };
 } catch (e) {
@@ -523,7 +523,7 @@ async closeAllConnections() : Promise<Result<null, string>> {
     else return { status: "error", error: e  as any };
 }
 },
-async readCoreLog() : Promise<Result<string, string>> {
+async readCoreLog() : Promise<Result<string, BackendError>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("read_core_log") };
 } catch (e) {
@@ -531,7 +531,7 @@ async readCoreLog() : Promise<Result<string, string>> {
     else return { status: "error", error: e  as any };
 }
 },
-async enableApp(appId: string, target: RuleTarget) : Promise<Result<null, string>> {
+async enableApp(appId: string, target: RuleTarget) : Promise<Result<null, BackendError>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("enable_app", { appId, target }) };
 } catch (e) {
@@ -539,7 +539,7 @@ async enableApp(appId: string, target: RuleTarget) : Promise<Result<null, string
     else return { status: "error", error: e  as any };
 }
 },
-async disableApp(appId: string) : Promise<Result<null, string>> {
+async disableApp(appId: string) : Promise<Result<null, BackendError>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("disable_app", { appId }) };
 } catch (e) {
@@ -550,7 +550,7 @@ async disableApp(appId: string) : Promise<Result<null, string>> {
 async appsList() : Promise<AppView[]> {
     return await TAURI_INVOKE("apps_list");
 },
-async appConflicts(appId: string) : Promise<Result<AppConflict[], string>> {
+async appConflicts(appId: string) : Promise<Result<AppConflict[], BackendError>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("app_conflicts", { appId }) };
 } catch (e) {
@@ -558,7 +558,7 @@ async appConflicts(appId: string) : Promise<Result<AppConflict[], string>> {
     else return { status: "error", error: e  as any };
 }
 },
-async launchApp(appId: string) : Promise<Result<LaunchOutcome, string>> {
+async launchApp(appId: string) : Promise<Result<LaunchOutcome, BackendError>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("launch_app", { appId }) };
 } catch (e) {
@@ -566,7 +566,7 @@ async launchApp(appId: string) : Promise<Result<LaunchOutcome, string>> {
     else return { status: "error", error: e  as any };
 }
 },
-async openAppDownload(appId: string) : Promise<Result<null, string>> {
+async openAppDownload(appId: string) : Promise<Result<null, BackendError>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("open_app_download", { appId }) };
 } catch (e) {
@@ -574,7 +574,7 @@ async openAppDownload(appId: string) : Promise<Result<null, string>> {
     else return { status: "error", error: e  as any };
 }
 },
-async saveAppConfig(draft: AppConfigDraft) : Promise<Result<string, string>> {
+async saveAppConfig(draft: AppConfigDraft) : Promise<Result<string, BackendError>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("save_app_config", { draft }) };
 } catch (e) {
@@ -582,7 +582,7 @@ async saveAppConfig(draft: AppConfigDraft) : Promise<Result<string, string>> {
     else return { status: "error", error: e  as any };
 }
 },
-async deleteOrHideApp(appId: string) : Promise<Result<null, string>> {
+async deleteOrHideApp(appId: string) : Promise<Result<null, BackendError>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("delete_or_hide_app", { appId }) };
 } catch (e) {
@@ -590,7 +590,7 @@ async deleteOrHideApp(appId: string) : Promise<Result<null, string>> {
     else return { status: "error", error: e  as any };
 }
 },
-async restoreHiddenApp(appId: string) : Promise<Result<null, string>> {
+async restoreHiddenApp(appId: string) : Promise<Result<null, BackendError>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("restore_hidden_app", { appId }) };
 } catch (e) {
@@ -598,7 +598,7 @@ async restoreHiddenApp(appId: string) : Promise<Result<null, string>> {
     else return { status: "error", error: e  as any };
 }
 },
-async resetBuiltinApp(appId: string) : Promise<Result<null, string>> {
+async resetBuiltinApp(appId: string) : Promise<Result<null, BackendError>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("reset_builtin_app", { appId }) };
 } catch (e) {
@@ -606,7 +606,7 @@ async resetBuiltinApp(appId: string) : Promise<Result<null, string>> {
     else return { status: "error", error: e  as any };
 }
 },
-async pickExeFile() : Promise<Result<PickedExe | null, string>> {
+async pickExeFile() : Promise<Result<PickedExe | null, BackendError>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("pick_exe_file") };
 } catch (e) {
@@ -630,7 +630,7 @@ async updateCheck() : Promise<Result<UpdateView, null>> {
  * exit sequence; the exit hook in `lib.rs` starts the installer only once
  * the service has confirmed Goodbye (see `install::run_pending_install`).
  */
-async updateInstall() : Promise<Result<null, string>> {
+async updateInstall() : Promise<Result<null, BackendError>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("update_install") };
 } catch (e) {
@@ -650,6 +650,7 @@ async updateInstall() : Promise<Result<null, string>> {
 
 /** user-defined types **/
 
+export type AffectedRef = { Direct: string } | { NodeGroup: string } | "NodeMonitor"
 export type AppConfigDraft = { id: string | null; name: string; launch_path: string | null; processes: string[]; on_fault: FaultPolicy; reset_on_change: boolean; interface: InterfaceGuid | null; target: RuleTarget | null; 
 /**
  * 若提供，则在单事务中将对应手动进程分流规则原子转换为该应用并移除原手动规则。
@@ -686,6 +687,7 @@ uncut: number } } | { FailedCoreStopped: { error: string } } |
 { NotRunning: { start_error: string | null } }
 export type Auth = { username: string; password: string }
 export type AutoTun = { apps: number }
+export type BackendError = { code: ErrorCode; params: Partial<{ [key in string]: string }>; detail?: string | null; validation: ValidationError[]; exe_problem?: ExePathProblem | null; causes: BackendError[] }
 export type Bytes = { up: number; down: number }
 export type CaptureMode = "System" | "Tun"
 export type ComponentState = "NotInstalled" | "Stopped" | "Running" | 
@@ -696,7 +698,7 @@ export type ComponentState = "NotInstalled" | "Stopped" | "Running" |
 /**
  * 管道只放行注册组件的用户：组件归其他 Windows 用户所有。
  */
-"OwnedByOtherUser" | { Error: { message: string } }
+"OwnedByOtherUser" | { Error: { message: BackendError } }
 export type ConnectionInfo = { id: string; listener: string; process: string; target: string; node: string; protocol: string; uploaded: number; downloaded: number }
 export type CoreState = "Stopped" | "Starting" | "Running" | { Crashed: { exit_code: number | null } }
 export type CoreStopReason = 
@@ -752,9 +754,10 @@ error?: DelayError | null;
  * The measured path/test settings changed after this result was produced.
  */
 stale?: boolean }
-export type DesktopState = { preferences: UiPreferences; resolved_language: ResolvedLanguage; connection: CaptureMode | null; requested: CaptureMode | null; error: string | null; auto_tun: AutoTun | null; tun_block_reason: string | null; core_service_available: boolean; taskbar_status_supported: boolean }
+export type DesktopState = { preferences: UiPreferences; resolved_language: ResolvedLanguage; connection: CaptureMode | null; requested: CaptureMode | null; error: BackendError | null; auto_tun: AutoTun | null; tun_block_reason: BackendError | null; core_service_available: boolean; taskbar_status_supported: boolean }
 export type DnsMode = "FakeIp" | "System"
 export type DuplicateKind = "ManualNode" | "NodeGroup" | "Subscription" | "Exit" | "ExitOrSubscription" | "Listener"
+export type ErrorCode = "ValidationFailed" | "OperationFailed" | "MultipleErrors" | "UserCancelled" | "ShuttingDown" | "UnsupportedOnPlatform" | "YamlParseFailed" | "NoNodesFound" | "SingleNodeExpected" | "NodeMustBeMapping" | "NodeMissingField" | "NoShareLinkFound" | "UnrecognizedShareLink" | "OpenLogDirFailed" | "InvalidTailscaleLoginUrl" | "OpenBrowserFailed" | "ReadCoreLogFailed" | "ApplyPartialListeners" | "ApplyFailed" | "CoreNotRunningDeferred" | "UiPrefsReadFailed" | "UiPrefsWriteFailed" | "NoAvailableSystemProxyPort" | "InvalidPortRange" | "SystemProxyEntryMissing" | "SystemProxyWindowsOnly" | "SystemProxyApplyFailed" | "DefaultProxyServiceNotReady" | "NodeStaleSelectAgain" | "SelectDefaultListenerFirst" | "DefaultProxyUnconfigured" | "DefaultListenerDeleted" | "EnableDefaultListenerFirst" | "DefaultListenerNotEffective" | "SystemProxyRequiresMixed" | "SystemProxyRequiresLocalIpv4" | "TunUnsupportedOnPlatform" | "TunRequiresServiceInstall" | "TunRequiresRunningService" | "TunWaitingAdapter" | "TunSelectDefaultExit" | "TunAdapterNotReady" | "TunServiceNotHostingCore" | "TunExitUnavailable" | "TunApplyFailed" | "TunRouteConflict" | "TunRouteCheckFailed" | "CoreNotRunning" | "CoreStartFailed" | "CoreReloadFailed" | "CoreWaitingPortRelease" | "ControllerPortBusy" | "CorePortListenTimeout" | "CoreReadyTimeout" | "ProxyConfigUpdatedRetry" | "StoreFileUnreadableSkipped" | "StoreFileBackedUpReset" | "StoreFileBackupFailedReadonly" | "StoreSaveModelFailed" | "StoreSaveTrafficFailed" | "SubscriptionUrlInvalid" | "SubscriptionUrlHttpOnly" | "SubscriptionUrlDuplicate" | "SubscriptionDownloadFirst" | "SubscriptionNotFound" | "SubscriptionUrlChangedDiscarded" | "SubscriptionEmptyNodes" | "SubscriptionUnrecognizedContent" | "SubscriptionCoreRejected" | "SubscriptionTooLarge" | "SubscriptionHttpFailed" | "SubscriptionDirectAndProxyFailed" | "TailscaleNotInstalled" | "TailscaleNotResponding" | "TailscaleRunFailed" | "TailscaleParseFailed" | "TailscaleDisconnected" | "RuleNotFound" | "NodeSwitchUnconfirmedReverted" | "RuleSaveUnconfirmedReverted" | "RuleEnableUnconfirmedReverted" | "RuleDisableUnconfirmedReverted" | "AppRoutingUnconfirmedReverted" | "AppDisableUnconfirmedReverted" | "AppConfigUnconfirmedReverted" | "RuleUnconfirmedRetry" | "ComponentOwnedByOtherUser" | "ComponentError" | "ComponentStartFailed" | "ServiceHelperMissing" | "BundledCoreMissing" | "ServiceCommandBadArgs" | "ServiceCommandAdminRequired" | "ServiceCommandFailed" | "ServiceCommandExited" | "ServiceElevateFailed" | "ServiceUnsupportedOnPlatform" | "ServiceOperationInProgress" | "ServiceSyncTaskNotStarted" | "ServiceSyncTaskStopped" | "ServiceSyncPauseTimeout" | "ServiceModeSwitchUnconfirmed" | "ServiceUnreachableManualRetry" | "ServiceAttachFailed" | "ServiceConnectionLost" | "ServiceNotResponding" | "ServiceBusy" | "ServiceConnectFailed" | "ServiceIdentityVerifyFailed" | "ServiceProtocolError" | "ExitDisableUnconfirmed" | "ExitDisableServiceStopped" | "ExitDisableServiceNeedsUpdate" | "ExitDisableOwnedByOtherUser" | "ExitDisableComponentError" | "RuleApplyUnknownRetry" | "RuleApplyReplyInvalidRetry" | "RuleWaitingForTun" | "RuleWaitingForManagedTun" | "RuleWaitingForConfirm" | "RuleWaitingForAppConfig" | "RuleOutboundInterfaceUnavailable" | "RuleNodeOrInterfaceUnavailable" | "RuleServiceUnreachable" | "RuleApplyFailedRetry" | "RuleGuardStateUnconfirmed" | "RuleWaitingForPath" | "RulePartialPathMismatch" | "RuleNoBlockablePath" | "RuleTunNotReadyBlocked" | "GuardPartialPathsUnlearned" | "GuardServiceNotInstalled" | "GuardServiceNeedsUpdate" | "GuardServiceOwnedByOther" | "GuardServiceStopped" | "GuardWaitingConfirmation" | "AppNotFound" | "AppNotInstalledOrUnbound" | "AppDetectFailed" | "AppLaunchFailed" | "AppInvalidDownloadUrl" | "AppNameEmpty" | "AppProcessesEmpty" | "AppInvalidProcess" | "AppSourceRuleChanged" | "AppTailscaleInterfaceMismatch" | "AppSaveConfigFailed" | "AppSelectNodeFirst" | "AppRuleRemoved" | "AppExitUnavailable" | "OpenFilePickerFailed" | "PickFileFailed" | "UpdateNoneReady" | "UpdateVerifyFailedDeleted" | "UpdateMissingPubkey" | "UpdateInitFailed" | "UpdateCheckFailed" | "UpdateDownloadFailed" | "UpdateVerifyFailed" | "UpdateSaveFailed" | "UpdatePrepareInstallerFailed" | "UpdateNotifyServiceFailed"
 export type ExePathProblem = "Empty" | "InvalidChars" | "NetworkOrDevicePath" | "NotAbsoluteLocalPath" | "NotExe" | "ProcessNameEmpty" | "ProcessNameContainsPath" | "ProcessNameInvalidChars" | "ControlChars" | "ForbiddenSelfOrCore" | { GuardFileNameMismatch: { expected: string } }
 export type Exit = { id: ExitId; name: string; kind: ExitKind; interface: InterfaceGuid | null }
 export type ExitHealth = { status: ExitStatus; effective_members: NodeRef[]; missing_members: ExitMember[]; 
@@ -775,7 +778,7 @@ export type FetchResult = { Ok: { node_count: number;
 /**
  * 解析时丢弃的 `type: tailscale` 条目数
  */
-skipped_tailscale?: number } } | { Failed: { reason: string } }
+skipped_tailscale?: number } } | { Failed: { reason: BackendError } }
 export type Flow = { pid: number; rule_id: string | null; exe_path: string | null; host: string; port: number; udp: boolean; age_ms: number | null; sent: number; received: number }
 /**
  * 指向一组节点：一个订阅的全部节点，或一个自定义节点组。
@@ -790,7 +793,7 @@ export type GuardState =
 /**
  * 存在需要守护的规则但平台门卫未就绪或出错。
  */
-{ Degraded: { reason: string } } | 
+{ Degraded: { reason: BackendError } } | 
 /**
  * 当前无需要守护的规则（无需门卫介入）。
  */
@@ -937,7 +940,7 @@ actions: Partial<{ [key in ProcessRuleId]: RuleView }>; last_interruption: Inter
 /**
  * 最近一次应用错误；由用户主动重试。
  */
-apply_errors: string[] }
+apply_errors: BackendError[] }
 /**
  * 规则里的一个程序：按进程名（`a.exe`）或完整路径（`C:\…\a.exe`）匹配。
  */
@@ -1009,9 +1012,9 @@ export type ResolvedLanguage = "ZhCn" | "ZhTw" | "EnUs" | "RuRu" | "FaIr" | "TtR
 export type RuleAction = "Proxy" | "Direct" | "Reject"
 export type RuleMatch = "Domain" | "DomainSuffix" | "Ipv4Cidr"
 /**
- * Why the rule dialog's save failed: field errors for the form, or a message.
+ * Why the rule dialog's save failed: field errors for the form, or a structured error.
  */
-export type RuleSaveError = ValidationError[] | string
+export type RuleSaveError = ValidationError[] | BackendError
 export type RuleTarget = { Node: NodeRef } | "Direct"
 export type RuleView = { 
 /**
@@ -1019,9 +1022,9 @@ export type RuleView = {
  */
 action: string; 
 /**
- * 回落、执行失败或无法确认状态的原因（中文）。
+ * 回落、执行失败或无法确认状态的原因。
  */
-reason: string | null; up_bps: number; down_bps: number }
+reason: BackendError | null; up_bps: number; down_bps: number }
 export type RunningProcess = { pid: number; 
 /**
  * exe 文件名。
@@ -1031,7 +1034,7 @@ export type RuntimeStatus = { core: CoreState; core_version?: string | null;
 /**
  * TUN is enabled in the configuration last accepted by the current core.
  */
-tun_mode: TunMode; tun_app_count: number; tun_route_warning: string | null; last_apply: ApplyOutcome | null; health: Health; delays: DelayBook; traffic: TrafficTick | null; interfaces: NetInterface[]; failed_listeners: FailedListener[]; 
+tun_mode: TunMode; tun_app_count: number; tun_route_warning: BackendError | null; last_apply: ApplyOutcome | null; health: Health; delays: DelayBook; traffic: TrafficTick | null; interfaces: NetInterface[]; failed_listeners: FailedListener[]; 
 /**
  * Listeners in the config mihomo currently holds (empty when no core
  * runs or after a fail-closed apply). An active listener missing here is
@@ -1042,12 +1045,12 @@ effective_listeners: ListenerId[];
  * Problems found while loading persisted state (e.g. a corrupt state.json
  * that was moved aside).
  */
-startup_error: string | null; 
+startup_error: BackendError | null; 
 /**
  * Last state.json / traffic.json save failure; cleared once that file
  * saves successfully again.
  */
-save_error: string | null; 
+save_error: BackendError | null; 
 /**
  * Login state per Tailscale proxy name (`手动/<名>`), from the log of
  * the current mihomo process; empty while no core runs.
@@ -1089,7 +1092,7 @@ last_updated: number | null; last_result: FetchResult | null; nodes: Node[]; inf
 export type SubscriptionDeleted = { token: string; outcome: ApplyOutcome }
 export type SubscriptionId = string
 export type SubscriptionInfo = { usage: SubscriptionUsage | null; last_success: number | null; history: SubscriptionUpdate[] }
-export type SubscriptionPreview = { subscription: Subscription; base: string; added: string[]; removed: string[]; affected: string[]; skipped_tailscale: number; via_proxy: boolean }
+export type SubscriptionPreview = { subscription: Subscription; base: string; added: string[]; removed: string[]; affected: AffectedRef[]; skipped_tailscale: number; via_proxy: boolean }
 export type SubscriptionUpdate = { at: number; result: FetchResult; added: string[]; removed: string[]; via_proxy: boolean; 
 /**
  * None means download failed before application was attempted.
@@ -1153,7 +1156,7 @@ export type UpdateState =
 /**
  * A verified installer for `version` is in the cache.
  */
-{ kind: "Ready"; version: string; notes: string | null } | { kind: "Failed"; message: string }
+{ kind: "Ready"; version: string; notes: string | null } | { kind: "Failed"; message: BackendError }
 export type UpdateView = { current_version: string; state: UpdateState; last_checked_unix: number | null }
 export type ValidationError = { DuplicateName: { kind: DuplicateKind; name: string } } | { PortConflict: { port: number; with: PortConflictTarget } } | { InvalidName: { name: string; reason: NameProblem } } | { IntervalOutOfRange: { field: IntervalField; value: number } } | { DanglingRef: { target: DanglingTarget } } | 
 /**
@@ -1163,7 +1166,7 @@ export type ValidationError = { DuplicateName: { kind: DuplicateKind; name: stri
 /**
  * The generated config was rejected by `mihomo -t`.
  */
-{ CoreRejected: { message: string } } | { TunUnavailable: { message: string } } | 
+{ CoreRejected: { message: string } } | { TunUnavailable: { conflicts: string[]; detail: string | null } } | 
 /**
  * 同一个进程名或同一条路径出现在多处：同类条目只能属于一条规则。
  */

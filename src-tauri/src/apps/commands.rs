@@ -12,7 +12,8 @@ use super::launch::LaunchOutcome;
 use super::rules::{self, AppConflict};
 use super::{detect, BuiltinAppOverride, CustomAppEntry, EffectiveApp, ManagedApps};
 use crate::desktop::Desktop;
-use crate::model::{InterfaceGuid, Model, NodeRef, RuleTarget, ProcessRuleId};
+use crate::error::{BackendError, ErrorCode};
+use crate::model::{InterfaceGuid, Model, NodeRef, ProcessRuleId, RuleTarget};
 use crate::runtime::Runtime;
 
 type Apps<'a> = State<'a, Arc<ManagedApps>>;
@@ -133,14 +134,17 @@ pub(crate) fn build_effective_views(
         .collect()
 }
 
-pub(crate) fn find_effective_app(apps: &ManagedApps, app_id: &str) -> Result<EffectiveApp, String> {
+pub(crate) fn find_effective_app(
+    apps: &ManagedApps,
+    app_id: &str,
+) -> Result<EffectiveApp, BackendError> {
     apps.effective_apps()
         .into_iter()
         .find(|a| a.catalog.id == app_id)
-        .ok_or_else(|| "应用不存在".to_string())
+        .ok_or_else(|| ErrorCode::AppNotFound.into())
 }
 
-pub(crate) fn find_app(apps: &ManagedApps, app_id: &str) -> Result<CatalogApp, String> {
+pub(crate) fn find_app(apps: &ManagedApps, app_id: &str) -> Result<CatalogApp, BackendError> {
     Ok(find_effective_app(apps, app_id)?.catalog)
 }
 
@@ -191,7 +195,7 @@ pub fn app_conflicts(
     apps: Apps<'_>,
     rt: Rt<'_>,
     app_id: String,
-) -> Result<Vec<AppConflict>, String> {
+) -> Result<Vec<AppConflict>, BackendError> {
     let app = find_app(&apps, &app_id)?;
     Ok(rules::conflicts(&rt.model().process_routing, &app))
 }
@@ -204,12 +208,12 @@ pub async fn launch_app(
     rt: Rt<'_>,
     pr: State<'_, Arc<crate::procroute::ProcRouteManager>>,
     app_id: String,
-) -> Result<LaunchOutcome, String> {
+) -> Result<LaunchOutcome, BackendError> {
     let eff = find_effective_app(&apps, &app_id)?;
     let target = tauri::async_runtime::spawn_blocking(move || effective_launch_target(&eff))
         .await
-        .map_err(|e| format!("检测安装失败：{e}"))?
-        .ok_or("未绑定启动程序或应用未安装")?;
+        .map_err(|e| BackendError::detail(ErrorCode::AppDetectFailed, e.to_string()))?
+        .ok_or(ErrorCode::AppNotInstalledOrUnbound)?;
     let routing = rt.model().process_routing;
     let rule = rules::app_rule(&routing, &app_id).filter(|r| r.user_enabled);
     if rule.is_some() {
@@ -217,19 +221,17 @@ pub async fn launch_app(
     }
     tauri::async_runtime::spawn_blocking(move || super::launch::focus_or_launch(&target))
         .await
-        .map_err(|e| format!("启动失败：{e}"))?
+        .map_err(|e| BackendError::detail(ErrorCode::AppLaunchFailed, e.to_string()))?
 }
 
 #[tauri::command]
 #[specta::specta]
-pub fn open_app_download(apps: Apps<'_>, app_id: String) -> Result<(), String> {
+pub fn open_app_download(apps: Apps<'_>, app_id: String) -> Result<(), BackendError> {
     let app = find_app(&apps, &app_id)?;
-    let url = url::Url::parse(&app.download_url).map_err(|e| format!("下载地址无效: {e}"))?;
-    std::process::Command::new("explorer.exe")
-        .arg(url.as_str())
-        .spawn()
-        .map(|_| ())
-        .map_err(|e| format!("无法打开浏览器: {e}"))
+    let url = url::Url::parse(&app.download_url)
+        .map_err(|e| BackendError::detail(ErrorCode::AppInvalidDownloadUrl, e.to_string()))?;
+    crate::commands::open_in_os(url.as_str())
+        .map_err(|e| BackendError::detail(ErrorCode::OpenBrowserFailed, e.to_string()))
 }
 
 #[tauri::command]
@@ -240,7 +242,7 @@ pub async fn save_app_config(
     draft: AppConfigDraft,
     dt: Dt<'_>,
     pr_manager: State<'_, Arc<crate::procroute::ProcRouteManager>>,
-) -> Result<String, String> {
+) -> Result<String, BackendError> {
     let _operation = dt.operation.lock().await;
     let mut draft = draft;
     if draft.target == Some(RuleTarget::Direct) || !cfg!(windows) {
@@ -248,7 +250,7 @@ pub async fn save_app_config(
     }
     let name = draft.name.trim().to_string();
     if name.is_empty() {
-        return Err("请输入应用名称".into());
+        return Err(ErrorCode::AppNameEmpty.into());
     }
     let processes: Vec<String> = draft
         .processes
@@ -257,24 +259,27 @@ pub async fn save_app_config(
         .filter(|p| !p.is_empty())
         .collect();
     if processes.is_empty() {
-        return Err("请至少配置一个进程名".into());
+        return Err(ErrorCode::AppProcessesEmpty.into());
     }
     for process in &processes {
         let entry = rules::entry_from_str(process);
         if let Some(reason) = crate::model::validate::process_entry_problem(entry.kind, &entry.value) {
-            return Err(format!("进程「{process}」无效：{reason}"));
+            return Err(BackendError::invalid_app_process(process.clone(), reason));
         }
     }
     let model = rt.model();
     if let Some(source) = &draft.from_rule_id {
         if !model.process_routing.rules.iter().any(|r| &r.id == source && r.app_id.is_none()) {
-            return Err("原进程规则已发生变化，请重新选择".into());
+            return Err(ErrorCode::AppSourceRuleChanged.into());
         }
     }
     if let Some(RuleTarget::Node(target)) = &draft.target {
         if let Some(crate::model::Resolved::Tailscale { node, opts }) = crate::model::resolve(&model, target) {
             if !opts.permits_rule_interface(draft.interface.as_ref()) {
-                return Err(format!("应用的网卡需要与 Tailscale 节点「{}」一致", node.name));
+                return Err(BackendError::params(
+                    ErrorCode::AppTailscaleInterfaceMismatch,
+                    [("node", node.name.clone())],
+                ));
             }
         }
     }
@@ -361,7 +366,7 @@ pub async fn save_app_config(
             rule.interface = interface.clone();
         }
         rules::sync_with_catalog(pr, &effective_cat);
-    }, "应用配置").await;
+    }, ErrorCode::AppConfigUnconfirmedReverted).await;
     if let Err(error) = result {
         apps.mutate_user_config(|cfg| {
             if is_builtin {
@@ -391,7 +396,7 @@ pub async fn delete_or_hide_app(
     apps: Apps<'_>,
     rt: Rt<'_>,
     app_id: String,
-) -> Result<(), String> {
+) -> Result<(), BackendError> {
     let is_builtin = apps.catalog().apps.iter().any(|a| a.id == app_id);
     apps.mutate_user_config(|cfg| {
         if is_builtin {
@@ -417,7 +422,7 @@ pub async fn delete_or_hide_app(
 
 #[tauri::command]
 #[specta::specta]
-pub async fn restore_hidden_app(apps: Apps<'_>, app_id: String) -> Result<(), String> {
+pub async fn restore_hidden_app(apps: Apps<'_>, app_id: String) -> Result<(), BackendError> {
     apps.mutate_user_config(|cfg| {
         if let Some(ov) = cfg.builtin_overrides.get_mut(&app_id) {
             ov.hidden = false;
@@ -435,7 +440,7 @@ pub async fn reset_builtin_app(
     apps: Apps<'_>,
     rt: Rt<'_>,
     app_id: String,
-) -> Result<(), String> {
+) -> Result<(), BackendError> {
     apps.mutate_user_config(|cfg| {
         if let Some(old) = cfg.builtin_overrides.remove(&app_id) {
             if old.target.is_some() {
@@ -451,44 +456,14 @@ pub async fn reset_builtin_app(
 
 #[tauri::command]
 #[specta::specta]
-pub async fn pick_exe_file() -> Result<Option<PickedExe>, String> {
+pub async fn pick_exe_file() -> Result<Option<PickedExe>, BackendError> {
     let lang = crate::i18n::current_lang();
     #[cfg(windows)]
     {
-        use crate::i18n::{t_in, Localized, ResolvedLanguage::*};
         let esc = |s: &str| s.replace('\'', "''");
-        let title = esc(t_in(lang, Localized {
-            zh_cn: "选择应用程序 (.exe)",
-            zh_tw: "選擇應用程式 (.exe)",
-            en_us: "Select Application (.exe)",
-            ru_ru: "Выберите приложение (.exe)",
-            fa_ir: "انتخاب برنامه (.exe)",
-            tt_ru: "Кушымтаны сайлагыз (.exe)",
-            id_id: "Pilih Aplikasi (.exe)",
-            ar: "اختر تطبيقًا (.exe)",
-            ko_kr: "애플리케이션 선택 (.exe)",
-            tr_tr: "Uygulama Seç (.exe)",
-            de_de: "Anwendung auswählen (.exe)",
-            es_es: "Seleccionar aplicación (.exe)",
-            ja_jp: "アプリケーションを選択 (.exe)",
-            pt_br: "Selecionar aplicativo (.exe)",
-        }));
-        let filter = esc(t_in(lang, Localized {
-            zh_cn: "可执行文件 (*.exe)|*.exe|所有文件 (*.*)|*.*",
-            zh_tw: "可執行檔 (*.exe)|*.exe|所有檔案 (*.*)|*.*",
-            en_us: "Executable (*.exe)|*.exe|All files (*.*)|*.*",
-            ru_ru: "Исполняемый файл (*.exe)|*.exe|Все файлы (*.*)|*.*",
-            fa_ir: "فایل اجرایی (*.exe)|*.exe|همه فایل‌ها (*.*)|*.*",
-            tt_ru: "Башкарыла торган файл (*.exe)|*.exe|Барлык файллар (*.*)|*.*",
-            id_id: "Berkas eksekusi (*.exe)|*.exe|Semua berkas (*.*)|*.*",
-            ar: "ملف تنفيذي (*.exe)|*.exe|كل الملفات (*.*)|*.*",
-            ko_kr: "실행 파일 (*.exe)|*.exe|모든 파일 (*.*)|*.*",
-            tr_tr: "Yürütülebilir dosya (*.exe)|*.exe|Tüm dosyalar (*.*)|*.*",
-            de_de: "Ausführbare Datei (*.exe)|*.exe|Alle Dateien (*.*)|*.*",
-            es_es: "Archivo ejecutable (*.exe)|*.exe|Todos los archivos (*.*)|*.*",
-            ja_jp: "実行ファイル (*.exe)|*.exe|すべてのファイル (*.*)|*.*",
-            pt_br: "Executável (*.exe)|*.exe|Todos os arquivos (*.*)|*.*",
-        }));
+        let fp = &crate::i18n::catalog(lang).file_picker;
+        let title = esc(&fp.dialog_title);
+        let filter = esc(&fp.exe_filter);
         tauri::async_runtime::spawn_blocking(move || {
             let ps = format!(
                 "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8\n\
@@ -503,22 +478,7 @@ if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {{\n\
             let output = std::process::Command::new("powershell")
                 .args(["-NoProfile", "-STA", "-Command", &ps])
                 .output()
-                .map_err(|e| match lang {
-                    ZhCn => format!("打开文件选择器失败：{e}"),
-                    ZhTw => format!("開啟檔案選擇器失敗：{e}"),
-                    EnUs => format!("Failed to open file picker: {e}"),
-                    RuRu => format!("Не удалось открыть окно выбора файла: {e}"),
-                    FaIr => format!("باز کردن انتخاب‌گر فایل ناموفق بود: {e}"),
-                    TtRu => format!("Файл сайлагычны ачып булмады: {e}"),
-                    IdId => format!("Gagal membuka pemilih berkas: {e}"),
-                    Ar => format!("تعذر فتح منتقي الملفات: {e}"),
-                    KoKr => format!("파일 선택기를 열지 못했습니다: {e}"),
-                    TrTr => format!("Dosya seçici açılamadı: {e}"),
-                    DeDe => format!("Dateiauswahl konnte nicht geöffnet werden: {e}"),
-                    EsEs => format!("No se pudo abrir el selector de archivos: {e}"),
-                    JaJp => format!("ファイル選択ダイアログを開けませんでした: {e}"),
-                    PtBr => format!("Falha ao abrir o seletor de arquivos: {e}"),
-                })?;
+                .map_err(|e| BackendError::detail(ErrorCode::OpenFilePickerFailed, e.to_string()))?;
             let path = String::from_utf8_lossy(&output.stdout).trim().to_string();
             if path.is_empty() {
                 return Ok(None);
@@ -533,22 +493,7 @@ if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {{\n\
             Ok(Some(PickedExe { path, name, icon }))
         })
         .await
-        .map_err(|e| match lang {
-            ZhCn => format!("选择文件失败：{e}"),
-            ZhTw => format!("選擇檔案失敗：{e}"),
-            EnUs => format!("Failed to pick file: {e}"),
-            RuRu => format!("Не удалось выбрать файл: {e}"),
-            FaIr => format!("انتخاب فایل ناموفق بود: {e}"),
-            TtRu => format!("Файлны сайлап булмады: {e}"),
-            IdId => format!("Gagal memilih berkas: {e}"),
-            Ar => format!("تعذر اختيار الملف: {e}"),
-            KoKr => format!("파일 선택에 실패했습니다: {e}"),
-            TrTr => format!("Dosya seçilemedi: {e}"),
-            DeDe => format!("Dateiauswahl fehlgeschlagen: {e}"),
-            EsEs => format!("Error al seleccionar archivo: {e}"),
-            JaJp => format!("ファイルの選択に失敗しました: {e}"),
-            PtBr => format!("Falha ao selecionar arquivo: {e}"),
-        })?
+        .map_err(|e| BackendError::detail(ErrorCode::PickFileFailed, e.to_string()))?
     }
     #[cfg(not(windows))]
     {

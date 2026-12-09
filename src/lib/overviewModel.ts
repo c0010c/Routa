@@ -1,3 +1,4 @@
+import { formatBackendText } from "../api/client";
 import type {
   CaptureMode,
   ComponentState,
@@ -126,7 +127,9 @@ export function collectOverviewProblems(params: {
           : component === "NeedsUpdate"
             ? i18n.t("overview:problems.componentNeedsUpdate")
             : typeof component === "object" && "Error" in component
-              ? i18n.t("overview:problems.componentError", { message: component.Error.message })
+              ? i18n.t("overview:problems.componentError", {
+                  message: formatBackendText(component.Error.message),
+                })
               : i18n.t("overview:problems.componentOtherUser");
     out.push({
       id: "procroute-component",
@@ -146,7 +149,7 @@ export function collectOverviewProblems(params: {
         severity: "warning",
         category: "subscription",
         title: i18n.t("overview:problems.subFailedTitle", { name: s.name }),
-        detail: s.last_result.Failed.reason,
+        detail: formatBackendText(s.last_result.Failed.reason),
         actionLabel: i18n.t("overview:problems.subFailedAction"),
         subscriptionId: s.id,
         targetPath: "/subscriptions",
@@ -312,7 +315,9 @@ export function resolveOverviewSummary(params: {
     ? i18n.t("overview:summary.reasonStartCore")
     : !valid || !exit
       ? i18n.t("overview:summary.reasonSelectExit")
-      : status && status.tun_mode !== "Off" ? "" : status?.tun_route_warning ?? "";
+      : status && status.tun_mode !== "Off"
+        ? ""
+        : formatBackendText(status?.tun_route_warning);
 
   const effectiveCount = coreRunning
     ? listeners.filter((l) => effectiveIds.has(l.id)).length

@@ -7,6 +7,8 @@ use std::sync::Arc;
 
 use tauri::{AppHandle, State};
 
+use crate::error::BackendError;
+
 pub use service::{UpdateState, UpdateView, Updater};
 
 /// Only release builds installed by NSIS update themselves (the installer
@@ -48,7 +50,10 @@ pub async fn update_check(state: State<'_, Arc<Updater>>) -> Result<UpdateView, 
 /// the service has confirmed Goodbye (see `install::run_pending_install`).
 #[tauri::command]
 #[specta::specta]
-pub async fn update_install(app: AppHandle, state: State<'_, Arc<Updater>>) -> Result<(), String> {
+pub async fn update_install(
+    app: AppHandle,
+    state: State<'_, Arc<Updater>>,
+) -> Result<(), BackendError> {
     let installer = state.prepare_install().await?;
     install::request_install_on_exit(install::InstallRequest::Cached(installer));
     app.exit(0);

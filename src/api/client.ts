@@ -1,17 +1,19 @@
 import { invoke } from "@tauri-apps/api/core";
-import type { Listener, Exit } from "../bindings";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useSyncExternalStore } from "react";
 import {
   commands,
   type ApplyOutcome,
   type DelayResult,
+  type ExePathProblem,
+  type Exit,
+  type Listener,
   type Result,
   type ValidationError,
 } from "../bindings";
-import { fieldErrors } from "../lib/validation";
-import i18n from "../i18n";
 import { useApplyResult } from "../components/ApplyResultSnackbar";
+import i18n from "../i18n";
+import { fieldErrors, formatExePathProblem } from "../lib/validation";
 import { getTraffic, getTrafficHistory, subscribeTraffic, type TrafficHistory } from "./trafficStore";
 
 export interface ApiValidationError {
@@ -19,15 +21,112 @@ export interface ApiValidationError {
   errors: ValidationError[];
 }
 
+export interface BackendErrorLike {
+  code: string;
+  params?: Partial<Record<string, string>>;
+  detail?: string | null;
+  validation?: ValidationError[];
+  exe_problem?: ExePathProblem | null;
+  causes?: BackendErrorLike[];
+}
+
+export class ApiBackendError extends Error {
+  readonly backend: BackendErrorLike;
+
+  constructor(backend: BackendErrorLike) {
+    super(formatBackendError(backend));
+    this.name = "ApiBackendError";
+    this.backend = backend;
+  }
+}
+
 export function isValidationError(e: unknown): e is ApiValidationError {
   return typeof e === "object" && e !== null && (e as ApiValidationError).kind === "validation";
 }
 
-/** Unwraps a bindings Result: validation failures throw `ApiValidationError`. */
-export function unwrap<T>(r: Result<T, ValidationError[] | string | null>): T {
+export function isBackendError(e: unknown): e is BackendErrorLike {
+  return (
+    typeof e === "object" &&
+    e !== null &&
+    typeof (e as BackendErrorLike).code === "string" &&
+    !isValidationError(e)
+  );
+}
+
+export function formatBackendError(err: BackendErrorLike): string {
+  if (err.code === "MultipleErrors" && Array.isArray(err.causes) && err.causes.length > 0) {
+    return err.causes.map(formatBackendError).join("; ");
+  }
+  if (err.code === "ValidationFailed" && Array.isArray(err.validation) && err.validation.length > 0) {
+    return validationText(err.validation);
+  }
+  if (err.code === "AppInvalidProcess" && err.exe_problem) {
+    return i18n.t("common:backendErrors.AppInvalidProcess", {
+      process: err.params?.process ?? "",
+      reason: formatExePathProblem(err.exe_problem),
+    });
+  }
+  const nestedDetail =
+    Array.isArray(err.causes) && err.causes.length > 0
+      ? err.causes.map(formatBackendError).join("; ")
+      : (err.detail ?? "");
+  const causeParams =
+    Array.isArray(err.causes) && err.causes.length > 0
+      ? Object.fromEntries(err.causes.map((c, idx) => [`cause${idx}`, formatBackendError(c)]))
+      : {};
+  if (err.code === "OperationFailed") {
+    return nestedDetail.trim() ? nestedDetail : i18n.t("common:errors.operationFailed");
+  }
+  const key = `common:backendErrors.${err.code}`;
+  if (i18n.exists(key)) {
+    const rawBundle = i18n.getResourceBundle(i18n.language, "common") as
+      | { backendErrors?: Record<string, string> }
+      | undefined;
+    const template = rawBundle?.backendErrors?.[err.code] ?? "";
+    const tDynamic = i18n.t as unknown as (
+      k: string,
+      opts?: Record<string, unknown>,
+    ) => string;
+    const text = tDynamic(key, {
+      ...causeParams,
+      ...(err.params ?? {}),
+      detail: nestedDetail,
+    });
+    if (
+      nestedDetail.trim() &&
+      !template.includes("{{detail}}") &&
+      !template.includes("{{cause0}}")
+    ) {
+      return `${text}: ${nestedDetail}`;
+    }
+    return text;
+  }
+  return nestedDetail.trim() ? nestedDetail : i18n.t("common:errors.operationFailed");
+}
+
+export function formatBackendText(value: BackendErrorLike | string | null | undefined): string {
+  if (!value) return "";
+  if (typeof value === "string") return value;
+  return isBackendError(value) ? formatBackendError(value) : String(value);
+}
+
+type UnwrappableError = ValidationError[] | BackendErrorLike | string | null;
+
+/** Unwraps a bindings Result: validation failures throw `ApiValidationError`, structured errors throw `ApiBackendError`. */
+export function unwrap<T>(r: Result<T, UnwrappableError>): T {
   if (r.status === "ok") return r.data;
   if (Array.isArray(r.error)) {
     throw { kind: "validation", errors: r.error } satisfies ApiValidationError;
+  }
+  if (isBackendError(r.error)) {
+    if (
+      r.error.code === "ValidationFailed" &&
+      Array.isArray(r.error.validation) &&
+      r.error.validation.length > 0
+    ) {
+      throw { kind: "validation", errors: r.error.validation } satisfies ApiValidationError;
+    }
+    throw new ApiBackendError(r.error);
   }
   throw new Error(typeof r.error === "string" ? r.error : i18n.t("common:errors.operationFailed"));
 }
@@ -54,7 +153,7 @@ interface MutationOptions {
 }
 
 function useApiMutation<A extends unknown[], T>(
-  run: (...a: A) => Promise<Result<T, ValidationError[] | string | null>>,
+  run: (...a: A) => Promise<Result<T, UnwrappableError>>,
   options: MutationOptions = {},
 ) {
   const qc = useQueryClient();
@@ -75,6 +174,9 @@ function useApiMutation<A extends unknown[], T>(
 }
 
 export function errorMessage(e: unknown): string {
+  if (isValidationError(e)) return validationText(e.errors);
+  if (e instanceof ApiBackendError) return formatBackendError(e.backend);
+  if (isBackendError(e)) return formatBackendError(e);
   if (e instanceof Error) return e.message;
   const t = String(e ?? "");
   return t === "" ? i18n.t("common:errors.operationFailed") : t;
@@ -89,7 +191,7 @@ function isApplyOutcome(d: object): d is ApplyOutcome {
   return "Reloaded" in d || "FailedKeptPrevious" in d || "FailedClosed" in d || "FailedCoreStopped" in d || "NotRunning" in d;
 }
 
-type Fn<A extends unknown[], T> = (...a: A) => Promise<Result<T, ValidationError[] | string | null>>;
+type Fn<A extends unknown[], T> = (...a: A) => Promise<Result<T, UnwrappableError>>;
 
 // Each hook's mutate takes a single argument (or an args tuple for multi-arg commands).
 export function make<A extends unknown[], T>(get: () => Fn<A, T>) {

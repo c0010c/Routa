@@ -28,6 +28,7 @@ import {
 } from "../bindings";
 import {
   errorMessage,
+  formatBackendText,
   useCoreControl,
   useModel,
   useRefreshSubscription,
@@ -253,7 +254,7 @@ export function OverviewPage() {
       setAppBusy(app.id, true);
       try {
         const res = await commands.appConflicts(app.id);
-        if (res.status === "error") throw new Error(res.error);
+        if (res.status === "error") throw new Error(errorMessage(res.error));
         const conflicts = res.data;
         const doEnable = async () => {
           setAppBusy(app.id, true);
@@ -452,7 +453,7 @@ export function OverviewPage() {
             if (!res) {
               showError(t("toast.subNotFound"));
             } else if ("Failed" in res) {
-              showError(res.Failed.reason);
+              showError(formatBackendText(res.Failed.reason));
             } else {
               Toast.success({ content: t("toast.subUpdated"), duration: 1.6, showClose: false });
             }
@@ -482,7 +483,7 @@ export function OverviewPage() {
     <PageFrame title={t("title")} maxWidth={1060} extra={headerExtra}>
       {status && status.tun_mode !== "Off" && status.tun_route_warning && (
         <div style={{ marginBottom: 12 }}>
-          <InlineAlert type="warning" description={status.tun_route_warning} />
+          <InlineAlert type="warning" description={formatBackendText(status.tun_route_warning)} />
         </div>
       )}
       <div style={{ display: "flex", flexDirection: "column", gap: compactHeight ? 12 : 16 }}>
@@ -691,7 +692,8 @@ export function OverviewPage() {
                   switchingMode={switchingMode}
                   systemReason={summary.systemReason}
                   tunReason={
-                    desktop?.tun_block_reason || (connectionMode === "Tun" ? "" : summary.tunReason)
+                    formatBackendText(desktop?.tun_block_reason) ||
+                    (connectionMode === "Tun" ? "" : summary.tunReason)
                   }
                   showTun={procroute?.guard_state !== "Unsupported"}
                   onSelect={(m) => void handleSelectCapture(m)}

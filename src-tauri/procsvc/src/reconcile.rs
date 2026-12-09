@@ -95,7 +95,7 @@ impl<G: Guard, K: ConnKiller> Reconciler<G, K> {
                     Ok(()) => {
                         self.blocks.insert(key.clone(), (*exe).to_owned());
                     }
-                    Err(e) => errors.push(format!("添加 {exe} 的阻断失败：{e}")),
+                    Err(e) => errors.push(format!("failed to add block filter for {exe}: {e}")),
                 }
             }
         }
@@ -106,7 +106,7 @@ impl<G: Guard, K: ConnKiller> Reconciler<G, K> {
                     Ok(()) => {
                         self.permits.remove(&key);
                     }
-                    Err(e) => errors.push(format!("撤销 {exe} 的 TUN 放行失败：{e}")),
+                    Err(e) => errors.push(format!("failed to revoke TUN permit for {exe}: {e}")),
                 }
             }
         }
@@ -118,7 +118,7 @@ impl<G: Guard, K: ConnKiller> Reconciler<G, K> {
                             Ok(()) => {
                                 self.permits.insert(key.clone(), *luid);
                             }
-                            Err(e) => errors.push(format!("放行 {exe} 到 TUN 失败：{e}")),
+                            Err(e) => errors.push(format!("failed to add TUN permit for {exe}: {e}")),
                         }
                     }
                 }
@@ -131,7 +131,7 @@ impl<G: Guard, K: ConnKiller> Reconciler<G, K> {
                         Ok(()) => {
                             self.blocks.remove(&key);
                         }
-                        Err(e) => errors.push(format!("移除 {exe} 的阻断失败：{e}")),
+                        Err(e) => errors.push(format!("failed to remove block filter for {exe}: {e}")),
                     }
                 }
             }
@@ -153,7 +153,7 @@ impl<G: Guard, K: ConnKiller> Reconciler<G, K> {
                                 Ok(()) => {
                                     self.permits.remove(&key);
                                 }
-                                Err(e) => errors.push(format!("撤销 {exe} 的放行失败：{e}")),
+                                Err(e) => errors.push(format!("failed to revoke permit for {exe}: {e}")),
                             }
                         }
                     }
@@ -200,7 +200,7 @@ impl<G: Guard, K: ConnKiller> Reconciler<G, K> {
         errors.extend(
             self.pending_resets
                 .iter()
-                .map(|(exe, e)| format!("断开 {exe} 的旧连接失败：{e}")),
+                .map(|(exe, e)| format!("failed to reset existing connections for {exe}: {e}")),
         );
         self.status = rules
             .iter()

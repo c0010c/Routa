@@ -1,0 +1,76 @@
+{
+  "admin_required": "管理者権限が必要です",
+  "tray": {
+    "unknown_node": "不明なノード",
+    "timeout": "タイムアウト",
+    "starting_status": "起動中 · プロキシ準備中",
+    "no_node_selected": "ノード未選択",
+    "load_balanced": "負荷分散",
+    "auto_selected": "自動選択",
+    "direct": "直接接続",
+    "no_exit_selected": "出口未選択",
+    "core_stopped": "コア停止 · 未接続",
+    "warning_prefix": "警告あり",
+    "running_prefix": "実行中",
+    "untitled_rule": "無題のルール",
+    "rule_more": "{first} ほか{more}件",
+    "open_window": "Routa を開く",
+    "system_proxy": "システムプロキシ",
+    "tun_mode": "TUN モード",
+    "disable_capture": "システムキャプチャを無効にする",
+    "switch_default_exit": "デフォルト出口を切り替え",
+    "no_nodes_available": "切り替え可能なノードなし",
+    "test_latency": "遅延を測定",
+    "quit": "終了"
+  },
+  "taskbar": {
+    "not_running": "停止中",
+    "no_listeners": "プロキシ無",
+    "deleted_suffix": "{name}（削除済み）",
+    "deleted_only": "（削除済み）",
+    "unset": "未設定",
+    "direct": "ダイレクト",
+    "unselected": "未選択",
+    "close_menu": "閉じる"
+  },
+  "updater": {
+    "dialog_title": "Routa アップデート",
+    "uac_note": "プロセスルーティングコンポーネントの更新が必要な場合、Windows が管理者権限（UAC）を要求します。",
+    "dialog_body": "新しいバージョン v{version} をダウンロードしました。今すぐインストールしますか？\n\nインストール中のプロセスルーティングは「Routa 終了時」のポリシーに従います。\n\n{uac_note}"
+  },
+  "file_picker": {
+    "dialog_title": "アプリケーションを選択 (.exe)",
+    "exe_filter": "実行ファイル (*.exe)|*.exe|すべてのファイル (*.*)|*.*"
+  },
+  "notifications": {
+    "system_proxy_disconnected_title": "システムプロキシが切断されました",
+    "system_proxy_disconnected_body": "他のアプリによりシステムプロキシが変更されたため、Routa は制御を停止しました",
+    "monitor": {
+      "process_routing_user": "プロセスルーティング · {name}",
+      "reason_timeout": "タイムアウト",
+      "reason_failed": "接続失敗",
+      "reason_over_limit": "遅延 {ms} ms が上限を超えました",
+      "down_under_one_min": "1 分未満",
+      "down_minutes": "約 {mins} 分",
+      "down_hours": "約 {hours} 時間",
+      "down_hours_minutes": "約 {hours} 時間 {mins} 分",
+      "node_down_title": "ノード利用不可：{label}",
+      "node_down_body": "{fails} 回連続でテスト失敗（{reason}）",
+      "used_by_quote_open": "「",
+      "used_by_quote_close": "」",
+      "used_by_sep": "、",
+      "node_down_used_by_suffix": " · {users} が使用中",
+      "merged_down_title": "{count} 件のノードが利用不可",
+      "merged_list_sep": "、",
+      "merged_etc_suffix": " など",
+      "network_offline_title": "ネットワークがオフラインの可能性があります",
+      "network_offline_os_body": "Windows がインターネット未接続を報告しているため、ノード状態の更新を一時停止しました。",
+      "network_offline_probes_body": "監視中のノード {count} 件が同時に失敗しました。ネットワークを確認してください。",
+      "network_restored_title": "ネットワーク復旧",
+      "network_restored_os_body": "インターネット接続が回復しました。",
+      "network_restored_probes_body": "監視中のノードに再び接続できるようになりました。",
+      "node_recovered_title": "ノード復旧：{label}",
+      "node_recovered_body": "停止時間 {down_for}、現在の遅延 {ms} ms"
+    }
+  }
+}

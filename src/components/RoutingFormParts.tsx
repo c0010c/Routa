@@ -29,6 +29,7 @@ import {
   type ProcessEntry,
   type ProcessRule,
 } from "../bindings";
+import { errorMessage as formatError } from "../api/client";
 import { useRunningProcesses } from "../api/procroute";
 import {
   chipLabel,
@@ -343,7 +344,7 @@ export function ProcessEntriesField({
     try {
       const res = await commands.pickExeFile();
       if (res.status === "error") {
-        setErr(res.error);
+        setErr(formatError(res.error));
         return;
       }
       if (res.data?.path) {

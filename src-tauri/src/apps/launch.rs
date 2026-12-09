@@ -3,6 +3,7 @@
 use serde::Serialize;
 
 use super::detect::LaunchTarget;
+use crate::error::{BackendError, ErrorCode};
 
 #[derive(Serialize, Clone, Copy, Debug, PartialEq, specta::Type)]
 pub enum LaunchOutcome {
@@ -29,7 +30,7 @@ pub(crate) fn is_focus_target(visible: bool, owned: bool, ex_style: u32, cloaked
 }
 
 #[cfg(windows)]
-pub fn launch(t: &LaunchTarget) -> Result<(), String> {
+pub fn launch(t: &LaunchTarget) -> Result<(), BackendError> {
     use std::os::windows::process::CommandExt;
     let arg = match t {
         LaunchTarget::Exe(p) => p.as_os_str().to_os_string(),
@@ -40,12 +41,12 @@ pub fn launch(t: &LaunchTarget) -> Result<(), String> {
         .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
         .spawn()
         .map(|_| ())
-        .map_err(|e| format!("启动失败: {e}"))
+        .map_err(|e| BackendError::detail(ErrorCode::AppLaunchFailed, e.to_string()))
 }
 
 #[cfg(not(windows))]
-pub fn launch(_t: &LaunchTarget) -> Result<(), String> {
-    Err("仅支持 Windows".into())
+pub fn launch(_t: &LaunchTarget) -> Result<(), BackendError> {
+    Err(ErrorCode::UnsupportedOnPlatform.into())
 }
 
 /// 找到属于 pids 的顶层可见窗口并置前；找到返回 true。
@@ -106,7 +107,7 @@ fn focus_window(pids: &std::collections::HashSet<u32>) -> bool {
 }
 
 #[cfg(windows)]
-pub fn focus_or_launch(t: &LaunchTarget) -> Result<LaunchOutcome, String> {
+pub fn focus_or_launch(t: &LaunchTarget) -> Result<LaunchOutcome, BackendError> {
     let processes = crate::procroute::processes::process_identities();
     let pids: std::collections::HashSet<_> = t.matching_pids(&processes).collect();
     let outcome = decide_focus(!pids.is_empty() && focus_window(&pids));
@@ -117,8 +118,8 @@ pub fn focus_or_launch(t: &LaunchTarget) -> Result<LaunchOutcome, String> {
 }
 
 #[cfg(not(windows))]
-pub fn focus_or_launch(_t: &LaunchTarget) -> Result<LaunchOutcome, String> {
-    Err("仅支持 Windows".into())
+pub fn focus_or_launch(_t: &LaunchTarget) -> Result<LaunchOutcome, BackendError> {
+    Err(ErrorCode::UnsupportedOnPlatform.into())
 }
 
 #[cfg(test)]

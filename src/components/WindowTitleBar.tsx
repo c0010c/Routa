@@ -262,7 +262,7 @@ export function WindowTitleBar() {
 
   const handleOpenGitHub = () => {
     void commands.openProjectLink("GitHub").then((r) => {
-      if (r.status === "error") showError(r.error);
+      if (r.status === "error") showError(errorMessage(r.error));
     });
   };
 

@@ -78,10 +78,10 @@ pub(crate) fn tcp_rows() -> Result<Vec<MIB_TCPROW_OWNER_PID>, String> {
                 return Ok((0..n).map(|i| unsafe { first.add(i).read() }).collect());
             }
             ERROR_INSUFFICIENT_BUFFER => continue,
-            e => return Err(format!("读取 TCP 连接表失败（错误码 {e}）")),
+            e => return Err(format!("failed to read TCP table (error {e})")),
         }
     }
-    Err("读取 TCP 连接表失败：表持续增长".into())
+    Err("failed to read TCP table: table kept growing".into())
 }
 
 /// 真实的 [`ConnKiller`]。
@@ -114,7 +114,7 @@ impl ConnKiller for TcpKiller {
             }
         }
         if ok == 0 && denied > 0 && other == 0 {
-            return Err("断开连接被拒绝：需要管理员权限".into());
+            return Err("connection reset denied: administrator privileges required".into());
         }
         Ok(ok)
     }

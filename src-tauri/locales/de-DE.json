@@ -1,0 +1,76 @@
+{
+  "admin_required": "Administratorrechte erforderlich",
+  "tray": {
+    "unknown_node": "Unbekannter Knoten",
+    "timeout": "Zeitüberschreitung",
+    "starting_status": "Wird gestartet · Proxy wird vorbereitet",
+    "no_node_selected": "Kein Knoten ausgewählt",
+    "load_balanced": "Lastausgleich",
+    "auto_selected": "Automatisch gewählt",
+    "direct": "Direkt",
+    "no_exit_selected": "Kein Ausgang ausgewählt",
+    "core_stopped": "Kern gestoppt · Getrennt",
+    "warning_prefix": "Warnung",
+    "running_prefix": "Läuft",
+    "untitled_rule": "Unbenannte Regel",
+    "rule_more": "{first} +{more} weitere",
+    "open_window": "Routa öffnen",
+    "system_proxy": "Systemproxy",
+    "tun_mode": "TUN-Modus",
+    "disable_capture": "Erfassung deaktivieren",
+    "switch_default_exit": "Standardausgang wechseln",
+    "no_nodes_available": "Keine Knoten verfügbar",
+    "test_latency": "Latenz testen",
+    "quit": "Beenden"
+  },
+  "taskbar": {
+    "not_running": "Gestoppt",
+    "no_listeners": "Kein Proxy",
+    "deleted_suffix": "{name} (Gelöscht)",
+    "deleted_only": "(Gelöscht)",
+    "unset": "Nicht festgelegt",
+    "direct": "Direkt",
+    "unselected": "Nicht ausgewählt",
+    "close_menu": "Schließen"
+  },
+  "updater": {
+    "dialog_title": "Routa-Update",
+    "uac_note": "Wenn die Prozess-Routing-Komponente ein Update benötigt, fragt Windows nach Administratorrechten (UAC).",
+    "dialog_body": "Version v{version} wurde heruntergeladen. Jetzt installieren?\n\nWährend der Installation folgt das Prozess-Routing Ihrer Richtlinie „Beim Beenden von Routa“.\n\n{uac_note}"
+  },
+  "file_picker": {
+    "dialog_title": "Anwendung auswählen (.exe)",
+    "exe_filter": "Ausführbare Datei (*.exe)|*.exe|Alle Dateien (*.*)|*.*"
+  },
+  "notifications": {
+    "system_proxy_disconnected_title": "Systemproxy getrennt",
+    "system_proxy_disconnected_body": "Der Systemproxy wurde von einer anderen Anwendung geändert; Routa hat die Verwaltung beendet",
+    "monitor": {
+      "process_routing_user": "Prozess-Routing · {name}",
+      "reason_timeout": "Zeitüberschreitung",
+      "reason_failed": "Verbindung fehlgeschlagen",
+      "reason_over_limit": "Latenz {ms} ms überschreitet das Limit",
+      "down_under_one_min": "unter 1 Min.",
+      "down_minutes": "ca. {mins} Min.",
+      "down_hours": "ca. {hours} Std.",
+      "down_hours_minutes": "ca. {hours} Std. {mins} Min.",
+      "node_down_title": "Knoten nicht verfügbar: {label}",
+      "node_down_body": "{fails} fehlgeschlagene Prüfungen in Folge ({reason})",
+      "used_by_quote_open": "„",
+      "used_by_quote_close": "“",
+      "used_by_sep": ", ",
+      "node_down_used_by_suffix": " · Verwendet von {users}",
+      "merged_down_title": "{count} Knoten nicht verfügbar",
+      "merged_list_sep": ", ",
+      "merged_etc_suffix": " usw.",
+      "network_offline_title": "Netzwerk möglicherweise offline",
+      "network_offline_os_body": "Windows meldet keine Internetverbindung; Aktualisierung des Knotenstatus pausiert.",
+      "network_offline_probes_body": "{count} überwachte Knoten sind gleichzeitig fehlgeschlagen; Netzwerk prüfen.",
+      "network_restored_title": "Netzwerk wiederhergestellt",
+      "network_restored_os_body": "Internetverbindung wiederhergestellt.",
+      "network_restored_probes_body": "Überwachte Knoten sind wieder erreichbar.",
+      "node_recovered_title": "Knoten wiederhergestellt: {label}",
+      "node_recovered_body": "Ausfallzeit {down_for}, aktuelle Latenz {ms} ms"
+    }
+  }
+}

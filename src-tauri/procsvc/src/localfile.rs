@@ -40,23 +40,23 @@ pub fn hold(path: &Path, expect: Expect) -> Result<Held, String> {
     let letter = match comps.next() {
         Some(Component::Prefix(p)) => match p.kind() {
             Prefix::Disk(l) if l.is_ascii_alphabetic() => l as char,
-            _ => return Err(format!("只支持本地磁盘路径：{shown}")),
+            _ => return Err(format!("only local disk paths are supported: {shown}")),
         },
-        _ => return Err(format!("只支持本地磁盘路径：{shown}")),
+        _ => return Err(format!("only local disk paths are supported: {shown}")),
     };
     if comps.next() != Some(Component::RootDir) {
-        return Err(format!("只支持本地磁盘上的绝对路径：{shown}"));
+        return Err(format!("only absolute local disk paths are supported: {shown}"));
     }
     let root = format!("{letter}:\\");
     let wroot: Vec<u16> = root.encode_utf16().chain(Some(0)).collect();
     // SAFETY: wroot 以 0 结尾。
     if unsafe { GetDriveTypeW(wroot.as_ptr()) } == DRIVE_REMOTE {
-        return Err(format!("不支持网络驱动器上的路径：{shown}"));
+        return Err(format!("network drive paths are not supported: {shown}"));
     }
 
     let rest: Vec<Component> = comps.collect();
     if rest.is_empty() {
-        return Err(format!("路径缺少文件部分：{shown}"));
+        return Err(format!("path is missing file component: {shown}"));
     }
     let mut cur = PathBuf::from(&root);
     let mut handles = Vec::with_capacity(rest.len() + 1);
@@ -64,16 +64,16 @@ pub fn hold(path: &Path, expect: Expect) -> Result<Held, String> {
     for (i, c) in rest.iter().enumerate() {
         match c {
             Component::Normal(n) => cur.push(n),
-            _ => return Err(format!("路径不能包含 . 或 ..：{shown}")),
+            _ => return Err(format!("path cannot contain . or ..: {shown}")),
         }
         let f = open_no_follow(&cur)?;
         let attrs = f
             .metadata()
-            .map_err(|e| format!("读取 {} 的属性失败：{e}", cur.display()))?
+            .map_err(|e| format!("failed to read metadata of {}: {e}", cur.display()))?
             .file_attributes();
         if attrs & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
             return Err(format!(
-                "路径经过符号链接、目录联接或挂载点，出于安全原因拒绝：{}",
+                "reparse point (symlink, junction, or mount point) rejected for security: {}",
                 cur.display()
             ));
         }
@@ -82,9 +82,9 @@ pub fn hold(path: &Path, expect: Expect) -> Result<Held, String> {
         let want_dir = !last || expect == Expect::Dir;
         if is_dir != want_dir {
             return Err(if want_dir {
-                format!("不是目录：{}", cur.display())
+                format!("not a directory: {}", cur.display())
             } else {
-                format!("不是文件：{}", cur.display())
+                format!("not a file: {}", cur.display())
             });
         }
         handles.push(f);
@@ -99,7 +99,7 @@ fn open_no_follow(p: &Path) -> Result<File, String> {
         .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE)
         .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS)
         .open(p)
-        .map_err(|e| format!("无法打开 {}：{e}", p.display()))
+        .map_err(|e| format!("failed to open {}: {e}", p.display()))
 }
 
 #[cfg(test)]
@@ -163,9 +163,9 @@ mod tests {
         assert!(ok, "mklink /J failed");
         hold(&real.join("a.exe"), Expect::File).unwrap();
         let e = hold(&link.join("a.exe"), Expect::File).unwrap_err();
-        assert!(e.contains("目录联接"), "{e}");
+        assert!(e.contains("junction"), "{e}");
         let e = hold(&link, Expect::Dir).unwrap_err();
-        assert!(e.contains("目录联接"), "{e}");
+        assert!(e.contains("junction"), "{e}");
     }
 
     #[test]

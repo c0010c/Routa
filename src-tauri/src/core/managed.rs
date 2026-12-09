@@ -44,7 +44,7 @@ fn operation_error(message: String) -> ApiError {
 fn http_rejected(status: u16) -> ApiError {
     ApiError::Rejected {
         status,
-        message: format!("内核拒绝请求（HTTP {status}）"),
+        message: format!("core rejected request (HTTP {status})"),
     }
 }
 
@@ -68,7 +68,7 @@ impl ManagedCore {
                 log_cursor: Default::default(),
             }),
             Response::Error(message) => Err(message),
-            _ => Err("托管内核启动回复无效".into()),
+            _ => Err("invalid managed core start response".into()),
         }
     }
 
@@ -83,7 +83,7 @@ impl ManagedCore {
             Response::CoreState(s) => Ok(s),
             Response::CoreHttpRejected { status } => Err(http_rejected(status)),
             Response::Error(e) => Err(operation_error(e)),
-            _ => Err(unavailable("服务返回的内核状态无效")),
+            _ => Err(unavailable("service returned invalid core state")),
         }
     }
     async fn data<T: serde::de::DeserializeOwned>(&self, op: Op) -> Result<T, ApiError> {
@@ -91,7 +91,7 @@ impl ManagedCore {
             Response::CoreData(v) => serde_json::from_value(v).map_err(unavailable),
             Response::CoreHttpRejected { status } => Err(http_rejected(status)),
             Response::Error(e) => Err(operation_error(e)),
-            _ => Err(unavailable("服务返回的内核操作结果无效")),
+            _ => Err(unavailable("service returned invalid core operation result")),
         }
     }
     pub async fn logs(&self, after: u64) -> Result<(u64, Vec<String>), ApiError> {
@@ -140,7 +140,7 @@ impl MihomoApi for ManagedCore {
         match self.request(Op::ApplyConfig { config }).await? {
             Response::CoreState(s) if s.pid == Some(self.pid) => Ok(()),
             Response::CoreHttpRejected { status } => {
-                let message = format!("内核拒绝请求（HTTP {status}）");
+                let message = format!("core rejected request (HTTP {status})");
                 if self.state(Op::State).await?.pid == Some(self.pid) {
                     Err(ApiError::Rejected { status, message })
                 } else {
@@ -159,7 +159,7 @@ impl MihomoApi for ManagedCore {
                     Err(unavailable(message))
                 }
             }
-            _ => Err(unavailable("内核未确认配置")),
+            _ => Err(unavailable("core did not acknowledge config reload")),
         }
     }
     fn restore_yaml(&self, _: &Path, _: &str) -> io::Result<()> {
@@ -186,7 +186,7 @@ impl MihomoApi for ManagedCore {
             Response::CoreData(value) => serde_json::from_value(value).map_err(unavailable)?,
             Response::CoreHttpRejected { status } => return Err(http_rejected(status)),
             Response::Error(message) => return Err(operation_error(message)),
-            _ => return Err(unavailable("无效的测速回复")),
+            _ => return Err(unavailable("invalid delay test response")),
         };
         loop {
             tokio::time::sleep(Duration::from_millis(100)).await;

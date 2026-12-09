@@ -5,7 +5,7 @@ import { useTranslation } from "react-i18next";
 import { isRtlLocale } from "../i18n";
 import { useNavigate } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
-import { useCoreControl, useModel, useOpenLogDir, useStatus } from "../api/client";
+import { formatBackendText, useCoreControl, useModel, useOpenLogDir, useStatus } from "../api/client";
 import { useDesktopState } from "../api/desktop";
 import {
   useProcRouteInstall,
@@ -179,7 +179,7 @@ export function DiagnosticsPage() {
       id: "tun-route-conflict",
       label: t("rows.tunRouteConflictLabel"),
       value:
-        status?.tun_route_warning ??
+        (status?.tun_route_warning ? formatBackendText(status.tun_route_warning) : null) ??
         (procStatus?.guard_state === "Unsupported"
           ? t("rows.unsupported")
           : status

@@ -99,7 +99,7 @@ pub(crate) fn known_folder(id: &windows_sys::core::GUID) -> Result<PathBuf, Stri
             PathBuf::from(OsString::from_wide(std::slice::from_raw_parts(p, len)))
         });
         CoTaskMemFree(p as *const _);
-        path.ok_or_else(|| format!("无法确定系统目录（HRESULT {hr:#010x}）"))
+        path.ok_or_else(|| format!("failed to resolve ProgramFiles folder (HRESULT {hr:#010x})"))
     }
 }
 
@@ -113,15 +113,15 @@ fn protect_dir(dir: &Path) -> Result<(), String> {
         .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE)
         .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS)
         .open(dir)
-        .map_err(|e| format!("打开 {} 失败：{e}", dir.display()))?;
+        .map_err(|e| format!("failed to open {}: {e}", dir.display()))?;
     let attrs = f
         .metadata()
-        .map_err(|e| format!("读取 {} 的属性失败：{e}", dir.display()))?
+        .map_err(|e| format!("failed to read metadata of {}: {e}", dir.display()))?
         .file_attributes();
     if attrs & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
-        return Err(format!("{} 是重解析点，出于安全原因拒绝", dir.display()));
+        return Err(format!("{} is a reparse point (junction/symlink), rejected for security", dir.display()));
     }
-    set_dacl(&f, INSTALL_DIR_SDDL).map_err(|e| format!("设置 {} 的权限失败：{e}", dir.display()))
+    set_dacl(&f, INSTALL_DIR_SDDL).map_err(|e| format!("failed to set ACL on {}: {e}", dir.display()))
 }
 
 /// 把 `sddl` 里的 DACL 设为 `f` 的受保护 DACL（系统会把可继承的 ACE 传播到已有的子项）。
@@ -134,7 +134,7 @@ fn set_dacl(f: &fs::File, sddl: &str) -> Result<(), String> {
         || present == 0
         || dacl.is_null()
     {
-        return Err("安全描述符里没有 DACL".into());
+        return Err("security descriptor has no DACL".into());
     }
     // SAFETY: f 是以 WRITE_DAC 打开的有效句柄；dacl 有效。
     let err = unsafe {
@@ -212,7 +212,7 @@ pub fn check_install(source: &Path, owner_sid: &str) -> Result<bool, String> {
         return Ok(false);
     };
     // 已停止或被禁用的服务要走完整安装（重设自动启动并启动）
-    let state = svc.query_status().map_err(|e| failed("查询服务状态", e))?.current_state;
+    let state = svc.query_status().map_err(|e| failed("query service status", e))?.current_state;
     if !matches!(state, ServiceState::Running | ServiceState::StartPending) {
         return Ok(false);
     }
@@ -220,8 +220,8 @@ pub fn check_install(source: &Path, owner_sid: &str) -> Result<bool, String> {
     if !owner_matches(&dir, owner_sid) {
         return Ok(false);
     }
-    let exe = std::env::current_exe().map_err(|e| format!("无法确定本程序路径：{e}"))?;
-    install_matches(&exe, source, &dir).map_err(|e| format!("比较组件文件失败：{e}"))
+    let exe = std::env::current_exe().map_err(|e| format!("failed to resolve current executable path: {e}"))?;
+    install_matches(&exe, source, &dir).map_err(|e| format!("failed to compare installed component files: {e}"))
 }
 
 /// 本机或域用户的 SID：`S-1-5-21-` 后跟 4 段十进制数。
@@ -263,15 +263,15 @@ pub fn is_elevated() -> bool {
 /// → 服务 DACL 给所有者启动/停止/查询 → 故障恢复 → 启动服务并等它进入运行状态。
 pub fn install(owner_sid: &str, source: &Path) -> Result<(), String> {
     if !valid_owner_sid(owner_sid) {
-        return Err(format!("无效的所有者 SID：{owner_sid}"));
+        return Err(format!("invalid owner SID: {owner_sid}"));
     }
-    let exe = std::env::current_exe().map_err(|e| format!("无法确定本程序路径：{e}"))?;
+    let exe = std::env::current_exe().map_err(|e| format!("failed to resolve current executable path: {e}"))?;
     let [exe_name, rest @ ..] = files_to_copy();
     let mut copies = vec![(exe, exe_name)];
     for name in rest {
         let src = source_asset(source, name);
         if !src.is_file() {
-            return Err(format!("找不到组件文件：{}", src.display()));
+            return Err(format!("component file not found: {}", src.display()));
         }
         if name == "mihomo.exe" { crate::core_host::verify_binary(&src)?; }
         copies.push((src, name));
@@ -283,7 +283,7 @@ pub fn install(owner_sid: &str, source: &Path) -> Result<(), String> {
     }
 
     let dir = install_dir()?;
-    fs::create_dir_all(&dir).map_err(|e| format!("创建 {} 失败：{e}", dir.display()))?;
+    fs::create_dir_all(&dir).map_err(|e| format!("failed to create {}: {e}", dir.display()))?;
     protect_dir(&dir)?;
     let mut pending = Vec::new();
     for (src, name) in copies {
@@ -294,18 +294,18 @@ pub fn install(owner_sid: &str, source: &Path) -> Result<(), String> {
         }
         // 内容相同就不覆盖：已加载的驱动文件被内核占用，写入必然失败
         let same = same_contents(&src, &dst)
-            .map_err(|e| format!("比较 {} 与 {} 失败：{e}", src.display(), dst.display()))?;
+            .map_err(|e| format!("failed to compare {} with {}: {e}", src.display(), dst.display()))?;
         if !same {
             pending.push((src, dst));
         }
     }
     for (src, dst) in pending {
         retry(|| fs::copy(&src, &dst).map(drop))
-            .map_err(|e| format!("复制 {} 到 {} 失败：{e}", src.display(), dst.display()))?;
+            .map_err(|e| format!("failed to copy {} to {}: {e}", src.display(), dst.display()))?;
     }
     let sid_file = dir.join(OWNER_SID_FILE);
     fs::write(&sid_file, owner_sid)
-        .map_err(|e| format!("写入 {} 失败：{e}", sid_file.display()))?;
+        .map_err(|e| format!("failed to write {}: {e}", sid_file.display()))?;
 
     let info = ServiceInfo {
         name: SERVICE_NAME.into(),
@@ -327,15 +327,15 @@ pub fn install(owner_sid: &str, source: &Path) -> Result<(), String> {
     let svc = match open(&mgr, access)? {
         Some(svc) => {
             svc.change_config(&info)
-                .map_err(|e| failed("更新服务配置", e))?;
+                .map_err(|e| failed("update service config", e))?;
             svc
         }
         None => mgr
             .create_service(&info, access)
-            .map_err(|e| failed("创建服务", e))?,
+            .map_err(|e| failed("create service", e))?,
     };
     svc.set_description(DESCRIPTION)
-        .map_err(|e| failed("设置服务描述", e))?;
+        .map_err(|e| failed("set service description", e))?;
     grant_owner(&svc, owner_sid)?;
     let restart = |secs| ServiceAction {
         action_type: ServiceActionType::Restart,
@@ -347,14 +347,14 @@ pub fn install(owner_sid: &str, source: &Path) -> Result<(), String> {
         command: None,
         actions: Some(vec![restart(1), restart(5), restart(30)]),
     })
-    .map_err(|e| failed("设置故障恢复", e))?;
+    .map_err(|e| failed("configure service recovery", e))?;
     // 服务以非 0 退出码自行停止（例如管道出错）时也按故障恢复重启
     svc.set_failure_actions_on_non_crash_failures(true)
-        .map_err(|e| failed("设置故障恢复", e))?;
+        .map_err(|e| failed("configure service recovery", e))?;
 
     match svc.start::<&str>(&[]) {
         Err(e) if os_code(&e) == Some(ERROR_SERVICE_ALREADY_RUNNING) => {}
-        r => r.map_err(|e| failed("启动服务", e))?,
+        r => r.map_err(|e| failed("start service", e))?,
     }
     wait_running(&svc)?;
     // Keep the new guard running if a locked legacy file requires another cleanup attempt.
@@ -372,7 +372,7 @@ pub fn uninstall() -> Result<(), String> {
         stop_and_wait(&svc)?;
         match svc.delete() {
             Err(e) if os_code(&e) != Some(ERROR_SERVICE_MARKED_FOR_DELETE) => {
-                errors.push(failed("删除服务", e))
+                errors.push(failed("delete service", e))
             }
             _ => {}
         }
@@ -385,7 +385,7 @@ pub fn uninstall() -> Result<(), String> {
             remove_legacy_driver(&mgr, DRIVER_SERVICE, &dir.join(DRIVER_FILE))?;
             match retry(|| fs::remove_dir_all(&dir)) {
                 Err(e) if e.kind() != io::ErrorKind::NotFound => {
-                    errors.push(format!("删除 {} 失败：{e}", dir.display()))
+                    errors.push(format!("failed to remove {}: {e}", dir.display()))
                 }
                 _ => {}
             }
@@ -395,7 +395,7 @@ pub fn uninstall() -> Result<(), String> {
     if errors.is_empty() {
         Ok(())
     } else {
-        Err(errors.join("；"))
+        Err(errors.join("; "))
     }
 }
 
@@ -411,11 +411,11 @@ pub fn cleanup() -> Result<(), String> {
 fn cleanup_filters() -> Result<(), String> {
     wfp::open()
         .and_then(|mut w| w.cleanup_all())
-        .map_err(|e| format!("清理 WFP 过滤器失败：{e}"))
+        .map_err(|e| format!("failed to clean up WFP filters: {e}"))
 }
 
 fn manager(access: ServiceManagerAccess) -> Result<ServiceManager, String> {
-    ServiceManager::local_computer(None::<&str>, access).map_err(|e| failed("连接服务管理器", e))
+    ServiceManager::local_computer(None::<&str>, access).map_err(|e| failed("connect to Service Control Manager", e))
 }
 
 /// 打开本服务；不存在时为 None。
@@ -423,7 +423,7 @@ fn open(mgr: &ServiceManager, access: ServiceAccess) -> Result<Option<Service>, 
     match mgr.open_service(SERVICE_NAME, access) {
         Ok(svc) => Ok(Some(svc)),
         Err(e) if os_code(&e) == Some(ERROR_SERVICE_DOES_NOT_EXIST) => Ok(None),
-        Err(e) => Err(failed("打开服务", e)),
+        Err(e) => Err(failed("open service", e)),
     }
 }
 
@@ -441,7 +441,7 @@ impl ServiceProcess {
         match unsafe { WaitForSingleObject(self.handle, 0) } {
             WAIT_OBJECT_0 => Ok(true),
             WAIT_TIMEOUT => Ok(false),
-            _ => Err(format!("等待旧分流服务进程失败：{}", io::Error::last_os_error())),
+            _ => Err(format!("failed to wait for previous service process: {}", io::Error::last_os_error())),
         }
     }
 }
@@ -463,7 +463,7 @@ struct ServiceStop<'a> { svc: &'a Service, processes: Vec<ServiceProcess> }
 
 impl StopTarget for ServiceStop<'_> {
     fn poll(&mut self) -> Result<ServiceState, String> {
-        let status = self.svc.query_status().map_err(|e| failed("查询服务状态", e))?;
+        let status = self.svc.query_status().map_err(|e| failed("query service status", e))?;
         if let Some(pid) = status.process_id.filter(|pid| *pid != 0) {
             if !self.processes.iter().any(|p| p.pid == pid) {
                 // SAFETY: 只请求等待权限；在停服前保留句柄，既不终止也不修改进程。
@@ -472,7 +472,7 @@ impl StopTarget for ServiceStop<'_> {
                     let e = io::Error::last_os_error();
                     // 查询和 OpenProcess 之间进程可能刚好退出。
                     if e.raw_os_error() != Some(ERROR_INVALID_PARAMETER as i32) {
-                        return Err(format!("无法等待旧分流服务进程 {pid}：{e}"));
+                        return Err(format!("failed to open previous service process {pid}: {e}"));
                     }
                 } else {
                     self.processes.push(ServiceProcess { pid, handle });
@@ -485,7 +485,7 @@ impl StopTarget for ServiceStop<'_> {
     fn request_stop(&mut self) -> Result<(), String> {
         match self.svc.stop() {
             Err(e) if !matches!(os_code(&e), Some(ERROR_SERVICE_NOT_ACTIVE | ERROR_SERVICE_CANNOT_ACCEPT_CTRL)) =>
-                Err(failed("停止服务", e)),
+                Err(failed("stop service", e)),
             _ => Ok(()),
         }
     }
@@ -509,7 +509,7 @@ fn stop_target(target: &mut impl StopTarget, limit: Duration, poll: Duration) ->
             target.request_stop()?;
         }
         if Instant::now() >= deadline {
-            return Err(format!("分流服务或旧服务进程在 {} 秒内没有退出，请稍后重试", limit.as_secs()));
+            return Err(format!("service or previous service process did not exit within {}s", limit.as_secs()));
         }
         sleep(poll);
     }
@@ -531,12 +531,12 @@ fn remove_legacy_driver(
         {
             Ok(None)
         }
-        Err(e) => Err(failed("打开旧驱动服务", e)),
+        Err(e) => Err(failed("open legacy driver service", e)),
     };
     let belongs_here = |svc: &Service| -> Result<bool, String> {
         let config = svc
             .query_config()
-            .map_err(|e| failed("读取旧驱动服务配置", e))?;
+            .map_err(|e| failed("query legacy driver config", e))?;
         Ok(config.service_type == ServiceType::KERNEL_DRIVER
             && same_path(
                 driver_image_path(&config.executable_path.to_string_lossy()),
@@ -562,7 +562,7 @@ fn remove_legacy_driver(
     stop_and_wait(&svc)?;
     match svc.delete() {
         Err(e) if os_code(&e) != Some(ERROR_SERVICE_MARKED_FOR_DELETE) => {
-            Err(failed("移除旧驱动服务", e))
+            Err(failed("remove legacy driver service", e))
         }
         _ => Ok(()),
     }
@@ -573,7 +573,7 @@ fn remove_legacy_files(dir: &Path) -> Result<(), String> {
         let path = dir.join(name);
         match retry(|| fs::remove_file(&path)) {
             Err(e) if e.kind() != io::ErrorKind::NotFound => {
-                return Err(format!("移除 {} 失败：{e}", path.display()))
+                return Err(format!("failed to remove {}: {e}", path.display()))
             }
             _ => {}
         }
@@ -593,15 +593,15 @@ fn driver_image_path(image: &str) -> &str {
 fn wait_running(svc: &Service) -> Result<(), String> {
     let deadline = Instant::now() + START_TIMEOUT;
     loop {
-        let status = svc.query_status().map_err(|e| failed("查询服务状态", e))?;
+        let status = svc.query_status().map_err(|e| failed("query service status", e))?;
         match status.current_state {
             ServiceState::Running => return Ok(()),
             ServiceState::Stopped => {
-                return Err(format!("服务启动失败（退出码 {:?}）", status.exit_code))
+                return Err(format!("service failed to start (exit code {:?})", status.exit_code))
             }
             _ if Instant::now() >= deadline => {
                 return Err(format!(
-                    "服务在 {} 秒内没有进入运行状态",
+                    "service did not reach Running state within {}s",
                     START_TIMEOUT.as_secs()
                 ))
             }
@@ -613,11 +613,11 @@ fn wait_running(svc: &Service) -> Result<(), String> {
 /// 把服务 DACL 设为 [`service_sddl`]。
 fn grant_owner(svc: &Service, owner_sid: &str) -> Result<(), String> {
     let sd = SecurityDescriptor::from_sddl(&service_sddl(owner_sid))
-        .map_err(|e| format!("生成服务权限失败：{e}"))?;
+        .map_err(|e| format!("failed to build service security descriptor: {e}"))?;
     // SAFETY: 服务句柄由 svc 持有且有 WRITE_DAC；sd 是有效的自相对安全描述符。
     let ok = unsafe { SetServiceObjectSecurity(svc.raw_handle(), DACL_SECURITY_INFORMATION, sd.0) };
     if ok == 0 {
-        return Err(format!("设置服务权限失败：{}", io::Error::last_os_error()));
+        return Err(format!("failed to set service security descriptor: {}", io::Error::last_os_error()));
     }
     Ok(())
 }
@@ -651,8 +651,8 @@ fn os_code(e: &windows_service::Error) -> Option<u32> {
 /// windows_service 的 `Winapi` 错误本身只显示 "IO error in winapi call"，这里展开系统错误信息。
 fn failed(what: &str, e: windows_service::Error) -> String {
     match e {
-        windows_service::Error::Winapi(e) => format!("{what}失败：{e}"),
-        e => format!("{what}失败：{e}"),
+        windows_service::Error::Winapi(e) => format!("{what} failed: {e}"),
+        e => format!("{what} failed: {e}"),
     }
 }
 
@@ -692,7 +692,7 @@ mod tests {
         let mut target = FakeStop {
             states: [ServiceState::Stopped].into(), polls: 0, stops: 0, exit_after: usize::MAX,
         };
-        assert!(stop_target(&mut target, Duration::ZERO, Duration::ZERO).unwrap_err().contains("旧服务进程"));
+        assert!(stop_target(&mut target, Duration::ZERO, Duration::ZERO).unwrap_err().contains("previous service process"));
         target.exit_after = 0;
         stop_target(&mut target, Duration::ZERO, Duration::ZERO).unwrap();
     }
@@ -824,7 +824,7 @@ mod tests {
             .success();
         assert!(ok, "mklink /J failed");
         let e = protect_dir(&link).unwrap_err();
-        assert!(e.contains("目录联接"), "{e}");
+        assert!(e.contains("junction"), "{e}");
 
         // 还原成本用户可删的权限，好让临时目录被清理
         let f = OpenOptions::new()

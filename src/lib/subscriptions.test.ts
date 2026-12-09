@@ -18,7 +18,26 @@ it("only clears historical apply failures after a complete reload on a running c
   expect(subscriptionProblem(sub, { core: "Running", last_apply: apply })).toContain("相关代理已关闭");
   expect(subscriptionProblem(sub, { core: "Running", last_apply: { Reloaded: { ...success.Reloaded, uncut: 1 } } })).toContain("相关代理已关闭");
   expect(subscriptionProblem(sub, { core: "Running", last_apply: success })).toBeNull();
-  expect(subscriptionProblem({ ...sub, last_result: { Failed: { reason: "下载超时" } } }, { core: "Running", last_apply: success })).toBe("下载超时");
+  expect(
+    subscriptionProblem(
+      {
+        ...sub,
+        last_result: {
+          Failed: {
+            reason: {
+              code: "SubscriptionHttpFailed",
+              params: {},
+              detail: "HTTP 504",
+              validation: [],
+              exe_problem: null,
+              causes: [],
+            },
+          },
+        },
+      },
+      { core: "Running", last_apply: success },
+    ),
+  ).toBe("获取订阅失败：HTTP 504");
 });
 
 it("formats subscription usages with explicit resource type prefixes", () => {

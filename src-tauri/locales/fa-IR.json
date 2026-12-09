@@ -1,0 +1,76 @@
+{
+  "admin_required": "نیاز به دسترسی مدیر سیستم (Administrator) است",
+  "tray": {
+    "unknown_node": "گره ناشناس",
+    "timeout": "اتمام زمان",
+    "starting_status": "در حال راه‌اندازی · آماده‌سازی پروکسی",
+    "no_node_selected": "گره‌ای انتخاب نشده",
+    "load_balanced": "توزیع متوازن بار",
+    "auto_selected": "انتخاب خودکار",
+    "direct": "مستقیم",
+    "no_exit_selected": "خروجی انتخاب نشده",
+    "core_stopped": "هسته متوقف · قطع شده",
+    "warning_prefix": "هشدار",
+    "running_prefix": "در حال اجرا",
+    "untitled_rule": "قانون بی‌نام",
+    "rule_more": "⁨{first}⁩ و {more} مورد دیگر",
+    "open_window": "باز کردن Routa",
+    "system_proxy": "پروکسی سیستم",
+    "tun_mode": "حالت TUN",
+    "disable_capture": "غیرفعال کردن دریافت ترافیک",
+    "switch_default_exit": "تغییر خروجی پیش‌فرض",
+    "no_nodes_available": "گره‌ای در دسترس نیست",
+    "test_latency": "تست تأخیر",
+    "quit": "خروج"
+  },
+  "taskbar": {
+    "not_running": "متوقف",
+    "no_listeners": "بی‌پروکسی",
+    "deleted_suffix": "⁨{name}⁩ (حذف شده)",
+    "deleted_only": "(حذف شده)",
+    "unset": "تنظیم‌نشده",
+    "direct": "مستقیم",
+    "unselected": "انتخاب‌نشده",
+    "close_menu": "بستن"
+  },
+  "updater": {
+    "dialog_title": "به‌روزرسانی Routa",
+    "uac_note": "اگر بخش مسیریابی فرآیند نیاز به به‌روزرسانی داشته باشد، Windows درخواست مجوز مدیر (UAC) خواهد کرد.",
+    "dialog_body": "نسخه v{version} دانلود شده است. اکنون نصب شود؟\n\nدر طول نصب، مسیریابی فرآیندها از سیاست «هنگام خروج از Routa» پیروی می‌کند.\n\n{uac_note}"
+  },
+  "file_picker": {
+    "dialog_title": "انتخاب برنامه (.exe)",
+    "exe_filter": "فایل اجرایی (*.exe)|*.exe|همه فایل‌ها (*.*)|*.*"
+  },
+  "notifications": {
+    "system_proxy_disconnected_title": "پروکسی سیستم قطع شد",
+    "system_proxy_disconnected_body": "پروکسی سیستم توسط برنامه دیگری تغییر یافت؛ Routa مدیریت آن را متوقف کرد",
+    "monitor": {
+      "process_routing_user": "مسیریابی فرآیند · {name}",
+      "reason_timeout": "اتمام زمان",
+      "reason_failed": "خطا در اتصال",
+      "reason_over_limit": "تأخیر {ms} میلی‌ثانیه از حد مجاز فراتر رفت",
+      "down_under_one_min": "کمتر از ۱ دقیقه",
+      "down_minutes": "حدود {mins} دقیقه",
+      "down_hours": "حدود {hours} ساعت",
+      "down_hours_minutes": "حدود {hours} ساعت و {mins} دقیقه",
+      "node_down_title": "گره در دسترس نیست: {label}",
+      "node_down_body": "{fails} بررسی ناموفق پیاپی ({reason})",
+      "used_by_quote_open": "«",
+      "used_by_quote_close": "»",
+      "used_by_sep": "، ",
+      "node_down_used_by_suffix": " · در حال استفاده توسط {users}",
+      "merged_down_title": "{count} گره در دسترس نیست",
+      "merged_list_sep": "، ",
+      "merged_etc_suffix": " و غیره",
+      "network_offline_title": "شبکه ممکن است قطع باشد",
+      "network_offline_os_body": "Windows عدم اتصال به اینترنت را گزارش می‌دهد؛ به‌روزرسانی وضعیت گره‌ها متوقف شد.",
+      "network_offline_probes_body": "{count} گره پایش‌شده همزمان ناموفق بودند؛ شبکه را بررسی کنید.",
+      "network_restored_title": "شبکه بازیابی شد",
+      "network_restored_os_body": "اتصال به اینترنت برقرار شد.",
+      "network_restored_probes_body": "گره‌های پایش‌شده دوباره در دسترس هستند.",
+      "node_recovered_title": "گره بازیابی شد: {label}",
+      "node_recovered_body": "مدت قطعی {down_for}، تأخیر فعلی {ms} میلی‌ثانیه"
+    }
+  }
+}

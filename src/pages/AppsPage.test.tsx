@@ -252,12 +252,20 @@ describe("AppsPage Scheme B launch semantics", () => {
   });
 
   it("shows and clears a VPN route warning without changing application rules", async () => {
-    const warning = "Office VPN（IPv4）已接管默认路由";
+    const warning = {
+      code: "TunRouteConflict" as const,
+      params: { adapters: "Office VPN (10.0.0.2)" },
+      detail: null,
+      validation: [],
+      exe_problem: null,
+      causes: [],
+    };
+    const expectedText = "检测到其它 VPN 正在接管全局路由：Office VPN (10.0.0.2)";
     vi.mocked(commands.getStatus).mockResolvedValue({ ...makeStatus(), tun_mode: "Auto", tun_route_warning: warning });
     const { qc } = renderAppsPage();
-    expect(await screen.findByText(warning)).toBeInTheDocument();
+    expect(await screen.findByText(expectedText)).toBeInTheDocument();
     act(() => { qc.setQueryData(["status"], { ...makeStatus(), tun_mode: "Auto" }); });
-    await waitFor(() => expect(screen.queryByText(warning)).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByText(expectedText)).not.toBeInTheDocument());
     expect(commands.disableApp).not.toHaveBeenCalled();
   });
 
@@ -483,7 +491,17 @@ describe("AppsPage Scheme B launch semantics", () => {
     expect(await screen.findByText("故障诊断页面")).toBeInTheDocument();
 
     // Verify UAC rejection on NotInstalled resets busy state and never launches
-    vi.mocked(commands.procrouteInstall).mockResolvedValue({ status: "error", error: "已取消" });
+    vi.mocked(commands.procrouteInstall).mockResolvedValue({
+      status: "error",
+      error: {
+        code: "UserCancelled",
+        params: {},
+        detail: null,
+        validation: [],
+        exe_problem: null,
+        causes: [],
+      },
+    });
     const qc2 = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     vi.mocked(commands.procrouteStatus).mockResolvedValue(makeProcRoute("NotInstalled"));
     qc.clear();

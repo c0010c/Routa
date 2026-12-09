@@ -161,46 +161,6 @@ impl ResolvedLanguage {
     }
 }
 
-/// Compile-time exhaustive translation bundle covering all 14 supported languages.
-#[derive(Clone, Copy, Debug)]
-pub struct Localized<T = &'static str> {
-    pub zh_cn: T,
-    pub zh_tw: T,
-    pub en_us: T,
-    pub ru_ru: T,
-    pub fa_ir: T,
-    pub tt_ru: T,
-    pub id_id: T,
-    pub ar: T,
-    pub ko_kr: T,
-    pub tr_tr: T,
-    pub de_de: T,
-    pub es_es: T,
-    pub ja_jp: T,
-    pub pt_br: T,
-}
-
-impl<T: Copy> Localized<T> {
-    pub const fn get(self, lang: ResolvedLanguage) -> T {
-        match lang {
-            ResolvedLanguage::ZhCn => self.zh_cn,
-            ResolvedLanguage::ZhTw => self.zh_tw,
-            ResolvedLanguage::EnUs => self.en_us,
-            ResolvedLanguage::RuRu => self.ru_ru,
-            ResolvedLanguage::FaIr => self.fa_ir,
-            ResolvedLanguage::TtRu => self.tt_ru,
-            ResolvedLanguage::IdId => self.id_id,
-            ResolvedLanguage::Ar => self.ar,
-            ResolvedLanguage::KoKr => self.ko_kr,
-            ResolvedLanguage::TrTr => self.tr_tr,
-            ResolvedLanguage::DeDe => self.de_de,
-            ResolvedLanguage::EsEs => self.es_es,
-            ResolvedLanguage::JaJp => self.ja_jp,
-            ResolvedLanguage::PtBr => self.pt_br,
-        }
-    }
-}
-
 /// 单帧 JSON 正文的最大字节数。
 pub const MAX_FRAME: usize = 1 << 20;
 
@@ -408,88 +368,6 @@ pub enum RuleStatusReason {
     TunNotReadyBlocked,
 }
 
-impl RuleStatusReason {
-    pub fn message_in(self, lang: ResolvedLanguage) -> &'static str {
-        use ResolvedLanguage::*;
-        match (lang, self) {
-            (ZhCn, Self::GuardStateUnconfirmed) => "无法确认防护状态",
-            (ZhCn, Self::WaitingForPath) => "等待学习应用完整路径",
-            (ZhCn, Self::PartialPathMismatch) => "部分路径的防护状态不一致",
-            (ZhCn, Self::NoBlockablePath) => "尚无可阻断的应用完整路径",
-            (ZhCn, Self::TunNotReadyBlocked) => "TUN 未就绪，已保持阻断",
-            (ZhTw, Self::GuardStateUnconfirmed) => "無法確認防護狀態",
-            (ZhTw, Self::WaitingForPath) => "等待學習應用程式完整路徑",
-            (ZhTw, Self::PartialPathMismatch) => "部分路徑的防護狀態不一致",
-            (ZhTw, Self::NoBlockablePath) => "尚無可阻斷的應用程式完整路徑",
-            (ZhTw, Self::TunNotReadyBlocked) => "TUN 尚未就緒，已維持阻斷",
-            (EnUs, Self::GuardStateUnconfirmed) => "Unable to confirm guard state",
-            (EnUs, Self::WaitingForPath) => "Waiting to learn full app path",
-            (EnUs, Self::PartialPathMismatch) => "Inconsistent guard state across app paths",
-            (EnUs, Self::NoBlockablePath) => "No full app path available to block",
-            (EnUs, Self::TunNotReadyBlocked) => "TUN not ready; traffic kept blocked",
-            (RuRu, Self::GuardStateUnconfirmed) => "Не удалось подтвердить состояние защиты",
-            (RuRu, Self::WaitingForPath) => "Ожидание определения полного пути приложения",
-            (RuRu, Self::PartialPathMismatch) => "Несогласованное состояние защиты для некоторых путей",
-            (RuRu, Self::NoBlockablePath) => "Нет полного пути приложения для блокировки",
-            (RuRu, Self::TunNotReadyBlocked) => "TUN не готов; трафик заблокирован",
-            (FaIr, Self::GuardStateUnconfirmed) => "تأیید وضعیت حفاظت امکان‌پذیر نیست",
-            (FaIr, Self::WaitingForPath) => "در انتظار شناسایی مسیر کامل برنامه",
-            (FaIr, Self::PartialPathMismatch) => "وضعیت حفاظت در برخی مسیرهای برنامه ناهماهنگ است",
-            (FaIr, Self::NoBlockablePath) => "هنوز مسیر کاملی برای مسدودسازی برنامه موجود نیست",
-            (FaIr, Self::TunNotReadyBlocked) => "رابط TUN آماده نیست؛ ترافیک مسدود باقی ماند",
-            (TtRu, Self::GuardStateUnconfirmed) => "Саклау халәтен раслап булмады",
-            (TtRu, Self::WaitingForPath) => "Кушымтаның тулы юлын өйрәнү көтелә",
-            (TtRu, Self::PartialPathMismatch) => "Кайбер юллар өчен саклау халәте туры килми",
-            (TtRu, Self::NoBlockablePath) => "Томаклау өчен кушымтаның тулы юлы әле юк",
-            (TtRu, Self::TunNotReadyBlocked) => "TUN әзер түгел; трафик томакланган килеш кала",
-            (IdId, Self::GuardStateUnconfirmed) => "Tidak dapat memastikan status perlindungan",
-            (IdId, Self::WaitingForPath) => "Menunggu untuk mempelajari jalur lengkap aplikasi",
-            (IdId, Self::PartialPathMismatch) => "Status perlindungan tidak konsisten di beberapa jalur aplikasi",
-            (IdId, Self::NoBlockablePath) => "Belum ada jalur lengkap aplikasi yang dapat diblokir",
-            (IdId, Self::TunNotReadyBlocked) => "TUN belum siap; lalu lintas tetap diblokir",
-            (Ar, Self::GuardStateUnconfirmed) => "تعذر تأكيد حالة الحماية",
-            (Ar, Self::WaitingForPath) => "في انتظار معرفة المسار الكامل للتطبيق",
-            (Ar, Self::PartialPathMismatch) => "حالة الحماية غير متسقة عبر مسارات التطبيق",
-            (Ar, Self::NoBlockablePath) => "لا يتوفر مسار كامل للتطبيق لحظره بعد",
-            (Ar, Self::TunNotReadyBlocked) => "واجهة TUN غير جاهزة؛ تم إبقاء حظر الحركة",
-            (KoKr, Self::GuardStateUnconfirmed) => "보호 상태를 확인할 수 없습니다",
-            (KoKr, Self::WaitingForPath) => "앱의 전체 경로를 학습하는 중입니다",
-            (KoKr, Self::PartialPathMismatch) => "일부 앱 경로의 보호 상태가 일치하지 않습니다",
-            (KoKr, Self::NoBlockablePath) => "차단할 수 있는 앱의 전체 경로가 아직 없습니다",
-            (KoKr, Self::TunNotReadyBlocked) => "TUN이 준비되지 않아 트래픽이 계속 차단됩니다",
-            (TrTr, Self::GuardStateUnconfirmed) => "Koruma durumu doğrulanamıyor",
-            (TrTr, Self::WaitingForPath) => "Uygulamanın tam yolunun öğrenilmesi bekleniyor",
-            (TrTr, Self::PartialPathMismatch) => "Bazı uygulama yollarında koruma durumu tutarsız",
-            (TrTr, Self::NoBlockablePath) => "Engellenecek tam uygulama yolu henüz yok",
-            (TrTr, Self::TunNotReadyBlocked) => "TUN hazır değil; trafik engelli tutuluyor",
-            (DeDe, Self::GuardStateUnconfirmed) => "Schutzstatus konnte nicht bestätigt werden",
-            (DeDe, Self::WaitingForPath) => "Warten auf Erkennung des vollständigen App-Pfads",
-            (DeDe, Self::PartialPathMismatch) => "Inkonsistenter Schutzstatus bei App-Pfaden",
-            (DeDe, Self::NoBlockablePath) => "Noch kein vollständiger App-Pfad zum Blockieren verfügbar",
-            (DeDe, Self::TunNotReadyBlocked) => "TUN nicht bereit; Datenverkehr bleibt blockiert",
-            (EsEs, Self::GuardStateUnconfirmed) => "No se puede confirmar el estado de protección",
-            (EsEs, Self::WaitingForPath) => "Esperando aprender la ruta completa de la aplicación",
-            (EsEs, Self::PartialPathMismatch) => "Estado de protección incoherente entre rutas de la aplicación",
-            (EsEs, Self::NoBlockablePath) => "Aún no hay una ruta completa de aplicación disponible para bloquear",
-            (EsEs, Self::TunNotReadyBlocked) => "TUN no está listo; el tráfico sigue bloqueado",
-            (JaJp, Self::GuardStateUnconfirmed) => "保護状態を確認できません",
-            (JaJp, Self::WaitingForPath) => "アプリのフルパス学習を待機中",
-            (JaJp, Self::PartialPathMismatch) => "一部のパスで保護状態が一致していません",
-            (JaJp, Self::NoBlockablePath) => "ブロック可能なアプリのフルパスがまだありません",
-            (JaJp, Self::TunNotReadyBlocked) => "TUN 未準備のため通信をブロック中",
-            (PtBr, Self::GuardStateUnconfirmed) => "Não foi possível confirmar o estado de proteção",
-            (PtBr, Self::WaitingForPath) => "Aguardando aprender o caminho completo do aplicativo",
-            (PtBr, Self::PartialPathMismatch) => "Estado de proteção inconsistente entre caminhos do aplicativo",
-            (PtBr, Self::NoBlockablePath) => "Ainda não há caminho completo do aplicativo para bloquear",
-            (PtBr, Self::TunNotReadyBlocked) => "TUN não está pronto; tráfego mantido bloqueado",
-        }
-    }
-
-    pub fn message_zh(self) -> &'static str {
-        self.message_in(ResolvedLanguage::ZhCn)
-    }
-}
-
 /// 服务确认的规则动作；不回传代理密码等配置。
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct RuleStatus {
@@ -504,46 +382,6 @@ pub struct RuleStatus {
 pub enum InterruptionReason {
     RoutaCrashed,
     ServiceRestarted,
-}
-
-impl InterruptionReason {
-    pub fn message_in(self, lang: ResolvedLanguage) -> &'static str {
-        use ResolvedLanguage::*;
-        match (lang, self) {
-            (ZhCn, Self::RoutaCrashed) => "Routa 意外退出",
-            (ZhCn, Self::ServiceRestarted) => "分流服务意外退出后已重启",
-            (ZhTw, Self::RoutaCrashed) => "Routa 意外結束",
-            (ZhTw, Self::ServiceRestarted) => "分流服務意外結束後已重啟",
-            (EnUs, Self::RoutaCrashed) => "Routa exited unexpectedly",
-            (EnUs, Self::ServiceRestarted) => "Routing service restarted after unexpected exit",
-            (RuRu, Self::RoutaCrashed) => "Неожиданное завершение Routa",
-            (RuRu, Self::ServiceRestarted) => "Служба маршрутизации перезапущена после сбоя",
-            (FaIr, Self::RoutaCrashed) => "برنامه Routa به‌طور غیرمنتظره بسته شد",
-            (FaIr, Self::ServiceRestarted) => "سرویس مسیریابی پس از خروج غیرمنتظره راه‌اندازی مجدد شد",
-            (TtRu, Self::RoutaCrashed) => "Routa көтелмәгәндә эшен туктатты",
-            (TtRu, Self::ServiceRestarted) => "Маршрутизация хезмәте көтелмәгән туктаудан соң яңадан җибәрелде",
-            (IdId, Self::RoutaCrashed) => "Routa berhenti secara tidak terduga",
-            (IdId, Self::ServiceRestarted) => "Layanan perutean dimulai ulang setelah berhenti mendadak",
-            (Ar, Self::RoutaCrashed) => "توقف Routa بشكل غير متوقع",
-            (Ar, Self::ServiceRestarted) => "تمت إعادة تشغيل خدمة التوجيه بعد توقف غير متوقع",
-            (KoKr, Self::RoutaCrashed) => "Routa가 예기치 않게 종료되었습니다",
-            (KoKr, Self::ServiceRestarted) => "라우팅 서비스가 예기치 않게 종료된 후 다시 시작되었습니다",
-            (TrTr, Self::RoutaCrashed) => "Routa beklenmedik şekilde kapandı",
-            (TrTr, Self::ServiceRestarted) => "Yönlendirme hizmeti beklenmedik kapanmanın ardından yeniden başlatıldı",
-            (DeDe, Self::RoutaCrashed) => "Routa wurde unerwartet beendet",
-            (DeDe, Self::ServiceRestarted) => "Routing-Dienst wurde nach unerwartetem Beenden neu gestartet",
-            (EsEs, Self::RoutaCrashed) => "Routa se cerró inesperadamente",
-            (EsEs, Self::ServiceRestarted) => "El servicio de enrutamiento se reinició tras un cierre inesperado",
-            (JaJp, Self::RoutaCrashed) => "Routa が予期せず終了しました",
-            (JaJp, Self::ServiceRestarted) => "ルーティングサービスが異常終了後に再起動されました",
-            (PtBr, Self::RoutaCrashed) => "O Routa foi encerrado inesperadamente",
-            (PtBr, Self::ServiceRestarted) => "O serviço de roteamento foi reiniciado após encerramento inesperado",
-        }
-    }
-
-    pub fn message_zh(self) -> &'static str {
-        self.message_in(ResolvedLanguage::ZhCn)
-    }
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -568,188 +406,31 @@ pub enum ExePathProblem {
     GuardFileNameMismatch { expected: String },
 }
 
-impl ExePathProblem {
-    pub fn message_in(&self, lang: ResolvedLanguage) -> String {
-        use ResolvedLanguage::*;
-        match (lang, self) {
-            (ZhCn, Self::Empty) => "路径不能为空".into(),
-            (ZhCn, Self::InvalidChars) => "路径不能包含 \",\" 或 \";\"".into(),
-            (ZhCn, Self::NetworkOrDevicePath) => "不支持网络路径（UNC）或设备路径，只能选择本地磁盘上的程序".into(),
-            (ZhCn, Self::NotAbsoluteLocalPath) => "必须是本地磁盘上的绝对路径（如 C:\\…）".into(),
-            (ZhCn, Self::NotExe) => "必须是 .exe 文件".into(),
-            (ZhCn, Self::ProcessNameEmpty) => "进程名不能为空".into(),
-            (ZhCn, Self::ProcessNameContainsPath) => "进程名不能包含路径".into(),
-            (ZhCn, Self::ProcessNameInvalidChars) => "进程名不能包含 , ; * ? \"".into(),
-            (ZhCn, Self::ControlChars) => "进程名或路径不能包含控制字符".into(),
-            (ZhCn, Self::ForbiddenSelfOrCore) => "不能对 Routa 自身或 mihomo 内核做进程分流".into(),
-            (ZhCn, Self::GuardFileNameMismatch { expected }) => format!("文件名与进程名 {expected} 不符"),
-
-            (ZhTw, Self::Empty) => "路徑不能為空".into(),
-            (ZhTw, Self::InvalidChars) => "路徑不能包含 \",\" 或 \";\"".into(),
-            (ZhTw, Self::NetworkOrDevicePath) => "不支援網路路徑（UNC）或裝置路徑，只能選擇本機磁碟上的程式".into(),
-            (ZhTw, Self::NotAbsoluteLocalPath) => "必須是本機磁碟上的絕對路徑（如 C:\\…）".into(),
-            (ZhTw, Self::NotExe) => "必須是 .exe 檔案".into(),
-            (ZhTw, Self::ProcessNameEmpty) => "處理程序名稱不能為空".into(),
-            (ZhTw, Self::ProcessNameContainsPath) => "處理程序名稱不能包含路徑".into(),
-            (ZhTw, Self::ProcessNameInvalidChars) => "處理程序名稱不能包含 , ; * ? \"".into(),
-            (ZhTw, Self::ControlChars) => "處理程序名稱或路徑不能包含控制字元".into(),
-            (ZhTw, Self::ForbiddenSelfOrCore) => "不能對 Routa 本身或 mihomo 核心設定處理程序分流".into(),
-            (ZhTw, Self::GuardFileNameMismatch { expected }) => format!("檔案名稱與處理程序名稱 {expected} 不符"),
-
-            (EnUs, Self::Empty) => "Path cannot be empty".into(),
-            (EnUs, Self::InvalidChars) => "Path cannot contain \",\" or \";\"".into(),
-            (EnUs, Self::NetworkOrDevicePath) => "Network (UNC) or device paths are not supported; choose a program on a local drive".into(),
-            (EnUs, Self::NotAbsoluteLocalPath) => "Must be an absolute local path (e.g. C:\\...)".into(),
-            (EnUs, Self::NotExe) => "Must be an .exe file".into(),
-            (EnUs, Self::ProcessNameEmpty) => "Process name cannot be empty".into(),
-            (EnUs, Self::ProcessNameContainsPath) => "Process name cannot contain a path".into(),
-            (EnUs, Self::ProcessNameInvalidChars) => "Process name cannot contain , ; * ? \"".into(),
-            (EnUs, Self::ControlChars) => "Process name or path cannot contain control characters".into(),
-            (EnUs, Self::ForbiddenSelfOrCore) => "Cannot route Routa itself or the mihomo core".into(),
-            (EnUs, Self::GuardFileNameMismatch { expected }) => format!("File name does not match process name {expected}"),
-
-            (RuRu, Self::Empty) => "Путь не может быть пустым".into(),
-            (RuRu, Self::InvalidChars) => "Путь не может содержать \",\" или \";\"".into(),
-            (RuRu, Self::NetworkOrDevicePath) => "Сетевые (UNC) и пути устройств не поддерживаются; выберите программу на локальном диске".into(),
-            (RuRu, Self::NotAbsoluteLocalPath) => "Должен быть указан абсолютный локальный путь (например, C:\\...)".into(),
-            (RuRu, Self::NotExe) => "Файл должен иметь расширение .exe".into(),
-            (RuRu, Self::ProcessNameEmpty) => "Имя процесса не может быть пустым".into(),
-            (RuRu, Self::ProcessNameContainsPath) => "Имя процесса не может содержать путь".into(),
-            (RuRu, Self::ProcessNameInvalidChars) => "Имя процесса не может содержать , ; * ? \"".into(),
-            (RuRu, Self::ControlChars) => "Имя процесса или путь не могут содержать управляющие символы".into(),
-            (RuRu, Self::ForbiddenSelfOrCore) => "Нельзя маршрутизировать сам Routa или ядро mihomo".into(),
-            (RuRu, Self::GuardFileNameMismatch { expected }) => format!("Имя файла не совпадает с именем процесса {expected}"),
-
-            (FaIr, Self::Empty) => "مسیر نمی‌تواند خالی باشد".into(),
-            (FaIr, Self::InvalidChars) => "مسیر نمی‌تواند شامل \",\" یا \";\" باشد".into(),
-            (FaIr, Self::NetworkOrDevicePath) => "مسیرهای شبکه (UNC) یا دستگاه پشتیبانی نمی‌شوند؛ برنامه‌ای روی درایو محلی انتخاب کنید".into(),
-            (FaIr, Self::NotAbsoluteLocalPath) => "باید یک مسیر مطلق محلی باشد (مثلاً C:\\...)".into(),
-            (FaIr, Self::NotExe) => "باید فایل با پسوند .exe باشد".into(),
-            (FaIr, Self::ProcessNameEmpty) => "نام فرآیند نمی‌تواند خالی باشد".into(),
-            (FaIr, Self::ProcessNameContainsPath) => "نام فرآیند نمی‌تواند شامل مسیر باشد".into(),
-            (FaIr, Self::ProcessNameInvalidChars) => "نام فرآیند نمی‌تواند شامل , ; * ? \" باشد".into(),
-            (FaIr, Self::ControlChars) => "نام فرآیند یا مسیر نمی‌تواند شامل نویسه‌های کنترلی باشد".into(),
-            (FaIr, Self::ForbiddenSelfOrCore) => "امکان مسیریابی برای خود Routa یا هسته mihomo وجود ندارد".into(),
-            (FaIr, Self::GuardFileNameMismatch { expected }) => format!("نام فایل با نام فرآیند {expected} مطابقت ندارد"),
-
-            (TtRu, Self::Empty) => "Юл буш була алмый".into(),
-            (TtRu, Self::InvalidChars) => "Юлда \",\" яки \";\" булырга тиеш түгел".into(),
-            (TtRu, Self::NetworkOrDevicePath) => "Челтәр (UNC) яки җайланма юллары хупланмый; җирле дисктагы программаны сайлагыз".into(),
-            (TtRu, Self::NotAbsoluteLocalPath) => "Җирле дисктагы абсолют юл булырга тиеш (мәсәлән, C:\\...)".into(),
-            (TtRu, Self::NotExe) => ".exe файлы булырга тиеш".into(),
-            (TtRu, Self::ProcessNameEmpty) => "Процесс исеме буш була алмый".into(),
-            (TtRu, Self::ProcessNameContainsPath) => "Процесс исемендә юл булырга тиеш түгел".into(),
-            (TtRu, Self::ProcessNameInvalidChars) => "Процесс исемендә , ; * ? \" булырга тиеш түгел".into(),
-            (TtRu, Self::ControlChars) => "Процесс исеме яки юлда идарә символлары булырга тиеш түгел".into(),
-            (TtRu, Self::ForbiddenSelfOrCore) => "Routa яки mihomo үзәге өчен маршрут билгеләп булмый".into(),
-            (TtRu, Self::GuardFileNameMismatch { expected }) => format!("Файл исеме {expected} процесс исеменә туры килми"),
-
-            (IdId, Self::Empty) => "Jalur tidak boleh kosong".into(),
-            (IdId, Self::InvalidChars) => "Jalur tidak boleh berisi \",\" atau \";\"".into(),
-            (IdId, Self::NetworkOrDevicePath) => "Jalur jaringan (UNC) atau perangkat tidak didukung; pilih program di drive lokal".into(),
-            (IdId, Self::NotAbsoluteLocalPath) => "Harus berupa jalur lokal absolut (mis. C:\\...)".into(),
-            (IdId, Self::NotExe) => "Harus berupa berkas .exe".into(),
-            (IdId, Self::ProcessNameEmpty) => "Nama proses tidak boleh kosong".into(),
-            (IdId, Self::ProcessNameContainsPath) => "Nama proses tidak boleh berisi jalur".into(),
-            (IdId, Self::ProcessNameInvalidChars) => "Nama proses tidak boleh berisi , ; * ? \"".into(),
-            (IdId, Self::ControlChars) => "Nama proses atau jalur tidak boleh berisi karakter kontrol".into(),
-            (IdId, Self::ForbiddenSelfOrCore) => "Tidak dapat merutekan Routa sendiri atau inti mihomo".into(),
-            (IdId, Self::GuardFileNameMismatch { expected }) => format!("Nama berkas tidak cocok dengan nama proses {expected}"),
-
-            (Ar, Self::Empty) => "لا يمكن أن يكون المسار فارغًا".into(),
-            (Ar, Self::InvalidChars) => "لا يمكن أن يحتوي المسار على \",\" أو \";\"".into(),
-            (Ar, Self::NetworkOrDevicePath) => "مسارات الشبكة (UNC) أو الأجهزة غير مدعومة؛ اختر برنامجًا على قرص محلي".into(),
-            (Ar, Self::NotAbsoluteLocalPath) => "يجب أن يكون مسارًا محليًا مطلقًا (مثل C:\\...)".into(),
-            (Ar, Self::NotExe) => "يجب أن يكون ملف ‎.exe".into(),
-            (Ar, Self::ProcessNameEmpty) => "لا يمكن أن يكون اسم العملية فارغًا".into(),
-            (Ar, Self::ProcessNameContainsPath) => "لا يمكن أن يحتوي اسم العملية على مسار".into(),
-            (Ar, Self::ProcessNameInvalidChars) => "لا يمكن أن يحتوي اسم العملية على , ; * ? \"".into(),
-            (Ar, Self::ControlChars) => "لا يمكن أن يحتوي اسم العملية أو المسار على أحرف تحكم".into(),
-            (Ar, Self::ForbiddenSelfOrCore) => "لا يمكن توجيه تطبيق Routa نفسه أو نواة mihomo".into(),
-            (Ar, Self::GuardFileNameMismatch { expected }) => format!("اسم الملف لا يطابق اسم العملية {expected}"),
-
-            (KoKr, Self::Empty) => "경로는 비워 둘 수 없습니다".into(),
-            (KoKr, Self::InvalidChars) => "경로에 \",\" 또는 \";\"를 포함할 수 없습니다".into(),
-            (KoKr, Self::NetworkOrDevicePath) => "네트워크(UNC) 또는 장치 경로는 지원되지 않습니다. 로컬 드라이브의 프로그램을 선택하세요".into(),
-            (KoKr, Self::NotAbsoluteLocalPath) => "로컬 드라이브의 절대 경로여야 합니다 (예: C:\\...)".into(),
-            (KoKr, Self::NotExe) => ".exe 파일이어야 합니다".into(),
-            (KoKr, Self::ProcessNameEmpty) => "프로세스 이름은 비워 둘 수 없습니다".into(),
-            (KoKr, Self::ProcessNameContainsPath) => "프로세스 이름에 경로를 포함할 수 없습니다".into(),
-            (KoKr, Self::ProcessNameInvalidChars) => "프로세스 이름에 , ; * ? \"를 포함할 수 없습니다".into(),
-            (KoKr, Self::ControlChars) => "프로세스 이름이나 경로에 제어 문자를 포함할 수 없습니다".into(),
-            (KoKr, Self::ForbiddenSelfOrCore) => "Routa 자체나 mihomo 코어에는 프로세스 라우팅을 적용할 수 없습니다".into(),
-            (KoKr, Self::GuardFileNameMismatch { expected }) => format!("파일 이름이 프로세스 이름 {expected}와(과) 일치하지 않습니다"),
-
-            (TrTr, Self::Empty) => "Yol boş olamaz".into(),
-            (TrTr, Self::InvalidChars) => "Yol \",\" veya \";\" içeremez".into(),
-            (TrTr, Self::NetworkOrDevicePath) => "Ağ (UNC) veya aygıt yolları desteklenmiyor; yerel sürücüdeki bir programı seçin".into(),
-            (TrTr, Self::NotAbsoluteLocalPath) => "Mutlak bir yerel yol olmalıdır (ör. C:\\...)".into(),
-            (TrTr, Self::NotExe) => "Bir .exe dosyası olmalıdır".into(),
-            (TrTr, Self::ProcessNameEmpty) => "İşlem adı boş olamaz".into(),
-            (TrTr, Self::ProcessNameContainsPath) => "İşlem adı yol içeremez".into(),
-            (TrTr, Self::ProcessNameInvalidChars) => "İşlem adı , ; * ? \" içeremez".into(),
-            (TrTr, Self::ControlChars) => "İşlem adı veya yol denetim karakterleri içeremez".into(),
-            (TrTr, Self::ForbiddenSelfOrCore) => "Routa veya mihomo çekirdeği yönlendirilemez".into(),
-            (TrTr, Self::GuardFileNameMismatch { expected }) => format!("Dosya adı {expected} işlem adıyla eşleşmiyor"),
-
-            (DeDe, Self::Empty) => "Pfad darf nicht leer sein".into(),
-            (DeDe, Self::InvalidChars) => "Pfad darf kein \",\" oder \";\" enthalten".into(),
-            (DeDe, Self::NetworkOrDevicePath) => "Netzwerk- (UNC) oder Gerätepfade werden nicht unterstützt; wählen Sie ein Programm auf einem lokalen Laufwerk".into(),
-            (DeDe, Self::NotAbsoluteLocalPath) => "Muss ein absoluter lokaler Pfad sein (z. B. C:\\...)".into(),
-            (DeDe, Self::NotExe) => "Muss eine .exe-Datei sein".into(),
-            (DeDe, Self::ProcessNameEmpty) => "Prozessname darf nicht leer sein".into(),
-            (DeDe, Self::ProcessNameContainsPath) => "Prozessname darf keinen Pfad enthalten".into(),
-            (DeDe, Self::ProcessNameInvalidChars) => "Prozessname darf keine Zeichen , ; * ? \" enthalten".into(),
-            (DeDe, Self::ControlChars) => "Prozessname oder Pfad darf keine Steuerzeichen enthalten".into(),
-            (DeDe, Self::ForbiddenSelfOrCore) => "Routa selbst oder der mihomo-Kern können nicht geroutet werden".into(),
-            (DeDe, Self::GuardFileNameMismatch { expected }) => format!("Dateiname stimmt nicht mit dem Prozessnamen {expected} überein"),
-
-            (EsEs, Self::Empty) => "La ruta no puede estar vacía".into(),
-            (EsEs, Self::InvalidChars) => "La ruta no puede contener \",\" ni \";\"".into(),
-            (EsEs, Self::NetworkOrDevicePath) => "No se admiten rutas de red (UNC) ni de dispositivos; elija un programa en una unidad local".into(),
-            (EsEs, Self::NotAbsoluteLocalPath) => "Debe ser una ruta local absoluta (p. ej., C:\\...)".into(),
-            (EsEs, Self::NotExe) => "Debe ser un archivo .exe".into(),
-            (EsEs, Self::ProcessNameEmpty) => "El nombre del proceso no puede estar vacío".into(),
-            (EsEs, Self::ProcessNameContainsPath) => "El nombre del proceso no puede contener una ruta".into(),
-            (EsEs, Self::ProcessNameInvalidChars) => "El nombre del proceso no puede contener , ; * ? \"".into(),
-            (EsEs, Self::ControlChars) => "El nombre del proceso o la ruta no pueden contener caracteres de control".into(),
-            (EsEs, Self::ForbiddenSelfOrCore) => "No se puede enrutar Routa ni el núcleo mihomo".into(),
-            (EsEs, Self::GuardFileNameMismatch { expected }) => format!("El nombre del archivo no coincide con el proceso {expected}"),
-
-            (JaJp, Self::Empty) => "パスを入力してください".into(),
-            (JaJp, Self::InvalidChars) => "パスに \",\" や \";\" は使用できません".into(),
-            (JaJp, Self::NetworkOrDevicePath) => "ネットワーク（UNC）やデバイスのパスには対応していません。ローカルドライブ上のプログラムを選択してください".into(),
-            (JaJp, Self::NotAbsoluteLocalPath) => "ローカルドライブ上の絶対パスを指定してください（例: C:\\...）".into(),
-            (JaJp, Self::NotExe) => ".exe ファイルである必要があります".into(),
-            (JaJp, Self::ProcessNameEmpty) => "プロセス名を入力してください".into(),
-            (JaJp, Self::ProcessNameContainsPath) => "プロセス名にパスを含めることはできません".into(),
-            (JaJp, Self::ProcessNameInvalidChars) => "プロセス名に , ; * ? \" は使用できません".into(),
-            (JaJp, Self::ControlChars) => "プロセス名やパスに制御文字を含めることはできません".into(),
-            (JaJp, Self::ForbiddenSelfOrCore) => "Routa 本体や mihomo コアはプロセスルーティングの対象にできません".into(),
-            (JaJp, Self::GuardFileNameMismatch { expected }) => format!("ファイル名がプロセス名 {expected} と一致しません"),
-
-            (PtBr, Self::Empty) => "O caminho não pode estar vazio".into(),
-            (PtBr, Self::InvalidChars) => "O caminho não pode conter \",\" nem \";\"".into(),
-            (PtBr, Self::NetworkOrDevicePath) => "Caminhos de rede (UNC) ou de dispositivo não são suportados; escolha um programa em uma unidade local".into(),
-            (PtBr, Self::NotAbsoluteLocalPath) => "Deve ser um caminho local absoluto (ex.: C:\\...)".into(),
-            (PtBr, Self::NotExe) => "Deve ser um arquivo .exe".into(),
-            (PtBr, Self::ProcessNameEmpty) => "O nome do processo não pode estar vazio".into(),
-            (PtBr, Self::ProcessNameContainsPath) => "O nome do processo não pode conter um caminho".into(),
-            (PtBr, Self::ProcessNameInvalidChars) => "O nome do processo não pode conter , ; * ? \"".into(),
-            (PtBr, Self::ControlChars) => "O nome do processo ou o caminho não pode conter caracteres de controle".into(),
-            (PtBr, Self::ForbiddenSelfOrCore) => "Não é possível rotear o próprio Routa nem o núcleo mihomo".into(),
-            (PtBr, Self::GuardFileNameMismatch { expected }) => format!("O nome do arquivo não corresponde ao processo {expected}"),
-        }
-    }
-
-    pub fn message_zh(&self) -> String {
-        self.message_in(ResolvedLanguage::ZhCn)
-    }
-}
-
 impl std::fmt::Display for ExePathProblem {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.message_zh())
+        match self {
+            Self::Empty => f.write_str("path cannot be empty"),
+            Self::InvalidChars => f.write_str("path cannot contain ',' or ';'"),
+            Self::NetworkOrDevicePath => {
+                f.write_str("network (UNC) or device paths are not supported")
+            }
+            Self::NotAbsoluteLocalPath => f.write_str("must be an absolute local path"),
+            Self::NotExe => f.write_str("must be an .exe file"),
+            Self::ProcessNameEmpty => f.write_str("process name cannot be empty"),
+            Self::ProcessNameContainsPath => f.write_str("process name cannot contain a path"),
+            Self::ProcessNameInvalidChars => {
+                f.write_str("process name cannot contain , ; * ? \"")
+            }
+            Self::ControlChars => {
+                f.write_str("process name or path cannot contain control characters")
+            }
+            Self::ForbiddenSelfOrCore => {
+                f.write_str("cannot target Routa itself or the mihomo core")
+            }
+            Self::GuardFileNameMismatch { expected } => {
+                write!(f, "file name does not match process name {expected}")
+            }
+        }
     }
 }
 
@@ -1006,34 +687,21 @@ mod tests {
             assert!(tags.insert(tag), "duplicate tag {tag}");
             assert_eq!(ResolvedLanguage::from_tag(tag), Some(lang), "{tag}");
             assert_eq!(ResolvedLanguage::from_u8(lang.to_u8()), lang);
-
-            for r in [
-                RuleStatusReason::GuardStateUnconfirmed,
-                RuleStatusReason::WaitingForPath,
-                RuleStatusReason::PartialPathMismatch,
-                RuleStatusReason::NoBlockablePath,
-                RuleStatusReason::TunNotReadyBlocked,
-            ] {
-                assert!(!r.message_in(lang).trim().is_empty(), "{lang:?} {r:?}");
-            }
-            for r in [InterruptionReason::RoutaCrashed, InterruptionReason::ServiceRestarted] {
-                assert!(!r.message_in(lang).trim().is_empty(), "{lang:?} {r:?}");
-            }
-            for p in [
-                ExePathProblem::Empty,
-                ExePathProblem::InvalidChars,
-                ExePathProblem::NetworkOrDevicePath,
-                ExePathProblem::NotAbsoluteLocalPath,
-                ExePathProblem::NotExe,
-                ExePathProblem::ProcessNameEmpty,
-                ExePathProblem::ProcessNameContainsPath,
-                ExePathProblem::ProcessNameInvalidChars,
-                ExePathProblem::ControlChars,
-                ExePathProblem::ForbiddenSelfOrCore,
-                ExePathProblem::GuardFileNameMismatch { expected: "app.exe".into() },
-            ] {
-                assert!(!p.message_in(lang).trim().is_empty(), "{lang:?} {p:?}");
-            }
+        }
+        for p in [
+            ExePathProblem::Empty,
+            ExePathProblem::InvalidChars,
+            ExePathProblem::NetworkOrDevicePath,
+            ExePathProblem::NotAbsoluteLocalPath,
+            ExePathProblem::NotExe,
+            ExePathProblem::ProcessNameEmpty,
+            ExePathProblem::ProcessNameContainsPath,
+            ExePathProblem::ProcessNameInvalidChars,
+            ExePathProblem::ControlChars,
+            ExePathProblem::ForbiddenSelfOrCore,
+            ExePathProblem::GuardFileNameMismatch { expected: "app.exe".into() },
+        ] {
+            assert!(!p.to_string().trim().is_empty(), "{p:?}");
         }
         assert_eq!(ResolvedLanguage::from_tag("zh-Hans-CN"), Some(ResolvedLanguage::ZhCn));
         assert_eq!(ResolvedLanguage::from_tag("zh-Hant-TW"), Some(ResolvedLanguage::ZhTw));

@@ -148,9 +148,9 @@ impl<G: Guard, K: ConnKiller> Server<G, K> {
             }
             _ if !session.hello_ok => Response::Error(
                 if session.hello_rejected {
-                    "版本不一致"
+                    "protocol version mismatch"
                 } else {
-                    "会话的第一条消息必须是 Hello"
+                    "first message in session must be Hello"
                 }
                 .into(),
             ),
@@ -170,7 +170,7 @@ impl<G: Guard, K: ConnKiller> Server<G, K> {
             },
             Request::Apply(state) => self.apply(state, session),
             Request::RetryApply(state) => self.apply_inner(state, session, true),
-            Request::Core(_) => Response::Error("内核请求需要当前管理管道会话".into()),
+            Request::Core(_) => Response::Error("core request requires active management pipe session".into()),
             Request::Goodbye => {
                 session.said_goodbye = true;
                 if let Some(r) = self.routa.as_mut().filter(|r| r.session == session.id) {
@@ -222,7 +222,7 @@ impl<G: Guard, K: ConnKiller> Server<G, K> {
             Err(e) => return Response::Error(e),
         };
         if let Err(e) = persist::save(&self.state_path, &state) {
-            return Response::Error(format!("保存状态失败：{e}"));
+            return Response::Error(format!("failed to save state: {e}"));
         }
         let tun_active = self.core_has_tun();
         let rules = if tun_active {
@@ -361,7 +361,7 @@ impl<G: Guard, K: ConnKiller> Server<G, K> {
         let guard = self.reconciler.guard();
         let exes = guard
             .blocked_exes()
-            .map_err(|e| format!("读取永久阻断失败：{e}"))?;
+            .map_err(|e| format!("failed to query persistent blocks: {e}"))?;
         Ok(exes
             .into_iter()
             .filter(|exe| !keep.contains(&exe_key(exe)))
@@ -369,7 +369,7 @@ impl<G: Guard, K: ConnKiller> Server<G, K> {
                 guard
                     .remove_block(&exe)
                     .err()
-                    .map(|e| format!("移除 {exe} 的永久阻断失败：{e}"))
+                    .map(|e| format!("failed to remove persistent block for {exe}: {e}"))
             })
             .collect())
     }
@@ -409,53 +409,53 @@ fn validate(state: &DesiredState) -> Result<(), String> {
     let mut exes = HashSet::new();
     for r in &state.rules {
         if !ids.insert(r.id.as_str()) {
-            return Err(format!("规则 id 重复：{}", r.id));
+            return Err(format!("duplicate rule id: {}", r.id));
         }
         let exe = &r.exe_path;
         match r.kind {
             ProcessKind::Path => {
                 if let Some(reason) = routa_procsvc_proto::exe_path_problem(exe) {
-                    return Err(format!("程序路径无效（{reason}）：{exe}"));
+                    return Err(format!("invalid program path ({reason}): {exe}"));
                 }
                 if !r.guard_paths.is_empty() {
-                    return Err(format!("只有按进程名的规则可以带守护路径：{exe}"));
+                    return Err(format!("only name-based rules may carry guard paths: {exe}"));
                 }
             }
             ProcessKind::Name => {
                 if let Some(reason) = routa_procsvc_proto::process_name_problem(exe) {
-                    return Err(format!("进程名无效（{reason}）：{exe}"));
+                    return Err(format!("invalid process name ({reason}): {exe}"));
                 }
             }
         }
         if own.iter().any(|o| matches_process(r.kind, exe, o)) {
-            return Err(format!("不能对进程分流组件自身设置规则：{exe}"));
+            return Err(format!("cannot target routing service component itself: {exe}"));
         }
         // 守护路径交给 WFP 按完整路径阻断：必须是完整路径，不能是服务自身，
         // 也不能与某条按路径的规则重叠、不能出现在两条规则上（同一个 exe 的阻断 / 放行只能归一条规则管），
         // 文件名必须就是该规则的进程名。
         for g in &r.guard_paths {
             if own.iter().any(|o| same_path(g, o)) {
-                return Err(format!("不能对进程分流组件自身设置规则：{g}"));
+                return Err(format!("cannot target routing service component itself: {g}"));
             }
             if let Some(reason) = routa_procsvc_proto::guard_path_problem(exe, g) {
-                return Err(format!("守护路径无效（{reason}）：{g}"));
+                return Err(format!("invalid guard path ({reason}): {g}"));
             }
             if let Some(p) = state
                 .rules
                 .iter()
                 .find(|p| p.kind == ProcessKind::Path && exe_key(&p.exe_path) == exe_key(g))
             {
-                return Err(format!("守护路径与规则 {} 重叠：{g}", p.id));
+                return Err(format!("guard path overlaps rule {}: {g}", p.id));
             }
             if *guards.entry(exe_key(g)).or_insert(r.id.as_str()) != r.id {
-                return Err(format!("守护路径重复：{g}"));
+                return Err(format!("duplicate guard path: {g}"));
             }
         }
         if !exes.insert(exe_key(exe)) {
-            return Err(format!("程序路径重复：{exe}"));
+            return Err(format!("duplicate program path: {exe}"));
         }
         if matches!(r.action, Action::Proxy(_) | Action::Direct) {
-            return Err("服务仅接受 TUN 守护或阻断规则".into());
+            return Err("service only accepts TUN guard or Block rules".into());
         }
     }
     Ok(())
@@ -482,13 +482,13 @@ impl Process {
         let h = unsafe { OpenProcess(PROCESS_SYNCHRONIZE, 0, pid) };
         if h.is_null() {
             return Err(format!(
-                "无法打开 Routa 进程 {pid}：{}",
+                "failed to open Routa process {pid}: {}",
                 io::Error::last_os_error()
             ));
         }
         let p = Process(h);
         if p.exited() {
-            return Err(format!("Routa 进程 {pid} 已退出"));
+            return Err(format!("Routa process {pid} has exited"));
         }
         Ok(p)
     }
@@ -523,7 +523,7 @@ fn pipe_sddl(owner_sid: &str) -> io::Result<String> {
     if !valid {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
-            format!("无效的所有者 SID：{owner_sid}"),
+            format!("invalid owner SID: {owner_sid}"),
         ));
     }
     Ok(format!(
@@ -629,7 +629,7 @@ async fn read_frame(pipe: &mut NamedPipeServer) -> io::Result<Option<Result<Requ
 async fn write_frame(pipe: &mut NamedPipeServer, resp: &Response) -> io::Result<()> {
     let buf = match encode(resp) {
         Ok(b) => b,
-        Err(e) => encode(&Response::Error(format!("回复编码失败：{e}")))
+        Err(e) => encode(&Response::Error(format!("failed to encode response: {e}")))
             .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?,
     };
     pipe.write_all(&buf).await?;
@@ -649,7 +649,7 @@ async fn dispatch<G: Guard, K: ConnKiller>(
         _ => None,
     };
     if claimed.is_some_and(|pid| pid != peer) {
-        return Response::Error("管理进程与管道客户端不一致".into());
+        return Response::Error("management PID does not match pipe client".into());
     }
     let Request::Core(op) = req else {
         return lock(server).handle(req, session);
@@ -664,7 +664,7 @@ async fn dispatch<G: Guard, K: ConnKiller>(
                 .as_ref()
                 .is_some_and(|r| r.session == session.id && !r.said_goodbye)
         {
-            return Response::Error("请先握手并登记当前管理进程".into());
+            return Response::Error("complete Hello handshake and Attach current management process first".into());
         }
         let prepared = srv.core.prepare(op);
         srv.refresh_guard();
@@ -727,7 +727,7 @@ where
                 let Ok(Some(req)) = req else { break };
                 let resp = match req {
                     Ok(req) => dispatch(&server, &mut session, req, peer, &mut tick).await,
-                    Err(e) => Response::Error(format!("无法解析请求：{e}")),
+                    Err(e) => Response::Error(format!("failed to parse request: {e}")),
                 };
                 let written = watching(write_frame(&mut pipe, &resp), &server, &mut tick).await;
                 if written.is_err() {
@@ -1014,7 +1014,7 @@ pub(crate) mod tests {
         assert!(!s.hello_ok);
         assert_eq!(
             srv.handle(Request::Apply(state()), &mut s),
-            Response::Error("版本不一致".into())
+            Response::Error("protocol version mismatch".into())
         );
         assert!(log(&world).is_empty(), "{:?}", log(&world));
         assert!(!dir.path().join(persist::STATE_FILE).exists());
@@ -1410,31 +1410,31 @@ pub(crate) mod tests {
     fn apply_rejects_invalid_state() {
         type Edit = fn(&mut DesiredState);
         let cases: Vec<(&str, Edit, &str)> = vec![
-            ("dup id", |s| s.rules[1].id = "a".into(), "规则 id 重复"),
+            ("dup id", |s| s.rules[1].id = "a".into(), "duplicate rule id"),
             (
                 "dup exe",
                 |s| s.rules[1].exe_path = r"c:\APP\A.EXE".into(),
-                "程序路径重复",
+                "duplicate program path",
             ),
             (
                 "relative",
                 |s| s.rules[0].exe_path = r"app\a.exe".into(),
-                "绝对路径",
+                "absolute local path",
             ),
             (
                 "drive relative",
                 |s| s.rules[0].exe_path = r"C:a.exe".into(),
-                "绝对路径",
+                "absolute local path",
             ),
             (
                 "unc",
                 |s| s.rules[0].exe_path = r"\\srv\share\a.exe".into(),
-                "网络路径",
+                "network (UNC)",
             ),
             (
                 "device path",
                 |s| s.rules[0].exe_path = r"\\?\C:\app\a.exe".into(),
-                "网络路径",
+                "network (UNC)",
             ),
             (
                 "not exe",
@@ -1444,34 +1444,34 @@ pub(crate) mod tests {
             (
                 "comma",
                 |s| s.rules[0].exe_path = r"C:\a,b\a.exe".into(),
-                "不能包含",
+                "cannot contain",
             ),
             (
                 "semicolon",
                 |s| s.rules[0].exe_path = r"C:\a;b\a.exe".into(),
-                "不能包含",
+                "cannot contain",
             ),
-            ("legacy proxy", |s| s.rules[0].action = proxy(), "仅接受 TUN"),
-            ("dead routa", |s| s.routa_pid = 0, "Routa 进程"),
+            ("legacy proxy", |s| s.rules[0].action = proxy(), "only accepts TUN"),
+            ("dead routa", |s| s.routa_pid = 0, "Routa process"),
             (
                 "path kind with name",
                 |s| s.rules[0].exe_path = "a.exe".into(),
-                "程序路径无效",
+                "invalid program path",
             ),
             (
                 "name kind with dir",
                 |s| s.rules[0].kind = ProcessKind::Name,
-                "进程名无效",
+                "invalid process name",
             ),
             (
                 "bad name",
                 |s| s.rules[1] = rule("b", "*.exe", FaultPolicy::Direct),
-                "不能包含",
+                "cannot contain",
             ),
             (
                 "guard paths on path rule",
                 |s| s.rules[0].guard_paths = vec![r"C:\x\a.exe".into()],
-                "只有按进程名的规则可以带守护路径",
+                "only name-based rules may carry guard paths",
             ),
             (
                 "guard path not full",
@@ -1479,7 +1479,7 @@ pub(crate) mod tests {
                     s.rules[1] = rule("b", "b.exe", FaultPolicy::Block);
                     s.rules[1].guard_paths = vec!["b.exe".into()];
                 },
-                "守护路径无效",
+                "invalid guard path",
             ),
             (
                 "guard path overlaps path rule",
@@ -1487,7 +1487,7 @@ pub(crate) mod tests {
                     s.rules[1] = rule("b", "a.exe", FaultPolicy::Block);
                     s.rules[1].guard_paths = vec![r"c:\APP\A.EXE".into()];
                 },
-                "守护路径与规则 a 重叠",
+                "guard path overlaps rule a",
             ),
             (
                 "guard path name mismatch",
@@ -1495,7 +1495,7 @@ pub(crate) mod tests {
                     s.rules[1] = rule("b", "b.exe", FaultPolicy::Block);
                     s.rules[1].guard_paths = vec![r"C:\x\c.exe".into()];
                 },
-                r"守护路径无效（文件名与进程名 b.exe 不符）：C:\x\c.exe",
+                r"invalid guard path (file name does not match process name b.exe): C:\x\c.exe",
             ),
             (
                 "guard path on two rules",
@@ -1505,7 +1505,7 @@ pub(crate) mod tests {
                     s.rules[1] = rule("b", "B.EXE", FaultPolicy::Block);
                     s.rules[1].guard_paths = vec![r"c:\X\B.exe".into()];
                 },
-                r"守护路径重复：c:\X\B.exe",
+                r"duplicate guard path: c:\X\B.exe",
             ),
             (
                 "service exe as guard path",
@@ -1514,7 +1514,7 @@ pub(crate) mod tests {
                     s.rules[1] = rule("b", "b.exe", FaultPolicy::Block);
                     s.rules[1].guard_paths = vec![p.to_string_lossy().into_owned()];
                 },
-                "组件自身",
+                "service component itself",
             ),
             (
                 "service exe by name",
@@ -1523,7 +1523,7 @@ pub(crate) mod tests {
                     let name = p.file_name().unwrap().to_string_lossy().to_uppercase();
                     s.rules[1] = rule("b", &name, FaultPolicy::Direct);
                 },
-                "组件自身",
+                "service component itself",
             ),
             (
                 "installed service exe",
@@ -1531,7 +1531,7 @@ pub(crate) mod tests {
                     let p = crate::install::installed_exe().unwrap();
                     s.rules[0].exe_path = p.to_string_lossy().to_uppercase();
                 },
-                "组件自身",
+                "service component itself",
             ),
             (
                 "running service exe",
@@ -1539,7 +1539,7 @@ pub(crate) mod tests {
                     let p = std::env::current_exe().unwrap();
                     s.rules[1].exe_path = p.to_string_lossy().into_owned();
                 },
-                "组件自身",
+                "service component itself",
             ),
         ];
         for (name, edit, want) in cases {
@@ -1568,7 +1568,7 @@ pub(crate) mod tests {
         let mut s = hello(&mut srv);
         let before = log(&world);
         match srv.handle(Request::Apply(state()), &mut s) {
-            Response::Error(e) => assert!(e.contains("保存状态失败"), "{e}"),
+            Response::Error(e) => assert!(e.contains("failed to save state"), "{e}"),
             other => panic!("{other:?}"),
         }
         assert_eq!(log(&world), before);

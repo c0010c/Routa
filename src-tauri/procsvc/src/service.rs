@@ -152,7 +152,7 @@ where
     loop {
         tokio::select! {
             r = &mut pipe => {
-                return Err(r.err().unwrap_or_else(|| io::Error::other("管道服务意外结束")));
+                return Err(r.err().unwrap_or_else(|| io::Error::other("pipe server exited unexpectedly")));
             }
             ev = rx.recv() => match ev {
                 Some(Event::Logoff(id)) => lock(server).session_logoff(id),

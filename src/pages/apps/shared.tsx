@@ -20,6 +20,7 @@ import type {
   Model,
   RuleView,
 } from "../../bindings";
+import { formatBackendText } from "../../api/client";
 import { AppIcon } from "../../components/AppIcons";
 import { InlineAlert, modalFixedProps } from "../../components/Primitives";
 import { delayText, delayTone, delayToneColor } from "../../lib/format";
@@ -105,7 +106,7 @@ export function deriveStatus(
     return {
       tone: "error",
       label: i18n.t("apps:status.errorLabel"),
-      detail: view.reason ?? i18n.t("apps:status.errorFallbackDetail"),
+      detail: formatBackendText(view.reason) || i18n.t("apps:status.errorFallbackDetail"),
       short: i18n.t("apps:status.errorShort"),
       action: "diagnostics",
       actionLabel: i18n.t("apps:status.errorAction"),

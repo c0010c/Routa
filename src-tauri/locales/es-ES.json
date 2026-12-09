@@ -1,0 +1,76 @@
+{
+  "admin_required": "Se requieren privilegios de administrador",
+  "tray": {
+    "unknown_node": "Nodo desconocido",
+    "timeout": "Tiempo agotado",
+    "starting_status": "Iniciando · Preparando proxy",
+    "no_node_selected": "Sin nodo seleccionado",
+    "load_balanced": "Balanceo de carga",
+    "auto_selected": "Selección automática",
+    "direct": "Directo",
+    "no_exit_selected": "Sin salida seleccionada",
+    "core_stopped": "Núcleo detenido · Desconectado",
+    "warning_prefix": "Advertencia",
+    "running_prefix": "En ejecución",
+    "untitled_rule": "Regla sin nombre",
+    "rule_more": "{first} y {more} más",
+    "open_window": "Abrir Routa",
+    "system_proxy": "Proxy del sistema",
+    "tun_mode": "Modo TUN",
+    "disable_capture": "Desactivar captura",
+    "switch_default_exit": "Cambiar salida predeterminada",
+    "no_nodes_available": "No hay nodos disponibles",
+    "test_latency": "Probar latencia",
+    "quit": "Salir"
+  },
+  "taskbar": {
+    "not_running": "Detenido",
+    "no_listeners": "Sin proxy",
+    "deleted_suffix": "{name} (Eliminado)",
+    "deleted_only": "(Eliminado)",
+    "unset": "Sin configurar",
+    "direct": "Directo",
+    "unselected": "Sin seleccionar",
+    "close_menu": "Cerrar"
+  },
+  "updater": {
+    "dialog_title": "Actualización de Routa",
+    "uac_note": "Si el componente de enrutamiento de procesos necesita una actualización, Windows solicitará permisos de administrador (UAC).",
+    "dialog_body": "Se ha descargado la versión v{version}. ¿Instalar ahora?\n\nDurante la instalación, el enrutamiento de procesos sigue su política «Al salir de Routa».\n\n{uac_note}"
+  },
+  "file_picker": {
+    "dialog_title": "Seleccionar aplicación (.exe)",
+    "exe_filter": "Archivo ejecutable (*.exe)|*.exe|Todos los archivos (*.*)|*.*"
+  },
+  "notifications": {
+    "system_proxy_disconnected_title": "Proxy del sistema desconectado",
+    "system_proxy_disconnected_body": "Otra aplicación modificó el proxy del sistema; Routa dejó de gestionarlo",
+    "monitor": {
+      "process_routing_user": "Enrutamiento · {name}",
+      "reason_timeout": "Tiempo agotado",
+      "reason_failed": "Error de conexión",
+      "reason_over_limit": "La latencia de {ms} ms superó el límite",
+      "down_under_one_min": "menos de 1 min",
+      "down_minutes": "~{mins} min",
+      "down_hours": "~{hours} h",
+      "down_hours_minutes": "~{hours} h {mins} min",
+      "node_down_title": "Nodo no disponible: {label}",
+      "node_down_body": "{fails} sondeos fallidos consecutivos ({reason})",
+      "used_by_quote_open": "\"",
+      "used_by_quote_close": "\"",
+      "used_by_sep": ", ",
+      "node_down_used_by_suffix": " · Usado por {users}",
+      "merged_down_title": "{count} nodos no disponibles",
+      "merged_list_sep": ", ",
+      "merged_etc_suffix": ", etc.",
+      "network_offline_title": "La red podría estar desconectada",
+      "network_offline_os_body": "Windows informa que no hay conexión a internet; actualización de nodos en pausa.",
+      "network_offline_probes_body": "{count} nodos supervisados fallaron simultáneamente; comprueba tu red.",
+      "network_restored_title": "Red restablecida",
+      "network_restored_os_body": "Conexión a internet restablecida.",
+      "network_restored_probes_body": "Los nodos supervisados vuelven a estar accesibles.",
+      "node_recovered_title": "Nodo recuperado: {label}",
+      "node_recovered_body": "Inactivo {down_for}, latencia actual {ms} ms"
+    }
+  }
+}

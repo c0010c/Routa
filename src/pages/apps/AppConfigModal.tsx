@@ -163,7 +163,7 @@ export function AppConfigModal({
     try {
       const res = await commands.pickExeFile();
       if (res.status === "error") {
-        setErrors((e) => ({ ...e, submit: res.error }));
+        setErrors((e) => ({ ...e, submit: errorMessage(res.error) }));
         return;
       }
       if (res.data) {
@@ -239,7 +239,7 @@ export function AppConfigModal({
     try {
       const res = await commands.saveAppConfig(draft);
       if (res.status === "error") {
-        setErrors({ submit: res.error });
+        setErrors({ submit: errorMessage(res.error) });
         return;
       }
       const savedId = res.data;
@@ -248,12 +248,12 @@ export function AppConfigModal({
       if (!isEdit && target && enableNow) {
         const conflicts = await commands.appConflicts(savedId);
         if (conflicts.status === "error") {
-          Toast.warning({ content: conflicts.error });
+          Toast.warning({ content: errorMessage(conflicts.error) });
         } else if (conflicts.data.length) {
           Toast.warning({ content: t("toast.savedConflict") });
         } else {
           const result = await commands.enableApp(savedId, target);
-          if (result.status === "error") Toast.warning({ content: result.error });
+          if (result.status === "error") Toast.warning({ content: errorMessage(result.error) });
           else actuallyEnabled = true;
         }
       }
@@ -289,7 +289,7 @@ export function AppConfigModal({
     try {
       const res = await commands.resetBuiltinApp(editingApp.id);
       if (res.status === "error") {
-        setErrors({ submit: res.error });
+        setErrors({ submit: errorMessage(res.error) });
         return;
       }
       await Promise.all([

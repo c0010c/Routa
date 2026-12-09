@@ -81,16 +81,17 @@ impl Cache {
         pubkey_b64: &str,
         current: &semver::Version,
     ) -> Result<(Pending, Vec<u8>), String> {
-        let meta = fs::read(self.dir.join(META)).map_err(|e| format!("读取更新信息失败：{e}"))?;
+        let meta = fs::read(self.dir.join(META))
+            .map_err(|e| format!("failed to read update metadata: {e}"))?;
         let pending: Pending =
-            serde_json::from_slice(&meta).map_err(|e| format!("更新信息损坏：{e}"))?;
+            serde_json::from_slice(&meta).map_err(|e| format!("corrupt update metadata: {e}"))?;
         let version = semver::Version::parse(&pending.version)
-            .map_err(|e| format!("更新版本号无效：{e}"))?;
+            .map_err(|e| format!("invalid update version '{}': {e}", pending.version))?;
         if version <= *current {
-            return Err(format!("缓存版本 {version} 不比当前版本 {current} 新"));
+            return Err(format!("cached version {version} is not newer than current {current}"));
         }
-        let bytes =
-            fs::read(self.installer_path()).map_err(|e| format!("读取更新安装包失败：{e}"))?;
+        let bytes = fs::read(self.installer_path())
+            .map_err(|e| format!("failed to read cached installer: {e}"))?;
         verify(&bytes, &pending.signature, pubkey_b64, &pending.version)?;
         Ok((pending, bytes))
     }

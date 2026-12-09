@@ -28,6 +28,7 @@ use windows_sys::Win32::System::Services::{
     SERVICE_START, SERVICE_STATUS_PROCESS,
 };
 
+use crate::error::{BackendError, ErrorCode};
 use crate::procroute::backend::{
     component_error, BackendApplyResult, BackendSession, ComponentState, MaintenanceCmd,
     PackageUpdateWatcher, PlatformBackend, PlatformCapabilities, SettleOutcome,
@@ -65,7 +66,7 @@ impl PlatformBackend for WindowsBackend {
         settle_graceful(pid).await
     }
 
-    async fn run_maintenance(&self, cmd: MaintenanceCmd) -> Result<(), String> {
+    async fn run_maintenance(&self, cmd: MaintenanceCmd) -> Result<(), BackendError> {
         let elevated = match cmd {
             MaintenanceCmd::Install => ElevatedCmd::Install,
             MaintenanceCmd::Uninstall => ElevatedCmd::Uninstall,
@@ -95,7 +96,7 @@ struct PipeConn(NamedPipeClient);
 
 impl PipeConn {
     async fn exchange(&mut self, req: &Request) -> Result<Response, String> {
-        let io_err = |e: io::Error| format!("管道读写失败：{e}");
+        let io_err = |e: io::Error| format!("pipe I/O failed: {e}");
         self.0.write_all(&encode(req)?).await.map_err(io_err)?;
         let mut header = [0u8; 4];
         self.0.read_exact(&mut header).await.map_err(io_err)?;
@@ -116,7 +117,7 @@ impl SvcConn for PipeConn {
         };
         timeout(budget, self.exchange(&req))
             .await
-            .unwrap_or_else(|_| Err("分流服务响应超时".into()))
+            .unwrap_or_else(|_| Err("routing service response timed out".into()))
     }
 }
 
@@ -146,8 +147,8 @@ impl SharedPipe {
                 reply,
             })
             .await
-            .map_err(|_| "分流服务会话已关闭")?;
-        receive.await.map_err(|_| "分流服务会话已关闭".to_owned())?
+            .map_err(|_| "routing service session closed")?;
+        receive.await.map_err(|_| "routing service session closed".to_owned())?
     }
     async fn call(&self, request: Request) -> Result<Response, String> {
         self.request(request, None).await
@@ -179,7 +180,7 @@ impl PipeSession {
                 }
                 let starting = matches!(call.request, Request::Core(CoreRequest::Start { .. }));
                 if call.instance.is_some() && !starting && call.instance != current {
-                    let _ = call.reply.send(Err("内核运行实例已更换".into()));
+                    let _ = call.reply.send(Err("core instance was replaced".into()));
                     continue;
                 }
                 let leaving = matches!(call.request, Request::Goodbye);
@@ -234,7 +235,7 @@ impl BackendSession for PipeSession {
             Response::Applied { errors } => Ok(BackendApplyResult::Partial { errors }),
             Response::Error(e) => Ok(BackendApplyResult::Rejected(e)),
             other => Ok(BackendApplyResult::ProtocolError(format!(
-                "Apply 的回复不合协议：{other:?}"
+                "unexpected Apply response: {other:?}"
             ))),
         }
     }
@@ -242,7 +243,7 @@ impl BackendSession for PipeSession {
     async fn get_status(&mut self) -> Result<SvcStatus, String> {
         match self.0.call(Request::GetStatus).await? {
             Response::Status(s) => Ok(s),
-            other => Err(format!("GetStatus 的回复不合协议：{other:?}")),
+            other => Err(format!("unexpected GetStatus response: {other:?}")),
         }
     }
 
@@ -256,9 +257,9 @@ impl BackendSession for PipeSession {
     async fn cleanup_filters(&mut self) -> Result<Result<(), String>, String> {
         match self.0.call(Request::CleanupFilters).await? {
             Response::Ok => Ok(Ok(())),
-            Response::Applied { errors } => Ok(Err(errors.join("；"))),
+            Response::Applied { errors } => Ok(Err(errors.join("; "))),
             Response::Error(e) => Ok(Err(e)),
-            other => Ok(Err(format!("CleanupFilters 的回复不合协议：{other:?}"))),
+            other => Ok(Err(format!("unexpected CleanupFilters response: {other:?}"))),
         }
     }
 }
@@ -273,8 +274,14 @@ async fn handshake(mut conn: Box<dyn SvcConn>) -> Result<Box<dyn SvcConn>, Compo
     match conn.call(Request::Hello { version: PROTO_VERSION }).await {
         Ok(Response::Hello { accepted: true, .. }) => Ok(conn),
         Ok(Response::Hello { accepted: false, .. }) => Err(ComponentState::NeedsUpdate),
-        Ok(other) => Err(component_error(format!("分流服务握手回复异常：{other:?}"))),
-        Err(e) => Err(component_error(e)),
+        Ok(other) => Err(component_error(BackendError::detail(
+            ErrorCode::ServiceProtocolError,
+            format!("unexpected Hello response: {other:?}"),
+        ))),
+        Err(e) => Err(component_error(BackendError::detail(
+            ErrorCode::ServiceConnectFailed,
+            e,
+        ))),
     }
 }
 
@@ -299,14 +306,17 @@ fn open_pipe() -> Result<PipeConn, ComponentState> {
             Some(ERROR_FILE_NOT_FOUND) => match query_service() {
                 Ok(None) => ComponentState::NotInstalled,
                 Ok(Some(s)) if s.dwCurrentState == SERVICE_RUNNING => {
-                    component_error("分流服务没有响应")
+                    component_error(ErrorCode::ServiceNotResponding)
                 }
                 Ok(Some(_)) => ComponentState::Stopped,
-                Err(e) => component_error(e),
+                Err(e) => component_error(BackendError::detail(ErrorCode::ServiceConnectFailed, e)),
             },
             Some(ERROR_ACCESS_DENIED) => ComponentState::OwnedByOtherUser,
-            Some(ERROR_PIPE_BUSY) => component_error("分流服务正被另一个连接占用"),
-            _ => component_error(format!("无法连接分流服务：{e}")),
+            Some(ERROR_PIPE_BUSY) => component_error(ErrorCode::ServiceBusy),
+            _ => component_error(BackendError::detail(
+                ErrorCode::ServiceConnectFailed,
+                e.to_string(),
+            )),
         }),
     }
 }
@@ -318,7 +328,7 @@ fn verify_server(pipe: &NamedPipeClient) -> Result<(), ComponentState> {
     let ok = unsafe { GetNamedPipeServerProcessId(pipe.as_raw_handle(), &mut server_pid) };
     let service_pid = query_service().ok().flatten().map(|s| s.dwProcessId);
     if ok == 0 || server_pid == 0 || service_pid != Some(server_pid) {
-        return Err(component_error("管道服务身份校验失败"));
+        return Err(component_error(ErrorCode::ServiceIdentityVerifyFailed));
     }
     Ok(())
 }
@@ -332,8 +342,8 @@ fn settle_outcome_for(state: ComponentState) -> SettleOutcome {
         | ComponentState::Stopped
         | ComponentState::NeedsUpdate
         | ComponentState::OwnedByOtherUser => SettleOutcome::NoService,
-        ComponentState::Running => SettleOutcome::Failed("连接分流服务失败".into()),
-        ComponentState::Error { message } => SettleOutcome::Failed(message),
+        ComponentState::Running => SettleOutcome::Failed("failed to connect to routing service".into()),
+        ComponentState::Error { message } => SettleOutcome::Failed(message.to_string()),
     }
 }
 
@@ -360,7 +370,7 @@ async fn settle_graceful(pid: u32) -> SettleOutcome {
         }
     };
     if let SettleOutcome::Failed(e) = &outcome {
-        eprintln!("安装前通知分流服务失败：{e}");
+        eprintln!("procroute: failed to notify service before install: {e}");
     }
     outcome
 }
@@ -368,11 +378,11 @@ async fn settle_graceful(pid: u32) -> SettleOutcome {
 async fn settle_on(mut conn: Box<dyn SvcConn>, pid: u32) -> SettleOutcome {
     match conn.call(Request::Attach { routa_pid: pid }).await {
         Ok(Response::Ok) => {}
-        other => return SettleOutcome::Failed(format!("Attach 失败：{other:?}")),
+        other => return SettleOutcome::Failed(format!("Attach failed: {other:?}")),
     }
     match conn.call(Request::Goodbye).await {
         Ok(Response::Ok) => SettleOutcome::Settled,
-        other => SettleOutcome::Failed(format!("Goodbye 失败：{other:?}")),
+        other => SettleOutcome::Failed(format!("Goodbye failed: {other:?}")),
     }
 }
 
@@ -395,7 +405,7 @@ fn open_service(access: u32) -> Result<Option<ScHandle>, String> {
     unsafe {
         let scm = OpenSCManagerW(std::ptr::null(), std::ptr::null(), SC_MANAGER_CONNECT);
         if scm.is_null() {
-            return Err(format!("无法打开服务管理器：{}", io::Error::last_os_error()));
+            return Err(format!("failed to open SCM: {}", io::Error::last_os_error()));
         }
         let scm = ScHandle(scm);
         let svc = OpenServiceW(scm.0, name.as_ptr(), access);
@@ -404,7 +414,7 @@ fn open_service(access: u32) -> Result<Option<ScHandle>, String> {
             if e.raw_os_error() == Some(ERROR_SERVICE_DOES_NOT_EXIST as i32) {
                 return Ok(None);
             }
-            return Err(format!("无法查询分流服务：{e}"));
+            return Err(format!("failed to query routing service: {e}"));
         }
         Ok(Some(ScHandle(svc)))
     }
@@ -427,7 +437,7 @@ fn query_service() -> Result<Option<SERVICE_STATUS_PROCESS>, String> {
             &mut needed,
         );
         if ok == 0 {
-            return Err(format!("无法查询分流服务：{}", io::Error::last_os_error()));
+            return Err(format!("failed to query routing service status: {}", io::Error::last_os_error()));
         }
         Ok(Some(status))
     }
@@ -436,13 +446,13 @@ fn query_service() -> Result<Option<SERVICE_STATUS_PROCESS>, String> {
 /// 启动已停止的服务（安装时授予了组件所有者 SERVICE_START）。
 fn start_service() -> Result<(), String> {
     let Some(svc) = open_service(SERVICE_START)? else {
-        return Err("分流服务不存在".into());
+        return Err("routing service does not exist".into());
     };
     // SAFETY: 句柄有效；不传服务参数。
     let ok = unsafe { StartServiceW(svc.0, 0, std::ptr::null()) };
     let e = io::Error::last_os_error();
     if ok == 0 && e.raw_os_error() != Some(ERROR_SERVICE_ALREADY_RUNNING as i32) {
-        return Err(format!("无法启动分流服务：{e}"));
+        return Err(format!("failed to start routing service: {e}"));
     }
     Ok(())
 }
@@ -584,7 +594,9 @@ mod tests {
 
     #[test]
     fn connect_retry_only_for_transient_errors_and_bounded() {
-        let err = ComponentState::Error { message: "busy".into() };
+        let err = ComponentState::Error {
+            message: ErrorCode::ServiceBusy.into(),
+        };
         assert!(should_retry_connect(&err, 0));
         assert!(should_retry_connect(&err, SETTLE_MAX_RETRIES - 1));
         assert!(!should_retry_connect(&err, SETTLE_MAX_RETRIES));
@@ -630,7 +642,7 @@ mod tests {
             assert_eq!(settle_outcome_for(s), SettleOutcome::NoService);
         }
         assert!(matches!(
-            settle_outcome_for(component_error("分流服务正被另一个连接占用")),
+            settle_outcome_for(component_error(ErrorCode::ServiceBusy)),
             SettleOutcome::Failed(_)
         ));
     }

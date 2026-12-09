@@ -6,6 +6,7 @@ use std::path::PathBuf;
 
 use async_trait::async_trait;
 
+use crate::error::{BackendError, ErrorCode};
 use crate::procroute::backend::{
     BackendSession, ComponentState, MaintenanceCmd, PackageUpdateWatcher, PlatformBackend,
     PlatformCapabilities, SettleOutcome,
@@ -27,15 +28,15 @@ impl PlatformBackend for NoopBackend {
     }
 
     fn start_service(&self) -> Result<(), String> {
-        Err("当前平台不需要或暂不支持进程分流后台服务".into())
+        Err("routing service is not supported on this platform".into())
     }
 
     async fn settle_graceful(&self, _pid: u32) -> SettleOutcome {
         SettleOutcome::NoService
     }
 
-    async fn run_maintenance(&self, _cmd: MaintenanceCmd) -> Result<(), String> {
-        Err("当前平台暂不支持分流组件维护操作".into())
+    async fn run_maintenance(&self, _cmd: MaintenanceCmd) -> Result<(), BackendError> {
+        Err(ErrorCode::ServiceUnsupportedOnPlatform.into())
     }
 
     fn watch_package_updates(&self) -> Option<PackageUpdateWatcher> {

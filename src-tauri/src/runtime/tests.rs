@@ -156,7 +156,7 @@ impl Harness {
         self.rt.set_core_channel(Some(channel));
     }
 
-    async fn enable_test_tun(&self) -> Result<(), String> {
+    async fn enable_test_tun(&self) -> Result<(), crate::error::BackendError> {
         self.attach_test_host().await;
         self.rt.set_tun_exit(Some(ExitId("exit-1".into()))).await
     }
@@ -530,8 +530,21 @@ async fn corrupt_state_is_quarantined_not_overwritten() {
 
     let st = h.rt.status();
     let err = st.startup_error.expect("startup_error");
-    assert!(err.contains("state.json"), "{err}");
-    assert!(err.contains("traffic.json"), "{err}");
+    assert_eq!(err.code, crate::error::ErrorCode::MultipleErrors, "{err:?}");
+    assert!(
+        err.causes.iter().any(|c| {
+            c.code == crate::error::ErrorCode::StoreFileBackedUpReset
+                && c.params.get("path").is_some_and(|p| p.ends_with("state.json"))
+        }),
+        "{err:?}"
+    );
+    assert!(
+        err.causes.iter().any(|c| {
+            c.code == crate::error::ErrorCode::StoreFileBackedUpReset
+                && c.params.get("path").is_some_and(|p| p.ends_with("traffic.json"))
+        }),
+        "{err:?}"
+    );
     assert_eq!(h.rt.model(), Model::default());
 
     let names: Vec<String> = std::fs::read_dir(&h.data)
@@ -871,7 +884,7 @@ async fn save_failure_is_reported_in_status() {
     let out = h.rt.mutate(|m| m.listeners[0].name = "改名".into()).await.unwrap();
     assert!(matches!(out, ApplyOutcome::Reloaded { .. }), "{out:?}");
     let err = h.rt.status().save_error.expect("save_error");
-    assert!(err.contains("保存配置失败"), "{err}");
+    assert_eq!(err.code, crate::error::ErrorCode::StoreSaveModelFailed, "{err:?}");
 
     std::fs::remove_dir(&state).unwrap();
     h.rt.mutate(|m| m.listeners[0].name = "再改".into()).await.unwrap();
@@ -956,7 +969,10 @@ async fn stale_fetch_discarded_when_url_changed() {
         h.rt.mutate(move |m| m.subscriptions[0].url = u).await.unwrap();
     });
 
-    assert!(matches!(&res, FetchResult::Failed { reason } if reason.contains("已更改")), "{res:?}");
+    assert!(
+        matches!(&res, FetchResult::Failed { reason } if reason.code == crate::error::ErrorCode::SubscriptionUrlChangedDiscarded),
+        "{res:?}"
+    );
     let sub = h.rt.model().subscriptions[0].clone();
     assert_eq!(sub.url, new_url);
     assert!(sub.nodes.is_empty());
@@ -973,7 +989,8 @@ async fn foreign_controller_is_not_used() {
     let st = h.rt.status();
     assert!(matches!(st.core, CoreState::Crashed { .. }), "{:?}", st.core);
     let msg = st.startup_error.expect("startup_error set");
-    assert!(msg.contains("控制端口 19097 已被其他程序占用，请在设置中更换"), "{msg}");
+    assert_eq!(msg.code, crate::error::ErrorCode::ControllerPortBusy, "{msg:?}");
+    assert_eq!(msg.params.get("port").map(|s| s.as_str()), Some("19097"));
     assert!(h.launcher.stopped(0), "our child was stopped");
     assert!(h.api_args.lock().unwrap().is_empty(), "no API client was even created");
     assert!(h.api.reloads.lock().unwrap().is_empty(), "no reload reached the foreign controller");
@@ -1034,7 +1051,13 @@ async fn invalid_nodes_rejected_by_core_keep_old_nodes() {
         FetchResult::Failed { reason } => reason.clone(),
         other => panic!("{other:?}"),
     };
-    assert_eq!(reason, "订阅节点未通过 mihomo 校验：proxy 0: '' has unset fields: cipher");
+    assert_eq!(
+        reason,
+        crate::error::BackendError::detail(
+            crate::error::ErrorCode::SubscriptionCoreRejected,
+            "proxy 0: '' has unset fields: cipher",
+        )
+    );
     let sub = h.rt.model().subscriptions[0].clone();
     assert_eq!(sub.nodes, vec![old]);
     assert_eq!(sub.last_result, Some(res));
@@ -1335,12 +1358,15 @@ async fn fallback_fetch_only_through_a_port_our_core_owns() {
     // Another process holds the fetch port: no proxy attempt at all.
     h.ports.0.lock().unwrap().insert(port, PID + 1);
     let r = reason(h.rt.refresh_subscription(sub_id.clone()).await);
-    assert_eq!(r, "HTTP 403");
+    assert_eq!(
+        r,
+        crate::error::BackendError::detail(crate::error::ErrorCode::SubscriptionHttpFailed, "HTTP 403")
+    );
 
     // Our mihomo holds it: the fallback is tried.
     h.ports.0.lock().unwrap().insert(port, PID);
     let r = reason(h.rt.refresh_subscription(sub_id).await);
-    assert!(r.contains("通过出口失败"), "{r}");
+    assert_eq!(r.code, crate::error::ErrorCode::SubscriptionDirectAndProxyFailed, "{r:?}");
 }
 
 fn ts_manual(name: &str, iface: Option<&str>) -> ManualNode {
@@ -1857,7 +1883,10 @@ async fn change_process_node_updates_target_without_allocating_a_port() {
     assert_eq!(m.process_routing.rules[0].node().cloned(), Some(m2));
     assert_eq!(m.listeners.len(), 1);
     let gone = NodeRef::Manual { manual_id: ManualNodeId("nope".into()) };
-    assert_eq!(ui.change_process_node(&h.rt, &pr, rule.id.clone(), gone).await.unwrap_err(), "节点已失效，请重新选择");
+    assert_eq!(
+        ui.change_process_node(&h.rt, &pr, rule.id.clone(), gone).await.unwrap_err(),
+        crate::error::BackendError::new(crate::error::ErrorCode::NodeStaleSelectAgain)
+    );
 }
 
 fn model_with_two_nodes() -> Model {
@@ -1960,7 +1989,7 @@ async fn change_process_node_reverts_when_the_reload_fails() {
 
     reject_next_reload(&h.api);
     let err = ui.change_process_node(&h.rt, &pr, rule.id.clone(), m2).await.unwrap_err();
-    assert!(err.starts_with("内核重载失败："), "{err}");
+    assert_eq!(err.code, crate::error::ErrorCode::CoreReloadFailed, "{err:?}");
     let m = h.rt.model();
     assert_eq!(m.process_routing.rules[0].node().cloned(), Some(m1_ref()));
     assert_eq!(m.listeners.len(), 1);
@@ -1978,7 +2007,7 @@ async fn set_rule_enabled_reverts_when_the_reload_fails() {
 
     reject_next_reload(&h.api);
     let err = ui.set_process_rule_enabled(&h.rt, &pr, rule.id.clone(), false).await.unwrap_err();
-    assert!(err.starts_with("内核重载失败："), "{err}");
+    assert_eq!(err.code, crate::error::ErrorCode::CoreReloadFailed, "{err:?}");
     let m = h.rt.model();
     assert!(m.process_routing.rules[0].user_enabled);
     assert_eq!(m.listeners.len(), 1);
@@ -2020,7 +2049,7 @@ async fn confirmed_rule_save_reverts_when_the_reload_fails() {
     reject_next_reload(&h.api);
     let err = ui.save_process_rule_confirmed(&h.rt, &pr, rule.clone()).await.unwrap_err();
     assert!(
-        matches!(err, crate::desktop::RuleSaveError::Operation(ref e) if e.starts_with("内核重载失败：")),
+        matches!(err, crate::desktop::RuleSaveError::Operation(ref e) if e.code == crate::error::ErrorCode::CoreReloadFailed),
         "{err:?}"
     );
     assert!(h.rt.model().process_routing.rules.is_empty());
@@ -2128,7 +2157,15 @@ async fn monitor_sends_notify_after_threshold() {
         })
         .collect();
     assert_eq!(notices.len(), 1, "{notices:?}");
-    assert!(notices[0].title.starts_with("节点不可用："), "{}", notices[0].title);
+    let expected_prefix = crate::i18n::native()
+        .notifications
+        .monitor
+        .node_down_title
+        .split("{label}")
+        .next()
+        .unwrap();
+    assert!(notices[0].title.starts_with(expected_prefix), "{}", notices[0].title);
+    assert!(notices[0].title.contains("节点1"), "{}", notices[0].title);
     assert!(h.rt.status().monitor.targets[0].down);
     h.rt.shutdown().await;
 }
@@ -2525,8 +2562,11 @@ async fn dns_change_reloads_user_tun_without_restarting_or_rewriting_rules() {
 async fn route_conflicts_gate_new_tuns_and_only_warn_for_active_tuns() {
     let h = harness(&model_with_node());
     h.rt.start().await.unwrap();
-    let warning = "Office VPN（IPv4）已接管默认路由";
-    *h.nics.route_warning.lock().unwrap() = Some(warning.into());
+    let warning = crate::error::BackendError::params(
+        crate::error::ErrorCode::TunRouteConflict,
+        [("adapters", "Office VPN (IPv4)")],
+    );
+    *h.nics.route_warning.lock().unwrap() = Some(warning.clone());
     let target = Some(ExitId("exit-1".into()));
     assert_eq!(h.rt.set_tun_exit(target.clone()).await.unwrap_err(), warning);
     let rule = node_rule(r"C:\Apps\game.exe");
@@ -2534,14 +2574,17 @@ async fn route_conflicts_gate_new_tuns_and_only_warn_for_active_tuns() {
     assert!(h.rt.model().process_routing.rules.is_empty());
 
     *h.nics.route_warning.lock().unwrap() = None;
-    assert!(h.rt.set_tun_exit(target).await.unwrap_err().contains("托管"));
+    assert_eq!(
+        h.rt.set_tun_exit(target).await.unwrap_err().code,
+        crate::error::ErrorCode::TunServiceNotHostingCore
+    );
     assert_eq!(h.rt.status().tun_mode, TunMode::Off);
     h.enable_test_tun().await.unwrap();
     assert_eq!(h.rt.status().tun_mode, TunMode::User(ExitId("exit-1".into())));
     let reloads = h.api.reloads.lock().unwrap().len();
-    *h.nics.route_warning.lock().unwrap() = Some(warning.into());
+    *h.nics.route_warning.lock().unwrap() = Some(warning.clone());
     tokio::time::sleep(Duration::from_secs(6)).await;
-    assert_eq!(h.rt.status().tun_route_warning.as_deref(), Some(warning));
+    assert_eq!(h.rt.status().tun_route_warning, Some(warning));
     assert_eq!(h.rt.status().tun_mode, TunMode::User(ExitId("exit-1".into())));
     assert_eq!(h.api.reloads.lock().unwrap().len(), reloads);
     h.rt.set_tun_exit(None).await.unwrap();

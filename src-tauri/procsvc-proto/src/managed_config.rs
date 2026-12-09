@@ -8,23 +8,23 @@ type Object = Map<String, Value>;
 type Result<T> = std::result::Result<T, String>;
 
 fn object(v: &Value) -> Result<&Object> {
-    v.as_object().ok_or_else(|| "配置项应为对象".into())
+    v.as_object().ok_or_else(|| "config item must be an object".into())
 }
 fn keys(o: &Object, allowed: &str) -> Result<()> {
     for k in o.keys() {
         if !allowed.split_ascii_whitespace().any(|a| a == k) {
-            return Err(format!("托管配置含不支持的字段：{k}"));
+            return Err(format!("unsupported managed config field: {k}"));
         }
     }
     Ok(())
 }
 fn rows(v: &Value) -> Result<&Vec<Value>> {
-    v.as_array().ok_or_else(|| "配置项应为数组".into())
+    v.as_array().ok_or_else(|| "config item must be an array".into())
 }
 fn string(v: &Value) -> Result<&str> {
     v.as_str()
         .filter(|s| !s.contains(char::is_control))
-        .ok_or_else(|| "无效的配置字符串".into())
+        .ok_or_else(|| "invalid config string".into())
 }
 fn scalars(o: &Object, nested: &[&str]) -> Result<()> {
     for (k, v) in o {
@@ -33,7 +33,7 @@ fn scalars(o: &Object, nested: &[&str]) -> Result<()> {
                 || v.is_number()
                 || v.as_str().is_some_and(|s| !s.contains(char::is_control)))
         {
-            return Err(format!("配置字段 {k} 的值应为标量"));
+            return Err(format!("config field {k} must be a scalar"));
         }
     }
     Ok(())
@@ -54,7 +54,7 @@ fn web_url(value: &str) -> bool {
 }
 pub fn test_url(value: &str) -> Result<()> {
     if !web_url(value) {
-        return Err("测速地址必须是 HTTP 或 HTTPS URL".into());
+        return Err("probe URL must be HTTP or HTTPS".into());
     }
     Ok(())
 }
@@ -65,7 +65,7 @@ fn transport(v: &Value, allowed: &str) -> Result<()> {
     if let Some(headers) = o.get("headers") {
         for (key, value) in object(headers)? {
             if key.is_empty() || !key.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') {
-                return Err("无效的 HTTP 头名称".into());
+                return Err("invalid HTTP header name".into());
             }
             if value.is_array() {
                 strings(value)?;
@@ -117,7 +117,7 @@ fn proxy(v: &Value) -> Result<()> {
                             .all(|b| b.is_ascii_alphanumeric() || b == b'-')
                 }))
         {
-            return Err("节点服务器必须是 IP 地址或 DNS 主机名".into());
+            return Err("proxy server must be an IP address or DNS hostname".into());
         }
     }
     if !matches!(
@@ -137,11 +137,11 @@ fn proxy(v: &Value) -> Result<()> {
             | "anytls"
             | "tailscale"
     ) {
-        return Err(format!("节点类型 {ty} 尚不支持 SYSTEM 托管"));
+        return Err(format!("proxy type {ty} is not supported by managed core"));
     }
     if let Some(plugin) = o.get("plugin") {
         if ty != "ss" || !matches!(string(plugin)?, "obfs" | "v2ray-plugin" | "shadow-tls") {
-            return Err("不支持的节点插件".into());
+            return Err("unsupported proxy plugin".into());
         }
     }
     if let Some(dir) = o.get("state-dir") {
@@ -155,10 +155,10 @@ fn proxy(v: &Value) -> Result<()> {
             || reserved.starts_with("COM")
             || reserved.starts_with("LPT")
         {
-            return Err("无效的 Tailscale 状态目录".into());
+            return Err("invalid Tailscale state-dir".into());
         }
     } else if ty == "tailscale" {
-        return Err("Tailscale 节点缺少专用状态目录".into());
+        return Err("Tailscale node missing dedicated state-dir".into());
     }
     if let Some(v) = o.get("alpn") {
         strings(v)?;
@@ -219,7 +219,7 @@ fn rules(v: &Value) -> Result<()> {
             _ => false,
         };
         if !ok || args.iter().any(|s| s.is_empty()) {
-            return Err("不支持的应用分流规则".into());
+            return Err("unsupported routing rule".into());
         }
     }
     Ok(())
@@ -232,10 +232,10 @@ fn listener(v: &Value, controller_port: u16) -> Result<()> {
         || (v["listen"] != "localhost" && string(&v["listen"])?.parse::<IpAddr>().is_err())
         || !v["port"].as_u64().is_some_and(|p| (1..=65535).contains(&p))
     {
-        return Err("无效的监听器".into());
+        return Err("invalid listener".into());
     }
     if v["port"].as_u64() == Some(u64::from(controller_port)) {
-        return Err("监听器端口与服务控制端口冲突".into());
+        return Err("listener port conflicts with controller port".into());
     }
     if let Some(users) = o.get("users") {
         for u in rows(users)? {
@@ -263,15 +263,15 @@ pub fn render(mut config: Value, port: u16, secret: &str) -> Result<Vec<u8>> {
         ],
     )?;
     if o.get("ipv6").is_some_and(|v| !v.is_boolean()) {
-        return Err("ipv6 必须为布尔值".into());
+        return Err("ipv6 must be a boolean".into());
     }
     if let Some(v) = o.get("find-process-mode") {
         if !matches!(string(v)?, "always" | "strict" | "off") {
-            return Err("无效的 find-process-mode 配置".into());
+            return Err("invalid find-process-mode".into());
         }
     }
     if config["mode"] != "rule" {
-        return Err("托管配置必须使用 rule 模式".into());
+        return Err("managed config must use rule mode".into());
     }
     if let Some(v) = o.get("profile") {
         let m = object(v)?;
@@ -297,7 +297,7 @@ pub fn render(mut config: Value, port: u16, secret: &str) -> Result<Vec<u8>> {
                 string(&g["type"])?,
                 "select" | "fallback" | "url-test" | "load-balance"
             ) {
-                return Err("不支持的策略组".into());
+                return Err("unsupported proxy group type".into());
             }
             strings(&g["proxies"])?;
             if let Some(u) = m.get("url") {
@@ -319,7 +319,7 @@ pub fn render(mut config: Value, port: u16, secret: &str) -> Result<Vec<u8>> {
         )?;
         scalars(m, &["dns-hijack", "inet6-address"])?;
         if m.get("inet6-address").is_some_and(|v| *v != json!(["fdfe:dcba:9876::1/126"])) {
-            return Err("无效的 RoutaTun IPv6 地址".into());
+            return Err("invalid RoutaTun IPv6 address".into());
         }
         if !tun["enable"].is_boolean()
             || tun["device"] != "RoutaTun"
@@ -327,12 +327,12 @@ pub fn render(mut config: Value, port: u16, secret: &str) -> Result<Vec<u8>> {
             || tun["strict-route"] != true
             || tun["auto-route"] != true
         {
-            return Err("无效的 RoutaTun 配置".into());
+            return Err("invalid RoutaTun config".into());
         }
         if let Some(v) = m.get("dns-hijack") {
             for x in rows(v)? {
                 if !matches!(string(x)?, "any:53" | "tcp://any:53") {
-                    return Err("无效的 DNS 接管地址".into());
+                    return Err("invalid dns-hijack address".into());
                 }
             }
         }
@@ -351,7 +351,7 @@ pub fn render(mut config: Value, port: u16, secret: &str) -> Result<Vec<u8>> {
                     && x.parse::<IpAddr>().is_err()
                     && !(x.starts_with("https://") && web_url(x))
                 {
-                    return Err("不支持的 DNS 地址".into());
+                    return Err("unsupported DNS nameserver".into());
                 }
             }
         }
@@ -366,7 +366,7 @@ pub fn render(mut config: Value, port: u16, secret: &str) -> Result<Vec<u8>> {
         config["log-level"] = json!("info");
     }
     config["secret"] = json!(secret);
-    serde_json::to_vec(&config).map_err(|_| "配置编码失败".into())
+    serde_json::to_vec(&config).map_err(|_| "failed to encode config".into())
 }
 
 #[cfg(test)]

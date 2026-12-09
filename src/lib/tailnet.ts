@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { errorMessage } from "../api/client";
 import { commands, type TailnetPeer } from "../bindings";
 import i18n from "../i18n";
 
@@ -12,7 +13,9 @@ export function useTailnetPeers(enabled = true) {
     queryKey: ["tailnet"],
     queryFn: async () => {
       const r = await commands.tailnetPeers();
-      return r.status === "ok" ? { peers: r.data, error: null } : { peers: null, error: r.error };
+      return r.status === "ok"
+        ? { peers: r.data, error: null }
+        : { peers: null, error: errorMessage(r.error) };
     },
     enabled,
     staleTime: 15_000,

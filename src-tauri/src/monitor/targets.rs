@@ -116,8 +116,15 @@ fn uses(model: &Model) -> Vec<Use> {
         .collect();
     for rule in model.process_routing.rules.iter().filter(|r| r.user_enabled) {
         if let Some(node) = rule.node().filter(|n| resolve(model, n).is_some()) {
-            uses.push(Use { node: Some(node.clone()), exit: crate::procroute::tun::app_outbound_name(&rule.id),
-                user: format!("进程分流 · {}", rule_label(rule)) });
+            let user = crate::i18n::fmt_vars(
+                &crate::i18n::native().notifications.monitor.process_routing_user,
+                &[("name", rule_label(rule))],
+            );
+            uses.push(Use {
+                node: Some(node.clone()),
+                exit: crate::procroute::tun::app_outbound_name(&rule.id),
+                user,
+            });
         }
     }
     uses

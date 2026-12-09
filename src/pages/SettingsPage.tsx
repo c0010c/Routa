@@ -23,7 +23,7 @@ import {
   type TaskbarStatusMode,
   type TaskbarTraffic,
 } from "../bindings";
-import { errorMessage, useModel, useOpenLogDir, useStatus } from "../api/client";
+import { errorMessage, formatBackendText, useModel, useOpenLogDir, useStatus } from "../api/client";
 import { useTranslation } from "react-i18next";
 import { isResolvedLanguage, isRtlLocale, syncResolvedLanguage } from "../i18n";
 import { desktopApi, type Language, useDesktopMutation, useDesktopState } from "../api/desktop";
@@ -507,7 +507,7 @@ export function UpdateSection() {
             ? t("update.downloadingPct", { version: st.version, pct: dlPct })
             : t("update.downloading", { version: st.version })
           : st.kind === "Failed"
-            ? t("update.checkFailed", { message: st.message })
+            ? t("update.checkFailed", { message: formatBackendText(st.message) })
             : t("update.ready", { version: st.version });
 
   return (
@@ -539,7 +539,7 @@ export function UpdateSection() {
                     showClose: false,
                   });
                 } else if (view.state.kind === "Failed") {
-                  showError(t("update.checkFailed", { message: view.state.message }));
+                  showError(t("update.checkFailed", { message: formatBackendText(view.state.message) }));
                 }
               } catch (e) {
                 showError(errorMessage(e));
@@ -1184,7 +1184,7 @@ export function SettingsPage() {
                     iconPosition="right"
                     onClick={() =>
                       void commands.openProjectLink("Website").then((r) => {
-                        if (r.status === "error") showError(r.error);
+                        if (r.status === "error") showError(errorMessage(r.error));
                       })
                     }
                   >
@@ -1201,7 +1201,7 @@ export function SettingsPage() {
                     iconPosition="right"
                     onClick={() =>
                       void commands.openProjectLink("GitHub").then((r) => {
-                        if (r.status === "error") showError(r.error);
+                        if (r.status === "error") showError(errorMessage(r.error));
                       })
                     }
                   >

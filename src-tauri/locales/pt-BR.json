@@ -1,0 +1,76 @@
+{
+  "admin_required": "São necessários privilégios de administrador",
+  "tray": {
+    "unknown_node": "Nó desconhecido",
+    "timeout": "Tempo esgotado",
+    "starting_status": "Iniciando · Preparando proxy",
+    "no_node_selected": "Nenhum nó selecionado",
+    "load_balanced": "Balanceamento de carga",
+    "auto_selected": "Seleção automática",
+    "direct": "Direto",
+    "no_exit_selected": "Nenhuma saída selecionada",
+    "core_stopped": "Núcleo parado · Desconectado",
+    "warning_prefix": "Aviso",
+    "running_prefix": "Em execução",
+    "untitled_rule": "Regra sem nome",
+    "rule_more": "{first} e mais {more}",
+    "open_window": "Abrir Routa",
+    "system_proxy": "Proxy do sistema",
+    "tun_mode": "Modo TUN",
+    "disable_capture": "Desativar captura",
+    "switch_default_exit": "Alternar saída padrão",
+    "no_nodes_available": "Nenhum nó disponível",
+    "test_latency": "Testar latência",
+    "quit": "Sair"
+  },
+  "taskbar": {
+    "not_running": "Parado",
+    "no_listeners": "Sem proxy",
+    "deleted_suffix": "{name} (Excluído)",
+    "deleted_only": "(Excluído)",
+    "unset": "Não definido",
+    "direct": "Direto",
+    "unselected": "Não selecionado",
+    "close_menu": "Fechar"
+  },
+  "updater": {
+    "dialog_title": "Atualização do Routa",
+    "uac_note": "Se o componente de roteamento de processos precisar de atualização, o Windows solicitará permissão de administrador (UAC).",
+    "dialog_body": "A versão v{version} foi baixada. Instalar agora?\n\nDurante a instalação, o roteamento de processos segue a política \"Ao sair do Routa\".\n\n{uac_note}"
+  },
+  "file_picker": {
+    "dialog_title": "Selecionar aplicativo (.exe)",
+    "exe_filter": "Executável (*.exe)|*.exe|Todos os arquivos (*.*)|*.*"
+  },
+  "notifications": {
+    "system_proxy_disconnected_title": "Proxy do Sistema Desconectado",
+    "system_proxy_disconnected_body": "O proxy do sistema foi modificado por outro aplicativo; o Routa parou de gerenciá-lo",
+    "monitor": {
+      "process_routing_user": "Roteamento de Processos · {name}",
+      "reason_timeout": "Tempo esgotado",
+      "reason_failed": "Falha na conexão",
+      "reason_over_limit": "Latência de {ms} ms excedeu o limite",
+      "down_under_one_min": "menos de 1 min",
+      "down_minutes": "~{mins} min",
+      "down_hours": "~{hours} h",
+      "down_hours_minutes": "~{hours} h {mins} min",
+      "node_down_title": "Nó indisponível: {label}",
+      "node_down_body": "{fails} verificações falharam consecutivamente ({reason})",
+      "used_by_quote_open": "\"",
+      "used_by_quote_close": "\"",
+      "used_by_sep": ", ",
+      "node_down_used_by_suffix": " · Usado por {users}",
+      "merged_down_title": "{count} nós indisponíveis",
+      "merged_list_sep": ", ",
+      "merged_etc_suffix": ", etc.",
+      "network_offline_title": "A rede pode estar offline",
+      "network_offline_os_body": "O Windows informa sem conexão com a internet; atualizações de status dos nós pausadas.",
+      "network_offline_probes_body": "{count} nós monitorados falharam simultaneamente; verifique sua rede.",
+      "network_restored_title": "Rede restaurada",
+      "network_restored_os_body": "Conexão com a internet restaurada.",
+      "network_restored_probes_body": "Os nós monitorados estão acessíveis novamente.",
+      "node_recovered_title": "Nó recuperado: {label}",
+      "node_recovered_body": "Indisponível por {down_for}, latência atual {ms} ms"
+    }
+  }
+}

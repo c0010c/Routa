@@ -60,7 +60,7 @@ pub async fn fetch(
             }
         }
     }
-    Err(last_error.unwrap_or_else(|| "没有可用的下载地址".to_string()))
+    Err(last_error.unwrap_or_else(|| "no download URLs available".to_string()))
 }
 
 async fn fetch_from(
@@ -88,7 +88,7 @@ async fn fetch_from(
             () = tokio::time::sleep(WINDOW) => {
                 let now = received.load(Ordering::Relaxed);
                 if now - seen < floor {
-                    return Err(format!("{WINDOW:?} 内只收到 {} 字节", now - seen));
+                    return Err(format!("received only {} bytes in {WINDOW:?}", now - seen));
                 }
                 seen = now;
             }

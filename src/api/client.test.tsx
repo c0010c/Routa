@@ -149,3 +149,55 @@ describe("useTestDelays.waiting", () => {
     expect(screen.getByText("b:true")).toBeInTheDocument();
   });
 });
+
+describe("structured BackendError and ApiValidationError decoding", () => {
+  it("formats raw BackendError rejections (invoke path) and ApiValidationError without [object Object]", () => {
+    expect(
+      errorMessage({
+        code: "ValidationFailed",
+        validation: [{ InvalidName: { name: "", reason: "Empty" } }],
+      }),
+    ).toBe("名称不能为空");
+
+    expect(
+      errorMessage({
+        kind: "validation",
+        errors: [{ InvalidName: { name: "", reason: "Empty" } }],
+      }),
+    ).toBe("名称不能为空");
+
+    expect(
+      errorMessage({
+        code: "OperationFailed",
+        detail: "custom diagnostic detail",
+      }),
+    ).toBe("custom diagnostic detail");
+
+    expect(
+      errorMessage({
+        code: "MultipleErrors",
+        causes: [{ code: "CoreNotRunning" }, { code: "RuleNotFound" }],
+      }),
+    ).toBe("内核未运行; 规则已不存在");
+
+    expect(
+      errorMessage({
+        code: "SubscriptionDirectAndProxyFailed",
+        causes: [
+          { code: "SubscriptionHttpFailed", detail: "HTTP 403" },
+          { code: "SubscriptionUnrecognizedContent" },
+        ],
+      }),
+    ).toBe(
+      "直连失败：获取订阅失败：HTTP 403；通过出口失败：无法识别订阅内容（可能是错误页或已过期）",
+    );
+
+    expect(errorMessage({ code: "ServiceCommandFailed" })).toBe("组件命令执行失败");
+    expect(
+      errorMessage({
+        code: "ServiceCommandFailed",
+        detail: "service did not stop within 10s",
+      }),
+    ).toBe("组件命令执行失败: service did not stop within 10s");
+  });
+});

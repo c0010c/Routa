@@ -3393,6 +3393,7 @@ dependencies = [
  "ipnet",
  "percent-encoding",
  "routa-procsvc-proto",
+ "serde",
  "serde_json",
  "sha2",
  "static_vcruntime",

@@ -1,5 +1,6 @@
 //! Per-user WinINET proxy ownership. Restore only settings that are still ours.
 //! References: https://learn.microsoft.com/windows/win32/wininet/setting-and-retrieving-internet-options
+use crate::error::{BackendError, ErrorCode};
 use crate::store::{read_json, write_json_atomic};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -19,8 +20,8 @@ struct Lease {
 }
 
 pub trait ProxyBackend: Send + Sync {
-    fn read(&self) -> Result<ProxySettings, String>;
-    fn write(&self, settings: &ProxySettings) -> Result<(), String>;
+    fn read(&self) -> Result<ProxySettings, BackendError>;
+    fn write(&self, settings: &ProxySettings) -> Result<(), BackendError>;
 }
 
 pub struct SystemProxy {
@@ -35,17 +36,19 @@ impl SystemProxy {
         }
     }
 
-    pub fn owns(&self) -> Result<bool, String> {
-        let lease: Option<Lease> = read_json(&self.path).map_err(|e| e.to_string())?;
+    pub fn owns(&self) -> Result<bool, BackendError> {
+        let lease: Option<Lease> = read_json(&self.path)
+            .map_err(|e| BackendError::detail(ErrorCode::SystemProxyApplyFailed, e.to_string()))?;
         match lease {
             Some(l) => Ok(self.backend.read()? == l.applied),
             None => Ok(false),
         }
     }
 
-    pub fn enable(&self, port: u16) -> Result<(), String> {
+    pub fn enable(&self, port: u16) -> Result<(), BackendError> {
         let current = self.backend.read()?;
-        let old: Option<Lease> = read_json(&self.path).map_err(|e| e.to_string())?;
+        let old: Option<Lease> = read_json(&self.path)
+            .map_err(|e| BackendError::detail(ErrorCode::SystemProxyApplyFailed, e.to_string()))?;
         let previous = match old {
             Some(l) if l.applied == current => l.previous,
             _ => current.clone(),
@@ -64,7 +67,12 @@ impl SystemProxy {
                 applied: applied.clone(),
             },
         )
-        .map_err(|e| format!("无法保存代理恢复信息：{e}"))?;
+        .map_err(|e| {
+            BackendError::detail(
+                ErrorCode::SystemProxyApplyFailed,
+                format!("failed to save system proxy recovery lease: {e}"),
+            )
+        })?;
         if let Err(error) = self.backend.write(&applied) {
             // A WinINET refresh can fail after a successful write. Restore only our value.
             if self.backend.read().ok().as_ref() == Some(&applied) {
@@ -73,7 +81,10 @@ impl SystemProxy {
             return Err(error);
         }
         if self.backend.read()? != applied {
-            return Err("系统代理设置未能生效".into());
+            return Err(BackendError::detail(
+                ErrorCode::SystemProxyApplyFailed,
+                "system proxy settings did not take effect",
+            ));
         }
         Ok(())
     }
@@ -86,26 +97,33 @@ impl SystemProxy {
         })
     }
 
-    pub fn release(&self) -> Result<(), String> {
-        let Some(lease) = read_json::<Lease>(&self.path).map_err(|e| e.to_string())? else {
+    pub fn release(&self) -> Result<(), BackendError> {
+        let Some(lease) = read_json::<Lease>(&self.path)
+            .map_err(|e| BackendError::detail(ErrorCode::SystemProxyApplyFailed, e.to_string()))?
+        else {
             return Ok(());
         };
         if self.backend.read()? == lease.applied {
             self.backend.write(&lease.previous)?;
         }
         // A different app's settings win: do not overwrite them on exit.
-        std::fs::remove_file(&self.path).map_err(|e| format!("移除代理恢复记录失败：{e}"))
+        std::fs::remove_file(&self.path).map_err(|e| {
+            BackendError::detail(
+                ErrorCode::SystemProxyApplyFailed,
+                format!("failed to remove system proxy recovery lease: {e}"),
+            )
+        })
     }
 }
 
 struct WindowsProxy;
 #[cfg(not(windows))]
 impl ProxyBackend for WindowsProxy {
-    fn read(&self) -> Result<ProxySettings, String> {
-        Err("系统代理目前仅支持 Windows".into())
+    fn read(&self) -> Result<ProxySettings, BackendError> {
+        Err(ErrorCode::SystemProxyWindowsOnly.into())
     }
-    fn write(&self, _: &ProxySettings) -> Result<(), String> {
-        Err("系统代理目前仅支持 Windows".into())
+    fn write(&self, _: &ProxySettings) -> Result<(), BackendError> {
+        Err(ErrorCode::SystemProxyWindowsOnly.into())
     }
 }
 
@@ -152,7 +170,7 @@ mod win {
         }
     }
     impl ProxyBackend for WindowsProxy {
-        fn read(&self) -> Result<ProxySettings, String> {
+        fn read(&self) -> Result<ProxySettings, BackendError> {
             let mut opts = options();
             let mut l = list(&mut opts);
             let mut size = l.dwSize;
@@ -164,7 +182,10 @@ mod win {
                     &mut size,
                 ) == 0
                 {
-                    return Err(format!("读取 Windows 代理失败：{}", std::io::Error::last_os_error()));
+                    return Err(BackendError::detail(
+                        ErrorCode::SystemProxyApplyFailed,
+                        format!("failed to query Windows proxy options: {}", std::io::Error::last_os_error()),
+                    ));
                 }
                 Ok(ProxySettings {
                     flags: opts[0].Value.dwValue,
@@ -174,7 +195,7 @@ mod win {
                 })
             }
         }
-        fn write(&self, value: &ProxySettings) -> Result<(), String> {
+        fn write(&self, value: &ProxySettings) -> Result<(), BackendError> {
             let mut server = wide(&value.server);
             let mut bypass = wide(&value.bypass);
             let mut pac = wide(&value.pac);
@@ -192,12 +213,18 @@ mod win {
                     l.dwSize,
                 ) == 0
                 {
-                    return Err(format!("更新 Windows 代理失败：{}", std::io::Error::last_os_error()));
+                    return Err(BackendError::detail(
+                        ErrorCode::SystemProxyApplyFailed,
+                        format!("failed to update Windows proxy options: {}", std::io::Error::last_os_error()),
+                    ));
                 }
                 if InternetSetOptionW(ptr::null(), INTERNET_OPTION_SETTINGS_CHANGED, ptr::null(), 0) == 0 {
-                    return Err(format!(
-                        "通知 Windows 代理变更失败：{}",
-                        std::io::Error::last_os_error()
+                    return Err(BackendError::detail(
+                        ErrorCode::SystemProxyApplyFailed,
+                        format!(
+                            "failed to notify Windows proxy settings change: {}",
+                            std::io::Error::last_os_error()
+                        ),
                     ));
                 }
                 InternetSetOptionW(ptr::null(), INTERNET_OPTION_REFRESH, ptr::null(), 0);
@@ -213,10 +240,10 @@ mod tests {
     use std::sync::{Arc, Mutex};
     struct Fake(Arc<Mutex<ProxySettings>>);
     impl ProxyBackend for Fake {
-        fn read(&self) -> Result<ProxySettings, String> {
+        fn read(&self) -> Result<ProxySettings, BackendError> {
             Ok(self.0.lock().unwrap().clone())
         }
-        fn write(&self, v: &ProxySettings) -> Result<(), String> {
+        fn write(&self, v: &ProxySettings) -> Result<(), BackendError> {
             *self.0.lock().unwrap() = v.clone();
             Ok(())
         }

@@ -6,26 +6,59 @@ use std::fmt;
 use std::net::TcpListener;
 use std::time::Duration;
 
+use crate::error::{BackendError, ErrorCode};
 use crate::model::{ExitId, FetchResult, Model, Subscription, SubscriptionUsage};
 use crate::subscription::parse::{parse_subscription, ParseError, Parsed};
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum FetchError {
     Http(String),
+    TooLarge,
     Parse(ParseError),
     /// The fetched nodes were rejected by `mihomo -t`.
     CoreRejected(String),
+    BothFailed {
+        direct: Box<FetchError>,
+        proxy: Box<FetchError>,
+    },
+}
+
+impl FetchError {
+    pub fn into_backend_error(self) -> BackendError {
+        match self {
+            FetchError::Http(msg) => BackendError::detail(ErrorCode::SubscriptionHttpFailed, msg),
+            FetchError::TooLarge => ErrorCode::SubscriptionTooLarge.into(),
+            FetchError::Parse(ParseError::NoNodes) => ErrorCode::SubscriptionEmptyNodes.into(),
+            FetchError::Parse(ParseError::Unrecognized) => {
+                ErrorCode::SubscriptionUnrecognizedContent.into()
+            }
+            FetchError::CoreRejected(msg) => {
+                BackendError::detail(ErrorCode::SubscriptionCoreRejected, msg)
+            }
+            FetchError::BothFailed { direct, proxy } => BackendError {
+                code: ErrorCode::SubscriptionDirectAndProxyFailed,
+                causes: vec![direct.into_backend_error(), proxy.into_backend_error()],
+                ..BackendError::new(ErrorCode::SubscriptionDirectAndProxyFailed)
+            },
+        }
+    }
 }
 
 impl fmt::Display for FetchError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             FetchError::Http(msg) => write!(f, "{msg}"),
-            FetchError::Parse(ParseError::NoNodes) => write!(f, "订阅中没有可用节点"),
-            FetchError::Parse(ParseError::Unrecognized) => {
-                write!(f, "无法识别订阅内容（可能是错误页或已过期）")
+            FetchError::TooLarge => write!(f, "subscription body exceeds 10 MiB"),
+            FetchError::Parse(ParseError::NoNodes) => {
+                write!(f, "no usable nodes in subscription")
             }
-            FetchError::CoreRejected(msg) => write!(f, "订阅节点未通过 mihomo 校验：{msg}"),
+            FetchError::Parse(ParseError::Unrecognized) => {
+                write!(f, "unrecognized subscription content")
+            }
+            FetchError::CoreRejected(msg) => write!(f, "subscription rejected by mihomo: {msg}"),
+            FetchError::BothFailed { direct, proxy } => {
+                write!(f, "direct failed: {direct}; via exit failed: {proxy}")
+            }
         }
     }
 }
@@ -43,10 +76,12 @@ fn build_client(via_proxy: Option<u16>) -> Result<reqwest::Client, FetchError> {
         .no_proxy();
     if let Some(port) = via_proxy {
         let proxy = reqwest::Proxy::all(format!("http://127.0.0.1:{port}"))
-            .map_err(|e| FetchError::Http(format!("代理配置无效: {}", e.without_url())))?;
+            .map_err(|e| FetchError::Http(format!("invalid proxy configuration: {}", e.without_url())))?;
         builder = builder.proxy(proxy);
     }
-    builder.build().map_err(|e| FetchError::Http(format!("创建 HTTP 客户端失败: {}", e.without_url())))
+    builder
+        .build()
+        .map_err(|e| FetchError::Http(format!("failed to create HTTP client: {}", e.without_url())))
 }
 
 /// GET the raw subscription body, directly or through `127.0.0.1:<port>`.
@@ -76,7 +111,7 @@ async fn fetch_response(url: &str, via_proxy: Option<u16>) -> Result<(String, Op
         .get(url)
         .send()
         .await
-        .map_err(|e| FetchError::Http(format!("请求失败: {}", e.without_url())))?;
+        .map_err(|e| FetchError::Http(format!("request failed: {}", e.without_url())))?;
     let status = resp.status();
     if !status.is_success() {
         return Err(FetchError::Http(format!("HTTP {}", status.as_u16())));
@@ -87,10 +122,10 @@ async fn fetch_response(url: &str, via_proxy: Option<u16>) -> Result<(String, Op
     while let Some(chunk) = resp
         .chunk()
         .await
-        .map_err(|e| FetchError::Http(format!("读取响应失败: {}", e.without_url())))?
+        .map_err(|e| FetchError::Http(format!("failed to read response body: {}", e.without_url())))?
     {
         if buf.len() + chunk.len() > MAX_BODY_BYTES {
-            return Err(FetchError::Http("订阅内容过大（超过 10 MiB）".into()));
+            return Err(FetchError::TooLarge);
         }
         buf.extend_from_slice(&chunk);
     }
@@ -126,10 +161,10 @@ pub async fn download_subscription(sub: &Subscription, fallback_port: Option<u16
     };
     match fetch_nodes(&sub.url, Some(port)).await {
         Ok(nodes) => Ok(nodes),
-        // `Parse` carries no text, so the combined message is reported as `Http`.
-        Err(proxy_err) => Err(FetchError::Http(format!(
-            "直连失败: {direct_err}; 通过出口失败: {proxy_err}"
-        ))),
+        Err(proxy_err) => Err(FetchError::BothFailed {
+            direct: Box::new(direct_err),
+            proxy: Box::new(proxy_err),
+        }),
     }
 }
 
@@ -142,7 +177,9 @@ pub fn record_result(sub: &mut Subscription, result: Result<Parsed, FetchError>,
             sub.nodes = nodes;
         }
         Err(e) => {
-            sub.last_result = Some(FetchResult::Failed { reason: e.to_string() });
+            sub.last_result = Some(FetchResult::Failed {
+                reason: e.into_backend_error(),
+            });
         }
     }
     sub.last_updated = Some(now);
@@ -303,7 +340,7 @@ mod tests {
         let big = "a".repeat(MAX_BODY_BYTES + 1);
         let s = serve(&big, 200).await;
         let r = fetch_body(&format!("{}/sub", s.uri()), None).await;
-        assert_eq!(r, Err(FetchError::Http("订阅内容过大（超过 10 MiB）".into())));
+        assert_eq!(r, Err(FetchError::TooLarge));
     }
     #[tokio::test]
     async fn http_error_status_is_failure() {
@@ -350,12 +387,13 @@ mod tests {
         let direct = serve("blocked", 403).await;
         let proxy = serve("<html/>", 200).await;
         let sb = sub(&format!("{}/sub", direct.uri()));
-        let Err(FetchError::Http(msg)) = update_subscription(&sb, Some(port_of(&proxy))).await
+        let Err(FetchError::BothFailed { direct, proxy }) =
+            update_subscription(&sb, Some(port_of(&proxy))).await
         else {
-            panic!("expected Http error");
+            panic!("expected BothFailed error");
         };
-        assert!(msg.contains("直连失败: HTTP 403"), "{msg}");
-        assert!(msg.contains("通过出口失败"), "{msg}");
+        assert_eq!(*direct, FetchError::Http("HTTP 403".into()));
+        assert_eq!(*proxy, FetchError::Parse(ParseError::Unrecognized));
     }
 
     fn model_with(exits: &[Option<&ExitId>]) -> Model {

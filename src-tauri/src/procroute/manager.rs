@@ -21,17 +21,28 @@ use super::backend::{
 };
 use super::decide::{self, rule_of_spec};
 use super::{learn, tun};
+use crate::error::{BackendError, ErrorCode};
 use crate::model::{Model, ProcessRuleId};
 use crate::runtime::Runtime;
 
 /// 定时同步（取连接列表、服务状态）的间隔。
 const TICK: Duration = Duration::from_secs(1);
-const CONFIG_PENDING: &str = "等待应用分流配置生效";
 /// 未连上时重试连接的间隔。
 const RECONNECT: Duration = Duration::from_secs(2);
 /// 退出时等 Goodbye 送达的上限。
 // Allow the current bounded controller request to finish before Goodbye gets its reply.
 const GOODBYE_TIMEOUT: Duration = Duration::from_secs(6);
+
+fn rule_status_error(r: routa_procsvc_proto::RuleStatusReason) -> BackendError {
+    use routa_procsvc_proto::RuleStatusReason::*;
+    BackendError::new(match r {
+        GuardStateUnconfirmed => ErrorCode::RuleGuardStateUnconfirmed,
+        WaitingForPath => ErrorCode::RuleWaitingForPath,
+        PartialPathMismatch => ErrorCode::RulePartialPathMismatch,
+        NoBlockablePath => ErrorCode::RuleNoBlockablePath,
+        TunNotReadyBlocked => ErrorCode::RuleTunNotReadyBlocked,
+    })
+}
 
 // ---------------------------------------------------------------- 下发
 
@@ -42,7 +53,7 @@ pub struct Syncer {
     last_sent: Option<DesiredState>,
     attempted: Option<DesiredState>,
     manual_retry: bool,
-    errors: Vec<String>,
+    errors: Vec<BackendError>,
 }
 
 impl Syncer {
@@ -56,7 +67,7 @@ impl Syncer {
             Ok(r) => r,
             Err(e) => {
                 self.last_sent = None;
-                self.errors = vec![format!("规则应用结果未知：{e}；请手动重试")];
+                self.errors = vec![BackendError::detail(ErrorCode::RuleApplyUnknownRetry, e.clone())];
                 return Err(e);
             }
         };
@@ -66,23 +77,26 @@ impl Syncer {
                 self.last_sent = Some(s);
             }
             BackendApplyResult::Partial { errors } => {
-                self.errors = errors;
+                self.errors = errors
+                    .into_iter()
+                    .map(|d| BackendError::detail(ErrorCode::OperationFailed, d))
+                    .collect();
                 self.last_sent = Some(s);
             }
             BackendApplyResult::Rejected(e) => {
-                self.errors = vec![e];
+                self.errors = vec![BackendError::detail(ErrorCode::OperationFailed, e)];
                 self.last_sent = None;
             }
             BackendApplyResult::ProtocolError(msg) => {
                 self.last_sent = None;
-                self.errors = vec!["服务回复异常，无法确认规则是否生效；请手动重试".into()];
+                self.errors = vec![ErrorCode::RuleApplyReplyInvalidRetry.into()];
                 return Err(msg);
             }
         }
         Ok(true)
     }
 
-    pub fn errors(&self) -> &[String] {
+    pub fn errors(&self) -> &[BackendError] {
         &self.errors
     }
 }
@@ -289,7 +303,10 @@ impl Link {
             match session.attach(desired.routa_pid).await {
                 Ok(()) => self.registered = true,
                 Err(e) => {
-                    self.disconnect(component_error(format!("登记分流管理会话失败：{e}")));
+                    self.disconnect(component_error(BackendError::detail(
+                        ErrorCode::ServiceAttachFailed,
+                        e,
+                    )));
                     return;
                 }
             }
@@ -297,7 +314,10 @@ impl Link {
         match round(session, &mut self.syncer, desired, poll).await {
             Ok(Some(status)) => self.svc = Some(status),
             Ok(None) => {}
-            Err(e) => self.disconnect(component_error(format!("与分流服务的连接中断：{e}"))),
+            Err(e) => self.disconnect(component_error(BackendError::detail(
+                ErrorCode::ServiceConnectionLost,
+                e,
+            ))),
         }
     }
 
@@ -310,19 +330,25 @@ impl Link {
     }
 
     /// 通过服务清理残留阻断；没连上时为 `None`。
-    async fn cleanup(&mut self) -> Option<Result<(), String>> {
+    async fn cleanup(&mut self) -> Option<Result<(), BackendError>> {
         let session = self.session.as_deref_mut()?;
         Some(match session.cleanup_filters().await {
-            Ok(res) => res,
+            Ok(Ok(())) => Ok(()),
+            Ok(Err(msg)) => Err(BackendError::detail(ErrorCode::OperationFailed, msg)),
             Err(e) => {
-                self.disconnect(component_error(format!("与分流服务的连接中断：{e}")));
-                Err(e)
+                let err = BackendError::detail(ErrorCode::ServiceConnectionLost, e);
+                self.disconnect(component_error(err.clone()));
+                Err(err)
             }
         })
     }
 
     #[cfg(test)]
-    fn view(&self, desired: &DesiredState, reasons: &HashMap<ProcessRuleId, Option<String>>) -> ProcRouteStatus {
+    fn view(
+        &self,
+        desired: &DesiredState,
+        reasons: &HashMap<ProcessRuleId, Option<BackendError>>,
+    ) -> ProcRouteStatus {
         let caps = PlatformCapabilities {
             requires_helper_for_tun: true,
             supports_maintenance: true,
@@ -341,45 +367,14 @@ impl Link {
     fn view_with_context(
         &self,
         desired: &DesiredState,
-        reasons: &HashMap<ProcessRuleId, Option<String>>,
+        reasons: &HashMap<ProcessRuleId, Option<BackendError>>,
         model: &Model,
         caps: PlatformCapabilities,
         tun_ready: bool,
         tun_bps: &HashMap<String, (u64, u64)>,
     ) -> ProcRouteStatus {
-        let lang = crate::i18n::current_lang();
-        let waiting_for_tun = crate::i18n::t_in(lang, crate::i18n::Localized {
-            zh_cn: "等待 TUN 就绪",
-            zh_tw: "等待 TUN 就緒",
-            en_us: "Waiting for TUN",
-            ru_ru: "Ожидание TUN",
-            fa_ir: "در انتظار آماده‌سازی TUN",
-            tt_ru: "TUN әзер булуы көтелә",
-            id_id: "Menunggu TUN",
-            ar: "في انتظار TUN",
-            ko_kr: "TUN 대기 중",
-            tr_tr: "TUN bekleniyor",
-            de_de: "Warten auf TUN",
-            es_es: "Esperando a TUN",
-            ja_jp: "TUN 待機中",
-            pt_br: "Aguardando TUN",
-        });
-        let waiting_for_confirm = crate::i18n::t_in(lang, crate::i18n::Localized {
-            zh_cn: "等待服务确认当前设置",
-            zh_tw: "等待服務確認目前設定",
-            en_us: "Waiting for service confirmation",
-            ru_ru: "Ожидание подтверждения от службы",
-            fa_ir: "در انتظار تأیید تنظیمات توسط سرویس",
-            tt_ru: "Хезмәтнең көйләүне раславы көтелә",
-            id_id: "Menunggu konfirmasi layanan",
-            ar: "في انتظار تأكيد الخدمة",
-            ko_kr: "서비스 확인 대기 중",
-            tr_tr: "Hizmet onayı bekleniyor",
-            de_de: "Warten auf Dienstbestätigung",
-            es_es: "Esperando confirmación del servicio",
-            ja_jp: "サービスの確認を待機中",
-            pt_br: "Aguardando confirmação do serviço",
-        });
+        let waiting_for_tun = || BackendError::new(ErrorCode::RuleWaitingForTun);
+        let waiting_for_confirm = || BackendError::new(ErrorCode::RuleWaitingForConfirm);
         let pending = self.syncer.manual_retry || self.syncer.attempted.as_ref() != Some(desired);
         let confirmed = self.connected() && !pending && self.syncer.last_sent.as_ref() == Some(desired);
         // 每个进程（服务端规则）的状态，再按所属 Routa 规则合并：取其中最需要用户注意的一个。
@@ -393,51 +388,33 @@ impl Link {
                 let raw = actual.action.as_deref().unwrap_or("Unknown");
                 if raw == "Tun" {
                     if tun_ready {
-                        ("Proxy", actual.reason.map(|r| r.message_in(lang).to_string()).or_else(|| reasons.get(&id).cloned().flatten()))
+                        (
+                            "Proxy",
+                            actual
+                                .reason
+                                .map(rule_status_error)
+                                .or_else(|| reasons.get(&id).cloned().flatten()),
+                        )
                     } else {
-                        ("Pending", Some(waiting_for_tun.into()))
+                        ("Pending", Some(waiting_for_tun()))
                     }
                 } else {
-                    (raw, actual.reason.map(|r| r.message_in(lang).to_string()).or_else(|| reasons.get(&id).cloned().flatten()))
+                    (
+                        raw,
+                        actual
+                            .reason
+                            .map(rule_status_error)
+                            .or_else(|| reasons.get(&id).cloned().flatten()),
+                    )
                 }
             } else if !self.connected() {
-                ("Unknown", Some(crate::i18n::t_in(lang, crate::i18n::Localized {
-                    zh_cn: "无法连接分流服务，状态未知",
-                    zh_tw: "無法連線分流服務，狀態未知",
-                    en_us: "Cannot reach routing service; status unknown",
-                    ru_ru: "Нет связи со службой маршрутизации; статус неизвестен",
-                    fa_ir: "اتصال به سرویس مسیریابی برقرار نشد؛ وضعیت نامشخص است",
-                    tt_ru: "Маршрутизация хезмәтенә тоташып булмады; халәт билгесез",
-                    id_id: "Tidak dapat terhubung ke layanan perutean; status tidak diketahui",
-                    ar: "تعذر الاتصال بخدمة التوجيه؛ الحالة غير معروفة",
-                    ko_kr: "라우팅 서비스에 연결할 수 없어 상태를 알 수 없습니다",
-                    tr_tr: "Yönlendirme hizmetine ulaşılamıyor; durum bilinmiyor",
-                    de_de: "Routing-Dienst nicht erreichbar; Status unbekannt",
-                    es_es: "No se puede conectar con el servicio de enrutamiento; estado desconocido",
-                    ja_jp: "ルーティングサービスに接続できないため状態不明です",
-                    pt_br: "Não foi possível conectar ao serviço de roteamento; status desconhecido",
-                }).into()))
+                ("Unknown", Some(ErrorCode::RuleServiceUnreachable.into()))
             } else if pending {
-                ("Pending", Some(waiting_for_confirm.into()))
+                ("Pending", Some(waiting_for_confirm()))
             } else if !self.syncer.errors.is_empty() {
-                ("Failed", Some(crate::i18n::t_in(lang, crate::i18n::Localized {
-                    zh_cn: "应用失败；请手动重试",
-                    zh_tw: "套用失敗；請手動重試",
-                    en_us: "Apply failed; please retry manually",
-                    ru_ru: "Сбой применения; повторите попытку вручную",
-                    fa_ir: "اعمال ناموفق بود؛ لطفاً به‌صورت دستی دوباره تلاش کنید",
-                    tt_ru: "Куллану уңышсыз; кулдан кабатлап карагыз",
-                    id_id: "Gagal menerapkan; silakan coba lagi secara manual",
-                    ar: "فشل التطبيق؛ يرجى إعادة المحاولة يدويًا",
-                    ko_kr: "적용에 실패했습니다. 수동으로 다시 시도하세요",
-                    tr_tr: "Uygulama başarısız; lütfen elle yeniden deneyin",
-                    de_de: "Anwenden fehlgeschlagen; bitte manuell erneut versuchen",
-                    es_es: "Error al aplicar; reintente manualmente",
-                    ja_jp: "適用に失敗しました。手動で再試行してください",
-                    pt_br: "Falha ao aplicar; tente novamente manualmente",
-                }).into()))
+                ("Failed", Some(ErrorCode::RuleApplyFailedRetry.into()))
             } else {
-                ("Pending", Some(waiting_for_confirm.into()))
+                ("Pending", Some(waiting_for_confirm()))
             };
             if actions.get(&id).is_some_and(|v| severity(&v.action) >= severity(action)) {
                 continue;
@@ -454,10 +431,10 @@ impl Link {
             let (action, reason) = match why {
                 None if tun_ready && matches!(r.target, Some(crate::model::RuleTarget::Direct)) => ("Direct", None),
                 None if tun_ready => ("Proxy", None),
-                None => ("Pending", Some(waiting_for_tun.into())),
-                Some(msg) if msg == CONFIG_PENDING => ("Pending", Some(msg)),
-                Some(msg) if tun_ready => ("Block", Some(msg)),
-                Some(msg) => ("Direct", Some(msg)),
+                None => ("Pending", Some(waiting_for_tun())),
+                Some(err) if err.code == ErrorCode::RuleWaitingForAppConfig => ("Pending", Some(err)),
+                Some(err) if tun_ready => ("Block", Some(err)),
+                Some(err) => ("Direct", Some(err)),
             };
             let (up_bps, down_bps) = tun_bps.get(&r.id.0).copied().unwrap_or_default();
             actions.insert(
@@ -473,130 +450,28 @@ impl Link {
             GuardState::Unsupported
         } else if !needs_guard {
             GuardState::Inactive
-        } else if desired.rules.iter().any(|r| r.on_fault == routa_procsvc_proto::FaultPolicy::Block
-            && r.kind == routa_procsvc_proto::ProcessKind::Name && r.guard_paths.is_empty()) {
+        } else if desired.rules.iter().any(|r| {
+            r.on_fault == routa_procsvc_proto::FaultPolicy::Block
+                && r.kind == routa_procsvc_proto::ProcessKind::Name
+                && r.guard_paths.is_empty()
+        }) {
             GuardState::Degraded {
-                reason: crate::i18n::t_in(lang, crate::i18n::Localized {
-                    zh_cn: "部分应用尚未确认完整路径，暂时无法提供故障阻断",
-                    zh_tw: "部分應用程式尚未確認完整路徑，暫時無法提供故障阻斷",
-                    en_us: "Full path not yet learned for some apps; fault blocking is temporarily unavailable",
-                    ru_ru: "Для некоторых приложений ещё не определён полный путь; блокировка при сбое временно недоступна",
-                    fa_ir: "مسیر کامل برخی برنامه‌ها هنوز شناسایی نشده است؛ مسدودسازی در زمان خطا موقتاً در دسترس نیست",
-                    tt_ru: "Кайбер кушымталарның тулы юлы әле ачыкланмаган; хата вакытында томаклау вакытлыча эшләми",
-                    id_id: "Jalur lengkap beberapa aplikasi belum diketahui; pemblokiran saat gangguan sementara tidak tersedia",
-                    ar: "لم يُعرف المسار الكامل لبعض التطبيقات بعد؛ الحظر عند الفشل غير متاح مؤقتًا",
-                    ko_kr: "일부 앱의 전체 경로가 아직 학습되지 않아 장애 시 차단이 일시적으로 불가합니다",
-                    tr_tr: "Bazı uygulamaların tam yolu henüz öğrenilmedi; hata engellemesi geçici olarak kullanılamıyor",
-                    de_de: "Vollständiger Pfad für einige Apps noch nicht bekannt; Ausfallblockierung vorübergehend nicht verfügbar",
-                    es_es: "Aún no se conoce la ruta completa de algunas aplicaciones; el bloqueo ante fallos no está disponible temporalmente",
-                    ja_jp: "一部アプリのフルパスが未確認のため、障害時ブロックは一時的に利用できません",
-                    pt_br: "O caminho completo de alguns aplicativos ainda não foi aprendido; o bloqueio em caso de falha está temporariamente indisponível",
-                }).into(),
+                reason: ErrorCode::GuardPartialPathsUnlearned.into(),
             }
         } else if confirmed && self.syncer.errors().is_empty() && self.svc.is_some() {
             GuardState::Active
         } else {
-            let sep = crate::i18n::t_in(lang, crate::i18n::Localized {
-                zh_cn: "；",
-                zh_tw: "；",
-                en_us: "; ",
-                ru_ru: "; ",
-                fa_ir: "؛ ",
-                tt_ru: "; ",
-                id_id: "; ",
-                ar: "؛ ",
-                ko_kr: "; ",
-                tr_tr: "; ",
-                de_de: "; ",
-                es_es: "; ",
-                ja_jp: "；",
-                pt_br: "; ",
-            });
             let reason = match &self.component {
                 ComponentState::Error { message } => message.clone(),
-                ComponentState::NotInstalled => crate::i18n::t_in(lang, crate::i18n::Localized {
-                    zh_cn: "服务组件未安装",
-                    zh_tw: "服務元件未安裝",
-                    en_us: "Routing service is not installed",
-                    ru_ru: "Служба маршрутизации не установлена",
-                    fa_ir: "سرویس مسیریابی نصب نشده است",
-                    tt_ru: "Маршрутизация хезмәте урнаштырылмаган",
-                    id_id: "Layanan perutean belum terpasang",
-                    ar: "خدمة التوجيه غير مثبتة",
-                    ko_kr: "라우팅 서비스가 설치되지 않았습니다",
-                    tr_tr: "Yönlendirme hizmeti kurulu değil",
-                    de_de: "Routing-Dienst ist nicht installiert",
-                    es_es: "El servicio de enrutamiento no está instalado",
-                    ja_jp: "ルーティングサービスがインストールされていません",
-                    pt_br: "O serviço de roteamento não está instalado",
-                }).into(),
-                ComponentState::NeedsUpdate => crate::i18n::t_in(lang, crate::i18n::Localized {
-                    zh_cn: "服务组件需要更新",
-                    zh_tw: "服務元件需要更新",
-                    en_us: "Routing service needs an update",
-                    ru_ru: "Службе маршрутизации требуется обновление",
-                    fa_ir: "سرویس مسیریابی نیاز به به‌روزرسانی دارد",
-                    tt_ru: "Маршрутизация хезмәтен яңартырга кирәк",
-                    id_id: "Layanan perutean perlu diperbarui",
-                    ar: "تحتاج خدمة التوجيه إلى تحديث",
-                    ko_kr: "라우팅 서비스 업데이트가 필요합니다",
-                    tr_tr: "Yönlendirme hizmetinin güncellenmesi gerekiyor",
-                    de_de: "Routing-Dienst muss aktualisiert werden",
-                    es_es: "El servicio de enrutamiento necesita una actualización",
-                    ja_jp: "ルーティングサービスの更新が必要です",
-                    pt_br: "O serviço de roteamento precisa ser atualizado",
-                }).into(),
-                ComponentState::OwnedByOtherUser => crate::i18n::t_in(lang, crate::i18n::Localized {
-                    zh_cn: "服务组件属于其他用户",
-                    zh_tw: "服務元件屬於其他使用者",
-                    en_us: "Routing service belongs to another user",
-                    ru_ru: "Служба маршрутизации принадлежит другому пользователю",
-                    fa_ir: "سرویس مسیریابی متعلق به کاربر دیگری است",
-                    tt_ru: "Маршрутизация хезмәте башка кулланучыныкы",
-                    id_id: "Layanan perutean dimiliki oleh pengguna lain",
-                    ar: "خدمة التوجيه مملوكة لمستخدم آخر",
-                    ko_kr: "라우팅 서비스가 다른 사용자 소유입니다",
-                    tr_tr: "Yönlendirme hizmeti başka bir kullanıcıya ait",
-                    de_de: "Routing-Dienst gehört einem anderen Benutzer",
-                    es_es: "El servicio de enrutamiento pertenece a otro usuario",
-                    ja_jp: "ルーティングサービスは別のユーザーが所有しています",
-                    pt_br: "O serviço de roteamento pertence a outro usuário",
-                }).into(),
-                ComponentState::Stopped => crate::i18n::t_in(lang, crate::i18n::Localized {
-                    zh_cn: "分流服务未运行",
-                    zh_tw: "分流服務未執行",
-                    en_us: "Routing service is not running",
-                    ru_ru: "Служба маршрутизации не запущена",
-                    fa_ir: "سرویس مسیریابی در حال اجرا نیست",
-                    tt_ru: "Маршрутизация хезмәте эшләми",
-                    id_id: "Layanan perutean tidak berjalan",
-                    ar: "خدمة التوجيه لا تعمل",
-                    ko_kr: "라우팅 서비스가 실행 중이 아닙니다",
-                    tr_tr: "Yönlendirme hizmeti çalışmıyor",
-                    de_de: "Routing-Dienst wird nicht ausgeführt",
-                    es_es: "El servicio de enrutamiento no está en ejecución",
-                    ja_jp: "ルーティングサービスが実行されていません",
-                    pt_br: "O serviço de roteamento não está em execução",
-                }).into(),
+                ComponentState::NotInstalled => ErrorCode::GuardServiceNotInstalled.into(),
+                ComponentState::NeedsUpdate => ErrorCode::GuardServiceNeedsUpdate.into(),
+                ComponentState::OwnedByOtherUser => ErrorCode::GuardServiceOwnedByOther.into(),
+                ComponentState::Stopped => ErrorCode::GuardServiceStopped.into(),
                 ComponentState::Running if self.syncer.errors().is_empty() => {
-                    crate::i18n::t_in(lang, crate::i18n::Localized {
-                        zh_cn: "等待服务确认防护状态",
-                        zh_tw: "等待服務確認防護狀態",
-                        en_us: "Waiting for service to confirm guard state",
-                        ru_ru: "Ожидание подтверждения состояния защиты службой",
-                        fa_ir: "در انتظار تأیید وضعیت حفاظت توسط سرویس",
-                        tt_ru: "Хезмәтнең саклау халәтен раславы көтелә",
-                        id_id: "Menunggu layanan memastikan status perlindungan",
-                        ar: "في انتظار تأكيد الخدمة لحالة الحماية",
-                        ko_kr: "서비스가 보호 상태를 확인하기를 기다리는 중",
-                        tr_tr: "Hizmetin koruma durumunu doğrulaması bekleniyor",
-                        de_de: "Warten auf Bestätigung des Schutzstatus durch den Dienst",
-                        es_es: "Esperando a que el servicio confirme el estado de protección",
-                        ja_jp: "サービスによる保護状態の確認を待機中",
-                        pt_br: "Aguardando o serviço confirmar o estado de proteção",
-                    }).into()
+                    ErrorCode::GuardWaitingConfirmation.into()
                 }
-                ComponentState::Running => self.syncer.errors().join(sep),
+                ComponentState::Running => BackendError::join(self.syncer.errors().to_vec())
+                    .unwrap_or_else(|| ErrorCode::GuardWaitingConfirmation.into()),
             };
             GuardState::Degraded { reason }
         };
@@ -620,9 +495,9 @@ impl Link {
 enum Command {
     Pause(oneshot::Sender<()>),
     Goodbye(oneshot::Sender<bool>),
-    Cleanup(oneshot::Sender<Option<Result<(), String>>>),
+    Cleanup(oneshot::Sender<Option<Result<(), BackendError>>>),
     Reconnect,
-    Retry(oneshot::Sender<Result<(), String>>),
+    Retry(oneshot::Sender<Result<(), BackendError>>),
 }
 
 /// 安装、卸载和清理共用一把锁；维护标志必须先于暂停命令设置，避免下一轮自动启动。
@@ -645,30 +520,35 @@ impl ServiceOperations {
         &'a self,
         notify: &'a Notify,
         commands: Option<&'a mpsc::Sender<Command>>,
-    ) -> Result<ServiceOperation<'a>, String> {
-        let lock = self.lock.try_lock().map_err(|_| "分流服务操作正在进行，请稍后重试")?;
+    ) -> Result<ServiceOperation<'a>, BackendError> {
+        let lock = self
+            .lock
+            .try_lock()
+            .map_err(|_| BackendError::new(ErrorCode::ServiceOperationInProgress))?;
         Ok(ServiceOperation { operations: self, notify, commands, _lock: lock, paused: false })
     }
 }
 
 impl ServiceOperation<'_> {
     /// 等同步任务确认已关闭管道后才允许运行提权助手。失败/取消也由 Drop 恢复同步。
-    pub async fn pause(&mut self) -> Result<(), String> {
+    pub async fn pause(&mut self) -> Result<(), BackendError> {
         self.pause_with(self.commands).await
     }
 
-    async fn pause_with(&mut self, tx: Option<&mpsc::Sender<Command>>) -> Result<(), String> {
+    async fn pause_with(&mut self, tx: Option<&mpsc::Sender<Command>>) -> Result<(), BackendError> {
         self.operations.paused.store(true, Ordering::SeqCst);
         self.paused = true;
         let Some(tx) = tx else { return Ok(()) };
         timeout(Duration::from_secs(20), async {
             let (done, wait) = oneshot::channel();
-            tx.send(Command::Pause(done)).await.map_err(|_| "分流同步任务已结束")?;
-            wait.await.map_err(|_| "分流同步任务未确认暂停")
+            tx.send(Command::Pause(done))
+                .await
+                .map_err(|_| BackendError::new(ErrorCode::ServiceSyncTaskStopped))?;
+            wait.await
+                .map_err(|_| BackendError::new(ErrorCode::ServiceSyncTaskStopped))
         })
         .await
-        .map_err(|_| "等待分流同步任务暂停超时，请重试".to_string())?
-        .map_err(str::to_string)
+        .map_err(|_| BackendError::new(ErrorCode::ServiceSyncPauseTimeout))?
     }
 }
 
@@ -688,7 +568,7 @@ fn hosted_state(
     pid: u32,
     unblock: bool,
     ready: bool,
-) -> (DesiredState, HashMap<ProcessRuleId, Option<String>>) {
+) -> (DesiredState, HashMap<ProcessRuleId, Option<BackendError>>) {
     let reasons = model
         .process_routing
         .rules
@@ -696,26 +576,26 @@ fn hosted_state(
         .filter(|r| r.user_enabled)
         .map(|r| {
             let reason = if !matches!(status.core, crate::core::process::CoreState::Running) {
-                Some("内核未运行")
+                Some(ErrorCode::CoreNotRunning.into())
             } else if !ready {
-                Some("等待托管 TUN 就绪")
+                Some(ErrorCode::RuleWaitingForManagedTun.into())
             } else if r.interface.as_ref().is_some_and(|guid| {
                 !status.interfaces.iter().any(|nic| &nic.guid == guid && nic.is_usable())
             }) {
-                Some("出站网卡不可用")
+                Some(ErrorCode::RuleOutboundInterfaceUnavailable.into())
             } else {
                 match applied.get(&r.id) {
                     Some(p) if p.matches(r) => {
                         if p.target == "REJECT" {
-                            Some("节点或出站网卡不可用")
+                            Some(ErrorCode::RuleNodeOrInterfaceUnavailable.into())
                         } else {
                             None
                         }
                     }
-                    _ => Some(CONFIG_PENDING),
+                    _ => Some(ErrorCode::RuleWaitingForAppConfig.into()),
                 }
             };
-            (r.id.clone(), reason.map(str::to_owned))
+            (r.id.clone(), reason)
         })
         .collect();
     let desired = if unblock {
@@ -765,7 +645,7 @@ impl ProcRouteManager {
         self.backend.capabilities()
     }
 
-    pub async fn wait_for_current_rules(&self, rt:&Runtime) -> Result<(),String> {
+    pub async fn wait_for_current_rules(&self, rt: &Runtime) -> Result<(), BackendError> {
         let caps = self.capabilities();
         if !caps.requires_helper_for_tun {
             return Ok(());
@@ -780,7 +660,7 @@ impl ProcRouteManager {
             }
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
-        Err("分流服务未能确认模式切换，请检查组件状态".into())
+        Err(ErrorCode::ServiceModeSwitchUnconfirmed.into())
     }
 
     /// 最近一次推送给前端的状态。
@@ -849,7 +729,7 @@ impl ProcRouteManager {
         self.runtime_changed();
     }
 
-    pub fn service_operation(&self) -> Result<ServiceOperation<'_>, String> {
+    pub fn service_operation(&self) -> Result<ServiceOperation<'_>, BackendError> {
         self.operations.begin(&self.runtime_changed, self.commands.get())
     }
 
@@ -880,7 +760,7 @@ impl ProcRouteManager {
     }
 
     /// 通过当前会话让服务清理残留阻断；没有连上服务（或同步任务不在）时为 `None`。
-    async fn cleanup_online(&self) -> Option<Result<(), String>> {
+    async fn cleanup_online(&self) -> Option<Result<(), BackendError>> {
         let tx = self.commands.get()?;
         let (done, wait) = oneshot::channel();
         tx.send(Command::Cleanup(done)).await.ok()?;
@@ -888,15 +768,24 @@ impl ProcRouteManager {
     }
 
     /// 用户主动重试，等待这一轮应用结果。
-    pub async fn retry(&self) -> Result<(), String> {
-        let tx = self.commands.get().ok_or("分流同步任务未启动")?;
+    pub async fn retry(&self) -> Result<(), BackendError> {
+        let tx = self
+            .commands
+            .get()
+            .ok_or(ErrorCode::ServiceSyncTaskNotStarted)?;
         let (done, wait) = oneshot::channel();
-        tx.send(Command::Retry(done)).await.map_err(|_| "分流同步任务已结束")?;
-        wait.await.map_err(|_| "分流同步任务已结束")?
+        tx.send(Command::Retry(done))
+            .await
+            .map_err(|_| BackendError::new(ErrorCode::ServiceSyncTaskStopped))?;
+        wait.await
+            .map_err(|_| BackendError::new(ErrorCode::ServiceSyncTaskStopped))?
     }
 
     /// 独立任务持有维护锁直到提权助手退出，即使调用方不再等待，也不能提前恢复自动拉起。
-    async fn run_service_command(self: &Arc<Self>, cmd: MaintenanceCmd) -> Result<(), String> {
+    async fn run_service_command(
+        self: &Arc<Self>,
+        cmd: MaintenanceCmd,
+    ) -> Result<(), BackendError> {
         let mgr = Arc::clone(self);
         tauri::async_runtime::spawn(async move {
             let mut operation = mgr.service_operation()?;
@@ -904,19 +793,19 @@ impl ProcRouteManager {
             mgr.backend.run_maintenance(cmd).await
         })
         .await
-        .map_err(|e| format!("分流服务操作没有完成：{e}"))?
+        .map_err(|e| BackendError::detail(ErrorCode::OperationFailed, e.to_string()))?
     }
 
-    pub async fn install(self: &Arc<Self>) -> Result<(), String> {
+    pub async fn install(self: &Arc<Self>) -> Result<(), BackendError> {
         self.run_service_command(MaintenanceCmd::Install).await
     }
 
-    pub async fn uninstall(self: &Arc<Self>) -> Result<(), String> {
+    pub async fn uninstall(self: &Arc<Self>) -> Result<(), BackendError> {
         self.run_service_command(MaintenanceCmd::Uninstall).await
     }
 
     /// 优先通过已连接的在线会话清理残留阻断；未连上时暂停同步并提权执行一次性 `--cleanup`。
-    pub async fn cleanup(self: &Arc<Self>) -> Result<(), String> {
+    pub async fn cleanup(self: &Arc<Self>) -> Result<(), BackendError> {
         let mgr = Arc::clone(self);
         tauri::async_runtime::spawn(async move {
             let mut operation = mgr.service_operation()?;
@@ -929,7 +818,7 @@ impl ProcRouteManager {
             }
         })
         .await
-        .map_err(|e| format!("分流清理没有完成：{e}"))?
+        .map_err(|e| BackendError::detail(ErrorCode::OperationFailed, e.to_string()))?
     }
 
     /// 启动前只登记管理进程，首轮规则仍在内核启动后下发。
@@ -1070,7 +959,7 @@ async fn run(
         if mgr.exiting.load(Ordering::SeqCst) {
             link.stop();
             if let Some(done) = retry_done {
-                let _ = done.send(Err("程序正在退出".into()));
+                let _ = done.send(Err(ErrorCode::ShuttingDown.into()));
             }
             continue;
         }
@@ -1098,7 +987,7 @@ async fn run(
                 link.syncer.manual_retry = true;
             } else {
                 link.syncer.attempted = Some(desired.clone());
-                link.syncer.errors = vec!["无法连接分流服务，请手动重试".into()];
+                link.syncer.errors = vec![ErrorCode::ServiceUnreachableManualRetry.into()];
             }
         }
         if link.connected() && (link.syncer.manual_retry || link.syncer.attempted.as_ref() != Some(&desired)) {
@@ -1161,11 +1050,12 @@ async fn run(
         }
         if let Some(done) = retry_done {
             let result = if !link.connected() {
-                Err("无法连接分流服务，请手动重试".into())
+                Err(ErrorCode::ServiceUnreachableManualRetry.into())
             } else if link.syncer.errors.is_empty() {
                 Ok(())
             } else {
-                Err(link.syncer.errors.join("；"))
+                Err(BackendError::join(link.syncer.errors.clone())
+                    .unwrap_or_else(|| ErrorCode::RuleApplyFailedRetry.into()))
             };
             let _ = done.send(result);
         }
@@ -1384,7 +1274,10 @@ mod tests {
         let (tx, mut rx) = mpsc::channel(8);
         {
             let mut operation = operations.begin(&notify, None).unwrap();
-            assert!(operation.pause_with(Some(&tx)).await.unwrap_err().contains("超时"));
+            assert_eq!(
+                operation.pause_with(Some(&tx)).await.unwrap_err().code,
+                ErrorCode::ServiceSyncPauseTimeout
+            );
             assert!(operations.paused.load(Ordering::SeqCst));
         }
         assert!(!operations.paused.load(Ordering::SeqCst));
@@ -1452,7 +1345,10 @@ mod tests {
         assert_eq!(s.push(&mut session, a.clone()).await, Ok(true));
         tokio::time::advance(Duration::from_secs(60)).await;
         assert_eq!(s.push(&mut session, a).await, Ok(false));
-        assert_eq!(s.errors(), ["代理失败"]);
+        assert_eq!(
+            s.errors(),
+            &[BackendError::detail(ErrorCode::OperationFailed, "代理失败")]
+        );
         assert_eq!(s.push(&mut session, b.clone()).await, Ok(true));
         assert_eq!(s.push(&mut session, b.clone()).await, Ok(false));
         s.manual_retry = true;
@@ -1481,14 +1377,15 @@ mod tests {
     #[tokio::test]
     async fn rejected_registration_disconnects_without_applying_or_clearing_errors() {
         let mut link = Link::default();
-        link.syncer.errors = vec!["原来的应用错误".into()];
+        let orig = BackendError::detail(ErrorCode::OperationFailed, "original apply error");
+        link.syncer.errors = vec![orig.clone()];
         let (mut session, ops) = FakeSession::new(vec![]);
-        session.attach_error = Some("进程已退出".into());
+        session.attach_error = Some("process exited".into());
         link.attach(Ok(Box::new(session)));
         link.sync(state(r"C:\a.exe"), true).await;
         assert!(!link.connected());
         assert_eq!(applies(&ops), 0);
-        assert_eq!(link.syncer.errors(), ["原来的应用错误"]);
+        assert_eq!(link.syncer.errors(), &[orig]);
     }
 
     #[tokio::test]
@@ -1582,7 +1479,7 @@ mod tests {
         link.attach(Ok(Box::new(session)));
         assert_eq!(link.view(&desired, &HashMap::new()).actions[&key].action, "Pending");
         link.syncer.attempted = Some(desired.clone());
-        link.syncer.errors = vec!["被拒绝".into()];
+        link.syncer.errors = vec![BackendError::detail(ErrorCode::OperationFailed, "rejected")];
         assert_eq!(link.view(&desired, &HashMap::new()).actions[&key].action, "Failed");
         link.syncer.last_sent = Some(desired.clone());
         link.svc = Some(SvcStatus {
@@ -1603,7 +1500,10 @@ mod tests {
         });
         assert_eq!(link.view(&desired, &HashMap::new()).actions[&key].action, "Block");
         assert_eq!(link.view(&state(r"C:\b.exe"), &HashMap::new()).actions[&key].action, "Pending");
-        link.disconnect(component_error("断开"));
+        link.disconnect(component_error(BackendError::detail(
+            ErrorCode::ServiceConnectionLost,
+            "disconnected",
+        )));
         assert_eq!(link.view(&desired, &HashMap::new()).actions[&key].action, "Unknown");
     }
 
@@ -1652,11 +1552,19 @@ mod tests {
             }],
             learned: vec![],
         });
-        let why = HashMap::from([(ProcessRuleId("r1".into()), Some("内核崩溃".into()))]);
+        let why = HashMap::from([(
+            ProcessRuleId("r1".into()),
+            Some(BackendError::new(ErrorCode::CoreNotRunning)),
+        )]);
         let v = link.view(&state(r"C:\a.exe"), &why);
         assert_eq!(
             v.actions[&ProcessRuleId("r1".into())],
-            RuleView { action: "Block".into(), reason: Some("内核崩溃".into()), up_bps: 10, down_bps: 20 }
+            RuleView {
+                action: "Block".into(),
+                reason: Some(BackendError::new(ErrorCode::CoreNotRunning)),
+                up_bps: 10,
+                down_bps: 20,
+            }
         );
         assert_eq!(v.last_interruption, Some(InterruptionView { at_unix: 5, reason: routa_procsvc_proto::InterruptionReason::RoutaCrashed }));
         assert_eq!(v.conflicts, vec!["冲突".to_string()]);
@@ -1701,7 +1609,7 @@ mod tests {
             v.actions[&ProcessRuleId("r1".into())],
             RuleView {
                 action: "Block".into(),
-                reason: Some(routa_procsvc_proto::RuleStatusReason::TunNotReadyBlocked.message_zh().into()),
+                reason: Some(BackendError::new(ErrorCode::RuleTunNotReadyBlocked)),
                 up_bps: 1,
                 down_bps: 2,
             }

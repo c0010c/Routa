@@ -30,7 +30,7 @@ function formatProxyProblem(reason: ProxyProblem): string {
   return i18n.t(`validation:proxyProblem.${reason}`);
 }
 
-function formatExePathProblem(reason: ExePathProblem): string {
+export function formatExePathProblem(reason: ExePathProblem): string {
   if (typeof reason === "object") {
     return i18n.t("validation:exePathProblem.GuardFileNameMismatch", {
       expected: reason.GuardFileNameMismatch.expected,
@@ -84,7 +84,19 @@ export function fieldErrors(errors: ValidationError[]): FieldErrors {
     } else if ("DanglingRef" in e) {
       out.form.push(i18n.t("validation:danglingRef", { target: formatDanglingTarget(e.DanglingRef.target) }));
     } else if ("TunUnavailable" in e) {
-      out.form.push(e.TunUnavailable.message);
+      if (e.TunUnavailable.conflicts.length > 0) {
+        out.form.push(
+          i18n.t("common:backendErrors.TunRouteConflict", {
+            adapters: e.TunUnavailable.conflicts.join(i18n.t("common:exitDialog.listSep")),
+          }),
+        );
+      } else {
+        out.form.push(
+          i18n.t("common:backendErrors.TunRouteCheckFailed", {
+            detail: e.TunUnavailable.detail ?? "",
+          }),
+        );
+      }
     } else if ("CoreRejected" in e) {
       out.form.push(i18n.t("validation:coreRejected", { message: e.CoreRejected.message }));
     } else if ("RuleInterfaceMismatch" in e) {

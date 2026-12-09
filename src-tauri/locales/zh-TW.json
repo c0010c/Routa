@@ -1,0 +1,76 @@
+{
+  "admin_required": "需要系統管理員權限",
+  "tray": {
+    "unknown_node": "未知節點",
+    "timeout": "逾時",
+    "starting_status": "啟動中 · 準備本機代理",
+    "no_node_selected": "尚未選擇節點",
+    "load_balanced": "依連線均衡分配",
+    "auto_selected": "由核心自動優選",
+    "direct": "直連",
+    "no_exit_selected": "未選擇出口",
+    "core_stopped": "核心已停 · 已中斷",
+    "warning_prefix": "存在警告",
+    "running_prefix": "執行中",
+    "untitled_rule": "未命名規則",
+    "rule_more": "{first} 等 {count} 個",
+    "open_window": "開啟主視窗",
+    "system_proxy": "系統代理",
+    "tun_mode": "虛擬網卡 (TUN)",
+    "disable_capture": "關閉系統接管",
+    "switch_default_exit": "切換預設出口",
+    "no_nodes_available": "暫無可切換節點",
+    "test_latency": "立即測速",
+    "quit": "結束"
+  },
+  "taskbar": {
+    "not_running": "未執行",
+    "no_listeners": "無監聽",
+    "deleted_suffix": "{name}（已刪除）",
+    "deleted_only": "（已刪除）",
+    "unset": "未設定",
+    "direct": "直連",
+    "unselected": "尚未選擇",
+    "close_menu": "關閉"
+  },
+  "updater": {
+    "dialog_title": "Routa 更新",
+    "uac_note": "若處理程序分流元件有更新，安裝時會請求一次系統管理員權限（UAC）。",
+    "dialog_body": "新版本 v{version} 已下載，是否現在安裝？\n\n安裝期間將依「Routa 結束時」的分流原則處理。\n\n{uac_note}"
+  },
+  "file_picker": {
+    "dialog_title": "選擇應用程式 (.exe)",
+    "exe_filter": "可執行檔 (*.exe)|*.exe|所有檔案 (*.*)|*.*"
+  },
+  "notifications": {
+    "system_proxy_disconnected_title": "系統代理已斷開",
+    "system_proxy_disconnected_body": "偵測到系統代理被其他程式變更，Routa 已自動停止接管",
+    "monitor": {
+      "process_routing_user": "處理程序分流 · {name}",
+      "reason_timeout": "逾時",
+      "reason_failed": "連線失敗",
+      "reason_over_limit": "延遲 {ms} ms 超過上限",
+      "down_under_one_min": "不到 1 分鐘",
+      "down_minutes": "約 {mins} 分鐘",
+      "down_hours": "約 {hours} 小時",
+      "down_hours_minutes": "約 {hours} 小時 {mins} 分鐘",
+      "node_down_title": "節點無法使用：{label}",
+      "node_down_body": "連續 {fails} 次探測失敗（{reason}）",
+      "used_by_quote_open": "「",
+      "used_by_quote_close": "」",
+      "used_by_sep": "、",
+      "node_down_used_by_suffix": " · 正在被{users}使用",
+      "merged_down_title": "{count} 個節點無法使用",
+      "merged_list_sep": "、",
+      "merged_etc_suffix": "等",
+      "network_offline_title": "網路可能無法使用",
+      "network_offline_os_body": "Windows 顯示本機未連線至網際網路，節點狀態暫不更新。",
+      "network_offline_probes_body": "{count} 個監測節點同時探測失敗，請檢查本機網路。",
+      "network_restored_title": "網路已恢復",
+      "network_restored_os_body": "本機已重新連上網際網路。",
+      "network_restored_probes_body": "監測節點已重新恢復連線。",
+      "node_recovered_title": "節點已恢復：{label}",
+      "node_recovered_body": "無法使用{down_for}，目前延遲 {ms} ms"
+    }
+  }
+}

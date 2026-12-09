@@ -643,7 +643,17 @@ export function SubscriptionFormModal({
               <InlineAlert
                 type="warning"
                 description={t("form.affectedWarning", {
-                  affected: preview.affected.join(t("listSep")),
+                  affected: preview.affected
+                    .map((item) => {
+                      if (typeof item === "string") {
+                        return item === "NodeMonitor" ? t("usage.nodeMonitor") : item;
+                      }
+                      if ("NodeGroup" in item) {
+                        return t("usage.nodeGroup", { name: item.NodeGroup });
+                      }
+                      return item.Direct;
+                    })
+                    .join(t("listSep")),
                 })}
               />
               <Select

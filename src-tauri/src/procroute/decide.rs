@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use routa_procsvc_proto::{Action, DesiredState, FaultPolicy, ProcessKind, RuleSpec};
 use super::learn;
+use crate::error::BackendError;
 use crate::model::{Model, ProcessRule, ProcessRuleId};
 
 fn specs_for(
@@ -37,7 +38,7 @@ fn specs_for(
 pub fn hosted_rules(
     model: &Model,
     routa_pid: u32,
-    reasons: &HashMap<ProcessRuleId, Option<String>>,
+    reasons: &HashMap<ProcessRuleId, Option<BackendError>>,
 ) -> DesiredState {
     specs_for(model, routa_pid, |r| match r.on_fault {
         FaultPolicy::Direct => None,

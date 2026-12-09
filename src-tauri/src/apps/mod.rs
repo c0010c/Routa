@@ -16,6 +16,7 @@ use routa_procsvc_proto::FaultPolicy;
 use serde::{Deserialize, Serialize};
 
 pub use catalog::{bundled, parse_catalog, Catalog, CatalogApp, InstallSource};
+use crate::error::{BackendError, ErrorCode};
 use crate::model::{InterfaceGuid, RuleTarget};
 use crate::store::{read_json, write_json_atomic};
 
@@ -104,15 +105,15 @@ impl ManagedApps {
         self.user_config.read().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
-    pub fn mutate_user_config<F, R>(&self, f: F) -> Result<R, String>
+    pub fn mutate_user_config<F, R>(&self, f: F) -> Result<R, BackendError>
     where
-        F: FnOnce(&mut UserAppsConfig) -> Result<R, String>,
+        F: FnOnce(&mut UserAppsConfig) -> Result<R, BackendError>,
     {
         let mut guard = self.user_config.write().unwrap_or_else(|e| e.into_inner());
         let mut next = guard.clone();
         let out = f(&mut next)?;
         write_json_atomic(&self.user_config_path, &next)
-            .map_err(|e| format!("保存应用配置失败：{e}"))?;
+            .map_err(|e| BackendError::detail(ErrorCode::AppSaveConfigFailed, e.to_string()))?;
         *guard = next;
         Ok(out)
     }

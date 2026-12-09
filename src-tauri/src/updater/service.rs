@@ -11,6 +11,7 @@ use tauri_plugin_updater::UpdaterExt;
 
 use super::cache::{verify, Cache, Pending};
 use super::{download, is_nsis_install, updater_pubkey};
+use crate::error::{BackendError, ErrorCode};
 
 const FIRST_CHECK_DELAY: Duration = Duration::from_secs(10);
 const CHECK_INTERVAL: Duration = Duration::from_secs(2 * 60 * 60);
@@ -37,7 +38,7 @@ pub enum UpdateState {
         notes: Option<String>,
     },
     Failed {
-        message: String,
+        message: BackendError,
     },
 }
 
@@ -75,7 +76,10 @@ fn ready(p: Pending) -> UpdateState {
 /// cached installer (`cached`, newer than the running version) stays
 /// installable when the check finds nothing (a stale mirror manifest) or
 /// fails; `Failed` only shows when there is nothing to install.
-fn post_check_state(outcome: Result<Option<Pending>, String>, cached: Option<Pending>) -> UpdateState {
+fn post_check_state(
+    outcome: Result<Option<Pending>, BackendError>,
+    cached: Option<Pending>,
+) -> UpdateState {
     match (outcome, cached) {
         (Ok(Some(p)), _) | (_, Some(p)) => ready(p),
         (Ok(None), None) => UpdateState::Idle,
@@ -175,19 +179,19 @@ impl Updater {
     }
 
     /// Shows an install failure (e.g. at startup) until the next check.
-    pub fn report_failure(&self, message: String) {
+    pub fn report_failure(&self, message: BackendError) {
         eprintln!("updater: {message}");
         self.set(UpdateState::Failed { message });
     }
 
     /// Checks again that a verified update is ready and returns the cached
     /// installer path for `install::launch` (which verifies once more).
-    pub async fn prepare_install(&self) -> Result<PathBuf, String> {
+    pub async fn prepare_install(&self) -> Result<PathBuf, BackendError> {
         if !matches!(self.view().state, UpdateState::Ready { .. }) {
-            return Err("没有可安装的更新".into());
+            return Err(ErrorCode::UpdateNoneReady.into());
         }
         if self.load_cached().await.is_none() {
-            let message = "更新安装包校验失败，已删除，请重新检查更新".to_string();
+            let message = BackendError::new(ErrorCode::UpdateVerifyFailedDeleted);
             self.set(UpdateState::Failed {
                 message: message.clone(),
             });
@@ -199,16 +203,16 @@ impl Updater {
     /// One check: `Ok(Some)` with a verified installer of the announced
     /// version in the cache, `Ok(None)` when nothing newer is announced.
     /// Never removes a valid cached installer.
-    async fn run_check(&self) -> Result<Option<Pending>, String> {
-        let pubkey = updater_pubkey(&self.app).ok_or("缺少更新签名公钥")?;
+    async fn run_check(&self) -> Result<Option<Pending>, BackendError> {
+        let pubkey = updater_pubkey(&self.app).ok_or(ErrorCode::UpdateMissingPubkey)?;
         let checker = self
             .app
             .updater()
-            .map_err(|e| format!("无法初始化更新检查：{e}"))?;
+            .map_err(|e| BackendError::detail(ErrorCode::UpdateInitFailed, e.to_string()))?;
         let update = checker
             .check()
             .await
-            .map_err(|e| format!("检查更新失败：{e}"))?;
+            .map_err(|e| BackendError::detail(ErrorCode::UpdateCheckFailed, e.to_string()))?;
         self.status.lock().unwrap().last_checked_unix = Some(now_unix());
 
         // Nothing newer announced. A cached installer is kept: a stale mirror
@@ -250,12 +254,12 @@ impl Updater {
             }
         })
         .await
-        .map_err(|e| format!("下载更新失败：{e}"))?;
+        .map_err(|e| BackendError::detail(ErrorCode::UpdateDownloadFailed, e))?;
 
         // The plugin checked the signature; this also pins it to the version,
         // which is what `load_verified` will require later.
         verify(&bytes, &update.signature, &pubkey, &version)
-            .map_err(|e| format!("更新安装包校验失败：{e}"))?;
+            .map_err(|e| BackendError::detail(ErrorCode::UpdateVerifyFailed, e))?;
         let pending = Pending {
             version: version.clone(),
             signature: update.signature.clone(),
@@ -265,8 +269,8 @@ impl Updater {
         let to_write = pending.clone();
         tokio::task::spawn_blocking(move || Cache::new(&dir).write(&bytes, &to_write))
             .await
-            .map_err(|e| format!("保存更新安装包失败：{e}"))?
-            .map_err(|e| format!("保存更新安装包失败：{e}"))?;
+            .map_err(|e| BackendError::detail(ErrorCode::UpdateSaveFailed, e.to_string()))?
+            .map_err(|e| BackendError::detail(ErrorCode::UpdateSaveFailed, e.to_string()))?;
         Ok(Some(pending))
     }
 
@@ -329,18 +333,17 @@ mod tests {
 
     #[test]
     fn failed_check_keeps_cached_update_installable() {
+        let err = BackendError::detail(ErrorCode::UpdateDownloadFailed, "network down");
         assert_eq!(
-            post_check_state(Err("下载更新失败".into()), Some(pending("0.4.0"))),
+            post_check_state(Err(err.clone()), Some(pending("0.4.0"))),
             UpdateState::Ready {
                 version: "0.4.0".into(),
                 notes: None
             }
         );
         assert_eq!(
-            post_check_state(Err("下载更新失败".into()), None),
-            UpdateState::Failed {
-                message: "下载更新失败".into()
-            }
+            post_check_state(Err(err.clone()), None),
+            UpdateState::Failed { message: err }
         );
     }
 
@@ -376,9 +379,9 @@ mod tests {
         );
         assert_eq!(
             v(UpdateState::Failed {
-                message: "x".into()
+                message: BackendError::detail(ErrorCode::UpdateDownloadFailed, "x")
             }),
-            serde_json::json!({"kind": "Failed", "message": "x"})
+            serde_json::json!({"kind": "Failed", "message": {"code": "UpdateDownloadFailed", "detail": "x"}})
         );
         let view = UpdateView {
             current_version: "0.3.0".into(),

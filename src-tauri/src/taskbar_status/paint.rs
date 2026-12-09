@@ -337,40 +337,6 @@ impl<'a> Painter<'a> {
         }
     }
 
-    const NOT_RUNNING_LABEL: crate::i18n::Localized = crate::i18n::Localized {
-        zh_cn: "未运行",
-        zh_tw: "未執行",
-        en_us: "Stopped",
-        ru_ru: "Стоп",
-        fa_ir: "متوقف",
-        tt_ru: "Туктады",
-        id_id: "Berhenti",
-        ar: "متوقف",
-        ko_kr: "중지됨",
-        tr_tr: "Durdu",
-        de_de: "Gestoppt",
-        es_es: "Detenido",
-        ja_jp: "停止中",
-        pt_br: "Parado",
-    };
-
-    const NO_LISTENERS_LABEL: crate::i18n::Localized = crate::i18n::Localized {
-        zh_cn: "无监听",
-        zh_tw: "無監聽",
-        en_us: "No Proxy",
-        ru_ru: "Нет порта",
-        fa_ir: "بی‌پروکسی",
-        tt_ru: "Порт юк",
-        id_id: "Nonproksi",
-        ar: "بلا وكيل",
-        ko_kr: "프록시 없음",
-        tr_tr: "Proxy Yok",
-        de_de: "Kein Proxy",
-        es_es: "Sin proxy",
-        ja_jp: "プロキシ無",
-        pt_br: "Sem proxy",
-    };
-
     fn screen(&mut self, screen: &Screen, dy: i32, name_elapsed: Duration) -> Painted {
         let Layout { traffic, width, height, values_w, node_w, .. } = self.layout;
         let (top, bottom) = (height / 4 + dy, height * 3 / 4 + dy);
@@ -380,10 +346,11 @@ impl<'a> Painter<'a> {
         let palette = self.palette;
         match screen {
             Screen::NotRunning | Screen::NoListeners => {
+                let taskbar = &crate::i18n::native().taskbar;
                 let label = if matches!(screen, Screen::NotRunning) {
-                    crate::i18n::t(Self::NOT_RUNNING_LABEL)
+                    &taskbar.not_running
                 } else {
-                    crate::i18n::t(Self::NO_LISTENERS_LABEL)
+                    &taskbar.no_listeners
                 };
                 // Use the full inner width (left .. node_x + node_w) so idle labels never clip.
                 self.text(label, left, height / 2 + dy, (left, node_x + node_w), palette.dim, 0);
@@ -685,8 +652,8 @@ mod tests {
                 let mut pixels = vec![0; (l.width * l.height) as usize];
                 let painter = Painter::new(l, palette(false), &mut pixels).unwrap();
                 for lang in crate::i18n::ResolvedLanguage::ALL {
-                    for bundle in [Painter::NOT_RUNNING_LABEL, Painter::NO_LISTENERS_LABEL] {
-                        let text = crate::i18n::t_in(lang, bundle);
+                    let tb = &crate::i18n::catalog(lang).taskbar;
+                    for text in [tb.not_running.as_str(), tb.no_listeners.as_str()] {
                         let width = painter.text_size(&text.encode_utf16().collect::<Vec<_>>()).cx;
                         assert!(
                             width <= avail_w,

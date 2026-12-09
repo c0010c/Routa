@@ -3,6 +3,7 @@ import { listen } from "@tauri-apps/api/event";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { commands } from "../bindings";
+import { errorMessage } from "../api/client";
 import { useDisableRoutingAndQuit, useSetExitPrompt } from "../api/procroute";
 import { useApplyResult } from "./ApplyResultSnackbar";
 import { modalFixedProps } from "./Primitives";
@@ -36,7 +37,7 @@ export function ExitConfirmDialog() {
         setBusy(false);
       }),
     );
-    reg(listen<string>("exit-error", (e) => showError(e.payload)));
+    reg(listen("exit-error", (e) => showError(errorMessage(e.payload))));
     return () => {
       disposed = true;
       unlistens.forEach((u) => u());

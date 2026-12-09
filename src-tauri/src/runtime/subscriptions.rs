@@ -1,4 +1,5 @@
 use super::*;
+use crate::error::{BackendError, ErrorCode};
 use crate::model::{ExitMember, NodeRef};
 use crate::subscription::review::{self, SubscriptionPreview};
 
@@ -20,10 +21,10 @@ impl Runtime {
     pub async fn preview_subscription(
         &self,
         mut sub: Subscription,
-    ) -> Result<SubscriptionPreview, String> {
-        let url = url::Url::parse(&sub.url).map_err(|_| "订阅地址无效")?;
+    ) -> Result<SubscriptionPreview, BackendError> {
+        let url = url::Url::parse(&sub.url).map_err(|_| ErrorCode::SubscriptionUrlInvalid)?;
         if !matches!(url.scheme(), "http" | "https") {
-            return Err("订阅地址必须使用 HTTP 或 HTTPS".into());
+            return Err(ErrorCode::SubscriptionUrlHttpOnly.into());
         }
         let snapshot = self.model();
         if snapshot
@@ -31,29 +32,31 @@ impl Runtime {
             .iter()
             .any(|s| s.id != sub.id && s.url == sub.url)
         {
-            return Err("这个地址已添加，请更新已有订阅".into());
+            return Err(ErrorCode::SubscriptionUrlDuplicate.into());
         }
         if self.inner.is_shut_down() {
-            return Err(SHUT_DOWN.into());
+            return Err(ErrorCode::ShuttingDown.into());
         }
         let base = review::fingerprint(snapshot.subscriptions.iter().find(|s| s.id == sub.id));
         let port = self.inner.subscription_port(&sub).await;
         let downloaded = match download_subscription(&sub, port).await {
             Ok(d) => d,
             Err(e) => {
+                let err = e.into_backend_error();
                 self.inner
-                    .subscription_failure(&sub, &base, e.to_string())
+                    .subscription_failure(&sub, &base, err.clone())
                     .await;
-                return Err(e.to_string());
+                return Err(err);
             }
         };
         let nodes = match self.inner.check_nodes(&sub, downloaded.parsed.nodes).await {
             Ok(nodes) => nodes,
             Err(e) => {
+                let err = e.into_backend_error();
                 self.inner
-                    .subscription_failure(&sub, &base, e.to_string())
+                    .subscription_failure(&sub, &base, err.clone())
                     .await;
-                return Err(e.to_string());
+                return Err(err);
             }
         };
         let old = snapshot.subscriptions.iter().find(|s| s.id == sub.id);
@@ -222,10 +225,10 @@ impl Runtime {
     pub async fn retry_subscription_apply(
         &self,
         id: SubscriptionId,
-    ) -> Result<ApplyOutcome, String> {
+    ) -> Result<ApplyOutcome, BackendError> {
         let mut eng = self.inner.engine.lock().await;
         if self.inner.is_shut_down() {
-            return Err(SHUT_DOWN.into());
+            return Err(ErrorCode::ShuttingDown.into());
         }
         if !eng
             .model
@@ -233,7 +236,7 @@ impl Runtime {
             .iter()
             .any(|s| s.id == id && matches!(s.last_result, Some(FetchResult::Ok { .. })))
         {
-            return Err("请先成功下载订阅再重试应用".into());
+            return Err(ErrorCode::SubscriptionDownloadFirst.into());
         }
         let outcome = self.inner.apply(&mut eng).await;
         let mut m = eng.model.clone();
@@ -256,7 +259,7 @@ impl Runtime {
 }
 
 impl Inner {
-    async fn subscription_failure(&self, sub: &Subscription, base: &str, reason: String) {
+    async fn subscription_failure(&self, sub: &Subscription, base: &str, reason: BackendError) {
         let mut eng = self.engine.lock().await;
         if self.is_shut_down() {
             return;

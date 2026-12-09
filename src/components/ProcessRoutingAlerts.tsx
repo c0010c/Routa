@@ -7,7 +7,7 @@ import {
   IconInfoCircle,
   IconPlay,
 } from "@douyinfe/semi-icons";
-import { useCoreControl, useStatus } from "../api/client";
+import { formatBackendText, useCoreControl, useStatus } from "../api/client";
 import {
   useProcRouteInstall,
   useProcRouteRetry,
@@ -209,7 +209,7 @@ export function ProcessRoutingStatusPill({
         icon: <IconAlertTriangle size="extra-small" />,
         label: t("alerts.errorLabel"),
         title: t("alerts.errorTitle"),
-        description: t("alerts.errorDesc", { message: component.Error.message }),
+        description: t("alerts.errorDesc", { message: formatBackendText(component.Error.message) }),
         actions: (
           <>
             <Button
@@ -274,9 +274,11 @@ export function ProcessRoutingStatusPill({
     };
   } else {
     const warnings: string[] = [];
-    if (status?.tun_route_warning) warnings.push(status.tun_route_warning);
+    if (status?.tun_route_warning) warnings.push(formatBackendText(status.tun_route_warning));
     if (procStatus && typeof procStatus.guard_state === "object") {
-      warnings.push(t("alerts.guardDegraded", { reason: procStatus.guard_state.Degraded.reason }));
+      warnings.push(
+        t("alerts.guardDegraded", { reason: formatBackendText(procStatus.guard_state.Degraded.reason) }),
+      );
     }
     if (showTunNotReady) {
       warnings.push(t("alerts.tunNotReady"));

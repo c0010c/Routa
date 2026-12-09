@@ -1,0 +1,76 @@
+{
+  "admin_required": "تتطلب هذه العملية صلاحيات المسؤول",
+  "tray": {
+    "unknown_node": "عقدة غير معروفة",
+    "timeout": "انتهت المهلة",
+    "starting_status": "جارٍ البدء · تجهيز الوكيل",
+    "no_node_selected": "لم يتم تحديد عقدة",
+    "load_balanced": "موازنة الحمل",
+    "auto_selected": "اختيار تلقائي",
+    "direct": "مباشر",
+    "no_exit_selected": "لم يتم تحديد مخرج",
+    "core_stopped": "توقفت النواة · غير متصل",
+    "warning_prefix": "تحذير",
+    "running_prefix": "يعمل",
+    "untitled_rule": "قاعدة بدون اسم",
+    "rule_more": "⁨{first}⁩ و{more} أخرى",
+    "open_window": "فتح Routa",
+    "system_proxy": "وكيل النظام",
+    "tun_mode": "وضع TUN",
+    "disable_capture": "تعطيل الالتقاط",
+    "switch_default_exit": "تبديل المخرج الافتراضي",
+    "no_nodes_available": "لا توجد عقد متاحة",
+    "test_latency": "اختبار زمن الاستجابة",
+    "quit": "خروج"
+  },
+  "taskbar": {
+    "not_running": "متوقف",
+    "no_listeners": "بلا وكيل",
+    "deleted_suffix": "⁨{name}⁩ (محذوف)",
+    "deleted_only": "(محذوف)",
+    "unset": "غير محدد",
+    "direct": "مباشر",
+    "unselected": "غير محدد",
+    "close_menu": "إغلاق"
+  },
+  "updater": {
+    "dialog_title": "تحديث Routa",
+    "uac_note": "إذا احتاج مكوّن توجيه العمليات إلى تحديث، فسيطلب Windows إذن المسؤول (UAC).",
+    "dialog_body": "تم تنزيل الإصدار v{version}. هل تريد التثبيت الآن؟\n\nأثناء التثبيت، يتبع توجيه العمليات سياسة «عند إغلاق Routa».\n\n{uac_note}"
+  },
+  "file_picker": {
+    "dialog_title": "اختر تطبيقًا (.exe)",
+    "exe_filter": "ملف تنفيذي (*.exe)|*.exe|كل الملفات (*.*)|*.*"
+  },
+  "notifications": {
+    "system_proxy_disconnected_title": "تم فصل وكيل النظام",
+    "system_proxy_disconnected_body": "تم تعديل وكيل النظام بواسطة تطبيق آخر؛ أوقف Routa إدارته تلقائيًا",
+    "monitor": {
+      "process_routing_user": "توجيه العمليات · {name}",
+      "reason_timeout": "انتهت المهلة",
+      "reason_failed": "فشل الاتصال",
+      "reason_over_limit": "تجاوز زمن الاستجابة {ms} مللي ثانية الحد",
+      "down_under_one_min": "أقل من دقيقة",
+      "down_minutes": "~{mins} د",
+      "down_hours": "~{hours} س",
+      "down_hours_minutes": "~{hours} س و{mins} د",
+      "node_down_title": "العقدة غير متاحة: {label}",
+      "node_down_body": "{fails} محاولات فحص فاشلة متتالية ({reason})",
+      "used_by_quote_open": "\"",
+      "used_by_quote_close": "\"",
+      "used_by_sep": "، ",
+      "node_down_used_by_suffix": " · قيد الاستخدام من قبل {users}",
+      "merged_down_title": "{count} عقد غير متاحة",
+      "merged_list_sep": "، ",
+      "merged_etc_suffix": "، إلخ.",
+      "network_offline_title": "قد تكون الشبكة غير متصلة",
+      "network_offline_os_body": "يُبلغ Windows عن عدم وجود اتصال بالإنترنت؛ تم إيقاف تحديث حالة العقد مؤقتاً.",
+      "network_offline_probes_body": "فشلت {count} عقد مراقبة في وقت واحد؛ تحقق من شبكتك.",
+      "network_restored_title": "تم استعادة الشبكة",
+      "network_restored_os_body": "تم استعادة الاتصال بالإنترنت.",
+      "network_restored_probes_body": "أصبحت العقد المراقبة قابلة للوصول مرة أخرى.",
+      "node_recovered_title": "تمت استعادة العقدة: {label}",
+      "node_recovered_body": "توقفت لمدة {down_for}، زمن الاستجابة الحالي {ms} مللي ثانية"
+    }
+  }
+}

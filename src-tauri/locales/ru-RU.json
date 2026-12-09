@@ -1,0 +1,76 @@
+{
+  "admin_required": "Требуются права администратора",
+  "tray": {
+    "unknown_node": "Неизвестный узел",
+    "timeout": "Тайм-аут",
+    "starting_status": "Запуск · Подготовка прокси",
+    "no_node_selected": "Узел не выбран",
+    "load_balanced": "Балансировка нагрузки",
+    "auto_selected": "Автовыбор ядром",
+    "direct": "Напрямую",
+    "no_exit_selected": "Выход не выбран",
+    "core_stopped": "Ядро остановлено · Отключено",
+    "warning_prefix": "Предупреждение",
+    "running_prefix": "Работает",
+    "untitled_rule": "Правило без названия",
+    "rule_more": "{first} и ещё {more}",
+    "open_window": "Открыть Routa",
+    "system_proxy": "Системный прокси",
+    "tun_mode": "Режим TUN",
+    "disable_capture": "Отключить перехват",
+    "switch_default_exit": "Сменить выход по умолчанию",
+    "no_nodes_available": "Нет доступных узлов",
+    "test_latency": "Проверить задержку",
+    "quit": "Выход"
+  },
+  "taskbar": {
+    "not_running": "Стоп",
+    "no_listeners": "Нет порта",
+    "deleted_suffix": "{name} (Удалён)",
+    "deleted_only": "(Удалён)",
+    "unset": "Не задано",
+    "direct": "Прямо",
+    "unselected": "Не выбрано",
+    "close_menu": "Закрыть"
+  },
+  "updater": {
+    "dialog_title": "Обновление Routa",
+    "uac_note": "Если компоненту маршрутизации процессов требуется обновление, Windows запросит права администратора (UAC).",
+    "dialog_body": "Версия v{version} загружена. Установить сейчас?\n\nВо время установки маршрутизация процессов следует вашей политике «При выходе из Routa».\n\n{uac_note}"
+  },
+  "file_picker": {
+    "dialog_title": "Выберите приложение (.exe)",
+    "exe_filter": "Исполняемый файл (*.exe)|*.exe|Все файлы (*.*)|*.*"
+  },
+  "notifications": {
+    "system_proxy_disconnected_title": "Системный прокси отключён",
+    "system_proxy_disconnected_body": "Системный прокси изменён другим приложением; Routa прекратила управление им",
+    "monitor": {
+      "process_routing_user": "Маршрутизация · {name}",
+      "reason_timeout": "Тайм-аут",
+      "reason_failed": "Ошибка подключения",
+      "reason_over_limit": "Задержка {ms} мс превысила лимит",
+      "down_under_one_min": "менее 1 мин",
+      "down_minutes": "~{mins} мин",
+      "down_hours": "~{hours} ч",
+      "down_hours_minutes": "~{hours} ч {mins} мин",
+      "node_down_title": "Узел недоступен: {label}",
+      "node_down_body": "{fails} неудачных проверок подряд ({reason})",
+      "used_by_quote_open": "«",
+      "used_by_quote_close": "»",
+      "used_by_sep": ", ",
+      "node_down_used_by_suffix": " · Используется: {users}",
+      "merged_down_title": "Недоступно узлов: {count}",
+      "merged_list_sep": ", ",
+      "merged_etc_suffix": " и др.",
+      "network_offline_title": "Сеть, возможно, недоступна",
+      "network_offline_os_body": "Windows сообщает об отсутствии интернета; обновление статусов узлов приостановлено.",
+      "network_offline_probes_body": "Одновременно отказали {count} отслеживаемых узлов; проверьте сеть.",
+      "network_restored_title": "Сеть восстановлена",
+      "network_restored_os_body": "Подключение к интернету восстановлено.",
+      "network_restored_probes_body": "Отслеживаемые узлы снова доступны.",
+      "node_recovered_title": "Узел восстановлен: {label}",
+      "node_recovered_body": "Недоступен {down_for}, задержка {ms} мс"
+    }
+  }
+}

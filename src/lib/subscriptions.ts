@@ -1,3 +1,4 @@
+import { formatBackendText } from "../api/client";
 import type { ApplyOutcome, ExitMember, Model, NodeRef, RuntimeStatus, Subscription } from "../bindings";
 import i18n from "../i18n";
 import { isAppRule, ruleLabel } from "./processRule";
@@ -33,7 +34,9 @@ export function applicationProblem(outcome: ApplyOutcome | null | undefined): st
 }
 
 export function subscriptionProblem(sub: Subscription, runtime?: Pick<RuntimeStatus, "core" | "last_apply">): string | null {
-  if (sub.last_result && "Failed" in sub.last_result) return sub.last_result.Failed.reason;
+  if (sub.last_result && "Failed" in sub.last_result) {
+    return formatBackendText(sub.last_result.Failed.reason);
+  }
   // A successful reload applies the latest model, including this subscription.
   // Keep history intact; it describes the earlier attempt, not current health.
   if (runtime?.core === "Running" && runtime.last_apply && "Reloaded" in runtime.last_apply && !applicationProblem(runtime.last_apply)) return null;

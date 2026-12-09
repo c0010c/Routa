@@ -33,6 +33,7 @@ use crate::core::apply::{Applier, ApplyOutcome, FailedListener};
 use crate::core::ports::PortOwners;
 use crate::core::managed::{CoreChannel, ManagedCore};
 use crate::core::process::{wait_ready, CheckError, CoreHandleLike, CoreLauncher, CoreState};
+use crate::error::{BackendError, ErrorCode};
 use crate::model::health::{evaluate, ExitStatus, Health};
 use crate::model::normalize::normalize;
 use crate::model::{
@@ -81,7 +82,7 @@ pub struct RuntimeStatus {
     /// TUN is enabled in the configuration last accepted by the current core.
     pub tun_mode: TunMode,
     pub tun_app_count: usize,
-    pub tun_route_warning: Option<String>,
+    pub tun_route_warning: Option<BackendError>,
     pub last_apply: Option<ApplyOutcome>,
     pub health: Health,
     pub delays: DelayBook,
@@ -94,10 +95,10 @@ pub struct RuntimeStatus {
     pub effective_listeners: Vec<ListenerId>,
     /// Problems found while loading persisted state (e.g. a corrupt state.json
     /// that was moved aside).
-    pub startup_error: Option<String>,
+    pub startup_error: Option<BackendError>,
     /// Last state.json / traffic.json save failure; cleared once that file
     /// saves successfully again.
-    pub save_error: Option<String>,
+    pub save_error: Option<BackendError>,
     /// Login state per Tailscale proxy name (`手动/<名>`), from the log of
     /// the current mihomo process; empty while no core runs.
     pub tailscale: HashMap<String, TailscaleState>,
@@ -239,7 +240,7 @@ struct Inner {
     persist_model: bool,
     persist_totals: bool,
     /// (state.json error, traffic.json error) feeding `RuntimeStatus::save_error`.
-    save_errors: Mutex<(Option<String>, Option<String>)>,
+    save_errors: Mutex<(Option<BackendError>, Option<BackendError>)>,
     /// Set by `shutdown`: nothing may launch a core or start work afterwards.
     shut_down: AtomicBool,
     /// True when `status.startup_error` was set due to controller port occupation.
@@ -262,7 +263,7 @@ pub struct ConnectionInfo {
 
 fn connection_node_names(model: &Model) -> HashMap<String, String> {
     use crate::model::{ExitKind, NodeRef, expand, manual_proxy_name};
-    let mut names = HashMap::from([("DIRECT".into(), "直连".into())]);
+    let mut names = HashMap::from([("DIRECT".into(), "DIRECT".into())]);
     for n in &model.manual_nodes {
         names.insert(manual_proxy_name(n), n.name.clone());
     }
@@ -271,7 +272,7 @@ fn connection_node_names(model: &Model) -> HashMap<String, String> {
     }
     for e in &model.exits {
         match &e.kind {
-            ExitKind::Direct => { names.insert(e.name.clone(), "直连".into()); }
+            ExitKind::Direct => { names.insert(e.name.clone(), "DIRECT".into()); }
             ExitKind::Node { node } => {
                 let label = match node {
                     NodeRef::Subscription { name, .. } => Some(name.clone()),
@@ -333,30 +334,45 @@ fn random_secret() -> String {
 
 /// Loads a persisted file; on failure moves it to `<name>.corrupt-<unix ts>`
 /// and starts from the default. Returns `(value, may_save)`.
-fn load_or_quarantine<T: Default>(loaded: io::Result<T>, path: &Path, errors: &mut Vec<String>) -> (T, bool) {
+fn load_or_quarantine<T: Default>(
+    loaded: io::Result<T>,
+    path: &Path,
+    errors: &mut Vec<BackendError>,
+) -> (T, bool) {
     let e = match loaded {
         Ok(v) => return (v, true),
         Err(e) => e,
     };
     if e.kind() != io::ErrorKind::InvalidData {
-        errors.push(format!("{} 无法读取或更新（{e}），本次运行不会覆盖该文件", path.display()));
+        errors.push(BackendError::params_detail(
+            ErrorCode::StoreFileUnreadableSkipped,
+            [("path", path.display().to_string())],
+            e.to_string(),
+        ));
         return (T::default(), false);
     }
     let mut target = path.as_os_str().to_owned();
     target.push(format!(".corrupt-{}", now_unix()));
     match std::fs::rename(path, &target) {
         Ok(()) => {
-            errors.push(format!(
-                "{} 无法读取（{e}），已备份为 {} 并使用默认值",
-                path.display(),
-                Path::new(&target).display()
+            errors.push(BackendError::params_detail(
+                ErrorCode::StoreFileBackedUpReset,
+                [
+                    ("path", path.display().to_string()),
+                    ("backup", Path::new(&target).display().to_string()),
+                ],
+                e.to_string(),
             ));
             (T::default(), true)
         }
         Err(re) => {
-            errors.push(format!(
-                "{} 无法读取（{e}），备份失败（{re}），本次运行不会保存以免覆盖",
-                path.display()
+            errors.push(BackendError::params_detail(
+                ErrorCode::StoreFileBackupFailedReadonly,
+                [
+                    ("path", path.display().to_string()),
+                    ("backup_error", re.to_string()),
+                ],
+                e.to_string(),
             ));
             (T::default(), false)
         }
@@ -370,8 +386,8 @@ fn uncut(o: &ApplyOutcome) -> usize {
     }
 }
 
-/// Returned by every call made after `shutdown`.
-const SHUT_DOWN: &str = "程序已退出，操作未执行";
+/// Returned in internal ApplyOutcome strings after `shutdown`.
+const SHUT_DOWN: &str = "shutting down";
 
 fn core_not_running() -> ApplyOutcome {
     ApplyOutcome::NotRunning { start_error: None }
@@ -445,11 +461,12 @@ impl Inner {
     /// Records one file's save result in `status.save_error`; emits on change.
     fn note_save(&self, model_file: bool, result: io::Result<()>) {
         let new = result.err().map(|e| {
-            if model_file {
-                format!("保存配置失败：{e}，修改在重启后会丢失")
+            let code = if model_file {
+                ErrorCode::StoreSaveModelFailed
             } else {
-                format!("保存流量统计失败：{e}")
-            }
+                ErrorCode::StoreSaveTrafficFailed
+            };
+            BackendError::detail(code, e.to_string())
         });
         if let Some(msg) = &new {
             eprintln!("runtime: {msg}");
@@ -459,8 +476,11 @@ impl Inner {
             let slot = if model_file { &mut errs.0 } else { &mut errs.1 };
             let changed = *slot != new;
             *slot = new;
-            let joined: Vec<&str> = [&errs.0, &errs.1].into_iter().flatten().map(String::as_str).collect();
-            self.status.lock().unwrap().save_error = (!joined.is_empty()).then(|| joined.join("\n"));
+            let joined: Vec<BackendError> = [errs.0.clone(), errs.1.clone()]
+                .into_iter()
+                .flatten()
+                .collect();
+            self.status.lock().unwrap().save_error = BackendError::join(joined);
             changed
         };
         if changed {
@@ -540,7 +560,8 @@ impl Inner {
             .store
             .core_workdir()
             .join(format!("check-{}.yaml", &random_secret()[..16]));
-        std::fs::write(&path, yaml).map_err(|e| CheckError::Unavailable(format!("写入校验配置失败: {e}")))?;
+        std::fs::write(&path, yaml)
+            .map_err(|e| CheckError::Unavailable(format!("failed to write check config: {e}")))?;
         let res = (self.launcher_for)(settings).check_config(&path).await;
         if let Err(e) = std::fs::remove_file(&path) {
             eprintln!("runtime: removing {} failed: {e}", path.display());
@@ -564,7 +585,9 @@ impl Inner {
         if restart {
             return Ok(match self.start_core(eng).await {
                 Ok(()) => self.status.lock().unwrap().last_apply.clone().unwrap_or_else(core_not_running),
-                Err(error) => ApplyOutcome::NotRunning { start_error: Some(error) },
+                Err(error) => ApplyOutcome::NotRunning {
+                    start_error: Some(error.to_string()),
+                },
             });
         }
         Ok(self.apply(eng).await)
@@ -736,9 +759,9 @@ impl Inner {
 
     /// (Re)starts mihomo: fresh secret, empty config, launch, wait for the
     /// API, fresh Applier, then apply the latest model.
-    async fn start_core(self: &Arc<Self>, eng: &mut Engine) -> Result<(), String> {
+    async fn start_core(self: &Arc<Self>, eng: &mut Engine) -> Result<(), BackendError> {
         if self.is_shut_down() {
-            return Err(SHUT_DOWN.into());
+            return Err(ErrorCode::ShuttingDown.into());
         }
         self.drop_core(eng).await;
         self.set_core_state(CoreState::Starting);
@@ -764,12 +787,12 @@ impl Inner {
         res
     }
 
-    async fn launch_core(self: &Arc<Self>, eng: &mut Engine) -> Result<(), String> {
+    async fn launch_core(self: &Arc<Self>, eng: &mut Engine) -> Result<(), BackendError> {
         if let Some((port, pid)) = eng.retiring_controller {
             let deadline = Instant::now() + READY_TIMEOUT;
             while self.ports.listening_owners(&[port]).get(&port) == Some(&pid) {
                 if Instant::now() >= deadline {
-                    return Err("正在等待上一托管内核释放控制端口".into());
+                    return Err(ErrorCode::CoreWaitingPortRelease.into());
                 }
                 tokio::time::sleep(Duration::from_millis(50)).await;
             }
@@ -780,10 +803,16 @@ impl Inner {
         let service = self.service.lock().unwrap().clone();
         use host::{CoreHost, LocalCoreHost, ServiceCoreHost, StartedCore};
         let mut started = match &service {
-            Some(channel) => ServiceCoreHost(channel.clone()).start(port, &config).await?,
+            Some(channel) => ServiceCoreHost(channel.clone())
+                .start(port, &config)
+                .await
+                .map_err(|e| BackendError::detail(ErrorCode::CoreStartFailed, e))?,
             None => LocalCoreHost {
                 launcher: (self.launcher_for)(&eng.model.settings),
-            }.start(port, &config).await?,
+            }
+            .start(port, &config)
+            .await
+            .map_err(|e| BackendError::detail(ErrorCode::CoreStartFailed, e))?,
         };
         let pid = started.handle.pid();
         // Never talk to a controller we do not own (it could be another
@@ -793,15 +822,21 @@ impl Inner {
             match self.ports.listening_owners(&[port]).get(&port) {
                 Some(&owner) if owner != pid => {
                     let _ = started.handle.stop().await;
-                    let msg = format!("控制端口 {port} 已被其他程序占用，请在设置中更换");
-                    self.status.lock().unwrap().startup_error = Some(msg.clone());
+                    let err = BackendError::params(
+                        ErrorCode::ControllerPortBusy,
+                        [("port", port.to_string())],
+                    );
+                    self.status.lock().unwrap().startup_error = Some(err.clone());
                     self.controller_port_busy.store(true, Ordering::Relaxed);
-                    return Err(msg);
+                    return Err(err);
                 }
                 Some(_) => break,
                 None if Instant::now() >= deadline => {
                     let _ = started.handle.stop().await;
-                    return Err(format!("mihomo 未在 5 秒内监听控制端口 {port}"));
+                    return Err(BackendError::params(
+                        ErrorCode::CorePortListenTimeout,
+                        [("port", port.to_string())],
+                    ));
                 }
                 None => tokio::time::sleep(Duration::from_millis(50)).await,
             }
@@ -815,7 +850,7 @@ impl Inner {
             Ok(version) => version,
             Err(e) => {
                 let _ = handle.stop().await;
-                return Err(format!("mihomo 未在 5 秒内就绪: {e}"));
+                return Err(BackendError::detail(ErrorCode::CoreReadyTimeout, e.to_string()));
             }
         };
         if !version.is_empty() {
@@ -1010,7 +1045,7 @@ impl Inner {
     async fn update_one_subscription(self: &Arc<Self>, id: &SubscriptionId) -> Option<FetchResult> {
         if self.is_shut_down() {
             return Some(FetchResult::Failed {
-                reason: SHUT_DOWN.into(),
+                reason: ErrorCode::ShuttingDown.into(),
             });
         }
         let (sub, port) = {
@@ -1051,7 +1086,7 @@ impl Inner {
         let mut eng = self.engine.lock().await;
         if self.is_shut_down() {
             return Some(FetchResult::Failed {
-                reason: SHUT_DOWN.into(),
+                reason: ErrorCode::ShuttingDown.into(),
             });
         }
         let mut m = eng.model.clone();
@@ -1060,7 +1095,7 @@ impl Inner {
             // Edited while the fetch was in flight: the result belongs to the
             // old URL. Record nothing (not even last_updated).
             return Some(FetchResult::Failed {
-                reason: "订阅地址已更改，本次结果已丢弃".into(),
+                reason: ErrorCode::SubscriptionUrlChangedDiscarded.into(),
             });
         }
         let old_nodes = target.nodes.clone();
@@ -1094,7 +1129,7 @@ impl Inner {
         }
     }
 
-    fn refresh_tun_routes(&self) -> Result<(), String> {
+    fn refresh_tun_routes(&self) -> Result<(), BackendError> {
         let active = self.status.lock().unwrap().tun_mode != TunMode::Off;
         let result = self.nics.check_tun_routes(active);
         let warning = result.as_ref().err();
@@ -1107,7 +1142,7 @@ impl Inner {
         result
     }
 
-    fn check_tun_admission(&self) -> Result<(), String> {
+    fn check_tun_admission(&self) -> Result<(), BackendError> {
         if self.status.lock().unwrap().tun_mode != TunMode::Off {
             return Ok(());
         }
@@ -1259,7 +1294,7 @@ impl Runtime {
             interfaces,
             failed_listeners: Vec::new(),
             effective_listeners: Vec::new(),
-            startup_error: (!errors.is_empty()).then(|| errors.join("\n")),
+            startup_error: BackendError::join(errors),
             save_error: None,
             tailscale: HashMap::new(),
             tailscale_exit_errors: HashMap::new(),
@@ -1317,13 +1352,13 @@ impl Runtime {
         let live = self.inner.live.lock().unwrap();
         live.api.is_some() && live.managed.is_some()
     }
-    pub async fn managed_log_tail(&self) -> Option<Result<String, String>> {
+    pub async fn managed_log_tail(&self) -> Option<Result<String, BackendError>> {
         let core = self.inner.live.lock().unwrap().managed.clone()?;
         Some(
             core.logs(0)
                 .await
                 .map(|(_, lines)| lines.join("\n"))
-                .map_err(|e| e.to_string()),
+                .map_err(|e| BackendError::detail(ErrorCode::ReadCoreLogFailed, e.to_string())),
         )
     }
 
@@ -1349,7 +1384,7 @@ impl Runtime {
                 *t = tasks::spawn_all(&self.inner);
             }
         }
-        res.map_err(anyhow::Error::msg)
+        res.map_err(anyhow::Error::new)
     }
 
     /// Stops the background tasks, persists traffic totals, stops mihomo.
@@ -1422,7 +1457,9 @@ impl Runtime {
         if restart_needed && eng.supervise {
             return Ok(match self.inner.start_core(&mut eng).await {
                 Ok(()) => self.inner.status.lock().unwrap().last_apply.clone().unwrap_or_else(core_not_running),
-                Err(error) => ApplyOutcome::NotRunning { start_error: Some(error) },
+                Err(error) => ApplyOutcome::NotRunning {
+                    start_error: Some(error.to_string()),
+                },
             });
         }
         Ok(self.inner.apply(&mut eng).await)
@@ -1511,7 +1548,19 @@ impl Runtime {
             return Err(errors);
         }
         if m.process_routing.requests_auto_tun() && !eng.model.process_routing.requests_auto_tun() {
-            self.inner.check_tun_admission().map_err(|message| vec![ValidationError::TunUnavailable { message }])?;
+            self.inner.check_tun_admission().map_err(|err| {
+                let (conflicts, detail) = if err.code == ErrorCode::TunRouteConflict {
+                    let list = err
+                        .params
+                        .get("adapters")
+                        .map(|s| s.split(", ").filter(|v| !v.is_empty()).map(str::to_owned).collect())
+                        .unwrap_or_default();
+                    (list, err.detail)
+                } else {
+                    (Vec::new(), err.detail.clone().or_else(|| Some(err.to_string())))
+                };
+                vec![ValidationError::TunUnavailable { conflicts, detail }]
+            })?;
         }
         let tun_rules_changed = eng.core.as_ref().is_some_and(|run| run.service.is_some())
             && crate::procroute::tun::rules_signature(&eng.model)
@@ -1562,15 +1611,15 @@ impl Runtime {
     }
 
     /// Change TUN under the same engine lock used by config edits and restarts.
-    pub async fn set_tun_exit(&self, target: Option<ExitId>) -> Result<(), String> {
+    pub async fn set_tun_exit(&self, target: Option<ExitId>) -> Result<(), BackendError> {
         let mut eng = self.inner.engine.lock().await;
         if self.inner.is_shut_down() {
-            return Err(SHUT_DOWN.into());
+            return Err(ErrorCode::ShuttingDown.into());
         }
         if let Some(id) = &target {
             self.inner.check_tun_admission()?;
             if !eng.core.as_ref().is_some_and(|run| run.service.is_some()) {
-                return Err("开启 TUN 需要分流服务托管内核".into());
+                return Err(ErrorCode::TunServiceNotHostingCore.into());
             }
             if !self
                 .status()
@@ -1579,7 +1628,7 @@ impl Runtime {
                 .get(id)
                 .is_some_and(|h| h.status == crate::model::health::ExitStatus::Ok)
             {
-                return Err("TUN 对应的出口不可用".into());
+                return Err(ErrorCode::TunExitUnavailable.into());
             }
         }
         let old = eng.user_tun.clone();
@@ -1593,12 +1642,15 @@ impl Runtime {
         if !matches!(&outcome, ApplyOutcome::Reloaded { uncut: 0, .. }) {
             eng.user_tun = old;
             let _ = self.inner.apply(&mut eng).await;
-            return Err(format!("TUN 设置未能生效：{outcome:?}"));
+            return Err(BackendError::detail(
+                ErrorCode::TunApplyFailed,
+                format!("{outcome:?}"),
+            ));
         }
         Ok(())
     }
 
-    pub fn check_tun_admission(&self) -> Result<(), String> {
+    pub fn check_tun_admission(&self) -> Result<(), BackendError> {
         self.inner.check_tun_admission()
     }
 
@@ -1622,16 +1674,22 @@ impl Runtime {
         self.inner.status.lock().unwrap().clone()
     }
 
-    pub async fn connection_details(&self) -> Result<Vec<ConnectionInfo>, String> {
+    pub async fn connection_details(&self) -> Result<Vec<ConnectionInfo>, BackendError> {
         let (api, names) = {
             let live = self.inner.live.lock().unwrap();
-            (live.api.clone().ok_or("内核未运行")?, live.connection_nodes.clone())
+            (
+                live.api.clone().ok_or(ErrorCode::CoreNotRunning)?,
+                live.connection_nodes.clone(),
+            )
         };
-        let snapshot = api.connections().await.map_err(|e| e.to_string())?;
+        let snapshot = api
+            .connections()
+            .await
+            .map_err(|e| BackendError::detail(ErrorCode::OperationFailed, e.to_string()))?;
         {
             let live = self.inner.live.lock().unwrap();
             if !live.api.as_ref().is_some_and(|now| Arc::ptr_eq(now, &api)) || live.connection_nodes != names {
-                return Err("代理配置已更新，请稍后重试".into());
+                return Err(ErrorCode::ProxyConfigUpdatedRetry.into());
             }
         }
         Ok(snapshot
@@ -1646,14 +1704,32 @@ impl Runtime {
         api.connections().await.ok()
     }
 
-    pub async fn close_connection(&self, id: &str) -> Result<(), String> {
-        let api = self.inner.live.lock().unwrap().api.clone().ok_or("内核未运行")?;
-        api.close_connection(id).await.map_err(|e| e.to_string())
+    pub async fn close_connection(&self, id: &str) -> Result<(), BackendError> {
+        let api = self
+            .inner
+            .live
+            .lock()
+            .unwrap()
+            .api
+            .clone()
+            .ok_or(ErrorCode::CoreNotRunning)?;
+        api.close_connection(id)
+            .await
+            .map_err(|e| BackendError::detail(ErrorCode::OperationFailed, e.to_string()))
     }
 
-    pub async fn close_all_connections(&self) -> Result<(), String> {
-        let api = self.inner.live.lock().unwrap().api.clone().ok_or("内核未运行")?;
-        api.close_all_connections().await.map_err(|e| e.to_string())
+    pub async fn close_all_connections(&self) -> Result<(), BackendError> {
+        let api = self
+            .inner
+            .live
+            .lock()
+            .unwrap()
+            .api
+            .clone()
+            .ok_or(ErrorCode::CoreNotRunning)?;
+        api.close_all_connections()
+            .await
+            .map_err(|e| BackendError::detail(ErrorCode::OperationFailed, e.to_string()))
     }
 
     /// Directory holding mihomo's working files (config.yaml, mihomo.log).
@@ -1671,7 +1747,7 @@ impl Runtime {
             .update_one_subscription(&id)
             .await
             .unwrap_or_else(|| FetchResult::Failed {
-                reason: "订阅不存在".into(),
+                reason: ErrorCode::SubscriptionNotFound.into(),
             })
     }
 

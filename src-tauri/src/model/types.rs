@@ -75,7 +75,7 @@ pub enum FetchResult {
         #[serde(default)]
         skipped_tailscale: u32,
     },
-    Failed { reason: String },
+    Failed { reason: crate::error::BackendError },
 }
 
 // Schema evolution: the persisted structs are `#[serde(default)]` at struct

@@ -37,8 +37,8 @@ impl CoreHost for LocalCoreHost {
     async fn start(&self, port: u16, config: &Path) -> Result<StartedCore, String> {
         let secret = random_secret();
         std::fs::write(config, empty_config(port, &secret))
-            .map_err(|e| format!("写入 mihomo 配置失败：{e}"))?;
-        let handle = self.launcher.launch(config).await.map_err(|e| format!("启动 mihomo 失败：{e}"))?;
+            .map_err(|e| format!("failed to write mihomo config: {e}"))?;
+        let handle = self.launcher.launch(config).await.map_err(|e| format!("failed to start mihomo: {e}"))?;
         Ok(StartedCore { handle, secret, managed: None })
     }
 }

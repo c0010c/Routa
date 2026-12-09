@@ -50,7 +50,7 @@ fn segment(s: &str) -> Result<String, String> {
         || s.contains('\\')
         || s.split('/').any(|p| matches!(p, "." | ".."))
     {
-        return Err("无效的控制对象名称".into());
+        return Err("invalid controller object name".into());
     }
     Ok(utf8_percent_encode(s, NON_ALPHANUMERIC).to_string())
 }
@@ -64,8 +64,8 @@ impl Endpoint {
     ) -> Result<Value, ControllerError> {
         let io = TcpStream::connect((std::net::Ipv4Addr::LOCALHOST, self.port))
             .await
-            .map_err(|_| "无法连接托管内核")?;
-        let local = io.local_addr().map_err(|_| "无法确定控制连接")?.port();
+            .map_err(|_| "failed to connect to managed core")?;
+        let local = io.local_addr().map_err(|_| "failed to determine controller socket")?.port();
         let loopback = u32::from_ne_bytes([127, 0, 0, 1]);
         // 核对已建立连接的服务端四元组。仅检查监听端口不能避免重绑端口的竞态。
         if !tcp_rows()?.iter().any(|r| {
@@ -76,11 +76,11 @@ impl Endpoint {
                 && u16::from_be(r.dwRemotePort as u16) == local
                 && r.dwState == 5
         }) {
-            return Err("控制连接不属于托管内核".into());
+            return Err("controller connection does not belong to managed core".into());
         }
         let (mut sender, conn) = http1::handshake(TokioIo::new(io))
             .await
-            .map_err(|_| "控制连接握手失败")?;
+            .map_err(|_| "controller HTTP handshake failed")?;
         let connection = tokio::spawn(conn);
         // 超时、取消或取得流的第一个样本时都关闭这条 HTTP 连接。
         struct Close(tokio::task::JoinHandle<Result<(), hyper::Error>>);
@@ -93,7 +93,7 @@ impl Endpoint {
         let payload = if body.is_null() {
             vec![]
         } else {
-            serde_json::to_vec(&body).map_err(|_| "控制请求编码失败")?
+            serde_json::to_vec(&body).map_err(|_| "failed to encode controller request")?
         };
         let closing_one = method == Method::DELETE && path.starts_with("/connections/");
         let req = Request::builder()
@@ -103,11 +103,11 @@ impl Endpoint {
             .header("Authorization", format!("Bearer {}", self.secret))
             .header("Content-Type", "application/json")
             .body(Full::new(Bytes::from(payload)))
-            .map_err(|_| "无效的控制请求")?;
+            .map_err(|_| "invalid controller request")?;
         let resp = sender
             .send_request(req)
             .await
-            .map_err(|_| "内核控制请求失败")?;
+            .map_err(|_| "core controller request failed")?;
         if closing_one && resp.status() == hyper::StatusCode::NOT_FOUND {
             return Ok(Value::Null);
         }
@@ -117,10 +117,10 @@ impl Endpoint {
         let mut stream = resp.into_body();
         let mut data = Vec::new();
         while let Some(frame) = stream.frame().await {
-            let frame = frame.map_err(|_| "内核响应中断")?;
+            let frame = frame.map_err(|_| "core response interrupted")?;
             if let Some(chunk) = frame.data_ref() {
                 if data.len() + chunk.len() > MAX_FRAME - 1024 {
-                    return Err("内核响应超过协议帧上限".into());
+                    return Err("core response exceeded frame limit".into());
                 }
                 data.extend_from_slice(chunk);
                 if first_line {
@@ -134,7 +134,7 @@ impl Endpoint {
         if data.is_empty() {
             Ok(Value::Null)
         } else {
-            serde_json::from_slice(&data).map_err(|_| "内核响应格式错误".into())
+            serde_json::from_slice(&data).map_err(|_| "malformed core response".into())
         }
     }
     pub async fn reload(&self, config: &str) -> Result<(), ControllerError> {
@@ -179,7 +179,7 @@ impl Endpoint {
             } => {
                 super::config::test_url(url)?;
                 if !(1..=30000).contains(timeout_ms) {
-                    return Err("测速超出允许时长".into());
+                    return Err("delay probe timeout out of allowed range".into());
                 }
                 (
                     Method::GET,
@@ -191,7 +191,7 @@ impl Endpoint {
                     Value::Null,
                 )
             }
-            _ => return Err("无效的内核控制操作".into()),
+            _ => return Err("invalid core controller operation".into()),
         };
         let result = self
             .request(method, path, body, matches!(op, Traffic))

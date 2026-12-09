@@ -35,6 +35,7 @@ import type {
 } from "../../bindings";
 import {
   errorMessage,
+  formatBackendText,
   useCoreControl,
   useModel,
   useStatus,
@@ -223,7 +224,7 @@ export function useProcessRoutingModel() {
         guardTone = "warn";
         guardText = t("model.guardUnknown");
       } else {
-        guardReason = view.reason;
+        guardReason = view.reason ? formatBackendText(view.reason) : null;
         const map: Record<string, { text: string; tone: ProcessRuleVM["guardTone"] }> = {
           Proxy: { text: t("model.actionProxy"), tone: "ok" },
           Direct: { text: t("model.actionDirect"), tone: "warn" },

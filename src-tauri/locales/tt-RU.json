@@ -1,0 +1,76 @@
+{
+  "admin_required": "Администратор хокуклары таләп ителә",
+  "tray": {
+    "unknown_node": "Билгесез төен",
+    "timeout": "Вакыт чыкты",
+    "starting_status": "Эшләтеп җибәрү · Прокси әзерләнә",
+    "no_node_selected": "Төен сайланмаган",
+    "load_balanced": "Йөкләнеш буенча бүлү",
+    "auto_selected": "Автоматик сайлау",
+    "direct": "Турыдан-туры",
+    "no_exit_selected": "Чыгу ноктасы сайланмаган",
+    "core_stopped": "Төш туктатылган · Өзелгән",
+    "warning_prefix": "Кисәтү",
+    "running_prefix": "Эшли",
+    "untitled_rule": "Исемсез кагыйдә",
+    "rule_more": "{first} һ.б. (+{more})",
+    "open_window": "Routa тәрәзәсен ачу",
+    "system_proxy": "Система проксиы",
+    "tun_mode": "TUN режимы",
+    "disable_capture": "Тотып алуны сүндерү",
+    "switch_default_exit": "Килешү буенча чыгуны алмаштыру",
+    "no_nodes_available": "Күчү өчен төеннәр юк",
+    "test_latency": "Тоткарлыкны тикшерү",
+    "quit": "Чыгу"
+  },
+  "taskbar": {
+    "not_running": "Туктады",
+    "no_listeners": "Порт юк",
+    "deleted_suffix": "{name} (Бетерелгән)",
+    "deleted_only": "(Бетерелгән)",
+    "unset": "Билгеләнмәгән",
+    "direct": "Туры",
+    "unselected": "Сайланмаган",
+    "close_menu": "Ябу"
+  },
+  "updater": {
+    "dialog_title": "Routa яңартуы",
+    "uac_note": "Процесс маршрутизациясе компонентын яңартырга кирәк булса, Windows администратор хокукларын (UAC) сораячак.",
+    "dialog_body": "Яңа v{version} версиясе йөкләнде. Хәзер урнаштырыргамы?\n\nУрнаштыру вакытында процесс маршрутизациясе «Routa ябылганда» сәясәте буенча эшли.\n\n{uac_note}"
+  },
+  "file_picker": {
+    "dialog_title": "Кушымтаны сайлагыз (.exe)",
+    "exe_filter": "Башкарыла торган файл (*.exe)|*.exe|Барлык файллар (*.*)|*.*"
+  },
+  "notifications": {
+    "system_proxy_disconnected_title": "Система проксисы өзелде",
+    "system_proxy_disconnected_body": "Система проксисы башка кушымта тарафыннан үзгәртелгән; Routa идарәне туктатты",
+    "monitor": {
+      "process_routing_user": "Процесс юнәлтүе · {name}",
+      "reason_timeout": "Вакыт чыкты",
+      "reason_failed": "Тоташу хатасы",
+      "reason_over_limit": "Тоткарлык {ms} мс чиктән артты",
+      "down_under_one_min": "1 минуттан кимрәк",
+      "down_minutes": "~{mins} мин",
+      "down_hours": "~{hours} сәг",
+      "down_hours_minutes": "~{hours} сәг {mins} мин",
+      "node_down_title": "Төен эшләми: {label}",
+      "node_down_body": "Рәттән {fails} тикшерү уңышсыз ({reason})",
+      "used_by_quote_open": "«",
+      "used_by_quote_close": "»",
+      "used_by_sep": ", ",
+      "node_down_used_by_suffix": " · Куллана: {users}",
+      "merged_down_title": "{count} төен эшләми",
+      "merged_list_sep": ", ",
+      "merged_etc_suffix": " һ.б.",
+      "network_offline_title": "Челтәр өзелгән булырга мөмкин",
+      "network_offline_os_body": "Windows интернетка тоташу юклыгын хәбәр итә; төен статусларын яңарту туктатылды.",
+      "network_offline_probes_body": "Берүк вакытта {count} күзәтелгән төен уңышсыз булды; челтәрне тикшерегез.",
+      "network_restored_title": "Челтәр торгызылды",
+      "network_restored_os_body": "Интернетка тоташу торгызылды.",
+      "network_restored_probes_body": "Күзәтелгән төеннәр кабат ачык.",
+      "node_recovered_title": "Төен торгызылды: {label}",
+      "node_recovered_body": "{down_for} эшләмәде, хәзерге тоткарлык {ms} мс"
+    }
+  }
+}

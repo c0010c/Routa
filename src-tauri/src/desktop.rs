@@ -2,6 +2,7 @@
 use crate::{
     apps::{rules as app_rules, CatalogApp, ManagedApps},
     core::{apply::ApplyOutcome, process::CoreState},
+    error::{BackendError, ErrorCode},
     i18n::{self, Language, ResolvedLanguage},
     model::*,
     procroute::{ComponentState, ProcRouteManager},
@@ -78,9 +79,9 @@ pub struct DesktopState {
     pub resolved_language: ResolvedLanguage,
     pub connection: Option<CaptureMode>,
     pub requested: Option<CaptureMode>,
-    pub error: Option<String>,
+    pub error: Option<BackendError>,
     pub auto_tun: Option<AutoTun>,
-    pub tun_block_reason: Option<String>,
+    pub tun_block_reason: Option<BackendError>,
     pub core_service_available: bool,
     pub taskbar_status_supported: bool,
 }
@@ -102,74 +103,62 @@ pub struct Desktop {
     file: PathBuf,
     prefs: Mutex<UiPreferences>,
     active: Mutex<Option<CaptureMode>>,
-    error: Mutex<Option<String>>,
+    error: Mutex<Option<BackendError>>,
     pub(crate) operation: tokio::sync::Mutex<()>,
     proxy: SystemProxy,
 }
-pub(crate) fn result_ok(outcome: &ApplyOutcome) -> Result<(), String> {
+pub(crate) fn result_ok(outcome: &ApplyOutcome) -> Result<(), BackendError> {
     match outcome {
         ApplyOutcome::Reloaded {
             failed_listeners,
             uncut,
             ..
         } if failed_listeners.is_empty() && *uncut == 0 => Ok(()),
-        ApplyOutcome::Reloaded { failed_listeners, .. } => Err(format!(
-            "配置尚未完全生效，请检查监听端口或现有连接：{}",
-            failed_listeners
-                .iter()
-                .map(|l| format!("{} ({})", l.name, l.port))
-                .collect::<Vec<_>>()
-                .join("、")
+        ApplyOutcome::Reloaded {
+            failed_listeners, ..
+        } => Err(BackendError::params(
+            ErrorCode::ApplyPartialListeners,
+            [(
+                "listeners",
+                failed_listeners
+                    .iter()
+                    .map(|l| format!("{} ({})", l.name, l.port))
+                    .collect::<Vec<_>>()
+                    .join(", "),
+            )],
         )),
         ApplyOutcome::FailedKeptPrevious { error }
         | ApplyOutcome::FailedClosed { error, .. }
-        | ApplyOutcome::FailedCoreStopped { error } => Err(format!("配置未能生效：{error}")),
-        ApplyOutcome::NotRunning { start_error } => {
-            let detail = start_error
-                .as_deref()
-                .unwrap_or("mihomo 未运行，配置将在内核启动后生效");
-            Err(format!("配置未能生效：{detail}"))
+        | ApplyOutcome::FailedCoreStopped { error } => {
+            Err(BackendError::detail(ErrorCode::ApplyFailed, error.clone()))
         }
+        ApplyOutcome::NotRunning { start_error } => match start_error {
+            Some(err) => Err(BackendError::detail(ErrorCode::ApplyFailed, err.clone())),
+            None => Err(ErrorCode::CoreNotRunningDeferred.into()),
+        },
     }
 }
-pub(crate) fn validation(e: Vec<ValidationError>) -> String {
-    let lang = i18n::current_lang();
-    let sep = i18n::t_in(lang, i18n::Localized {
-        zh_cn: "；",
-        zh_tw: "；",
-        en_us: "; ",
-        ru_ru: "; ",
-        fa_ir: "؛ ",
-        tt_ru: "; ",
-        id_id: "; ",
-        ar: "؛ ",
-        ko_kr: "; ",
-        tr_tr: "; ",
-        de_de: "; ",
-        es_es: "; ",
-        ja_jp: "；",
-        pt_br: "; ",
-    });
-    e.into_iter()
-        .map(|e| e.message_in(lang))
-        .collect::<Vec<_>>()
-        .join(sep)
+pub(crate) fn validation(e: Vec<ValidationError>) -> BackendError {
+    BackendError::validation(e)
 }
 impl Desktop {
     pub fn close_to_tray(&self) -> bool {
         self.prefs().close_to_tray
     }
-    pub fn open(dir: PathBuf) -> Result<Self, String> {
+    pub fn open(dir: PathBuf) -> Result<Self, BackendError> {
         let file = dir.join("ui-preferences.json");
-        let raw = read_json::<serde_json::Value>(&file).map_err(|e| format!("读取界面设置失败：{e}"))?;
+        let raw = read_json::<serde_json::Value>(&file)
+            .map_err(|e| BackendError::detail(ErrorCode::UiPrefsReadFailed, e.to_string()))?;
         let loaded = if let Some(mut raw) = raw {
             let cleaned = raw
                 .as_object_mut()
                 .map(|p| p.remove("legacy_rule_ids").is_some() | p.remove("auto_connect").is_some())
                 .unwrap_or(false);
-            let prefs = UiPreferences::deserialize(&raw).map_err(|e| format!("读取界面设置失败：{e}"))?;
+            let prefs = UiPreferences::deserialize(&raw)
+                .map_err(|e| BackendError::detail(ErrorCode::UiPrefsReadFailed, e.to_string()))?;
             if cleaned {
-                write_json_atomic(&file, &raw).map_err(|e| format!("保存界面设置失败：{e}"))?;
+                write_json_atomic(&file, &raw)
+                    .map_err(|e| BackendError::detail(ErrorCode::UiPrefsWriteFailed, e.to_string()))?;
             }
             Some(prefs)
         } else {
@@ -194,17 +183,18 @@ impl Desktop {
     fn prefs(&self) -> UiPreferences {
         self.prefs.lock().unwrap().clone()
     }
-    fn persist(&self, p: UiPreferences) -> Result<UiPreferences, String> {
-        write_json_atomic(&self.file, &p).map_err(|e| format!("保存界面设置失败：{e}"))?;
+    fn persist(&self, p: UiPreferences) -> Result<UiPreferences, BackendError> {
+        write_json_atomic(&self.file, &p)
+            .map_err(|e| BackendError::detail(ErrorCode::UiPrefsWriteFailed, e.to_string()))?;
         *self.prefs.lock().unwrap() = p.clone();
         Ok(p)
     }
-    pub async fn initialize(&self, rt: &Runtime) -> Result<(), String> {
+    pub async fn initialize(&self, rt: &Runtime) -> Result<(), BackendError> {
         let _guard = self.operation.lock().await;
         self.ensure_managed(rt).await
     }
     /// The system proxy / TUN entry always exists exactly once, owned by the app.
-    async fn ensure_managed(&self, rt: &Runtime) -> Result<(), String> {
+    async fn ensure_managed(&self, rt: &Runtime) -> Result<(), BackendError> {
         let m = rt.model();
         let mut p = self.prefs();
         if let Some(existing) = m.listeners.iter().find(|l| l.managed.is_some()) {
@@ -219,7 +209,7 @@ impl Desktop {
         }
         let port = (DEFAULT_SYSTEM_PORT..=u16::MAX)
             .find(|port| *port != m.settings.controller_port && !m.listeners.iter().any(|l| l.port == *port))
-            .ok_or("没有可用的系统代理端口")?;
+            .ok_or(ErrorCode::NoAvailableSystemProxyPort)?;
         let mut name = SYSTEM_PROXY_NAME.to_string();
         for i in 2.. {
             if !m.listeners.iter().any(|l| l.name == name) {
@@ -242,14 +232,19 @@ impl Desktop {
         Ok(())
     }
     /// Changes the system proxy port; it must not collide with any other listener.
-    pub async fn set_system_port(&self, rt: &Runtime, port: u16) -> Result<DesktopState, String> {
+    pub async fn set_system_port(&self, rt: &Runtime, port: u16) -> Result<DesktopState, BackendError> {
         let _guard = self.operation.lock().await;
         self.ensure_managed(rt).await?;
         if port == 0 {
-            return Err("端口需在 1–65535 之间".into());
+            return Err(ErrorCode::InvalidPortRange.into());
         }
         let before = rt.model();
-        let old = before.listeners.iter().find(|l| l.managed.is_some()).cloned().ok_or("系统代理入口不存在")?;
+        let old = before
+            .listeners
+            .iter()
+            .find(|l| l.managed.is_some())
+            .cloned()
+            .ok_or(ErrorCode::SystemProxyEntryMissing)?;
         if old.port == port {
             return Ok(self.state(rt));
         }
@@ -279,7 +274,11 @@ impl Desktop {
         Ok(self.state(rt))
     }
     /// Rule / global / direct for the system proxy and TUN.
-    pub async fn set_system_mode(&self, rt: &Runtime, mode: ProxyMode) -> Result<DesktopState, String> {
+    pub async fn set_system_mode(
+        &self,
+        rt: &Runtime,
+        mode: ProxyMode,
+    ) -> Result<DesktopState, BackendError> {
         let _guard = self.operation.lock().await;
         self.ensure_managed(rt).await?;
         let before = rt.model();
@@ -289,7 +288,7 @@ impl Desktop {
             .find(|l| l.managed.is_some())
             .and_then(|l| l.managed.as_ref())
             .map(|m| m.mode)
-            .ok_or("系统代理入口不存在")?;
+            .ok_or(ErrorCode::SystemProxyEntryMissing)?;
         if old == mode {
             return Ok(self.state(rt));
         }
@@ -341,58 +340,13 @@ impl Desktop {
             error: self.error.lock().unwrap().clone(),
             auto_tun: (tun_ready && status.tun_mode == TunMode::Auto).then(|| AutoTun { apps: status.tun_app_count }),
             tun_block_reason: if !cfg!(windows) {
-                Some(i18n::t(i18n::Localized {
-                    zh_cn: "当前平台暂不支持 TUN 接管",
-                    zh_tw: "目前平台暫不支援 TUN 接管",
-                    en_us: "TUN capture is not supported on this platform",
-                    ru_ru: "Режим TUN не поддерживается на этой платформе",
-                    fa_ir: "حالت TUN در این پلتفرم پشتیبانی نمی‌شود",
-                    tt_ru: "Бу платформада TUN режимы хупланмый",
-                    id_id: "Mode TUN tidak didukung di platform ini",
-                    ar: "وضع TUN غير مدعوم على هذه المنصة",
-                    ko_kr: "이 플랫폼에서는 TUN 캡처를 지원하지 않습니다",
-                    tr_tr: "TUN yakalama bu platformda desteklenmiyor",
-                    de_de: "TUN-Erfassung wird auf dieser Plattform nicht unterstützt",
-                    es_es: "La captura TUN no es compatible con esta plataforma",
-                    ja_jp: "このプラットフォームでは TUN キャプチャに対応していません",
-                    pt_br: "A captura TUN não é suportada nesta plataforma",
-                }).into())
+                Some(ErrorCode::TunUnsupportedOnPlatform.into())
             } else if !service {
-                Some(i18n::t(i18n::Localized {
-                    zh_cn: "开启 TUN 需要安装并启动分流服务",
-                    zh_tw: "開啟 TUN 需要安裝並啟動分流服務",
-                    en_us: "TUN mode requires installing and starting the routing service",
-                    ru_ru: "Для режима TUN требуется установить и запустить службу маршрутизации",
-                    fa_ir: "حالت TUN نیاز به نصب و راه‌اندازی سرویس مسیریابی دارد",
-                    tt_ru: "TUN өчен маршрутизация хезмәтен урнаштырырга һәм җибәрергә кирәк",
-                    id_id: "Mode TUN memerlukan pemasangan dan pengaktifan layanan perutean",
-                    ar: "يتطلب وضع TUN تثبيت خدمة التوجيه وتشغيلها",
-                    ko_kr: "TUN 모드를 사용하려면 라우팅 서비스를 설치하고 시작해야 합니다",
-                    tr_tr: "TUN modu, yönlendirme hizmetinin kurulmasını ve başlatılmasını gerektirir",
-                    de_de: "Für den TUN-Modus muss der Routing-Dienst installiert und gestartet sein",
-                    es_es: "El modo TUN requiere instalar e iniciar el servicio de enrutamiento",
-                    ja_jp: "TUN モードにはルーティングサービスのインストールと起動が必要です",
-                    pt_br: "O modo TUN requer instalar e iniciar o serviço de roteamento",
-                }).into())
+                Some(ErrorCode::TunRequiresServiceInstall.into())
             } else if status.tun_mode == TunMode::Off {
                 status.tun_route_warning
             } else if !tun_ready {
-                Some(i18n::t(i18n::Localized {
-                    zh_cn: "等待 RoutaTun 网卡就绪",
-                    zh_tw: "等待 RoutaTun 網卡就緒",
-                    en_us: "Waiting for RoutaTun adapter",
-                    ru_ru: "Ожидание адаптера RoutaTun",
-                    fa_ir: "در انتظار آماده شدن آداپتور RoutaTun",
-                    tt_ru: "RoutaTun адаптеры әзер булуы көтелә",
-                    id_id: "Menunggu adaptor RoutaTun siap",
-                    ar: "في انتظار جاهزية محول RoutaTun",
-                    ko_kr: "RoutaTun 어댑터가 준비되기를 기다리는 중",
-                    tr_tr: "RoutaTun bağdaştırıcısının hazır olması bekleniyor",
-                    de_de: "Warten auf RoutaTun-Adapter",
-                    es_es: "Esperando al adaptador RoutaTun",
-                    ja_jp: "RoutaTun アダプターの準備を待機中",
-                    pt_br: "Aguardando o adaptador RoutaTun",
-                }).into())
+                Some(ErrorCode::TunWaitingAdapter.into())
             } else {
                 None
             },
@@ -403,7 +357,7 @@ impl Desktop {
     pub fn resolved_language(&self) -> ResolvedLanguage {
         i18n::resolve_language(self.prefs().language)
     }
-    pub async fn save_preferences(&self, input: UiPreferences) -> Result<UiPreferences, String> {
+    pub async fn save_preferences(&self, input: UiPreferences) -> Result<UiPreferences, BackendError> {
         let _guard = self.operation.lock().await;
         let mut p = self.prefs();
         // Management IDs and `language` are excluded: language changes go exclusively through `set_language`.
@@ -415,7 +369,7 @@ impl Desktop {
         }
         self.persist(p)
     }
-    pub async fn set_language(&self, lang: Language) -> Result<ResolvedLanguage, String> {
+    pub async fn set_language(&self, lang: Language) -> Result<ResolvedLanguage, BackendError> {
         let _guard = self.operation.lock().await;
         let mut p = self.prefs();
         p.language = lang;
@@ -431,28 +385,28 @@ impl Desktop {
         let mode = (*self.active.lock().unwrap())?;
         Some((mode, self.prefs().listener_id?))
     }
-    pub async fn disable_taskbar_status(&self) -> Result<UiPreferences, String> {
+    pub async fn disable_taskbar_status(&self) -> Result<UiPreferences, BackendError> {
         let _guard = self.operation.lock().await;
         let mut p = self.prefs();
         p.taskbar_status.enabled = false;
         self.persist(p)
     }
-    pub async fn select_node(&self, rt: &Runtime, node: NodeRef) -> Result<(), String> {
+    pub async fn select_node(&self, rt: &Runtime, node: NodeRef) -> Result<(), BackendError> {
         let _guard = self.operation.lock().await;
         self.ensure_managed(rt).await?;
         let p = self.prefs();
         let before = rt.model();
         if crate::model::resolve::resolve(&before, &node).is_none() {
-            return Err("节点已失效，请重新选择".into());
+            return Err(ErrorCode::NodeStaleSelectAgain.into());
         }
-        let id = p.listener_id.ok_or("请先选择默认监听器")?;
-        let exit_id = p.exit_id.ok_or("默认代理未配置，请重新绑定监听器")?;
+        let id = p.listener_id.ok_or(ErrorCode::SelectDefaultListenerFirst)?;
+        let exit_id = p.exit_id.ok_or(ErrorCode::DefaultProxyUnconfigured)?;
         let previous_listener = before
             .listeners
             .iter()
             .find(|l| l.id == id)
             .cloned()
-            .ok_or("默认监听器已删除，请重新选择")?;
+            .ok_or(ErrorCode::DefaultListenerDeleted)?;
         let previous_exit = before.exits.iter().find(|e| e.id == exit_id).cloned();
         let outcome = rt
             .mutate(|m| {
@@ -505,7 +459,11 @@ impl Desktop {
         }
         Ok(())
     }
-    async fn disable_capture(&self, rt: &Runtime, _pr: Option<&ProcRouteManager>) -> Result<(), String> {
+    async fn disable_capture(
+        &self,
+        rt: &Runtime,
+        _pr: Option<&ProcRouteManager>,
+    ) -> Result<(), BackendError> {
         self.proxy.release()?;
         let active = *self.active.lock().unwrap();
         if active == Some(CaptureMode::Tun) {
@@ -520,38 +478,45 @@ impl Desktop {
         rt: &Runtime,
         pr: &ProcRouteManager,
         mode: CaptureMode,
-    ) -> Result<(), String> {
+    ) -> Result<(), BackendError> {
         let p = self.prefs();
         let model = rt.model();
         let listener = p.listener_id.as_ref()
             .and_then(|id| model.listeners.iter().find(|l| &l.id == id));
         if mode == CaptureMode::Tun && pr.capabilities().requires_helper_for_tun && (!pr.is_running() || !rt.has_managed_core()) {
-            return Err("开启 TUN 需要服务组件处于运行状态，请先安装或启动组件".into());
+            return Err(ErrorCode::TunRequiresRunningService.into());
         }
         if !matches!(rt.status().core, crate::core::process::CoreState::Running) {
-            rt.start().await.map_err(|e| e.to_string())?;
+            rt.start()
+                .await
+                .map_err(|e| match e.downcast::<BackendError>() {
+                    Ok(be) => be,
+                    Err(other) => BackendError::detail(ErrorCode::CoreStartFailed, other.to_string()),
+                })?;
         }
         match mode {
             CaptureMode::System => {
-                let l = listener.ok_or("请先选择默认监听器")?;
+                let l = listener.ok_or(ErrorCode::SelectDefaultListenerFirst)?;
                 if !l.user_enabled || l.exit.is_none() {
-                    return Err("请先选择节点并启用默认监听器".into());
+                    return Err(ErrorCode::EnableDefaultListenerFirst.into());
                 }
                 if !rt.status().effective_listeners.contains(&l.id) {
-                    return Err("默认监听器未能生效，请检查端口或节点".into());
+                    return Err(ErrorCode::DefaultListenerNotEffective.into());
                 }
                 if l.listener_type != ListenerType::Mixed {
-                    return Err("系统代理需要混合监听器，请在代理页更改类型或绑定混合监听器".into());
+                    return Err(ErrorCode::SystemProxyRequiresMixed.into());
                 }
                 if !matches!(l.listen.as_str(), "127.0.0.1" | "0.0.0.0" | "localhost") {
-                    return Err("系统代理需要监听本机 IPv4 地址".into());
+                    return Err(ErrorCode::SystemProxyRequiresLocalIpv4.into());
                 }
                 self.proxy.enable(l.port)?;
             }
             CaptureMode::Tun => {
                 // 配置重载后等网卡和守护规则分别确认。
-                let exit = listener.and_then(|l| l.exit.as_ref()).or(p.exit_id.as_ref())
-                    .ok_or("请先选择可用的 TUN 默认出口")?;
+                let exit = listener
+                    .and_then(|l| l.exit.as_ref())
+                    .or(p.exit_id.as_ref())
+                    .ok_or(ErrorCode::TunSelectDefaultExit)?;
                 rt.set_tun_exit(Some(exit.clone())).await?;
                 for _ in 0..20 {
                     if rt.tun_adapter_ready() {
@@ -561,7 +526,7 @@ impl Desktop {
                 }
                 if !rt.tun_adapter_ready() {
                     let _ = rt.set_tun_exit(None).await;
-                    return Err("TUN 网卡未就绪，请检查分流服务和内核日志".into());
+                    return Err(ErrorCode::TunAdapterNotReady.into());
                 }
                 if let Err(e) = pr.wait_for_current_rules(rt).await {
                     let _ = rt.set_tun_exit(None).await;
@@ -576,7 +541,7 @@ impl Desktop {
         rt: &Runtime,
         pr: &Arc<ProcRouteManager>,
         mode: Option<CaptureMode>,
-    ) -> Result<DesktopState, String> {
+    ) -> Result<DesktopState, BackendError> {
         self.connect_for(rt, pr, mode).await
     }
     async fn connect_for(
@@ -584,18 +549,25 @@ impl Desktop {
         rt: &Runtime,
         pr: &Arc<ProcRouteManager>,
         mode: Option<CaptureMode>,
-    ) -> Result<DesktopState, String> {
+    ) -> Result<DesktopState, BackendError> {
         // 在拿 operation 锁前做 TUN 准入检查：UAC 安装/等待不阻塞监控或退出。
         if mode == Some(CaptureMode::Tun) {
             if !cfg!(windows) {
-                return Err("当前平台暂不支持 TUN 接管".into());
+                return Err(ErrorCode::TunUnsupportedOnPlatform.into());
             }
             rt.check_tun_admission()?;
             if pr.capabilities().requires_helper_for_tun {
                 ensure_component(pr).await?;
-                rt.start().await.map_err(|e| e.to_string())?;
+                rt.start()
+                    .await
+                    .map_err(|e| match e.downcast::<BackendError>() {
+                        Ok(be) => be,
+                        Err(other) => {
+                            BackendError::detail(ErrorCode::CoreStartFailed, other.to_string())
+                        }
+                    })?;
                 if !wait_until(COMPONENT_WAIT, || rt.has_managed_core()).await {
-                    return Err("分流服务尚未托管内核，请检查组件状态后重试".into());
+                    return Err(ErrorCode::TunServiceNotHostingCore.into());
                 }
             }
         }
@@ -680,40 +652,11 @@ impl Desktop {
                             *self.active.lock().unwrap() = None;
                             crate::tray::refresh(&app);
                             if external_change {
+                                let n = &i18n::native().notifications;
                                 crate::notify::show_simple(
                                     &app,
-                                    i18n::t(i18n::Localized {
-                                        zh_cn: "系统代理已断开",
-                                        zh_tw: "系統代理已斷開",
-                                        en_us: "System Proxy Disconnected",
-                                        ru_ru: "Системный прокси отключён",
-                                        fa_ir: "پروکسی سیستم قطع شد",
-                                        tt_ru: "Система проксисы өзелде",
-                                        id_id: "Proksi Sistem Terputus",
-                                        ar: "تم فصل وكيل النظام",
-                                        ko_kr: "시스템 프록시 연결 끊김",
-                                        tr_tr: "Sistem Proxy Bağlantısı Kesildi",
-                                        de_de: "Systemproxy getrennt",
-                                        es_es: "Proxy del sistema desconectado",
-                                        ja_jp: "システムプロキシが切断されました",
-                                        pt_br: "Proxy do Sistema Desconectado",
-                                    }),
-                                    i18n::t(i18n::Localized {
-                                        zh_cn: "检测到系统代理被其他程序更改，Routa 已自动停止接管",
-                                        zh_tw: "偵測到系統代理被其他程式變更，Routa 已自動停止接管",
-                                        en_us: "System proxy was modified by another application; Routa stopped managing it",
-                                        ru_ru: "Системный прокси изменён другим приложением; Routa прекратила управление им",
-                                        fa_ir: "پروکسی سیستم توسط برنامه دیگری تغییر یافت؛ Routa مدیریت آن را متوقف کرد",
-                                        tt_ru: "Система проксисы башка кушымта тарафыннан үзгәртелгән; Routa идарәне туктатты",
-                                        id_id: "Proksi sistem diubah oleh aplikasi lain; Routa berhenti mengelolanya",
-                                        ar: "تم تعديل وكيل النظام بواسطة تطبيق آخر؛ أوقف Routa إدارته تلقائيًا",
-                                        ko_kr: "다른 프로그램이 시스템 프록시를 변경하여 Routa가 자동으로 관리를 중단했습니다",
-                                        tr_tr: "Sistem proxy başka bir uygulama tarafından değiştirildi; Routa yönetimi durdurdu",
-                                        de_de: "Der Systemproxy wurde von einer anderen Anwendung geändert; Routa hat die Verwaltung beendet",
-                                        es_es: "Otra aplicación modificó el proxy del sistema; Routa dejó de gestionarlo",
-                                        ja_jp: "他のアプリによりシステムプロキシが変更されたため、Routa は制御を停止しました",
-                                        pt_br: "O proxy do sistema foi modificado por outro aplicativo; o Routa parou de gerenciá-lo",
-                                    }),
+                                    &n.system_proxy_disconnected_title,
+                                    &n.system_proxy_disconnected_body,
                                 );
                             }
                         }
@@ -733,13 +676,16 @@ type Rt<'a> = tauri::State<'a, Arc<Runtime>>;
 type Pr<'a> = tauri::State<'a, Arc<ProcRouteManager>>;
 #[tauri::command]
 #[specta::specta]
-pub async fn desktop_state(dt: Dt<'_>, rt: Rt<'_>) -> Result<DesktopState, String> {
+pub async fn desktop_state(dt: Dt<'_>, rt: Rt<'_>) -> Result<DesktopState, BackendError> {
     dt.initialize(&rt).await?;
     Ok(dt.state(&rt))
 }
 #[tauri::command]
 #[specta::specta]
-pub async fn save_ui_preferences(dt: Dt<'_>, input: UiPreferences) -> Result<UiPreferences, String> {
+pub async fn save_ui_preferences(
+    dt: Dt<'_>,
+    input: UiPreferences,
+) -> Result<UiPreferences, BackendError> {
     dt.save_preferences(input).await
 }
 #[tauri::command]
@@ -750,7 +696,7 @@ pub async fn set_language(
     rt: Rt<'_>,
     pr: Pr<'_>,
     lang: Language,
-) -> Result<ResolvedLanguage, String> {
+) -> Result<ResolvedLanguage, BackendError> {
     use tauri::{Emitter, Manager};
     let resolved = dt.set_language(lang).await?;
     i18n::set_global(resolved);
@@ -767,18 +713,30 @@ pub async fn set_language(
 }
 #[tauri::command]
 #[specta::specta]
-pub async fn set_system_proxy_port(dt: Dt<'_>, rt: Rt<'_>, port: u16) -> Result<DesktopState, String> {
+pub async fn set_system_proxy_port(
+    dt: Dt<'_>,
+    rt: Rt<'_>,
+    port: u16,
+) -> Result<DesktopState, BackendError> {
     dt.set_system_port(&rt, port).await
 }
 #[tauri::command]
 #[specta::specta]
-pub async fn select_system_node(dt: Dt<'_>, rt: Rt<'_>, node: NodeRef) -> Result<DesktopState, String> {
+pub async fn select_system_node(
+    dt: Dt<'_>,
+    rt: Rt<'_>,
+    node: NodeRef,
+) -> Result<DesktopState, BackendError> {
     dt.select_node(&rt, node).await?;
     Ok(dt.state(&rt))
 }
 #[tauri::command]
 #[specta::specta]
-pub async fn set_system_proxy_mode(dt: Dt<'_>, rt: Rt<'_>, mode: ProxyMode) -> Result<DesktopState, String> {
+pub async fn set_system_proxy_mode(
+    dt: Dt<'_>,
+    rt: Rt<'_>,
+    mode: ProxyMode,
+) -> Result<DesktopState, BackendError> {
     dt.set_system_mode(&rt, mode).await
 }
 #[tauri::command]
@@ -788,29 +746,34 @@ pub async fn set_desktop_connection(
     rt: Rt<'_>,
     pr: Pr<'_>,
     mode: Option<CaptureMode>,
-) -> Result<DesktopState, String> {
+) -> Result<DesktopState, BackendError> {
     dt.connect(&rt, &pr, mode).await
 }
 #[tauri::command]
 #[specta::specta]
-pub async fn get_connection_details(rt: Rt<'_>) -> Result<Vec<crate::runtime::ConnectionInfo>, String> {
+pub async fn get_connection_details(
+    rt: Rt<'_>,
+) -> Result<Vec<crate::runtime::ConnectionInfo>, BackendError> {
     rt.connection_details().await
 }
 #[tauri::command]
 #[specta::specta]
-pub async fn close_connection(rt: Rt<'_>, id: String) -> Result<(), String> {
+pub async fn close_connection(rt: Rt<'_>, id: String) -> Result<(), BackendError> {
     rt.close_connection(&id).await
 }
 #[tauri::command]
 #[specta::specta]
-pub async fn close_all_connections(rt: Rt<'_>) -> Result<(), String> {
+pub async fn close_all_connections(rt: Rt<'_>) -> Result<(), BackendError> {
     rt.close_all_connections().await
 }
 #[tauri::command]
 #[specta::specta]
-pub async fn read_core_log(rt: Rt<'_>) -> Result<String, String> {
-    if let Some(result) = rt.managed_log_tail().await { return result; }
+pub async fn read_core_log(rt: Rt<'_>) -> Result<String, BackendError> {
+    if let Some(result) = rt.managed_log_tail().await {
+        return result;
+    }
     read_log_tail(&rt.core_workdir().join("mihomo.log"), 64 * 1024)
+        .map_err(|e| BackendError::detail(ErrorCode::ReadCoreLogFailed, e))
 }
 
 fn read_log_tail(path: &std::path::Path, max_bytes: u64) -> Result<String, String> {
@@ -840,7 +803,7 @@ async fn confirm_or_revert(
     rt: &Runtime,
     pr: &ProcRouteManager,
     revert: impl FnOnce(&mut ProcessRouting),
-) -> Result<bool, String> {
+) -> Result<bool, BackendError> {
     pr.runtime_changed();
     for _ in 0..50 {
         if pr.current_rules_confirmed(rt) {
@@ -852,19 +815,19 @@ async fn confirm_or_revert(
     Ok(false)
 }
 
-/// Why the rule dialog's save failed: field errors for the form, or a message.
+/// Why the rule dialog's save failed: field errors for the form, or a structured error.
 #[derive(Serialize, Debug, PartialEq, specta::Type)]
 #[serde(untagged)]
 pub enum RuleSaveError {
     Validation(Vec<ValidationError>),
-    Operation(String),
+    Operation(BackendError),
 }
 
-/// `Err` with the user-facing message when a reload happened and did not
+/// `Err` with the user-facing error when a reload happened and did not
 /// fully succeed.
-fn reload_ok(outcome: &Option<ApplyOutcome>) -> Result<(), String> {
+fn reload_ok(outcome: &Option<ApplyOutcome>) -> Result<(), BackendError> {
     match outcome {
-        Some(o) => result_ok(o).map_err(|e| format!("内核重载失败：{e}")),
+        Some(o) => result_ok(o).map_err(|e| BackendError::cause(ErrorCode::CoreReloadFailed, e)),
         None => Ok(()),
     }
 }
@@ -879,7 +842,7 @@ impl Desktop {
         pr: &ProcRouteManager,
         id: ProcessRuleId,
         node: NodeRef,
-    ) -> Result<(), String> {
+    ) -> Result<(), BackendError> {
         let _guard = self.operation.lock().await;
         let model = rt.model();
         let old = model
@@ -888,9 +851,9 @@ impl Desktop {
             .iter()
             .find(|r| r.id == id)
             .cloned()
-            .ok_or("规则已不存在")?;
+            .ok_or(ErrorCode::RuleNotFound)?;
         if resolve(&model, &node).is_none() {
-            return Err("节点已失效，请重新选择".into());
+            return Err(ErrorCode::NodeStaleSelectAgain.into());
         }
         let outcome = rt
             .mutate_process_routing(|pr| {
@@ -916,7 +879,7 @@ impl Desktop {
         if confirmed {
             Ok(())
         } else {
-            Err("节点切换未能确认生效，已恢复原节点，请检查组件状态后重试".into())
+            Err(ErrorCode::NodeSwitchUnconfirmedReverted.into())
         }
     }
 
@@ -959,7 +922,7 @@ impl Desktop {
             Ok(outcome)
         } else {
             Err(RuleSaveError::Operation(
-                "规则保存未能确认生效，已恢复原状态，请检查组件状态后重试".into(),
+                ErrorCode::RuleSaveUnconfirmedReverted.into(),
             ))
         }
     }
@@ -972,7 +935,7 @@ impl Desktop {
         pr: &ProcRouteManager,
         id: ProcessRuleId,
         enabled: bool,
-    ) -> Result<(), String> {
+    ) -> Result<(), BackendError> {
         let _guard = self.operation.lock().await;
         let model = rt.model();
         let old = model
@@ -981,7 +944,7 @@ impl Desktop {
             .iter()
             .find(|r| r.id == id)
             .map(|r| r.user_enabled)
-            .ok_or("规则已不存在")?;
+            .ok_or(ErrorCode::RuleNotFound)?;
         let outcome = rt
             .mutate_process_routing(|pr| {
                 if let Some(r) = pr.rules.iter_mut().find(|r| r.id == id) {
@@ -1005,9 +968,10 @@ impl Desktop {
         let confirmed = confirm_or_revert(rt, pr, revert).await?;
         if confirmed {
             Ok(())
+        } else if enabled {
+            Err(ErrorCode::RuleEnableUnconfirmedReverted.into())
         } else {
-            let what = if enabled { "启用" } else { "停用" };
-            Err(format!("规则{what}未能确认生效，已恢复原状态，请检查组件状态后重试"))
+            Err(ErrorCode::RuleDisableUnconfirmedReverted.into())
         }
     }
 }
@@ -1046,31 +1010,33 @@ pub(crate) fn apps_need_core(model: &Model) -> bool {
     model.process_routing.rules.iter().any(|r| r.app_id.is_some() && r.user_enabled)
 }
 
-async fn ensure_core(rt: &Runtime) -> Result<(), String> {
+async fn ensure_core(rt: &Runtime) -> Result<(), BackendError> {
     if matches!(rt.status().core, CoreState::Stopped | CoreState::Crashed { .. }) {
         rt.restart_core().await;
     }
     if wait_until(CORE_WAIT, || matches!(rt.status().core, CoreState::Running)).await {
         Ok(())
     } else {
-        Err("内核未能启动，请查看日志".into())
+        Err(ErrorCode::CoreStartFailed.into())
     }
 }
 
-async fn ensure_component(pr: &Arc<ProcRouteManager>) -> Result<(), String> {
+async fn ensure_component(pr: &Arc<ProcRouteManager>) -> Result<(), BackendError> {
     match pr.status().component {
         ComponentState::Running => return Ok(()),
         ComponentState::NotInstalled | ComponentState::NeedsUpdate => pr.install().await?,
         ComponentState::Stopped => pr.retry().await?,
         ComponentState::OwnedByOtherUser => {
-            return Err("服务组件被其他 Windows 用户占用，请在该用户下卸载后重试".into())
+            return Err(ErrorCode::ComponentOwnedByOtherUser.into())
         }
-        ComponentState::Error { message } => return Err(format!("服务组件出错：{message}")),
+        ComponentState::Error { message } => {
+            return Err(BackendError::cause(ErrorCode::ComponentError, message))
+        }
     }
     if wait_until(COMPONENT_WAIT, || pr.is_running()).await {
         Ok(())
     } else {
-        Err("服务组件未能启动，请在进程分流页查看组件状态".into())
+        Err(ErrorCode::ComponentStartFailed.into())
     }
 }
 
@@ -1080,8 +1046,8 @@ pub(crate) async fn apply_confirmed(
     rt: &Runtime,
     pr: &ProcRouteManager,
     f: impl FnOnce(&mut ProcessRouting),
-    failed: &str,
-) -> Result<(), String> {
+    unconfirmed_code: ErrorCode,
+) -> Result<(), BackendError> {
     let before = rt.model().process_routing.clone();
     let outcome = rt.mutate_process_routing(f).await.map_err(validation)?;
     let revert = revert_to(before, rt.model().process_routing.clone());
@@ -1090,7 +1056,7 @@ pub(crate) async fn apply_confirmed(
         return Err(e);
     }
     if pr.is_running() && !confirm_or_revert(rt, pr, revert).await? {
-        return Err(format!("{failed}未能确认生效，已恢复原状态，请检查组件状态后重试"));
+        return Err(unconfirmed_code.into());
     }
     Ok(())
 }
@@ -1107,14 +1073,14 @@ impl Desktop {
         target: RuleTarget,
         interface: Option<InterfaceGuid>,
         reset_on_change: bool,
-    ) -> Result<(), String> {
+    ) -> Result<(), BackendError> {
         let node_ok = || match &target {
             RuleTarget::Direct => true,
             RuleTarget::Node(node) => resolve(&rt.model(), node).is_some(),
         };
         // Checked first so a stale node fails before any UAC prompt or wait.
         if !node_ok() {
-            return Err("节点已失效，请重新选择".into());
+            return Err(ErrorCode::NodeStaleSelectAgain.into());
         }
         rt.check_tun_admission()?;
         // Outside the lock: a UAC prompt and the waits must not block the
@@ -1123,27 +1089,44 @@ impl Desktop {
         ensure_component(pr).await?;
         let _guard = self.operation.lock().await;
         if !node_ok() {
-            return Err("节点已失效，请重新选择".into());
+            return Err(ErrorCode::NodeStaleSelectAgain.into());
         }
-        apply_confirmed(rt, pr, |p| {
-            let new_rule = app_rules::app_rule(p, &app.id).is_none();
-            app_rules::enable(p, app, target);
-            if new_rule {
-                if let Some(rule) = p.rules.iter_mut().find(|r| r.app_id.as_ref() == Some(&app.id)) {
-                    rule.interface = interface;
-                    rule.reset_on_change = reset_on_change;
+        apply_confirmed(
+            rt,
+            pr,
+            |p| {
+                let new_rule = app_rules::app_rule(p, &app.id).is_none();
+                app_rules::enable(p, app, target);
+                if new_rule {
+                    if let Some(rule) = p.rules.iter_mut().find(|r| r.app_id.as_ref() == Some(&app.id)) {
+                        rule.interface = interface;
+                        rule.reset_on_change = reset_on_change;
+                    }
                 }
-            }
-        }, "应用分流").await
+            },
+            ErrorCode::AppRoutingUnconfirmedReverted,
+        )
+        .await
     }
 
     /// `rules::disable`, then waits for the service to confirm; on failure restores.
-    pub async fn disable_app(&self, rt: &Runtime, pr: &ProcRouteManager, app_id: &str) -> Result<(), String> {
+    pub async fn disable_app(
+        &self,
+        rt: &Runtime,
+        pr: &ProcRouteManager,
+        app_id: &str,
+    ) -> Result<(), BackendError> {
         let _guard = self.operation.lock().await;
         if app_rules::app_rule(&rt.model().process_routing, app_id).is_none() {
             return Ok(());
         }
-        apply_confirmed(rt, pr, |p| app_rules::disable(p, app_id), "应用停用").await
+        apply_confirmed(
+            rt,
+            pr,
+            |p| app_rules::disable(p, app_id),
+            ErrorCode::AppDisableUnconfirmedReverted,
+        )
+        .await
     }
 
     /// Before "启动": ensure the core and component are running.
@@ -1153,31 +1136,31 @@ impl Desktop {
         rt: &Runtime,
         pr: &Arc<ProcRouteManager>,
         app_id: &str,
-    ) -> Result<(), String> {
+    ) -> Result<(), BackendError> {
         let app_enabled = || {
             let routing = rt.model().process_routing;
             app_rules::app_rule(&routing, app_id).is_some_and(|r| r.user_enabled)
         };
         if !app_enabled() {
-            return Err("请先选择节点".into());
+            return Err(ErrorCode::AppSelectNodeFirst.into());
         }
         // Outside the lock, as in `enable_app`.
         ensure_core(rt).await?;
         ensure_component(pr).await?;
         let _guard = self.operation.lock().await;
         if !app_enabled() {
-            return Err("请先选择节点".into());
+            return Err(ErrorCode::AppSelectNodeFirst.into());
         }
         // A core or component that just came up: the service may still hold
         // fallback targets. Returns at once when already confirmed.
         pr.runtime_changed();
         if !wait_until(CONFIRM_WAIT, || pr.current_rules_confirmed(rt)).await {
-            return Err("规则未确认生效，请检查组件状态后重试".into());
+            return Err(ErrorCode::RuleUnconfirmedRetry.into());
         }
         let model = rt.model();
-        let rule = app_rules::app_rule(&model.process_routing, app_id).ok_or("应用规则已移除")?;
+        let rule = app_rules::app_rule(&model.process_routing, app_id).ok_or(ErrorCode::AppRuleRemoved)?;
         if !rt.applied_app_rules().get(&rule.id).is_some_and(|applied| applied.matches(rule) && applied.target != "REJECT") {
-            return Err("应用出口不可用，请检查所选节点和出站网卡".into());
+            return Err(ErrorCode::AppExitUnavailable.into());
         }
         Ok(())
     }
@@ -1191,7 +1174,7 @@ pub async fn change_process_node(
     pr: Pr<'_>,
     id: ProcessRuleId,
     node: NodeRef,
-) -> Result<(), String> {
+) -> Result<(), BackendError> {
     dt.change_process_node(&rt, &pr, id, node).await
 }
 
@@ -1214,7 +1197,7 @@ pub async fn set_process_rule_enabled(
     pr: Pr<'_>,
     id: ProcessRuleId,
     enabled: bool,
-) -> Result<(), String> {
+) -> Result<(), BackendError> {
     dt.set_process_rule_enabled(&rt, &pr, id, enabled).await
 }
 
@@ -1227,14 +1210,19 @@ pub async fn enable_app(
     pr: Pr<'_>,
     app_id: String,
     target: RuleTarget,
-) -> Result<(), String> {
+) -> Result<(), BackendError> {
     let app = crate::apps::commands::find_effective_app(&apps, &app_id)?;
     dt.enable_app(&rt, &pr, &app.catalog, target, app.interface, app.reset_on_change).await
 }
 
 #[tauri::command]
 #[specta::specta]
-pub async fn disable_app(dt: Dt<'_>, rt: Rt<'_>, pr: Pr<'_>, app_id: String) -> Result<(), String> {
+pub async fn disable_app(
+    dt: Dt<'_>,
+    rt: Rt<'_>,
+    pr: Pr<'_>,
+    app_id: String,
+) -> Result<(), BackendError> {
     dt.disable_app(&rt, &pr, &app_id).await
 }
 
@@ -1334,7 +1322,7 @@ mod tests {
             .enable_app(&rt, &pr, &catalog_app("chatgpt", &["ChatGPT.exe"]), RuleTarget::Node(manual_node()), None, true)
             .await
             .unwrap_err();
-        assert_eq!(err, "节点已失效，请重新选择");
+        assert_eq!(err.code, ErrorCode::NodeStaleSelectAgain);
         assert_eq!(rt.model().process_routing, before);
     }
     #[tokio::test]
@@ -1358,7 +1346,7 @@ mod tests {
             .enable_app(&rt, &pr, &catalog_app("chatgpt", &["ChatGPT.exe"]), RuleTarget::Node(manual_node()), None, true)
             .await
             .unwrap_err();
-        assert_eq!(err, "内核未能启动，请查看日志");
+        assert_eq!(err.code, ErrorCode::CoreStartFailed);
         assert_eq!(rt.model().process_routing, before);
     }
     #[tokio::test]
@@ -1367,7 +1355,10 @@ mod tests {
         let rt = crate::commands::tests::runtime(&td);
         let dt = Desktop::open(td.path().into()).unwrap();
         let pr = noop_procroute();
-        assert_eq!(dt.prepare_app(&rt, &pr, "chatgpt").await.unwrap_err(), "请先选择节点");
+        assert_eq!(
+            dt.prepare_app(&rt, &pr, "chatgpt").await.unwrap_err().code,
+            ErrorCode::AppSelectNodeFirst
+        );
         // A disabled app rule (no node needed while it is off).
         rt.mutate_process_routing(|pr| {
             pr.rules.push(ProcessRule {
@@ -1380,7 +1371,10 @@ mod tests {
         .await
         .unwrap();
         assert!(crate::apps::rules::app_rule(&rt.model().process_routing, "chatgpt").is_some());
-        assert_eq!(dt.prepare_app(&rt, &pr, "chatgpt").await.unwrap_err(), "请先选择节点");
+        assert_eq!(
+            dt.prepare_app(&rt, &pr, "chatgpt").await.unwrap_err().code,
+            ErrorCode::AppSelectNodeFirst
+        );
     }
     #[test]
     fn startup_core_needed_only_for_enabled_app_rules() {
@@ -1443,7 +1437,17 @@ mod tests {
         assert_eq!(state.preferences.listener_id, Some(managed[0].id.clone()));
         assert_eq!(rt.model().listeners.iter().find(|l| l.managed.is_some()).unwrap().port, 7895);
         let err = dt.set_system_port(&rt, 7881).await.unwrap_err();
-        assert!(err.contains("用户代理"), "{err}");
+        assert_eq!(err.code, ErrorCode::ValidationFailed);
+        assert!(
+            matches!(
+                err.validation.as_slice(),
+                [ValidationError::PortConflict {
+                    port: 7881,
+                    with: crate::model::validate::PortConflictTarget::Listener(name),
+                }] if name == "用户代理"
+            ),
+            "{err:?}"
+        );
         assert_eq!(rt.model().listeners.iter().find(|l| l.managed.is_some()).unwrap().port, 7895);
 
         dt.set_system_mode(&rt, ProxyMode::Direct).await.unwrap();

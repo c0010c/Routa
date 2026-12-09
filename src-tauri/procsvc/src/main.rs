@@ -25,16 +25,17 @@ use std::os::windows::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use routa_procsvc_proto::{Localized, ResolvedLanguage};
+use routa_procsvc_proto::ResolvedLanguage;
+use serde::Deserialize;
 use windows_sys::Win32::Storage::FileSystem::FILE_FLAG_OPEN_REPARSE_POINT;
 
-const USAGE: &str = "用法：
-  routa-procsvc.exe --install --owner-sid <SID> --source <目录>
+const USAGE: &str = "Usage:
+  routa-procsvc.exe --install --owner-sid <SID> --source <dir>
   routa-procsvc.exe --uninstall
   routa-procsvc.exe --cleanup
-  routa-procsvc.exe --check-install --source <目录> --owner-sid <SID>   （只读，不需要管理员；已是最新退出码 0，否则 1）
-以上命令都可另加 --error-file <路径>：失败时把原因写进该文件（必须是尚不存在的新文件）。
-不带参数时只能由服务管理器启动。";
+  routa-procsvc.exe --check-install --source <dir> --owner-sid <SID>
+All commands accept --error-file <new-path> and --lang <tag>.
+Without arguments, starts in Windows SCM service mode.";
 
 #[derive(Debug, PartialEq, Eq)]
 enum Command {
@@ -76,8 +77,8 @@ fn take_error_file(args: Vec<OsString>) -> (Vec<OsString>, Result<Option<PathBuf
         }
         file = match (file, args.next()) {
             (Ok(None), Some(p)) => Ok(Some(PathBuf::from(p))),
-            (Ok(None), None) => Err("--error-file 缺少值".to_string()),
-            (Ok(Some(_)), _) => Err("重复的参数：--error-file".to_string()),
+            (Ok(None), None) => Err("missing value for --error-file".to_string()),
+            (Ok(Some(_)), _) => Err("duplicate argument: --error-file".to_string()),
             (Err(e), _) => Err(e),
         };
     }
@@ -89,16 +90,16 @@ fn take_error_file(args: Vec<OsString>) -> (Vec<OsString>, Result<Option<PathBuf
 fn write_error_file(path: &Path, msg: &str) -> Result<(), String> {
     let parent = path
         .parent()
-        .ok_or_else(|| format!("错误文件路径无效：{}", path.display()))?;
+        .ok_or_else(|| format!("invalid error-file path: {}", path.display()))?;
     let _held = localfile::hold(parent, localfile::Expect::Dir)?;
     let mut f = OpenOptions::new()
         .write(true)
         .create_new(true)
         .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
         .open(path)
-        .map_err(|e| format!("创建 {} 失败：{e}", path.display()))?;
+        .map_err(|e| format!("failed to create {}: {e}", path.display()))?;
     f.write_all(msg.as_bytes())
-        .map_err(|e| format!("写入 {} 失败：{e}", path.display()))
+        .map_err(|e| format!("failed to write {}: {e}", path.display()))
 }
 
 fn parse_check_install(mut args: impl Iterator<Item = OsString>) -> Result<Command, String> {
@@ -107,18 +108,18 @@ fn parse_check_install(mut args: impl Iterator<Item = OsString>) -> Result<Comma
         let slot = match flag.to_str() {
             Some("--owner-sid") if owner_sid.is_none() => &mut owner_sid,
             Some("--source") if source.is_none() => &mut source,
-            _ => return Err(format!("未知或重复的参数：{}", flag.to_string_lossy())),
+            _ => return Err(format!("unknown or duplicate argument: {}", flag.to_string_lossy())),
         };
-        *slot = Some(args.next().ok_or_else(|| format!("{} 缺少值", flag.to_string_lossy()))?);
+        *slot = Some(args.next().ok_or_else(|| format!("missing value for {}", flag.to_string_lossy()))?);
     }
     let owner_sid = owner_sid
-        .ok_or("缺少 --owner-sid")?
+        .ok_or("missing --owner-sid")?
         .into_string()
-        .map_err(|a| format!("参数不是有效文本：{a:?}"))?;
+        .map_err(|a| format!("argument is not valid UTF-8: {a:?}"))?;
     if !install::valid_owner_sid(&owner_sid) {
-        return Err(format!("无效的所有者 SID：{owner_sid}"));
+        return Err(format!("invalid owner SID: {owner_sid}"));
     }
-    Ok(Command::CheckInstall { source: PathBuf::from(source.ok_or("缺少 --source")?), owner_sid })
+    Ok(Command::CheckInstall { source: PathBuf::from(source.ok_or("missing --source")?), owner_sid })
 }
 
 fn parse_args(args: Vec<OsString>) -> Result<Command, String> {
@@ -128,7 +129,7 @@ fn parse_args(args: Vec<OsString>) -> Result<Command, String> {
     };
     let text = |a: OsString| {
         a.into_string()
-            .map_err(|a| format!("参数不是有效文本：{a:?}"))
+            .map_err(|a| format!("argument is not valid UTF-8: {a:?}"))
     };
     let first = text(first)?;
     let simple = match first.as_str() {
@@ -136,12 +137,12 @@ fn parse_args(args: Vec<OsString>) -> Result<Command, String> {
         "--cleanup" => Some(Command::Cleanup),
         "--install" => None,
         "--check-install" => return parse_check_install(args),
-        _ => return Err(format!("未知参数：{first}")),
+        _ => return Err(format!("unknown argument: {first}")),
     };
     if let Some(cmd) = simple {
         return match args.next() {
             None => Ok(cmd),
-            Some(a) => Err(format!("多余的参数：{}", a.to_string_lossy())),
+            Some(a) => Err(format!("unexpected extra argument: {}", a.to_string_lossy())),
         };
     }
     let (mut owner_sid, mut source) = (None, None);
@@ -150,34 +151,44 @@ fn parse_args(args: Vec<OsString>) -> Result<Command, String> {
         let slot = match flag.as_str() {
             "--owner-sid" if owner_sid.is_none() => &mut owner_sid,
             "--source" if source.is_none() => &mut source,
-            _ => return Err(format!("未知或重复的参数：{flag}")),
+            _ => return Err(format!("unknown or duplicate argument: {flag}")),
         };
-        *slot = Some(args.next().ok_or_else(|| format!("{flag} 缺少值"))?);
+        *slot = Some(args.next().ok_or_else(|| format!("missing value for {flag}"))?);
     }
-    let owner_sid = text(owner_sid.ok_or("缺少 --owner-sid")?)?;
+    let owner_sid = text(owner_sid.ok_or("missing --owner-sid")?)?;
     if !install::valid_owner_sid(&owner_sid) {
-        return Err(format!("无效的所有者 SID：{owner_sid}"));
+        return Err(format!("invalid owner SID: {owner_sid}"));
     }
-    let source = PathBuf::from(source.ok_or("缺少 --source")?);
+    let source = PathBuf::from(source.ok_or("missing --source")?);
     Ok(Command::Install { owner_sid, source })
 }
 
-const ADMIN_REQUIRED_MSG: Localized = Localized {
-    zh_cn: "需要管理员权限",
-    zh_tw: "需要系統管理員權限",
-    en_us: "Administrator privileges required",
-    ru_ru: "Требуются права администратора",
-    fa_ir: "نیاز به دسترسی مدیر سیستم (Administrator) است",
-    tt_ru: "Администратор хокуклары таләп ителә",
-    id_id: "Hak akses administrator diperlukan",
-    ar: "تتطلب هذه العملية صلاحيات المسؤول",
-    ko_kr: "관리자 권한이 필요합니다",
-    tr_tr: "Yönetici izinleri gerekli",
-    de_de: "Administratorrechte erforderlich",
-    es_es: "Se requieren privilegios de administrador",
-    ja_jp: "管理者権限が必要です",
-    pt_br: "São necessários privilégios de administrador",
-};
+#[derive(Deserialize)]
+struct ProcsvcLocale {
+    admin_required: String,
+}
+
+fn admin_required_message(lang: ResolvedLanguage) -> String {
+    let raw = match lang {
+        ResolvedLanguage::ZhCn => include_str!("../../locales/zh-CN.json"),
+        ResolvedLanguage::ZhTw => include_str!("../../locales/zh-TW.json"),
+        ResolvedLanguage::EnUs => include_str!("../../locales/en-US.json"),
+        ResolvedLanguage::RuRu => include_str!("../../locales/ru-RU.json"),
+        ResolvedLanguage::FaIr => include_str!("../../locales/fa-IR.json"),
+        ResolvedLanguage::TtRu => include_str!("../../locales/tt-RU.json"),
+        ResolvedLanguage::IdId => include_str!("../../locales/id-ID.json"),
+        ResolvedLanguage::Ar => include_str!("../../locales/ar.json"),
+        ResolvedLanguage::KoKr => include_str!("../../locales/ko-KR.json"),
+        ResolvedLanguage::TrTr => include_str!("../../locales/tr-TR.json"),
+        ResolvedLanguage::DeDe => include_str!("../../locales/de-DE.json"),
+        ResolvedLanguage::EsEs => include_str!("../../locales/es-ES.json"),
+        ResolvedLanguage::JaJp => include_str!("../../locales/ja-JP.json"),
+        ResolvedLanguage::PtBr => include_str!("../../locales/pt-BR.json"),
+    };
+    serde_json::from_str::<ProcsvcLocale>(raw)
+        .map(|c| c.admin_required)
+        .unwrap_or_else(|_| "Administrator privileges required".to_string())
+}
 
 fn main() -> ExitCode {
     if std::env::args_os().skip(1).collect::<Vec<_>>() == [OsString::from("--build-info")] {
@@ -198,7 +209,7 @@ fn main() -> ExitCode {
     let parsed = error_file
         .clone()
         .and_then(|f| match (parse_args(args), f) {
-            (Ok(Command::Service), Some(_)) => Err("--error-file 只能用于一次性命令".into()),
+            (Ok(Command::Service), Some(_)) => Err("--error-file is only valid for one-shot commands".into()),
             (r, _) => r,
         });
     let cmd = match parsed {
@@ -226,7 +237,7 @@ fn main() -> ExitCode {
         };
     }
     if !install::is_elevated() {
-        return fail(2, ADMIN_REQUIRED_MSG.get(lang));
+        return fail(2, &admin_required_message(lang));
     }
     let result = match cmd {
         Command::Install { owner_sid, source } => install::install(&owner_sid, &source),
@@ -381,7 +392,7 @@ mod tests {
             ]);
             assert_eq!(rest, [OsString::from("--cleanup")]);
             assert_eq!(parsed, lang);
-            assert!(!ADMIN_REQUIRED_MSG.get(lang).trim().is_empty());
+            assert!(!admin_required_message(lang).trim().is_empty());
         }
     }
 }

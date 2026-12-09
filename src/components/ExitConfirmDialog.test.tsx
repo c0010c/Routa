@@ -81,26 +81,46 @@ describe("ExitConfirmDialog", () => {
   });
 
   it("不再提示 + 本次退出解除阻断 leaves saving the choice to the backend's successful exit", async () => {
-    const reason = "进程分流还没有停用成功，暂不退出：分流服务没有确认新的规则";
-    vi.mocked(commands.disableRoutingAndQuit).mockResolvedValue({ status: "error", error: reason });
+    const expectedText = "进程分流尚未停用，暂不退出：分流服务未确认新的规则";
+    vi.mocked(commands.disableRoutingAndQuit).mockResolvedValue({
+      status: "error",
+      error: {
+        code: "ExitDisableUnconfirmed",
+        params: {},
+        detail: null,
+        validation: [],
+        exe_problem: null,
+        causes: [],
+      },
+    });
     renderDialog();
     await ask(["游戏"]);
     fireEvent.click(screen.getByRole("checkbox", { name: "不再提示" }));
     fireEvent.click(screen.getByRole("button", { name: "本次退出解除阻断" }));
     await waitFor(() => expect(commands.disableRoutingAndQuit).toHaveBeenCalledWith(true));
-    expect(await screen.findByText(reason)).toBeInTheDocument();
+    expect(await screen.findByText(expectedText)).toBeInTheDocument();
     // Failed: the dialog stays open and the prompt is still on.
     expect(screen.getByRole("dialog")).toBeInTheDocument();
     expect(commands.setExitPrompt).not.toHaveBeenCalled();
   });
 
   it("keeps the dialog open with the reason when the disable did not take effect", async () => {
-    const reason = "进程分流还没有停用成功，暂不退出：分流服务没有确认新的规则";
-    vi.mocked(commands.disableRoutingAndQuit).mockResolvedValue({ status: "error", error: reason });
+    const expectedText = "进程分流尚未停用，暂不退出：分流服务未确认新的规则";
+    vi.mocked(commands.disableRoutingAndQuit).mockResolvedValue({
+      status: "error",
+      error: {
+        code: "ExitDisableUnconfirmed",
+        params: {},
+        detail: null,
+        validation: [],
+        exe_problem: null,
+        causes: [],
+      },
+    });
     renderDialog();
     await ask(["游戏"]);
     fireEvent.click(screen.getByRole("button", { name: "本次退出解除阻断" }));
-    expect(await screen.findByText(reason)).toBeInTheDocument();
+    expect(await screen.findByText(expectedText)).toBeInTheDocument();
     expect(screen.getByRole("dialog")).toBeInTheDocument();
     const anyway = screen.getByRole("button", { name: "保持阻断并退出" });
     await waitFor(() => expect(anyway).toBeEnabled());
@@ -111,8 +131,17 @@ describe("ExitConfirmDialog", () => {
   it("shows the tray's disable-and-quit failure", async () => {
     renderDialog();
     await waitFor(() => expect(handlers.has("exit-error")).toBe(true));
-    act(() => handlers.get("exit-error")!({ payload: "进程分流还没有停用成功，暂不退出：服务启动失败" }));
-    expect(await screen.findByText("进程分流还没有停用成功，暂不退出：服务启动失败")).toBeInTheDocument();
+    act(() =>
+      handlers.get("exit-error")!({
+        payload: {
+          code: "ExitDisableComponentError",
+          causes: [{ code: "ServiceNotResponding" }],
+        },
+      }),
+    );
+    expect(
+      await screen.findByText("进程分流尚未停用，暂不退出：分流服务没有响应"),
+    ).toBeInTheDocument();
   });
 
   it("取消 only closes", async () => {

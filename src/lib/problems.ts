@@ -1,3 +1,4 @@
+import { formatBackendText } from "../api/client";
 import type { CoreState, Model, RuntimeStatus } from "../bindings";
 import i18n from "../i18n";
 import { applyOutcomeMessages, exitStatusLabel } from "./format";
@@ -31,12 +32,16 @@ export function collectProblems(model: Model, status: RuntimeStatus): string[] {
       out.push(
         i18n.t("common:problems.subscriptionFailed", {
           name: s.name,
-          reason: s.last_result.Failed.reason,
+          reason: formatBackendText(s.last_result.Failed.reason),
         }),
       );
     }
   }
-  if (status.startup_error) out.push(i18n.t("common:problems.startupError", { error: status.startup_error }));
-  if (status.save_error) out.push(i18n.t("common:problems.saveError", { error: status.save_error }));
+  if (status.startup_error) {
+    out.push(i18n.t("common:problems.startupError", { error: formatBackendText(status.startup_error) }));
+  }
+  if (status.save_error) {
+    out.push(i18n.t("common:problems.saveError", { error: formatBackendText(status.save_error) }));
+  }
   return out;
 }
