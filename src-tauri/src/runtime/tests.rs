@@ -1696,12 +1696,17 @@ async fn process_routing_rejects_forbidden_and_invalid_rules() {
     let before = std::fs::read_to_string(h.data.join("state.json")).unwrap();
     let own = std::env::current_exe().unwrap().to_string_lossy().into_owned();
     let helper = std::env::current_exe().unwrap().with_file_name("routa-procsvc.exe").to_string_lossy().into_owned();
-    let installed = Path::new(&std::env::var_os("ProgramFiles").unwrap())
-        .join(r"Routa\ProcessRouting\ROUTA-PROCSVC.EXE")
-        .to_string_lossy()
-        .into_owned();
+    let mut forbidden = vec![own, BUNDLED_CORE.to_string(), helper];
+    if let Some(pf) = std::env::var_os("ProgramFiles") {
+        forbidden.push(
+            Path::new(&pf)
+                .join(r"Routa\ProcessRouting\ROUTA-PROCSVC.EXE")
+                .to_string_lossy()
+                .into_owned(),
+        );
+    }
 
-    for exe in [own.as_str(), BUNDLED_CORE, helper.as_str(), installed.as_str()] {
+    for exe in &forbidden {
         let errs = h
             .rt
             .mutate_process_routing(|pr| pr.rules.push(process_rule(exe)))

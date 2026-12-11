@@ -506,6 +506,7 @@ if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {{\n\
 mod tests {
     use super::*;
 
+    #[cfg(windows)]
     #[test]
     fn card_tracks_the_bound_executable_independently_of_routing() {
         let dir = tempfile::tempdir().unwrap();

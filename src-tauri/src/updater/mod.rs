@@ -3,7 +3,7 @@ pub mod download;
 pub mod install;
 pub mod service;
 
-#[cfg(any(target_os = "macos", test))]
+#[cfg(any(unix, test))]
 use std::path::Path;
 use std::sync::Arc;
 

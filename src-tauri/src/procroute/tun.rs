@@ -402,6 +402,7 @@ mod tests {
         assert_eq!(affected.len(), 2); // r1 & r2 changed; r3 is REJECT with fp=0
     }
 
+    #[cfg(windows)]
     #[test]
     fn conn_matching_flows_and_learning_prefer_path_over_name() {
         let m = model_with_rules();

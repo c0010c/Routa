@@ -1121,7 +1121,7 @@ mod tests {
         assert_eq!(view.status_label, "运行中 · 香港 HK-01 38ms");
         assert_eq!(view.capture_mode, Some(CaptureMode::System));
         assert_eq!(view.default_port, Some(7881));
-        assert!(view.can_system && view.can_tun && view.can_test_delay);
+        assert!(view.can_system && view.can_tun == cfg!(windows) && view.can_test_delay);
         assert_eq!(view.switch_target, Some(ExitSwitchTarget::NodeExit(exit.id)));
         assert_eq!(view.nodes.len(), 2);
         assert_eq!(view.nodes[0].label, "香港 HK-01  (38ms)");

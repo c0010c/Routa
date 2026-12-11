@@ -1244,8 +1244,17 @@ mod tests {
         assert_eq!(v["listeners"][1]["proxy"], "outbound");
         let td = tempfile::tempdir().unwrap();
         let config = td.path().join("config.yaml"); std::fs::write(&config, &g.yaml).unwrap();
-        let bin = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("binaries/mihomo-x86_64-pc-windows-msvc.exe");
-        let result = std::process::Command::new(bin).arg("-t").arg("-d").arg(td.path()).arg("-f").arg(&config).output().unwrap();
+        let bin_name = if cfg!(windows) {
+            "binaries/mihomo-x86_64-pc-windows-msvc.exe"
+        } else if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
+            "binaries/routa-mihomo-aarch64-apple-darwin"
+        } else if cfg!(all(target_os = "macos", target_arch = "x86_64")) {
+            "binaries/routa-mihomo-x86_64-apple-darwin"
+        } else {
+            "binaries/routa-mihomo-x86_64-unknown-linux-gnu"
+        };
+        let bin = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(bin_name);
+        let result = std::process::Command::new(&bin).arg("-t").arg("-d").arg(td.path()).arg("-f").arg(&config).output().unwrap();
         assert!(result.status.success(), "{} {}", String::from_utf8_lossy(&result.stdout), String::from_utf8_lossy(&result.stderr));
         // Real loopback HTTP traffic through both generated listeners.
         tokio::runtime::Runtime::new().unwrap().block_on(async {
@@ -1260,8 +1269,7 @@ mod tests {
             });
             struct ChildGuard(std::process::Child);
             impl Drop for ChildGuard { fn drop(&mut self) { let _=self.0.kill(); let _=self.0.wait(); } }
-            let bin = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("binaries/mihomo-x86_64-pc-windows-msvc.exe");
-            let _child = ChildGuard(std::process::Command::new(bin).arg("-d").arg(td.path()).arg("-f").arg(&config).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn().unwrap());
+            let _child = ChildGuard(std::process::Command::new(&bin).arg("-d").arg(td.path()).arg("-f").arg(&config).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn().unwrap());
             let mut ready = false;
             for _ in 0..100 { if tokio::net::TcpStream::connect(("127.0.0.1",rules_port)).await.is_ok() { ready=true; break; } tokio::time::sleep(std::time::Duration::from_millis(50)).await; }
             assert!(ready, "bundled core did not start");
@@ -1284,6 +1292,11 @@ mod tests {
     #[test]
     fn basic_matches_fixture() {
         let expected = include_str!("../../tests/fixtures/gen_expected_basic.yaml").replace("\r\n", "\n");
+        let expected = if cfg!(windows) {
+            expected
+        } else {
+            expected.replace("find-process-mode: always\n", "find-process-mode: off\n")
+        };
         assert_eq!(gen(&base()).yaml, expected);
     }
 
