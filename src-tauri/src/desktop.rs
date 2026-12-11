@@ -493,7 +493,7 @@ impl Desktop {
         let _guard = self.operation.lock().await;
         let mut p = self.prefs();
         // Management IDs and `language` are excluded: language changes go exclusively through `set_language`.
-        p.close_to_tray = input.close_to_tray;
+        p.close_to_tray = self.tray_available.load(Ordering::Relaxed) && input.close_to_tray;
         p.taskbar_status = input.taskbar_status;
         p.skip_app_reset_prompt = input.skip_app_reset_prompt;
         if self.active.lock().unwrap().is_none() {
@@ -1650,5 +1650,26 @@ mod tests {
             "/private/var/folders/xx/T/AppTranslocation/ABCD/d/routa.app/Contents/MacOS/routa"
         )));
         assert!(!is_macos_translocated_path(Path::new("/Applications/routa.app/Contents/MacOS/routa")));
+    }
+    #[tokio::test]
+    async fn unavailable_tray_blocks_close_to_tray_and_save_preferences() {
+        let td = tempfile::tempdir().unwrap();
+        let dt = Desktop::open(td.path().into()).unwrap();
+        dt.set_tray_available(false);
+        assert!(!dt.close_to_tray());
+
+        let saved = dt
+            .save_preferences(UiPreferences {
+                close_to_tray: true,
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        assert!(!saved.close_to_tray);
+        assert!(!dt.close_to_tray());
+
+        // Persisted file also records `close_to_tray = false`.
+        let reopened = Desktop::open(td.path().into()).unwrap();
+        assert!(!reopened.close_to_tray());
     }
 }

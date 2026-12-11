@@ -762,10 +762,11 @@ pub fn is_supported_on_linux() -> bool {
 
 /// Checks whether the current Linux desktop session exposes a `StatusNotifierWatcher`
 /// (e.g. KDE Plasma, Ubuntu AppIndicator, XFCE/Cinnamon SNI). Native GNOME without the
-/// AppIndicator extension returns `false`.
+/// AppIndicator extension returns `false`. Falls back to `gdbus` when `dbus-send` is
+/// absent (e.g. minimal `dbus-broker` installations).
 #[cfg(target_os = "linux")]
 pub fn has_status_notifier_watcher() -> bool {
-    let Ok(out) = std::process::Command::new("dbus-send")
+    match std::process::Command::new("dbus-send")
         .args([
             "--session",
             "--print-reply",
@@ -775,10 +776,25 @@ pub fn has_status_notifier_watcher() -> bool {
             "string:org.kde.StatusNotifierWatcher",
         ])
         .output()
-    else {
-        return false;
-    };
-    out.status.success() && String::from_utf8_lossy(&out.stdout).contains("boolean true")
+    {
+        Ok(out) => out.status.success() && String::from_utf8_lossy(&out.stdout).contains("boolean true"),
+        Err(_) => std::process::Command::new("gdbus")
+            .args([
+                "call",
+                "--session",
+                "--dest",
+                "org.freedesktop.DBus",
+                "--object-path",
+                "/org/freedesktop/DBus",
+                "--method",
+                "org.freedesktop.DBus.NameHasOwner",
+                "org.kde.StatusNotifierWatcher",
+            ])
+            .output()
+            .is_ok_and(|out| {
+                out.status.success() && String::from_utf8_lossy(&out.stdout).contains("true")
+            }),
+    }
 }
 
 pub fn setup(app: &AppHandle) -> tauri::Result<()> {

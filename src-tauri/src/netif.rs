@@ -218,7 +218,11 @@ impl InterfaceSource for UnixInterfaces {
         };
         let entries = addrs
             .into_iter()
-            .map(|iface| (iface.name, iface.addr.ip(), iface.is_loopback()))
+            .map(|iface| {
+                let ip = iface.addr.ip();
+                let is_loopback = iface.is_loopback();
+                (iface.name, ip, is_loopback)
+            })
             .collect();
         aggregate_unix_interfaces(entries, cfg!(target_os = "macos"))
     }

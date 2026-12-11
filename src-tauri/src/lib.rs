@@ -372,13 +372,13 @@ pub fn run() {
             app.manage(procroute.clone());
             #[cfg(target_os = "linux")]
             {
-                if tray::is_supported_on_linux() {
+                if tray::is_supported_on_linux() && tray::has_status_notifier_watcher() {
                     if let Err(e) = tray::setup(app.handle()) {
                         eprintln!("tray setup failed, continuing without tray: {e}");
                         desktop.set_tray_available(false);
                     }
                 } else {
-                    eprintln!("tray library unavailable (libayatana-appindicator3); disabling tray");
+                    eprintln!("tray unavailable (missing appindicator library or StatusNotifierWatcher); disabling tray");
                     desktop.set_tray_available(false);
                 }
             }
@@ -543,6 +543,11 @@ pub fn run() {
                     tauri::async_runtime::block_on(updater::install::run_pending_install(app, pr, bye));
                 }
             }
+            // Runs after plugins' `RunEvent::Exit` (so `tauri-plugin-single-instance` has
+            // already released its D-Bus name / Unix socket) and regardless of whether
+            // shutdown happened in `update_install`, `ExitRequested`, or `Exit`.
+            #[cfg(unix)]
+            updater::run_pending_relaunch();
         }
         #[cfg(target_os = "macos")]
         RunEvent::Reopen {

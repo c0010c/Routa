@@ -191,9 +191,17 @@ jobs:
               export DEBIAN_FRONTEND=noninteractive
               apt-get update
               apt-get install -y --no-install-recommends \
-                ca-certificates curl build-essential pkg-config file patchelf \
-                libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev \
-                nodejs
+                ca-certificates curl xz-utils build-essential pkg-config file patchelf \
+                libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev
+              NODE_VERSION="v22.24.0"
+              NODE_TARBALL="node-${NODE_VERSION}-linux-x64.tar.xz"
+              NODE_SHA256="d97f6cf3dcda8aac8401ffc168b0e6b6debb387a10816752e40e4bc88de33fa2"
+              curl -fsSLO "https://nodejs.org/dist/${NODE_VERSION}/${NODE_TARBALL}"
+              echo "${NODE_SHA256}  ${NODE_TARBALL}" | sha256sum -c -
+              tar -xJf "${NODE_TARBALL}" -C /usr/local --strip-components=1
+              rm -f "${NODE_TARBALL}"
+              # Fail fast before installing Rust/tauri-cli if container Node cannot run build.rs verification.
+              node -v && node scripts/verify-build.mjs
               curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable
               export PATH="$HOME/.cargo/bin:$PATH"
               cargo install tauri-cli --version "^2" --locked
@@ -237,7 +245,9 @@ jobs:
           merge-multiple: true
       - name: Write checksums
         run: |
-          (cd release-assets && sha256sum * | sort -k2) > release-assets/SHA256SUMS.txt
+          (cd release-assets && sha256sum * | sort -k2) > SHA256SUMS.txt
+          mv SHA256SUMS.txt release-assets/SHA256SUMS.txt
+          (cd release-assets && sha256sum -c SHA256SUMS.txt)
           cat release-assets/SHA256SUMS.txt
       - name: Create draft release
         env:

@@ -692,6 +692,47 @@ fn parse_macos_services(output: &str) -> Vec<String> {
         .collect()
 }
 
+/// Parses all existing macOS network services from `networksetup -listallnetworkservices`,
+/// including disabled services (with their leading `*` stripped).
+#[cfg(any(target_os = "macos", test))]
+fn parse_macos_all_services(output: &str) -> Vec<String> {
+    output
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !line.starts_with("An asterisk (*)"))
+        .map(|line| line.strip_prefix('*').map(str::trim).unwrap_or(line))
+        .filter(|line| !line.is_empty())
+        .map(ToString::to_string)
+        .collect()
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn raw_endpoint_addr_eq(a: &MacEndpointProxy, b: &MacEndpointProxy) -> bool {
+    a.server.trim().eq_ignore_ascii_case(b.server.trim()) && a.port == b.port
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn normalized_bypass_set(list: &[String]) -> BTreeSet<String> {
+    list.iter()
+        .map(|s| s.trim().to_ascii_lowercase())
+        .filter(|s| !s.is_empty())
+        .collect()
+}
+
+#[cfg(any(target_os = "macos", test))]
+#[derive(Default)]
+struct MacWrittenFields {
+    web_addr: bool,
+    web_state: bool,
+    secure_web_addr: bool,
+    secure_web_state: bool,
+    socks_addr: bool,
+    socks_state: bool,
+    auto_proxy_url: bool,
+    auto_proxy_state: bool,
+    bypass: bool,
+}
+
 #[cfg(any(target_os = "macos", test))]
 fn parse_macos_default_route_device(output: &str) -> Option<String> {
     for line in output.lines() {
@@ -837,6 +878,11 @@ impl MacOsDriver {
         Ok(services)
     }
 
+    fn all_services(&self) -> Result<BTreeSet<String>, BackendError> {
+        let out = self.run_ok(Self::NETWORKSETUP, &["-listallnetworkservices"])?;
+        Ok(parse_macos_all_services(&out).into_iter().collect())
+    }
+
     fn read_service(&self, service: &str) -> Result<MacServiceSnapshot, BackendError> {
         let web = parse_macos_endpoint_proxy(&self.run_ok(Self::NETWORKSETUP, &["-getwebproxy", service])?);
         let secure_web = parse_macos_endpoint_proxy(&self.run_ok(Self::NETWORKSETUP, &["-getsecurewebproxy", service])?);
@@ -852,54 +898,219 @@ impl MacOsDriver {
         })
     }
 
-    fn write_service(&self, service: &str, snap: &MacServiceSnapshot) -> Result<(), BackendError> {
-        if snap.web.enabled {
-            let port = snap.web.port.to_string();
-            self.run_ok(Self::NETWORKSETUP, &["-setwebproxy", service, &snap.web.server, &port])?;
-            self.run_ok(Self::NETWORKSETUP, &["-setwebproxystate", service, "on"])?;
+    fn write_endpoint(
+        &self,
+        service: &str,
+        set_cmd: &str,
+        state_cmd: &str,
+        ep: &MacEndpointProxy,
+        addr_written: &mut bool,
+        state_written: &mut bool,
+    ) -> Result<(), BackendError> {
+        if ep.enabled {
+            let port = ep.port.to_string();
+            self.run_ok(Self::NETWORKSETUP, &[set_cmd, service, &ep.server, &port])?;
+            *addr_written = true;
+            self.run_ok(Self::NETWORKSETUP, &[state_cmd, service, "on"])?;
+            *state_written = true;
         } else {
-            self.run_ok(Self::NETWORKSETUP, &["-setwebproxystate", service, "off"])?;
+            // Preserve pre-configured server/port when restoring a disabled proxy:
+            // write address first (which implicitly turns it on in networksetup), then turn off.
+            if !ep.server.is_empty() && ep.port > 0 {
+                let port = ep.port.to_string();
+                self.run_ok(Self::NETWORKSETUP, &[set_cmd, service, &ep.server, &port])?;
+                *addr_written = true;
+            }
+            self.run_ok(Self::NETWORKSETUP, &[state_cmd, service, "off"])?;
+            *state_written = true;
         }
+        Ok(())
+    }
 
-        if snap.secure_web.enabled {
-            let port = snap.secure_web.port.to_string();
-            self.run_ok(
-                Self::NETWORKSETUP,
-                &["-setsecurewebproxy", service, &snap.secure_web.server, &port],
-            )?;
-            self.run_ok(Self::NETWORKSETUP, &["-setsecurewebproxystate", service, "on"])?;
-        } else {
-            self.run_ok(Self::NETWORKSETUP, &["-setsecurewebproxystate", service, "off"])?;
-        }
-
-        if snap.socks.enabled {
-            let port = snap.socks.port.to_string();
-            self.run_ok(
-                Self::NETWORKSETUP,
-                &["-setsocksfirewallproxy", service, &snap.socks.server, &port],
-            )?;
-            self.run_ok(Self::NETWORKSETUP, &["-setsocksfirewallproxystate", service, "on"])?;
-        } else {
-            self.run_ok(Self::NETWORKSETUP, &["-setsocksfirewallproxystate", service, "off"])?;
-        }
-
-        if snap.auto_proxy.enabled && !snap.auto_proxy.url.is_empty() {
-            self.run_ok(Self::NETWORKSETUP, &["-setautoproxyurl", service, &snap.auto_proxy.url])?;
+    fn write_auto_proxy(
+        &self,
+        service: &str,
+        ap: &MacAutoProxy,
+        url_written: &mut bool,
+        state_written: &mut bool,
+    ) -> Result<(), BackendError> {
+        if ap.enabled && !ap.url.is_empty() {
+            self.run_ok(Self::NETWORKSETUP, &["-setautoproxyurl", service, &ap.url])?;
+            *url_written = true;
             self.run_ok(Self::NETWORKSETUP, &["-setautoproxystate", service, "on"])?;
+            *state_written = true;
         } else {
+            if !ap.url.is_empty() {
+                self.run_ok(Self::NETWORKSETUP, &["-setautoproxyurl", service, &ap.url])?;
+                *url_written = true;
+            }
             self.run_ok(Self::NETWORKSETUP, &["-setautoproxystate", service, "off"])?;
+            *state_written = true;
         }
+        Ok(())
+    }
 
-        if snap.bypass.is_empty() {
+    fn write_bypass(&self, service: &str, bypass: &[String]) -> Result<(), BackendError> {
+        if bypass.is_empty() {
             self.run_ok(Self::NETWORKSETUP, &["-setproxybypassdomains", service, "Empty"])?;
         } else {
             let mut args = vec!["-setproxybypassdomains", service];
-            for d in &snap.bypass {
+            for d in bypass {
                 args.push(d.as_str());
             }
             self.run_ok(Self::NETWORKSETUP, &args)?;
         }
         Ok(())
+    }
+
+    fn write_service_tracked(
+        &self,
+        service: &str,
+        snap: &MacServiceSnapshot,
+        written: &mut MacWrittenFields,
+    ) -> Result<(), BackendError> {
+        self.write_endpoint(
+            service,
+            "-setwebproxy",
+            "-setwebproxystate",
+            &snap.web,
+            &mut written.web_addr,
+            &mut written.web_state,
+        )?;
+        self.write_endpoint(
+            service,
+            "-setsecurewebproxy",
+            "-setsecurewebproxystate",
+            &snap.secure_web,
+            &mut written.secure_web_addr,
+            &mut written.secure_web_state,
+        )?;
+        self.write_endpoint(
+            service,
+            "-setsocksfirewallproxy",
+            "-setsocksfirewallproxystate",
+            &snap.socks,
+            &mut written.socks_addr,
+            &mut written.socks_state,
+        )?;
+        self.write_auto_proxy(
+            service,
+            &snap.auto_proxy,
+            &mut written.auto_proxy_url,
+            &mut written.auto_proxy_state,
+        )?;
+        self.write_bypass(service, &snap.bypass)?;
+        written.bypass = true;
+        Ok(())
+    }
+
+    fn write_service(&self, service: &str, snap: &MacServiceSnapshot) -> Result<(), BackendError> {
+        let mut written = MacWrittenFields::default();
+        self.write_service_tracked(service, snap, &mut written)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn rollback_endpoint(
+        &self,
+        service: &str,
+        set_cmd: &str,
+        state_cmd: &str,
+        addr_written: bool,
+        state_written: bool,
+        cur: &MacEndpointProxy,
+        applied: &MacEndpointProxy,
+        target: &MacEndpointProxy,
+    ) {
+        let addr_matches = addr_written && raw_endpoint_addr_eq(cur, applied);
+        // `-set*proxy` implicitly turns the proxy on in real networksetup even before `-set*proxystate`.
+        let state_matches = (state_written || addr_written) && cur.enabled == applied.enabled;
+        let mut dummy_a = false;
+        let mut dummy_s = false;
+        if addr_matches && state_matches {
+            let _ = self.write_endpoint(service, set_cmd, state_cmd, target, &mut dummy_a, &mut dummy_s);
+        } else if addr_matches {
+            if !target.server.is_empty() && target.port > 0 {
+                let port = target.port.to_string();
+                let _ = self.run_ok(Self::NETWORKSETUP, &[set_cmd, service, &target.server, &port]);
+                if !cur.enabled {
+                    let _ = self.run_ok(Self::NETWORKSETUP, &[state_cmd, service, "off"]);
+                }
+            }
+        } else if state_matches {
+            let state = if target.enabled { "on" } else { "off" };
+            let _ = self.run_ok(Self::NETWORKSETUP, &[state_cmd, service, state]);
+        }
+    }
+
+    fn rollback_service(
+        &self,
+        service: &str,
+        written: &MacWrittenFields,
+        applied: &MacServiceSnapshot,
+        before_call: &MacServiceSnapshot,
+    ) {
+        let Ok(cur) = self.read_service(service) else {
+            return;
+        };
+        self.rollback_endpoint(
+            service,
+            "-setwebproxy",
+            "-setwebproxystate",
+            written.web_addr,
+            written.web_state,
+            &cur.web,
+            &applied.web,
+            &before_call.web,
+        );
+        self.rollback_endpoint(
+            service,
+            "-setsecurewebproxy",
+            "-setsecurewebproxystate",
+            written.secure_web_addr,
+            written.secure_web_state,
+            &cur.secure_web,
+            &applied.secure_web,
+            &before_call.secure_web,
+        );
+        self.rollback_endpoint(
+            service,
+            "-setsocksfirewallproxy",
+            "-setsocksfirewallproxystate",
+            written.socks_addr,
+            written.socks_state,
+            &cur.socks,
+            &applied.socks,
+            &before_call.socks,
+        );
+        let url_matches =
+            written.auto_proxy_url && cur.auto_proxy.url.trim() == applied.auto_proxy.url.trim();
+        let ap_state_matches = (written.auto_proxy_state || written.auto_proxy_url)
+            && cur.auto_proxy.enabled == applied.auto_proxy.enabled;
+        let mut dummy_u = false;
+        let mut dummy_s = false;
+        if url_matches && ap_state_matches {
+            let _ = self.write_auto_proxy(service, &before_call.auto_proxy, &mut dummy_u, &mut dummy_s);
+        } else if url_matches {
+            if !before_call.auto_proxy.url.is_empty() {
+                let _ = self.run_ok(
+                    Self::NETWORKSETUP,
+                    &["-setautoproxyurl", service, &before_call.auto_proxy.url],
+                );
+                if !cur.auto_proxy.enabled {
+                    let _ = self.run_ok(Self::NETWORKSETUP, &["-setautoproxystate", service, "off"]);
+                }
+            }
+        } else if ap_state_matches {
+            if before_call.auto_proxy.enabled && !before_call.auto_proxy.url.is_empty() {
+                let _ = self.write_auto_proxy(service, &before_call.auto_proxy, &mut dummy_u, &mut dummy_s);
+            } else {
+                let state = if before_call.auto_proxy.enabled { "on" } else { "off" };
+                let _ = self.run_ok(Self::NETWORKSETUP, &["-setautoproxystate", service, state]);
+            }
+        }
+        if written.bypass && normalized_bypass_set(&cur.bypass) == normalized_bypass_set(&applied.bypass) {
+            let _ = self.write_bypass(service, &before_call.bypass);
+        }
     }
 }
 
@@ -969,20 +1180,23 @@ impl PlatformProxyDriver for MacOsDriver {
                 "no enabled macOS network services found",
             ));
         }
-        let old_services = match read_lease(lease_path)? {
-            Some(Lease::Tagged(TaggedLease::Macos { services, .. })) => services,
+        let old_lease = read_lease(lease_path)?;
+        let old_services = match &old_lease {
+            Some(Lease::Tagged(TaggedLease::Macos { services, .. })) => services.clone(),
             _ => BTreeMap::new(),
         };
 
         let applied = MacServiceSnapshot::for_port(port);
         // Preserve snapshots of temporarily disconnected services from the previous lease.
+        let mut before_call: BTreeMap<String, MacServiceSnapshot> = BTreeMap::new();
         let mut next_services = old_services.clone();
         for name in &active {
             let current = self.read_service(name)?;
             let previous = match old_services.get(name) {
                 Some(prev) if current.normalized_eq(&prev.applied) => prev.previous.clone(),
-                _ => current,
+                _ => current.clone(),
             };
+            before_call.insert(name.clone(), current);
             next_services.insert(
                 name.clone(),
                 MacServiceLease {
@@ -997,55 +1211,63 @@ impl PlatformProxyDriver for MacOsDriver {
             lease_path,
             &Lease::Tagged(TaggedLease::Macos {
                 port,
-                services: next_services.clone(),
+                services: next_services,
             }),
         )?;
 
-        let mut applied_names = Vec::new();
+        let mut applied_records: Vec<(String, MacWrittenFields)> = Vec::new();
         for name in &active {
-            let write_res = self.write_service(name, &applied).and_then(|()| {
-                verify_with_retry(4, self.retry_delay, || {
-                    Ok(self.read_service(name)?.normalized_eq(&applied))
-                })
-            });
+            let mut written = MacWrittenFields::default();
+            let write_res = self
+                .write_service_tracked(name, &applied, &mut written)
+                .and_then(|()| {
+                    verify_with_retry(4, self.retry_delay, || {
+                        Ok(self.read_service(name)?.normalized_eq(&applied))
+                    })
+                });
             if let Err(err) = write_res {
-                // Best-effort rollback of services we just modified in this pass.
-                for done in applied_names.into_iter().chain(std::iter::once(name.clone())) {
-                    if let Some(svc_lease) = next_services.get(&done) {
-                        if let Ok(cur) = self.read_service(&done) {
-                            if cur.normalized_eq(&applied) {
-                                let _ = self.write_service(&done, &svc_lease.previous);
-                            }
-                        }
+                // Best-effort per-field rollback to `before_call` (not `previous`) so
+                // port-change and hot-plug failures stay consistent with `old_lease`.
+                applied_records.push((name.clone(), written));
+                for (done, done_written) in applied_records.into_iter().rev() {
+                    if let Some(orig) = before_call.get(&done) {
+                        self.rollback_service(&done, &done_written, &applied, orig);
+                    }
+                }
+                match &old_lease {
+                    Some(lease) => {
+                        let _ = write_lease(lease_path, lease);
+                    }
+                    None => {
+                        let _ = remove_lease_file(lease_path);
                     }
                 }
                 return Err(err);
             }
-            applied_names.push(name.clone());
+            applied_records.push((name.clone(), written));
         }
         Ok(())
     }
 
     fn release(&self, lease_path: &Path) -> Result<(), BackendError> {
-        let Some(Lease::Tagged(TaggedLease::Macos { services, .. })) = read_lease(lease_path)? else {
+        let Some(Lease::Tagged(TaggedLease::Macos { port, services })) = read_lease(lease_path)? else {
             return Ok(());
         };
-        let active: BTreeSet<String> = self
-            .enabled_services()
-            .unwrap_or_default()
-            .into_iter()
-            .collect();
+        let existing = self.all_services()?;
         let mut first_err: Option<BackendError> = None;
-        for (name, svc_lease) in &services {
-            if !active.is_empty() && !active.contains(name) {
+        let mut remaining: BTreeMap<String, MacServiceLease> = BTreeMap::new();
+        for (name, svc_lease) in services {
+            if !existing.contains(&name) {
+                // Service was deleted from macOS System Configuration: nothing left to restore.
                 continue;
             }
-            match self.read_service(name) {
+            match self.read_service(&name) {
                 Ok(cur) if cur.normalized_eq(&svc_lease.applied) => {
-                    if let Err(e) = self.write_service(name, &svc_lease.previous) {
+                    if let Err(e) = self.write_service(&name, &svc_lease.previous) {
                         if first_err.is_none() {
                             first_err = Some(e);
                         }
+                        remaining.insert(name, svc_lease);
                     }
                 }
                 Ok(_) => {
@@ -1055,13 +1277,25 @@ impl PlatformProxyDriver for MacOsDriver {
                     if first_err.is_none() {
                         first_err = Some(e);
                     }
+                    remaining.insert(name, svc_lease);
                 }
             }
+        }
+        if remaining.is_empty() {
+            remove_lease_file(lease_path)?;
+        } else {
+            let _ = write_lease(
+                lease_path,
+                &Lease::Tagged(TaggedLease::Macos {
+                    port,
+                    services: remaining,
+                }),
+            );
         }
         if let Some(err) = first_err {
             return Err(err);
         }
-        remove_lease_file(lease_path)
+        Ok(())
     }
 }
 
@@ -1180,22 +1414,98 @@ impl GnomeDriver {
         })
     }
 
-    fn write_snapshot(&self, snap: &GnomeProxySnapshot) -> Result<(), BackendError> {
+    fn write_snapshot_tracked(
+        &self,
+        snap: &GnomeProxySnapshot,
+        written: &mut GnomeWrittenFields,
+    ) -> Result<(), BackendError> {
         let http_port = snap.http_port.to_string();
         let https_port = snap.https_port.to_string();
         let socks_port = snap.socks_port.to_string();
         let ignore_hosts = format_gvariant_string_array(&snap.ignore_hosts);
         self.set("org.gnome.system.proxy.http", "host", &snap.http_host)?;
+        written.http_host = true;
         self.set("org.gnome.system.proxy.http", "port", &http_port)?;
+        written.http_port = true;
         self.set("org.gnome.system.proxy.https", "host", &snap.https_host)?;
+        written.https_host = true;
         self.set("org.gnome.system.proxy.https", "port", &https_port)?;
+        written.https_port = true;
         self.set("org.gnome.system.proxy.socks", "host", &snap.socks_host)?;
+        written.socks_host = true;
         self.set("org.gnome.system.proxy.socks", "port", &socks_port)?;
+        written.socks_port = true;
         self.set("org.gnome.system.proxy", "ignore-hosts", &ignore_hosts)?;
+        written.ignore_hosts = true;
         self.set("org.gnome.system.proxy", "autoconfig-url", &snap.autoconfig_url)?;
+        written.autoconfig_url = true;
         self.set("org.gnome.system.proxy", "mode", &snap.mode)?;
+        written.mode = true;
         Ok(())
     }
+
+    fn write_snapshot(&self, snap: &GnomeProxySnapshot) -> Result<(), BackendError> {
+        let mut written = GnomeWrittenFields::default();
+        self.write_snapshot_tracked(snap, &mut written)
+    }
+
+    fn rollback_snapshot(
+        &self,
+        written: &GnomeWrittenFields,
+        applied: &GnomeProxySnapshot,
+        before_call: &GnomeProxySnapshot,
+    ) {
+        let Ok(cur) = self.read_snapshot() else {
+            return;
+        };
+        let cur_n = cur.normalized();
+        let app_n = applied.normalized();
+        if written.http_host && cur_n.http_host == app_n.http_host {
+            let _ = self.set("org.gnome.system.proxy.http", "host", &before_call.http_host);
+        }
+        if written.http_port && cur_n.http_port == app_n.http_port {
+            let port = before_call.http_port.to_string();
+            let _ = self.set("org.gnome.system.proxy.http", "port", &port);
+        }
+        if written.https_host && cur_n.https_host == app_n.https_host {
+            let _ = self.set("org.gnome.system.proxy.https", "host", &before_call.https_host);
+        }
+        if written.https_port && cur_n.https_port == app_n.https_port {
+            let port = before_call.https_port.to_string();
+            let _ = self.set("org.gnome.system.proxy.https", "port", &port);
+        }
+        if written.socks_host && cur_n.socks_host == app_n.socks_host {
+            let _ = self.set("org.gnome.system.proxy.socks", "host", &before_call.socks_host);
+        }
+        if written.socks_port && cur_n.socks_port == app_n.socks_port {
+            let port = before_call.socks_port.to_string();
+            let _ = self.set("org.gnome.system.proxy.socks", "port", &port);
+        }
+        if written.ignore_hosts && cur_n.ignore_hosts == app_n.ignore_hosts {
+            let ignore_hosts = format_gvariant_string_array(&before_call.ignore_hosts);
+            let _ = self.set("org.gnome.system.proxy", "ignore-hosts", &ignore_hosts);
+        }
+        if written.autoconfig_url && cur_n.autoconfig_url == app_n.autoconfig_url {
+            let _ = self.set("org.gnome.system.proxy", "autoconfig-url", &before_call.autoconfig_url);
+        }
+        if written.mode && cur_n.mode == app_n.mode {
+            let _ = self.set("org.gnome.system.proxy", "mode", &before_call.mode);
+        }
+    }
+}
+
+#[cfg(any(target_os = "linux", test))]
+#[derive(Default)]
+struct GnomeWrittenFields {
+    http_host: bool,
+    http_port: bool,
+    https_host: bool,
+    https_port: bool,
+    socks_host: bool,
+    socks_port: bool,
+    ignore_hosts: bool,
+    autoconfig_url: bool,
+    mode: bool,
 }
 
 #[cfg(any(target_os = "linux", test))]
@@ -1225,33 +1535,39 @@ impl PlatformProxyDriver for GnomeDriver {
 
     fn enable(&self, lease_path: &Path, port: u16) -> Result<(), BackendError> {
         let current = self.read_snapshot()?;
-        let previous = match read_lease(lease_path)? {
+        let old_lease = read_lease(lease_path)?;
+        let previous = match &old_lease {
             Some(Lease::Tagged(TaggedLease::Gnome {
                 previous, applied, ..
-            })) if current.normalized_eq(&applied) => previous,
-            _ => current,
+            })) if current.normalized_eq(applied) => previous.clone(),
+            _ => current.clone(),
         };
         let applied = GnomeProxySnapshot::for_port(port);
         write_lease(
             lease_path,
             &Lease::Tagged(TaggedLease::Gnome {
                 port,
-                previous: previous.clone(),
+                previous,
                 applied: applied.clone(),
             }),
         )?;
-        let res = self.write_snapshot(&applied).and_then(|()| {
-            verify_with_retry(4, self.retry_delay, || {
-                Ok(self.read_snapshot()?.normalized_eq(&applied))
-            })
-        });
+        let mut written = GnomeWrittenFields::default();
+        let res = self
+            .write_snapshot_tracked(&applied, &mut written)
+            .and_then(|()| {
+                verify_with_retry(4, self.retry_delay, || {
+                    Ok(self.read_snapshot()?.normalized_eq(&applied))
+                })
+            });
         if let Err(err) = res {
-            if self
-                .read_snapshot()
-                .ok()
-                .is_some_and(|cur| cur.normalized_eq(&applied))
-            {
-                let _ = self.write_snapshot(&previous);
+            self.rollback_snapshot(&written, &applied, &current);
+            match &old_lease {
+                Some(lease) => {
+                    let _ = write_lease(lease_path, lease);
+                }
+                None => {
+                    let _ = remove_lease_file(lease_path);
+                }
             }
             return Err(err);
         }
@@ -1362,17 +1678,86 @@ impl KdeDriver {
         })
     }
 
-    fn write_snapshot(&self, snap: &KdeProxySnapshot) -> Result<(), BackendError> {
+    fn write_snapshot_tracked(
+        &self,
+        snap: &KdeProxySnapshot,
+        written: &mut KdeWrittenFields,
+    ) -> Result<(), BackendError> {
         let ptype = snap.proxy_type.to_string();
-        self.write_key("ProxyType", &ptype)?;
         self.write_key("httpProxy", &snap.http_proxy)?;
+        written.http_proxy = true;
         self.write_key("httpsProxy", &snap.https_proxy)?;
+        written.https_proxy = true;
         self.write_key("socksProxy", &snap.socks_proxy)?;
+        written.socks_proxy = true;
         self.write_key("NoProxyFor", &snap.no_proxy_for)?;
+        written.no_proxy_for = true;
         self.write_key("Proxy Config Script", &snap.pac_script)?;
+        written.pac_script = true;
+        // Write ProxyType last (matching GNOME's `mode`) so partial failures do not activate half-written settings.
+        self.write_key("ProxyType", &ptype)?;
+        written.proxy_type = true;
         self.notify_kio();
         Ok(())
     }
+
+    fn write_snapshot(&self, snap: &KdeProxySnapshot) -> Result<(), BackendError> {
+        let mut written = KdeWrittenFields::default();
+        self.write_snapshot_tracked(snap, &mut written)
+    }
+
+    fn rollback_snapshot(
+        &self,
+        written: &KdeWrittenFields,
+        applied: &KdeProxySnapshot,
+        before_call: &KdeProxySnapshot,
+    ) {
+        let Ok(cur) = self.read_snapshot() else {
+            return;
+        };
+        let cur_n = cur.normalized();
+        let app_n = applied.normalized();
+        let mut restored_any = false;
+        if written.http_proxy && cur_n.http_proxy == app_n.http_proxy {
+            let _ = self.write_key("httpProxy", &before_call.http_proxy);
+            restored_any = true;
+        }
+        if written.https_proxy && cur_n.https_proxy == app_n.https_proxy {
+            let _ = self.write_key("httpsProxy", &before_call.https_proxy);
+            restored_any = true;
+        }
+        if written.socks_proxy && cur_n.socks_proxy == app_n.socks_proxy {
+            let _ = self.write_key("socksProxy", &before_call.socks_proxy);
+            restored_any = true;
+        }
+        if written.no_proxy_for && cur_n.no_proxy_for == app_n.no_proxy_for {
+            let _ = self.write_key("NoProxyFor", &before_call.no_proxy_for);
+            restored_any = true;
+        }
+        if written.pac_script && cur_n.pac_script == app_n.pac_script {
+            let _ = self.write_key("Proxy Config Script", &before_call.pac_script);
+            restored_any = true;
+        }
+        if written.proxy_type && cur_n.proxy_type == app_n.proxy_type {
+            let ptype = before_call.proxy_type.to_string();
+            let _ = self.write_key("ProxyType", &ptype);
+            restored_any = true;
+        }
+        if restored_any {
+            self.notify_kio();
+        }
+    }
+}
+
+#[cfg(any(target_os = "linux", test))]
+#[derive(Default)]
+struct KdeWrittenFields {
+    http_proxy: bool,
+    https_proxy: bool,
+    socks_proxy: bool,
+    no_proxy_for: bool,
+    pac_script: bool,
+    proxy_type: bool,
 }
 
 #[cfg(any(target_os = "linux", test))]
@@ -1402,33 +1787,39 @@ impl PlatformProxyDriver for KdeDriver {
 
     fn enable(&self, lease_path: &Path, port: u16) -> Result<(), BackendError> {
         let current = self.read_snapshot()?;
-        let previous = match read_lease(lease_path)? {
+        let old_lease = read_lease(lease_path)?;
+        let previous = match &old_lease {
             Some(Lease::Tagged(TaggedLease::Kde {
                 previous, applied, ..
-            })) if current.normalized_eq(&applied) => previous,
-            _ => current,
+            })) if current.normalized_eq(applied) => previous.clone(),
+            _ => current.clone(),
         };
         let applied = KdeProxySnapshot::for_port(port);
         write_lease(
             lease_path,
             &Lease::Tagged(TaggedLease::Kde {
                 port,
-                previous: previous.clone(),
+                previous,
                 applied: applied.clone(),
             }),
         )?;
-        let res = self.write_snapshot(&applied).and_then(|()| {
-            verify_with_retry(4, self.retry_delay, || {
-                Ok(self.read_snapshot()?.normalized_eq(&applied))
-            })
-        });
+        let mut written = KdeWrittenFields::default();
+        let res = self
+            .write_snapshot_tracked(&applied, &mut written)
+            .and_then(|()| {
+                verify_with_retry(4, self.retry_delay, || {
+                    Ok(self.read_snapshot()?.normalized_eq(&applied))
+                })
+            });
         if let Err(err) = res {
-            if self
-                .read_snapshot()
-                .ok()
-                .is_some_and(|cur| cur.normalized_eq(&applied))
-            {
-                let _ = self.write_snapshot(&previous);
+            self.rollback_snapshot(&written, &applied, &current);
+            match &old_lease {
+                Some(lease) => {
+                    let _ = write_lease(lease_path, lease);
+                }
+                None => {
+                    let _ = remove_lease_file(lease_path);
+                }
             }
             return Err(err);
         }
@@ -1649,7 +2040,9 @@ Enabled: Yes
     #[derive(Default)]
     struct FakeMacState {
         services: Vec<String>,
+        disabled_services: Vec<String>,
         snapshots: BTreeMap<String, MacServiceSnapshot>,
+        fail_on: Option<(String, String)>,
     }
 
     struct FakeMacRunner(Arc<Mutex<FakeMacState>>);
@@ -1663,10 +2056,24 @@ Enabled: Yes
                 return Ok(CommandOutput::ok("interface: en0\n"));
             }
             let mut st = self.0.lock().unwrap();
+            if let (Some((fail_cmd, fail_svc)), [cmd, svc, ..]) = (&st.fail_on, args) {
+                if fail_cmd == *cmd && fail_svc == *svc {
+                    return Ok(CommandOutput {
+                        status: 1,
+                        stdout: String::new(),
+                        stderr: format!("injected failure on {cmd} {svc}"),
+                    });
+                }
+            }
             match args {
                 ["-listallnetworkservices"] => {
                     let mut body = "An asterisk (*) denotes that a network service is disabled.\n".to_string();
                     for s in &st.services {
+                        body.push_str(s);
+                        body.push('\n');
+                    }
+                    for s in &st.disabled_services {
+                        body.push('*');
                         body.push_str(s);
                         body.push('\n');
                     }
@@ -1726,6 +2133,8 @@ Enabled: Yes
                     let entry = st.snapshots.entry((*svc).into()).or_default();
                     entry.web.server = (*host).into();
                     entry.web.port = port.parse().unwrap_or(0);
+                    // Real macOS `networksetup -set*proxy` implicitly enables the proxy.
+                    entry.web.enabled = true;
                     Ok(CommandOutput::ok(""))
                 }
                 ["-setwebproxystate", svc, state] => {
@@ -1736,6 +2145,7 @@ Enabled: Yes
                     let entry = st.snapshots.entry((*svc).into()).or_default();
                     entry.secure_web.server = (*host).into();
                     entry.secure_web.port = port.parse().unwrap_or(0);
+                    entry.secure_web.enabled = true;
                     Ok(CommandOutput::ok(""))
                 }
                 ["-setsecurewebproxystate", svc, state] => {
@@ -1746,6 +2156,7 @@ Enabled: Yes
                     let entry = st.snapshots.entry((*svc).into()).or_default();
                     entry.socks.server = (*host).into();
                     entry.socks.port = port.parse().unwrap_or(0);
+                    entry.socks.enabled = true;
                     Ok(CommandOutput::ok(""))
                 }
                 ["-setsocksfirewallproxystate", svc, state] => {
@@ -1753,7 +2164,9 @@ Enabled: Yes
                     Ok(CommandOutput::ok(""))
                 }
                 ["-setautoproxyurl", svc, url] => {
-                    st.snapshots.entry((*svc).into()).or_default().auto_proxy.url = (*url).into();
+                    let entry = st.snapshots.entry((*svc).into()).or_default();
+                    entry.auto_proxy.url = (*url).into();
+                    entry.auto_proxy.enabled = true;
                     Ok(CommandOutput::ok(""))
                 }
                 ["-setautoproxystate", svc, state] => {
@@ -1788,6 +2201,7 @@ Enabled: Yes
         let state = Arc::new(Mutex::new(FakeMacState {
             services: vec!["Wi-Fi".into()],
             snapshots: BTreeMap::from([("Wi-Fi".into(), wifi_orig.clone())]),
+            ..Default::default()
         }));
         let mut driver = MacOsDriver::new(Arc::new(FakeMacRunner(state.clone())));
         driver.retry_delay = Duration::ZERO;
@@ -2000,5 +2414,346 @@ Enabled: Yes
         // Verify KDE desktop auto-detection selects KDE driver.
         let detected = detect_linux_driver(runner, Some("KDE"), Some("plasma"));
         assert!(!detected.owns(&td.path().join("missing.json")).unwrap());
+    }
+
+    #[test]
+    fn macos_release_restores_disabled_proxy_addresses_and_disabled_services() {
+        let td = tempfile::tempdir().unwrap();
+        let wifi_orig = MacServiceSnapshot {
+            web: MacEndpointProxy {
+                enabled: false,
+                server: "corp-http.internal".into(),
+                port: 8080,
+            },
+            secure_web: MacEndpointProxy {
+                enabled: false,
+                server: "corp-https.internal".into(),
+                port: 8443,
+            },
+            socks: MacEndpointProxy {
+                enabled: false,
+                server: "corp-socks.internal".into(),
+                port: 1080,
+            },
+            auto_proxy: MacAutoProxy {
+                enabled: false,
+                url: "https://corp.internal/proxy.pac".into(),
+            },
+            bypass: vec!["*.corp.internal".into()],
+        };
+        let usb_orig = MacServiceSnapshot {
+            web: MacEndpointProxy {
+                enabled: false,
+                server: "usb-corp.internal".into(),
+                port: 3128,
+            },
+            ..Default::default()
+        };
+        let state = Arc::new(Mutex::new(FakeMacState {
+            services: vec!["Wi-Fi".into(), "USB LAN".into()],
+            snapshots: BTreeMap::from([
+                ("Wi-Fi".into(), wifi_orig.clone()),
+                ("USB LAN".into(), usb_orig.clone()),
+            ]),
+            ..Default::default()
+        }));
+        let mut driver = MacOsDriver::new(Arc::new(FakeMacRunner(state.clone())));
+        driver.retry_delay = Duration::ZERO;
+        let proxy = SystemProxy {
+            path: td.path().join("lease.json"),
+            driver: Box::new(driver),
+        };
+
+        proxy.enable(7881).unwrap();
+        assert!(proxy.owns_port(7881));
+
+        // User disables USB LAN before disconnecting Routa.
+        {
+            let mut st = state.lock().unwrap();
+            st.services.retain(|s| s != "USB LAN");
+            st.disabled_services.push("USB LAN".into());
+        }
+
+        // Release immediately restores BOTH Wi-Fi and the disabled `*USB LAN`, including
+        // their pre-configured addresses while keeping proxy toggles `off`.
+        proxy.release().unwrap();
+        let st = state.lock().unwrap();
+        assert_eq!(st.snapshots["Wi-Fi"], wifi_orig);
+        assert_eq!(st.snapshots["USB LAN"].web, usb_orig.web);
+        assert!(st.snapshots["USB LAN"].normalized_eq(&usb_orig));
+        assert!(!td.path().join("lease.json").exists());
+    }
+
+    #[test]
+    fn macos_release_retains_only_failed_services_in_lease() {
+        let td = tempfile::tempdir().unwrap();
+        let state = Arc::new(Mutex::new(FakeMacState {
+            services: vec!["Wi-Fi".into(), "USB LAN".into()],
+            snapshots: BTreeMap::from([
+                ("Wi-Fi".into(), MacServiceSnapshot::default()),
+                ("USB LAN".into(), MacServiceSnapshot::default()),
+            ]),
+            ..Default::default()
+        }));
+        let mut driver = MacOsDriver::new(Arc::new(FakeMacRunner(state.clone())));
+        driver.retry_delay = Duration::ZERO;
+        let proxy = SystemProxy {
+            path: td.path().join("lease.json"),
+            driver: Box::new(driver),
+        };
+
+        proxy.enable(7881).unwrap();
+        // Inject write failure on USB LAN during release.
+        state.lock().unwrap().fail_on = Some(("-setwebproxystate".into(), "USB LAN".into()));
+        assert!(proxy.release().is_err());
+
+        // Wi-Fi was restored and dropped; only USB LAN remains in lease.json for retry.
+        let Lease::Tagged(TaggedLease::Macos { port, services }) =
+            read_lease(&td.path().join("lease.json")).unwrap().unwrap()
+        else {
+            panic!("expected macOS lease");
+        };
+        assert_eq!(port, 7881);
+        assert!(!services.contains_key("Wi-Fi"));
+        assert!(services.contains_key("USB LAN"));
+
+        // Clearing the error allows the retry to restore USB LAN and delete lease.json.
+        state.lock().unwrap().fail_on = None;
+        proxy.release().unwrap();
+        assert!(!td.path().join("lease.json").exists());
+    }
+
+    #[test]
+    fn macos_partial_write_failure_rolls_back_to_before_call_and_restores_old_lease() {
+        let td = tempfile::tempdir().unwrap();
+        let wifi_orig = MacServiceSnapshot {
+            web: MacEndpointProxy {
+                enabled: false,
+                server: "corp.internal".into(),
+                port: 8080,
+            },
+            ..Default::default()
+        };
+        let state = Arc::new(Mutex::new(FakeMacState {
+            services: vec!["Wi-Fi".into()],
+            snapshots: BTreeMap::from([("Wi-Fi".into(), wifi_orig.clone())]),
+            ..Default::default()
+        }));
+        let mut driver = MacOsDriver::new(Arc::new(FakeMacRunner(state.clone())));
+        driver.retry_delay = Duration::ZERO;
+        let proxy = SystemProxy {
+            path: td.path().join("lease.json"),
+            driver: Box::new(driver),
+        };
+
+        // 1) First-time enable fails mid-way (after `-setwebproxy` succeeded, `-setsecurewebproxy` fails).
+        state.lock().unwrap().fail_on = Some(("-setsecurewebproxy".into(), "Wi-Fi".into()));
+        assert!(proxy.enable(7881).is_err());
+        assert_eq!(state.lock().unwrap().snapshots["Wi-Fi"], wifi_orig);
+        assert!(!td.path().join("lease.json").exists());
+
+        // 2) Enable succeeds on port 7881, then port change to 7882 fails mid-way:
+        //    must roll back to port 7881 (`before_call`) and keep the 7881 lease intact.
+        state.lock().unwrap().fail_on = None;
+        proxy.enable(7881).unwrap();
+        assert!(proxy.owns_port(7881));
+
+        state.lock().unwrap().fail_on = Some(("-setsecurewebproxy".into(), "Wi-Fi".into()));
+        assert!(proxy.enable(7882).is_err());
+        assert!(proxy.owns_port(7881));
+        assert_eq!(state.lock().unwrap().snapshots["Wi-Fi"].web.port, 7881);
+
+        state.lock().unwrap().fail_on = None;
+        proxy.release().unwrap();
+        let st = state.lock().unwrap();
+        assert_eq!(st.snapshots["Wi-Fi"].web, wifi_orig.web);
+        assert!(st.snapshots["Wi-Fi"].normalized_eq(&wifi_orig));
+    }
+
+    #[test]
+    fn gnome_partial_write_failure_rolls_back_to_before_call_and_restores_old_lease() {
+        struct FailGnomeRunner {
+            kv: Arc<Mutex<BTreeMap<(String, String), String>>>,
+            fail_key: Arc<Mutex<Option<String>>>,
+        }
+        impl CommandRunner for FailGnomeRunner {
+            fn exists(&self, program: &str) -> bool {
+                program == "gsettings"
+            }
+            fn run(&self, _program: &str, args: &[&str]) -> Result<CommandOutput, BackendError> {
+                match args {
+                    ["writable", "org.gnome.system.proxy", "mode"] => Ok(CommandOutput::ok("true\n")),
+                    ["get", schema, key] => {
+                        let v = self
+                            .kv
+                            .lock()
+                            .unwrap()
+                            .get(&((*schema).into(), (*key).into()))
+                            .cloned()
+                            .unwrap_or_else(|| "''".into());
+                        Ok(CommandOutput::ok(format!("{v}\n")))
+                    }
+                    ["set", schema, key, val] => {
+                        if self.fail_key.lock().unwrap().as_deref() == Some(*key) {
+                            return Ok(CommandOutput {
+                                status: 1,
+                                stdout: String::new(),
+                                stderr: format!("injected failure on {key}"),
+                            });
+                        }
+                        let stored = if *key == "port" || *key == "ignore-hosts" {
+                            (*val).to_string()
+                        } else {
+                            format!("'{val}'")
+                        };
+                        self.kv
+                            .lock()
+                            .unwrap()
+                            .insert(((*schema).into(), (*key).into()), stored);
+                        Ok(CommandOutput::ok(""))
+                    }
+                    other => panic!("unexpected args: {other:?}"),
+                }
+            }
+        }
+
+        let td = tempfile::tempdir().unwrap();
+        let kv = Arc::new(Mutex::new(BTreeMap::from([
+            (("org.gnome.system.proxy".into(), "mode".into()), "'none'".into()),
+            (("org.gnome.system.proxy".into(), "autoconfig-url".into()), "''".into()),
+            (("org.gnome.system.proxy".into(), "ignore-hosts".into()), "@as []".into()),
+            (("org.gnome.system.proxy.http".into(), "host".into()), "'old.host'".into()),
+            (("org.gnome.system.proxy.http".into(), "port".into()), "8080".into()),
+            (("org.gnome.system.proxy.https".into(), "host".into()), "''".into()),
+            (("org.gnome.system.proxy.https".into(), "port".into()), "0".into()),
+            (("org.gnome.system.proxy.socks".into(), "host".into()), "''".into()),
+            (("org.gnome.system.proxy.socks".into(), "port".into()), "0".into()),
+        ])));
+        let fail_key = Arc::new(Mutex::new(Some("ignore-hosts".to_string())));
+        let mut driver = GnomeDriver::new(Arc::new(FailGnomeRunner {
+            kv: kv.clone(),
+            fail_key: fail_key.clone(),
+        }));
+        driver.retry_delay = Duration::ZERO;
+        let proxy = SystemProxy {
+            path: td.path().join("lease.json"),
+            driver: Box::new(driver),
+        };
+
+        // First-time enable fails mid-way -> rolls back http host/port and deletes lease.
+        assert!(proxy.enable(7881).is_err());
+        assert_eq!(
+            kv.lock().unwrap().get(&("org.gnome.system.proxy.http".into(), "host".into())).map(String::as_str),
+            Some("'old.host'")
+        );
+        assert_eq!(
+            kv.lock().unwrap().get(&("org.gnome.system.proxy.http".into(), "port".into())).map(String::as_str),
+            Some("8080")
+        );
+        assert!(!td.path().join("lease.json").exists());
+
+        // Enable on 7881, then port change to 7882 fails mid-way -> rolls back to 7881.
+        *fail_key.lock().unwrap() = None;
+        proxy.enable(7881).unwrap();
+        *fail_key.lock().unwrap() = Some("ignore-hosts".to_string());
+        assert!(proxy.enable(7882).is_err());
+        assert!(proxy.owns_port(7881));
+        assert_eq!(
+            kv.lock().unwrap().get(&("org.gnome.system.proxy.http".into(), "port".into())).map(String::as_str),
+            Some("7881")
+        );
+    }
+
+    #[test]
+    fn kde_writes_proxy_type_last_and_rolls_back_partial_failure() {
+        struct RecordingKdeRunner {
+            kv: Arc<Mutex<BTreeMap<String, String>>>,
+            write_order: Arc<Mutex<Vec<String>>>,
+            fail_key: Arc<Mutex<Option<String>>>,
+            dbus_notified: Arc<Mutex<usize>>,
+        }
+        impl CommandRunner for RecordingKdeRunner {
+            fn exists(&self, program: &str) -> bool {
+                matches!(program, "kwriteconfig6" | "kreadconfig6" | "dbus-send")
+            }
+            fn run(&self, program: &str, args: &[&str]) -> Result<CommandOutput, BackendError> {
+                match program {
+                    "kreadconfig6" => {
+                        let key_idx = args.iter().position(|a| *a == "--key").unwrap() + 1;
+                        let def_idx = args.iter().position(|a| *a == "--default").unwrap() + 1;
+                        let v = self
+                            .kv
+                            .lock()
+                            .unwrap()
+                            .get(args[key_idx])
+                            .cloned()
+                            .unwrap_or_else(|| args[def_idx].to_string());
+                        Ok(CommandOutput::ok(format!("{v}\n")))
+                    }
+                    "kwriteconfig6" => {
+                        let key_idx = args.iter().position(|a| *a == "--key").unwrap() + 1;
+                        let key = args[key_idx].to_string();
+                        if self.fail_key.lock().unwrap().as_deref() == Some(key.as_str()) {
+                            return Ok(CommandOutput {
+                                status: 1,
+                                stdout: String::new(),
+                                stderr: format!("injected failure on {key}"),
+                            });
+                        }
+                        let val = args[key_idx + 1].to_string();
+                        self.write_order.lock().unwrap().push(key.clone());
+                        self.kv.lock().unwrap().insert(key, val);
+                        Ok(CommandOutput::ok(""))
+                    }
+                    "dbus-send" => {
+                        *self.dbus_notified.lock().unwrap() += 1;
+                        Ok(CommandOutput::ok(""))
+                    }
+                    other => panic!("unexpected KDE command: {other}"),
+                }
+            }
+        }
+
+        let td = tempfile::tempdir().unwrap();
+        let kv = Arc::new(Mutex::new(BTreeMap::from([
+            ("ProxyType".into(), "0".into()),
+            ("httpProxy".into(), "http://corp:8080".into()),
+        ])));
+        let write_order = Arc::new(Mutex::new(Vec::new()));
+        let fail_key = Arc::new(Mutex::new(Some("socksProxy".to_string())));
+        let dbus_notified = Arc::new(Mutex::new(0usize));
+        let mut driver = KdeDriver::new(
+            Arc::new(RecordingKdeRunner {
+                kv: kv.clone(),
+                write_order: write_order.clone(),
+                fail_key: fail_key.clone(),
+                dbus_notified: dbus_notified.clone(),
+            }),
+            true,
+        );
+        driver.retry_delay = Duration::ZERO;
+        let proxy = SystemProxy {
+            path: td.path().join("lease.json"),
+            driver: Box::new(driver),
+        };
+
+        // Failure mid-way rolls back httpProxy, notifies KIO, and removes lease.
+        assert!(proxy.enable(7881).is_err());
+        assert_eq!(
+            kv.lock().unwrap().get("httpProxy").map(String::as_str),
+            Some("http://corp:8080")
+        );
+        assert_eq!(kv.lock().unwrap().get("ProxyType").map(String::as_str), Some("0"));
+        assert_eq!(*dbus_notified.lock().unwrap(), 1);
+        assert!(!td.path().join("lease.json").exists());
+
+        // Succeeding enable writes `ProxyType` last.
+        write_order.lock().unwrap().clear();
+        *fail_key.lock().unwrap() = None;
+        proxy.enable(7881).unwrap();
+        assert_eq!(
+            write_order.lock().unwrap().last().map(String::as_str),
+            Some("ProxyType")
+        );
     }
 }

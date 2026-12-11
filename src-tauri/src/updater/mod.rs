@@ -88,9 +88,51 @@ pub(crate) fn macos_bundle_root(exe: &Path) -> Option<std::path::PathBuf> {
     None
 }
 
+/// Strips Linux's ` (deleted)` suffix from `/proc/self/exe` if a running binary
+/// was already unlinked by an external package upgrade.
+#[cfg(any(unix, test))]
+pub(crate) fn sanitize_relaunch_exe(exe: std::path::PathBuf) -> std::path::PathBuf {
+    if let Some(s) = exe.to_str() {
+        if let Some(stripped) = s.strip_suffix(" (deleted)") {
+            return std::path::PathBuf::from(stripped);
+        }
+    }
+    exe
+}
+
+/// Resolves the executable path to relaunch, preferring the path captured before
+/// `update.install(&bytes)` replaced the binary on disk.
+#[cfg(any(unix, test))]
+pub(crate) fn resolve_relaunch_exe(
+    captured: Option<&Path>,
+    fallback: impl FnOnce() -> std::io::Result<std::path::PathBuf>,
+) -> std::io::Result<std::path::PathBuf> {
+    let raw = match captured {
+        Some(path) => path.to_path_buf(),
+        None => fallback()?,
+    };
+    Ok(sanitize_relaunch_exe(raw))
+}
+
+/// Outer `Option`: whether a post-exit relaunch was requested.
+/// Inner `Option`: executable path captured before `update.install(&bytes)`.
+#[cfg(any(unix, test))]
+static PENDING_RELAUNCH: std::sync::Mutex<Option<Option<std::path::PathBuf>>> =
+    std::sync::Mutex::new(None);
+
+#[cfg(any(unix, test))]
+pub(crate) fn request_relaunch_on_exit(exe: Option<std::path::PathBuf>) {
+    *PENDING_RELAUNCH.lock().unwrap() = Some(exe);
+}
+
+#[cfg(any(unix, test))]
+pub(crate) fn take_relaunch_on_exit() -> Option<Option<std::path::PathBuf>> {
+    PENDING_RELAUNCH.lock().unwrap().take()
+}
+
 #[cfg(unix)]
-fn relaunch_self_without_autostart() -> std::io::Result<()> {
-    let exe = std::env::current_exe()?;
+fn relaunch_self_without_autostart(captured_exe: Option<&Path>) -> std::io::Result<()> {
+    let exe = resolve_relaunch_exe(captured_exe, std::env::current_exe)?;
     #[cfg(target_os = "macos")]
     {
         if let Some(bundle) = macos_bundle_root(&exe) {
@@ -102,8 +144,30 @@ fn relaunch_self_without_autostart() -> std::io::Result<()> {
         }
     }
     let args = relaunch_args(std::env::args_os());
-    std::process::Command::new(exe).args(args).spawn()?;
+    let mut cmd = std::process::Command::new(exe);
+    cmd.args(args)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::unix::process::CommandExt;
+        cmd.process_group(0);
+    }
+    cmd.spawn()?;
     Ok(())
+}
+
+/// Runs any deferred Unix relaunch after `RunEvent::Exit` has let
+/// `tauri-plugin-single-instance` release its D-Bus name / Unix socket.
+#[cfg(unix)]
+pub fn run_pending_relaunch() {
+    let Some(captured) = take_relaunch_on_exit() else {
+        return;
+    };
+    if let Err(e) = relaunch_self_without_autostart(captured.as_deref()) {
+        eprintln!("updater: relaunch failed after install: {e}");
+    }
 }
 
 /// The minisign public key from `plugins.updater.pubkey` in tauri.conf.json,
@@ -151,6 +215,12 @@ pub async fn update_install(
             Ok(())
         }
         Some(InstallStrategy::InstallThenRestart) => {
+            // Capture the installed executable path *before* deb/rpm/app replacement
+            // unlinks the running binary (which makes Linux `/proc/self/exe` end with
+            // ` (deleted)`).
+            #[cfg(unix)]
+            let relaunch_exe = std::env::current_exe().ok().map(sanitize_relaunch_exe);
+
             let (update, bytes) = state.take_update_and_bytes().await?;
             tokio::task::spawn_blocking(move || update.install(&bytes))
                 .await
@@ -172,10 +242,10 @@ pub async fn update_install(
             if let Some(gate) = app.try_state::<crate::ExitGate>() {
                 gate.mark_done();
             }
+            // Only register the relaunch *after* `update.install` succeeded, and execute
+            // it in `RunEvent::Exit` once `tauri-plugin-single-instance` has released its lock.
             #[cfg(unix)]
-            if let Err(e) = relaunch_self_without_autostart() {
-                eprintln!("updater: relaunch failed after install: {e}");
-            }
+            request_relaunch_on_exit(relaunch_exe);
             app.exit(0);
             Ok(())
         }
@@ -217,5 +287,37 @@ mod tests {
             super::macos_bundle_root(std::path::Path::new("/usr/bin/routa")),
             None
         );
+    }
+
+    #[test]
+    fn relaunch_exe_prefers_pre_install_path_and_strips_deleted_suffix() {
+        assert_eq!(
+            super::sanitize_relaunch_exe(std::path::PathBuf::from("/usr/bin/routa (deleted)")),
+            std::path::PathBuf::from("/usr/bin/routa")
+        );
+        assert_eq!(
+            super::sanitize_relaunch_exe(std::path::PathBuf::from("/usr/bin/routa")),
+            std::path::PathBuf::from("/usr/bin/routa")
+        );
+
+        // Pre-install captured path wins over a post-install fallback that has ` (deleted)`.
+        let captured = std::path::PathBuf::from("/usr/bin/routa");
+        let resolved = super::resolve_relaunch_exe(Some(&captured), || {
+            Ok(std::path::PathBuf::from("/usr/bin/routa (deleted)"))
+        })
+        .unwrap();
+        assert_eq!(resolved, std::path::PathBuf::from("/usr/bin/routa"));
+
+        // Fallback path also strips ` (deleted)`.
+        let fallback_resolved = super::resolve_relaunch_exe(None, || {
+            Ok(std::path::PathBuf::from("/usr/bin/routa (deleted)"))
+        })
+        .unwrap();
+        assert_eq!(fallback_resolved, std::path::PathBuf::from("/usr/bin/routa"));
+
+        // Pending relaunch is taken once and cleared.
+        super::request_relaunch_on_exit(Some(captured.clone()));
+        assert_eq!(super::take_relaunch_on_exit(), Some(Some(captured)));
+        assert_eq!(super::take_relaunch_on_exit(), None);
     }
 }
