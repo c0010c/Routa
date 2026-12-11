@@ -1,9 +1,66 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { treeHash, assertMatch, serviceExe, verifyService, sha256, protocolVersion, readBuildInfo } from "./build-artifacts.mjs";
+import {
+  root,
+  treeHash,
+  assertMatch,
+  isWindowsTarget,
+  serviceExe,
+  verifyService,
+  sha256,
+  protocolVersion,
+  readBuildInfo,
+} from "./build-artifacts.mjs";
+import { MIHOMO_TARGETS, MIHOMO_VERSION, defaultTargetTriple } from "./fetch-mihomo.mjs";
+
+test("isWindowsTarget prefers CARGO_CFG_TARGET_OS, then TARGET, then host platform", () => {
+  assert.equal(isWindowsTarget({ CARGO_CFG_TARGET_OS: "windows", TARGET: "x86_64-unknown-linux-gnu" }, "linux"), true);
+  assert.equal(isWindowsTarget({ CARGO_CFG_TARGET_OS: "linux", TARGET: "x86_64-pc-windows-msvc" }, "win32"), false);
+  assert.equal(isWindowsTarget({ CARGO_CFG_TARGET_OS: "macos" }, "win32"), false);
+  assert.equal(isWindowsTarget({ TARGET: "x86_64-pc-windows-msvc" }, "linux"), true);
+  assert.equal(isWindowsTarget({ TARGET: "aarch64-apple-darwin" }, "win32"), false);
+  assert.equal(isWindowsTarget({ TARGET: "x86_64-unknown-linux-gnu" }, "win32"), false);
+  assert.equal(isWindowsTarget({}, "win32"), true);
+  assert.equal(isWindowsTarget({}, "darwin"), false);
+  assert.equal(isWindowsTarget({}, "linux"), false);
+});
+
+test("platform Tauri override configs isolate Unix sidecars and never clobber app.windows", () => {
+  const base = JSON.parse(readFileSync(join(root, "src-tauri/tauri.conf.json"), "utf8"));
+  const macos = JSON.parse(readFileSync(join(root, "src-tauri/tauri.macos.conf.json"), "utf8"));
+  const linux = JSON.parse(readFileSync(join(root, "src-tauri/tauri.linux.conf.json"), "utf8"));
+
+  assert.deepEqual(base.bundle.externalBin, ["binaries/mihomo", "binaries/routa-procsvc"]);
+  assert.deepEqual(macos.bundle.externalBin, ["binaries/routa-mihomo"]);
+  assert.deepEqual(linux.bundle.externalBin, ["binaries/routa-mihomo"]);
+  assert.equal(macos.bundle.macOS.signingIdentity, "-");
+  assert.equal(macos.bundle.macOS.minimumSystemVersion, "12.0");
+  // RFC 7396 JSON Merge Patch replaces entire arrays; platform overrides must not redefine app.windows.
+  assert.equal(macos.app?.windows, undefined);
+  assert.equal(linux.app?.windows, undefined);
+});
+
+test("fetch-mihomo target table pins exact compatible/arm64 assets and sidecar names", () => {
+  assert.equal(defaultTargetTriple("win32", "x64"), "x86_64-pc-windows-msvc");
+  assert.equal(defaultTargetTriple("linux", "x64"), "x86_64-unknown-linux-gnu");
+  assert.equal(defaultTargetTriple("darwin", "arm64"), "aarch64-apple-darwin");
+  assert.equal(defaultTargetTriple("darwin", "x64"), "x86_64-apple-darwin");
+
+  assert.equal(MIHOMO_TARGETS["x86_64-pc-windows-msvc"].outputFile, "mihomo-x86_64-pc-windows-msvc.exe");
+  assert.equal(MIHOMO_TARGETS["x86_64-unknown-linux-gnu"].assetName, `mihomo-linux-amd64-compatible-${MIHOMO_VERSION}.gz`);
+  assert.equal(MIHOMO_TARGETS["x86_64-unknown-linux-gnu"].outputFile, "routa-mihomo-x86_64-unknown-linux-gnu");
+  assert.equal(MIHOMO_TARGETS["x86_64-apple-darwin"].assetName, `mihomo-darwin-amd64-compatible-${MIHOMO_VERSION}.gz`);
+  assert.equal(MIHOMO_TARGETS["x86_64-apple-darwin"].outputFile, "routa-mihomo-x86_64-apple-darwin");
+  assert.equal(MIHOMO_TARGETS["aarch64-apple-darwin"].assetName, `mihomo-darwin-arm64-${MIHOMO_VERSION}.gz`);
+  assert.equal(MIHOMO_TARGETS["aarch64-apple-darwin"].outputFile, "routa-mihomo-aarch64-apple-darwin");
+
+  for (const [triple, spec] of Object.entries(MIHOMO_TARGETS)) {
+    assert.match(spec.archiveSha256, /^[0-9a-f]{64}$/, `${triple} archiveSha256 must be 64 hex chars`);
+  }
+});
 
 test("source fingerprint catches same-size edits and added files, ignoring generated receipts", () => {
   const dir = mkdtempSync(join(tmpdir(), "routa-build-test-"));
@@ -25,18 +82,22 @@ test("source fingerprint catches same-size edits and added files, ignoring gener
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
-test("service verification rejects stale sources, overwritten EXEs, and mismatched protocols", () => {
-  const dir = mkdtempSync(join(tmpdir(), "routa-service-test-"));
-  try {
-    const receiptPath = join(dir, "receipt.json");
-    const receipt = { sourceSha256: "current source", exeSha256: sha256(serviceExe) };
-    writeFileSync(receiptPath, JSON.stringify(receipt));
-    const options = { receiptPath, exe: serviceExe, sourceHash: receipt.sourceSha256, protocol: protocolVersion() };
-    assert.deepEqual(verifyService(options), receipt);
-    assert.throws(() => verifyService({ ...options, sourceHash: "new protocol source" }), /源码已变化/);
-    writeFileSync(receiptPath, JSON.stringify({ ...receipt, exeSha256: "old executable hash" }));
-    assert.throws(() => verifyService(options), /EXE 与构建记录不一致/);
-    writeFileSync(receiptPath, JSON.stringify(receipt));
-    assert.throws(() => verifyService({ ...options, protocol: protocolVersion() + 1 }), /协议版本与 GUI 源码不一致/);
-  } finally { rmSync(dir, { recursive: true, force: true }); }
-});
+test(
+  "service verification rejects stale sources, overwritten EXEs, and mismatched protocols",
+  { skip: process.platform !== "win32" },
+  () => {
+    const dir = mkdtempSync(join(tmpdir(), "routa-service-test-"));
+    try {
+      const receiptPath = join(dir, "receipt.json");
+      const receipt = { sourceSha256: "current source", exeSha256: sha256(serviceExe) };
+      writeFileSync(receiptPath, JSON.stringify(receipt));
+      const options = { receiptPath, exe: serviceExe, sourceHash: receipt.sourceSha256, protocol: protocolVersion() };
+      assert.deepEqual(verifyService(options), receipt);
+      assert.throws(() => verifyService({ ...options, sourceHash: "new protocol source" }), /源码已变化/);
+      writeFileSync(receiptPath, JSON.stringify({ ...receipt, exeSha256: "old executable hash" }));
+      assert.throws(() => verifyService(options), /EXE 与构建记录不一致/);
+      writeFileSync(receiptPath, JSON.stringify(receipt));
+      assert.throws(() => verifyService({ ...options, protocol: protocolVersion() + 1 }), /协议版本与 GUI 源码不一致/);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  },
+);

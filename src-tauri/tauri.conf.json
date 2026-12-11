@@ -6,7 +6,7 @@
   "build": {
     "beforeDevCommand": "pnpm dev",
     "devUrl": "http://localhost:1420",
-    "beforeBuildCommand": "node scripts/build-procsvc.mjs && node scripts/build-frontend.mjs",
+    "beforeBuildCommand": "node scripts/before-build.mjs",
     "frontendDist": "../dist"
   },
   "app": {

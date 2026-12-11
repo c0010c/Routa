@@ -12,11 +12,6 @@ import { errorMessage } from "../api/client";
 import { useApplyResult } from "./ApplyResultSnackbar";
 import { isRtlLocale } from "../i18n";
 
-function isMacOS(): boolean {
-  if (typeof navigator === "undefined") return false;
-  return /Mac|iPod|iPhone|iPad/i.test(navigator.platform || navigator.userAgent);
-}
-
 function GitHubIcon() {
   return (
     <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
@@ -210,29 +205,37 @@ export function WindowTitleBar() {
   const { data: desktop } = useDesktopState();
   const { showError } = useApplyResult();
   const [maximized, setMaximized] = useState(false);
+  const [fullscreen, setFullscreen] = useState(false);
   const [closeHover, setCloseHover] = useState(false);
   const closeToTray = desktop?.preferences.close_to_tray ?? true;
-  const mac = isMacOS();
+  const platform = desktop?.platform ?? "windows";
+  const mac = platform === "macos";
+  const linux = platform === "linux";
+  const customWindowControls = platform === "windows";
   const rtl = isRtlLocale(i18n.language);
 
   useEffect(() => {
     if (!isTauri()) return;
     const win = getCurrentWindow();
     let disposed = false;
-    void win
-      .isMaximized()
-      .then((m) => {
-        if (!disposed) setMaximized(m);
-      })
-      .catch(() => {});
+    const syncWindowState = () => {
+      void win
+        .isMaximized()
+        .then((m) => {
+          if (!disposed) setMaximized(m);
+        })
+        .catch(() => {});
+      void win
+        .isFullscreen()
+        .then((fs) => {
+          if (!disposed) setFullscreen(fs);
+        })
+        .catch(() => {});
+    };
+    syncWindowState();
     const unlistenPromise = win
       .onResized(() => {
-        void win
-          .isMaximized()
-          .then((m) => {
-            if (!disposed) setMaximized(m);
-          })
-          .catch(() => {});
+        syncWindowState();
       })
       .catch(() => () => {});
     return () => {
@@ -348,18 +351,17 @@ export function WindowTitleBar() {
           display: "flex",
           alignItems: "center",
           gap: 10,
-          paddingInlineStart: mac ? 0 : 16,
+          ...(mac ? { paddingLeft: fullscreen ? 12 : 76 } : { paddingInlineStart: 16 }),
           flex: 1,
           minWidth: 0,
           height: "100%",
         }}
       >
-        {mac && windowControls}
         <BrandLockup height={21} />
       </div>
 
       <div style={{ display: "flex", alignItems: "center", height: "100%" }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 6, paddingInlineEnd: mac ? 12 : 8 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 6, paddingInlineEnd: mac || linux ? 12 : 8 }}>
           <TitleBarUpdatePill />
           <Tooltip content={t("titleBar.githubTooltip")} position="bottom">
             <span style={{ display: "inline-flex" }}>
@@ -375,7 +377,7 @@ export function WindowTitleBar() {
           </Tooltip>
         </div>
 
-        {!mac && (
+        {customWindowControls && (
           <>
             <Divider layout="vertical" margin={2} style={{ height: 16 }} />
             {windowControls}

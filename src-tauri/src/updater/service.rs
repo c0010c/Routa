@@ -10,7 +10,7 @@ use tauri::{AppHandle, Emitter};
 use tauri_plugin_updater::UpdaterExt;
 
 use super::cache::{verify, Cache, Pending};
-use super::{download, is_nsis_install, updater_pubkey};
+use super::{download, is_updater_supported, updater_pubkey};
 use crate::error::{BackendError, ErrorCode};
 
 const FIRST_CHECK_DELAY: Duration = Duration::from_secs(10);
@@ -60,6 +60,9 @@ pub struct Updater {
     current: semver::Version,
     supported: bool,
     status: Mutex<Status>,
+    /// Retains the most recent `Update` handle so `InstallThenRestart` can invoke
+    /// `update.install(&verified_bytes)` without re-downloading.
+    last_update: Mutex<Option<tauri_plugin_updater::Update>>,
     /// Held for the whole check; a second caller gets the current view.
     checking: tokio::sync::Mutex<()>,
 }
@@ -106,7 +109,7 @@ fn now_unix() -> i64 {
 impl Updater {
     pub fn new(app: AppHandle, data_dir: PathBuf) -> Updater {
         let current = app.package_info().version.clone();
-        let supported = is_nsis_install();
+        let supported = is_updater_supported();
         let cached = if supported {
             updater_pubkey(&app).and_then(|pk| Cache::new(&data_dir).load_verified(&pk, &current))
         } else {
@@ -121,6 +124,7 @@ impl Updater {
                 state: initial_state(supported, cached),
                 last_checked_unix: None,
             }),
+            last_update: Mutex::new(None),
             checking: tokio::sync::Mutex::new(()),
         }
     }
@@ -200,6 +204,55 @@ impl Updater {
         Ok(Cache::new(&self.data_dir).installer_path())
     }
 
+    /// Re-verifies the cached update bytes and pairs them with a `tauri_plugin_updater::Update`
+    /// handle for `InstallThenRestart` (macOS / Linux). If the cache was loaded from disk on
+    /// cold start (so `last_update` is `None`), fetches only the manifest handle without
+    /// re-downloading the installer bytes.
+    pub async fn take_update_and_bytes(&self) -> Result<(tauri_plugin_updater::Update, Vec<u8>), BackendError> {
+        if !matches!(self.view().state, UpdateState::Ready { .. }) {
+            return Err(ErrorCode::UpdateNoneReady.into());
+        }
+        let pubkey = updater_pubkey(&self.app).ok_or(ErrorCode::UpdateMissingPubkey)?;
+        let dir = self.data_dir.clone();
+        let current = self.current.clone();
+        let (pending, bytes) = tokio::task::spawn_blocking(move || {
+            Cache::new(&dir).read_verified(&pubkey, &current)
+        })
+        .await
+        .map_err(|e| BackendError::detail(ErrorCode::UpdateVerifyFailed, e.to_string()))?
+        .map_err(|_| {
+            let message = BackendError::new(ErrorCode::UpdateVerifyFailedDeleted);
+            Cache::new(&self.data_dir).clear();
+            self.set(UpdateState::Failed {
+                message: message.clone(),
+            });
+            message
+        })?;
+
+        let cached_handle = self
+            .last_update
+            .lock()
+            .unwrap()
+            .take()
+            .filter(|u| u.version == pending.version);
+        if let Some(update) = cached_handle {
+            return Ok((update, bytes));
+        }
+
+        let checker = self
+            .app
+            .updater()
+            .map_err(|e| BackendError::detail(ErrorCode::UpdateInitFailed, e.to_string()))?;
+        let fetched = checker
+            .check()
+            .await
+            .map_err(|e| BackendError::detail(ErrorCode::UpdateCheckFailed, e.to_string()))?;
+        match fetched {
+            Some(update) if update.version == pending.version => Ok((update, bytes)),
+            _ => Err(ErrorCode::UpdateNoneReady.into()),
+        }
+    }
+
     /// One check: `Ok(Some)` with a verified installer of the announced
     /// version in the cache, `Ok(None)` when nothing newer is announced.
     /// Never removes a valid cached installer.
@@ -224,6 +277,7 @@ impl Updater {
 
         if let Some(p) = self.load_cached().await {
             if p.version == update.version {
+                *self.last_update.lock().unwrap() = Some(update);
                 return Ok(Some(p));
             }
         }
@@ -271,6 +325,7 @@ impl Updater {
             .await
             .map_err(|e| BackendError::detail(ErrorCode::UpdateSaveFailed, e.to_string()))?
             .map_err(|e| BackendError::detail(ErrorCode::UpdateSaveFailed, e.to_string()))?;
+        *self.last_update.lock().unwrap() = Some(update);
         Ok(Some(pending))
     }
 
@@ -291,7 +346,8 @@ mod tests {
 
     #[test]
     fn updater_unsupported_outside_nsis() {
-        assert!(!is_nsis_install());
+        assert!(!super::super::is_nsis_install());
+        assert!(!is_updater_supported());
         let pending = Pending {
             version: "0.4.0".into(),
             signature: "s".into(),

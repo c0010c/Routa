@@ -28,6 +28,8 @@ export const desktopApi = {
     invoke<DesktopState>("set_desktop_connection", { mode }),
   setProxyPort: (port: number) =>
     invoke<DesktopState>("set_system_proxy_port", { port }),
+  setProxyLan: (allow: boolean) =>
+    invoke<DesktopState>("set_system_proxy_lan", { allow }),
   setProxyMode: (mode: ProxyMode) =>
     invoke<DesktopState>("set_system_proxy_mode", { mode }),
   selectNode: (node: NodeRef) =>

@@ -80,7 +80,10 @@
     "taskbarModeFixed": "Tetap",
     "taskbarListenerOption": "{{name}} ({{port}})",
     "taskbarPrioritySystem": "Proksi Sistem aktif; bilah status memprioritaskan lalu lintas yang ditangkap",
-    "taskbarPriorityTun": "TUN aktif; bilah status memprioritaskan lalu lintas yang ditangkap"
+    "taskbarPriorityTun": "TUN aktif; bilah status memprioritaskan lalu lintas yang ditangkap",
+    "sysLanLabel": "Izinkan koneksi LAN",
+    "translocatedHint": "Pindahkan Routa ke folder Applications sebelum mengaktifkan mulai otomatis",
+    "trayUnavailableHint": "Baki sistem tidak tersedia di lingkungan desktop ini"
   },
   "network": {
     "delaySection": "Uji Latensi",

@@ -89,3 +89,101 @@ jobs:
         run: ./node_modules/.bin/tauri.cmd build --bundles nsis -- --locked
       - name: Verify installed payload and build fingerprints
         run: node scripts/verify-installer.mjs
+
+  linux:
+    name: Linux tests and build check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@f40ffcd9367d9f12939873eb1018b921a783ffaa # v4
+        with:
+          version: '10'
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          cache: pnpm
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@e9d7b9f1e587218970671bac74e5511ed9506e6a # v2
+        with:
+          workspaces: src-tauri -> target
+      - name: Install Linux system libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            libssl-dev \
+            pkg-config \
+            build-essential \
+            patchelf
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Build artifact regression tests
+        run: node --test scripts/build-artifacts.test.mjs scripts/updater-manifest.test.mjs
+      - name: Verify before-build and verify-build decoupling
+        run: |
+          node scripts/before-build.mjs
+          node scripts/verify-build.mjs
+      - name: Fetch and verify the pinned mihomo core
+        run: pnpm fetch-mihomo
+      - name: Rust tests
+        run: cargo test --locked --manifest-path src-tauri/Cargo.toml --workspace
+      - name: Real mihomo integration test
+        timeout-minutes: 10
+        env:
+          MIHOMO_BIN: ${{ github.workspace }}/src-tauri/binaries/routa-mihomo-x86_64-unknown-linux-gnu
+          NO_PROXY: ''
+        run: cargo test --locked --manifest-path src-tauri/Cargo.toml --test e2e_real_core -- --ignored --nocapture
+      - name: Rust check (bins and tests)
+        run: cargo check --locked --manifest-path src-tauri/Cargo.toml --workspace --bins --tests
+
+  macos:
+    name: macOS tests and dual-arch build check
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@f40ffcd9367d9f12939873eb1018b921a783ffaa # v4
+        with:
+          version: '10'
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          cache: pnpm
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        with:
+          toolchain: stable
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@e9d7b9f1e587218970671bac74e5511ed9506e6a # v2
+        with:
+          workspaces: src-tauri -> target
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Build artifact regression tests
+        run: node --test scripts/build-artifacts.test.mjs scripts/updater-manifest.test.mjs
+      - name: Verify before-build and verify-build decoupling
+        run: |
+          node scripts/before-build.mjs
+          node scripts/verify-build.mjs
+      - name: Fetch and verify pinned mihomo cores (arm64 + x64)
+        run: |
+          node scripts/fetch-mihomo.mjs --target aarch64-apple-darwin
+          node scripts/fetch-mihomo.mjs --target x86_64-apple-darwin
+      - name: Rust tests (aarch64-apple-darwin)
+        run: cargo test --locked --manifest-path src-tauri/Cargo.toml --workspace --target aarch64-apple-darwin
+      - name: Real mihomo integration test (aarch64-apple-darwin)
+        timeout-minutes: 10
+        env:
+          MIHOMO_BIN: ${{ github.workspace }}/src-tauri/binaries/routa-mihomo-aarch64-apple-darwin
+          NO_PROXY: ''
+        run: cargo test --locked --manifest-path src-tauri/Cargo.toml --target aarch64-apple-darwin --test e2e_real_core -- --ignored --nocapture
+      - name: Rust check (x86_64-apple-darwin)
+        run: cargo check --locked --manifest-path src-tauri/Cargo.toml --workspace --target x86_64-apple-darwin --bins --tests

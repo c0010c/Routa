@@ -18,6 +18,14 @@ vi.mock("./bindings", () => ({
 }));
 
 const desktop: DesktopState = {
+  platform: "windows",
+  capabilities: {
+    process_routing: true,
+    tun: true,
+    taskbar_status: true,
+    tray_available: true,
+    app_translocated: false,
+  },
   preferences: {
     listener_id: null,
     exit_id: null,

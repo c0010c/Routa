@@ -80,7 +80,10 @@
     "taskbarModeFixed": "Беркетелгән",
     "taskbarListenerOption": "{{name}} ({{port}})",
     "taskbarPrioritySystem": "Система проксие актив; индикатор юнәлтелгән трафикка өстенлек бирә",
-    "taskbarPriorityTun": "TUN актив; индикатор юнәлтелгән трафикка өстенлек бирә"
+    "taskbarPriorityTun": "TUN актив; индикатор юнәлтелгән трафикка өстенлек бирә",
+    "sysLanLabel": "Локаль челтәрдән тоташуны рөхсәт итү",
+    "translocatedHint": "Автоматик эшләтүне кабызганчы Routa-ны Applications папкасына күчерегез",
+    "trayUnavailableHint": "Бу эш өстәле мохитендә система трее юк"
   },
   "network": {
     "delaySection": "Тоткарлык тикшерү",

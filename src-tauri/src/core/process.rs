@@ -159,6 +159,15 @@ pub async fn check_config_with(bin: &Path, workdir: &Path, config: &Path) -> Res
 pub struct CoreProcess {
     child: Child,
     pid: u32,
+    #[cfg(unix)]
+    pid_file: PathBuf,
+}
+
+#[cfg(unix)]
+impl Drop for CoreProcess {
+    fn drop(&mut self) {
+        unix_lifecycle::remove_pid_file_if_owned(&self.pid_file, self.pid);
+    }
 }
 
 /// `path` lies under `dir` (symlinks/`..`/case resolved for the folders).
@@ -238,6 +247,153 @@ fn rotate_log(log: &Path, max_bytes: u64) {
     }
 }
 
+/// Checks whether a process command-line argument list contains `-d <workdir>`
+/// (matching either the raw path or its canonicalized form).
+#[cfg(any(unix, test))]
+fn cmdline_matches_workdir<S: AsRef<str>>(args: &[S], workdir: &Path) -> bool {
+    let raw = workdir.to_string_lossy();
+    let canon = workdir.canonicalize().ok();
+    let canon_str = canon.as_ref().map(|p| p.to_string_lossy());
+    args.windows(2).any(|pair| {
+        if pair[0].as_ref() != "-d" {
+            return false;
+        }
+        let val = pair[1].as_ref();
+        val == raw.as_ref() || canon_str.as_deref() == Some(val)
+    })
+}
+
+/// Checks whether a shell-formatted command line string (as returned by macOS `ps`)
+/// references `-d <workdir>` and a mihomo binary.
+#[cfg(any(target_os = "macos", test))]
+fn command_string_matches_workdir(cmd: &str, workdir: &Path) -> bool {
+    if !cmd.contains("mihomo") {
+        return false;
+    }
+    let raw = workdir.to_string_lossy();
+    let canon = workdir.canonicalize().ok();
+    let canon_str = canon.as_ref().map(|p| p.to_string_lossy());
+    let has_dir = cmd.contains(&format!("-d {}", raw))
+        || canon_str
+            .as_deref()
+            .is_some_and(|c| cmd.contains(&format!("-d {c}")));
+    has_dir
+}
+
+#[cfg(unix)]
+mod unix_lifecycle {
+    use super::*;
+    use std::io::Write;
+    use std::time::Instant;
+
+    pub const PID_FILE_NAME: &str = "mihomo.pid";
+
+    pub fn pid_file_path(workdir: &Path) -> PathBuf {
+        workdir.join(PID_FILE_NAME)
+    }
+
+    pub fn write_pid_file(path: &Path, pid: u32) {
+        if let Ok(mut f) = crate::store::create_private_file(path) {
+            let _ = write!(f, "{pid}\n");
+        }
+    }
+
+    pub fn remove_pid_file_if_owned(path: &Path, pid: u32) {
+        if let Ok(text) = std::fs::read_to_string(path) {
+            if text.trim().parse::<u32>().ok() == Some(pid) {
+                let _ = std::fs::remove_file(path);
+            }
+        }
+    }
+
+    fn process_exists(pid: libc::pid_t) -> bool {
+        // SAFETY: signal 0 only checks process existence/permission.
+        let rc = unsafe { libc::kill(pid, 0) };
+        if rc == 0 {
+            return true;
+        }
+        std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
+    }
+
+    #[cfg(target_os = "linux")]
+    fn pid_matches_workdir(pid: u32, workdir: &Path) -> bool {
+        let Ok(bytes) = std::fs::read(format!("/proc/{pid}/cmdline")) else {
+            return false;
+        };
+        let args: Vec<String> = bytes
+            .split(|&b| b == 0)
+            .filter(|s| !s.is_empty())
+            .map(|s| String::from_utf8_lossy(s).into_owned())
+            .collect();
+        cmdline_matches_workdir(&args, workdir)
+    }
+
+    #[cfg(target_os = "macos")]
+    fn pid_matches_workdir(pid: u32, workdir: &Path) -> bool {
+        let Ok(out) = std::process::Command::new("/bin/ps")
+            .args(["-p", &pid.to_string(), "-o", "command="])
+            .output()
+        else {
+            return false;
+        };
+        if !out.status.success() {
+            return false;
+        }
+        let cmd = String::from_utf8_lossy(&out.stdout);
+        command_string_matches_workdir(cmd.trim(), workdir)
+    }
+
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    fn pid_matches_workdir(_pid: u32, _workdir: &Path) -> bool {
+        false
+    }
+
+    /// Terminates any orphaned mihomo recorded in `<workdir>/mihomo.pid` whose
+    /// command line still matches `-d <workdir>`, then removes the stale file.
+    pub async fn cleanup_orphan(workdir: &Path) {
+        let path = pid_file_path(workdir);
+        let Ok(text) = std::fs::read_to_string(&path) else {
+            return;
+        };
+        let Some(pid) = text.trim().parse::<u32>().ok().filter(|&p| p > 1 && p != std::process::id()) else {
+            let _ = std::fs::remove_file(&path);
+            return;
+        };
+        let raw_pid = pid as libc::pid_t;
+        if !process_exists(raw_pid) || !pid_matches_workdir(pid, workdir) {
+            let _ = std::fs::remove_file(&path);
+            return;
+        }
+        // SAFETY: raw_pid was verified to match our workdir.
+        unsafe {
+            libc::kill(raw_pid, libc::SIGTERM);
+        }
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while process_exists(raw_pid) && Instant::now() < deadline {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        if process_exists(raw_pid) {
+            unsafe {
+                libc::kill(raw_pid, libc::SIGKILL);
+            }
+            let kill_deadline = Instant::now() + Duration::from_secs(1);
+            while process_exists(raw_pid) && Instant::now() < kill_deadline {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        }
+        let _ = std::fs::remove_file(&path);
+    }
+
+    pub fn send_sigterm(pid: u32) {
+        if pid > 1 {
+            // SAFETY: pid belongs to our direct child process.
+            unsafe {
+                libc::kill(pid as libc::pid_t, libc::SIGTERM);
+            }
+        }
+    }
+}
+
 /// Windows Job Object with KILL_ON_JOB_CLOSE: when this app dies (even by a
 /// hard kill) the OS closes the handle and kills every assigned mihomo.
 #[cfg(windows)]
@@ -299,6 +455,8 @@ impl CoreProcess {
                 "config must be inside the mihomo workdir (spike S5)",
             ));
         }
+        #[cfg(unix)]
+        unix_lifecycle::cleanup_orphan(workdir).await;
         let log = workdir.join("mihomo.log");
         rotate_log(&log, LOG_ROTATE_BYTES);
         let mut cmd = Command::new(bin);
@@ -318,28 +476,71 @@ impl CoreProcess {
         let pid = child
             .id()
             .ok_or_else(|| io::Error::other("mihomo exited immediately"))?;
+        #[cfg(unix)]
+        let pid_file = {
+            let p = unix_lifecycle::pid_file_path(workdir);
+            unix_lifecycle::write_pid_file(&p, pid);
+            p
+        };
         if let Some(out) = child.stdout.take() {
             pipe_to_log(out, log.clone());
         }
         if let Some(err) = child.stderr.take() {
             pipe_to_log(err, log);
         }
-        Ok(Self { child, pid })
+        Ok(Self {
+            child,
+            pid,
+            #[cfg(unix)]
+            pid_file,
+        })
     }
 
     pub async fn stop(&mut self) -> io::Result<()> {
-        if let Err(e) = self.child.start_kill() {
-            // An already-exited child is fine; anything else is a real failure.
+        #[cfg(unix)]
+        {
             if self.child.try_wait().ok().flatten().is_none() {
-                return Err(e);
+                unix_lifecycle::send_sigterm(self.pid);
+                if tokio::time::timeout(Duration::from_secs(3), self.child.wait())
+                    .await
+                    .is_ok()
+                {
+                    unix_lifecycle::remove_pid_file_if_owned(&self.pid_file, self.pid);
+                    return Ok(());
+                }
+                if let Err(e) = self.child.start_kill() {
+                    if self.child.try_wait().ok().flatten().is_none() {
+                        return Err(e);
+                    }
+                }
+                let res = match tokio::time::timeout(Duration::from_secs(2), self.child.wait()).await {
+                    Ok(r) => r.map(|_| ()),
+                    Err(_) => Err(io::Error::new(
+                        io::ErrorKind::TimedOut,
+                        "mihomo did not exit within 5s of stop",
+                    )),
+                };
+                unix_lifecycle::remove_pid_file_if_owned(&self.pid_file, self.pid);
+                return res;
             }
+            unix_lifecycle::remove_pid_file_if_owned(&self.pid_file, self.pid);
+            return Ok(());
         }
-        match tokio::time::timeout(Duration::from_secs(5), self.child.wait()).await {
-            Ok(r) => r.map(|_| ()),
-            Err(_) => Err(io::Error::new(
-                io::ErrorKind::TimedOut,
-                "mihomo did not exit within 5s of kill",
-            )),
+        #[cfg(not(unix))]
+        {
+            if let Err(e) = self.child.start_kill() {
+                // An already-exited child is fine; anything else is a real failure.
+                if self.child.try_wait().ok().flatten().is_none() {
+                    return Err(e);
+                }
+            }
+            match tokio::time::timeout(Duration::from_secs(5), self.child.wait()).await {
+                Ok(r) => r.map(|_| ()),
+                Err(_) => Err(io::Error::new(
+                    io::ErrorKind::TimedOut,
+                    "mihomo did not exit within 5s of kill",
+                )),
+            }
         }
     }
 
@@ -428,7 +629,11 @@ mod tests {
         let target = elsewhere.path().join("real.yaml");
         std::fs::write(&target, "").unwrap();
         let cfg = work.path().join("config.yaml");
-        if std::os::windows::fs::symlink_file(&target, &cfg).is_err() {
+        #[cfg(windows)]
+        let link_res = std::os::windows::fs::symlink_file(&target, &cfg);
+        #[cfg(unix)]
+        let link_res = std::os::unix::fs::symlink(&target, &cfg);
+        if link_res.is_err() {
             eprintln!("skipped: symlinks not permitted");
             return;
         }
@@ -442,6 +647,28 @@ mod tests {
         std::fs::create_dir(&sub).unwrap();
         assert!(!is_inside(&sub.join("..").join("config.yaml"), &sub));
         assert!(is_inside(&sub.join("config.yaml"), &sub));
+    }
+
+    #[test]
+    fn cmdline_matcher_verifies_exact_workdir_arg() {
+        let dir = tempfile::tempdir().unwrap();
+        let dir_str = dir.path().to_string_lossy().to_string();
+        assert!(cmdline_matches_workdir(
+            &["/usr/bin/routa-mihomo", "-d", &dir_str, "-f", "config.yaml"],
+            dir.path()
+        ));
+        assert!(!cmdline_matches_workdir(
+            &["/usr/bin/routa-mihomo", "-d", "/other/dir"],
+            dir.path()
+        ));
+        assert!(command_string_matches_workdir(
+            &format!("/Applications/routa.app/Contents/MacOS/routa-mihomo -d {dir_str} -f config.yaml"),
+            dir.path()
+        ));
+        assert!(!command_string_matches_workdir(
+            &format!("/usr/bin/python3 -d {dir_str}"),
+            dir.path()
+        ));
     }
 
     #[test]

@@ -80,7 +80,10 @@
     "taskbarModeFixed": "고정",
     "taskbarListenerOption": "{{name}} ({{port}})",
     "taskbarPrioritySystem": "시스템 프록시가 활성화되어 상태 표시줄이 제어 트래픽을 우선 표시합니다",
-    "taskbarPriorityTun": "TUN이 활성화되어 상태 표시줄이 제어 트래픽을 우선 표시합니다"
+    "taskbarPriorityTun": "TUN이 활성화되어 상태 표시줄이 제어 트래픽을 우선 표시합니다",
+    "sysLanLabel": "LAN 연결 허용",
+    "translocatedHint": "자동 실행을 켜기 전에 Routa를 응용 프로그램 폴더로 이동하세요",
+    "trayUnavailableHint": "현재 데스크톱 환경에서는 시스템 트레이를 사용할 수 없습니다"
   },
   "network": {
     "delaySection": "지연 측정",

@@ -18,6 +18,7 @@ import i18n, { isRtlLocale } from "../i18n";
 import { WindowTitleBar } from "./WindowTitleBar";
 import { configureRoutaToast } from "./ApplyResultSnackbar";
 import { useStatus } from "../api/client";
+import { useDesktopState } from "../api/desktop";
 import { clearMonitorFocus, useMonitorFocus } from "../api/monitorFocus";
 import pkg from "../../package.json";
 
@@ -131,6 +132,8 @@ export function AppShell({ children }: { children: ReactNode }) {
   const { pathname, search } = useLocation();
   const navigate = useNavigate();
   const { data: status } = useStatus();
+  const { data: desktop } = useDesktopState();
+  const processRoutingSupported = desktop?.capabilities?.process_routing ?? true;
   useMonitorFocusNavigation();
 
   const core = status?.core;
@@ -218,7 +221,14 @@ export function AppShell({ children }: { children: ReactNode }) {
                     })
                   }
                 >
-                  {NAV_GROUPS.map((group, gIdx) => (
+                  {NAV_GROUPS.map((group, gIdx) => {
+                    const visibleItems = group.items.filter(
+                      (item) =>
+                        processRoutingSupported ||
+                        (item.path !== "/apps" && item.path !== "/process-routing"),
+                    );
+                    if (visibleItems.length === 0) return null;
+                    return (
                     <Fragment key={group.labelKey}>
                       {collapsed ? (
                         gIdx > 0 && (
@@ -240,7 +250,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                         </li>
                       )}
 
-                      {group.items.map((item) => {
+                      {visibleItems.map((item) => {
                         const showCoreDot = item.path === "/" && coreDown;
                         const dotTitle = coreFailed ? t("nav.coreCrashed") : t("nav.coreStopped");
                         const iconNode = showCoreDot ? (
@@ -263,7 +273,8 @@ export function AppShell({ children }: { children: ReactNode }) {
                         );
                       })}
                     </Fragment>
-                  ))}
+                    );
+                  })}
 
                   <Nav.Footer style={{ width: "100%", padding: "4px 0 0", marginTop: "auto" }}>
                     <ul role="menu" className="semi-navigation-list" style={{ width: "100%" }}>

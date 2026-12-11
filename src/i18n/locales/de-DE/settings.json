@@ -80,7 +80,10 @@
     "taskbarModeFixed": "Fest",
     "taskbarListenerOption": "{{name}} ({{port}})",
     "taskbarPrioritySystem": "Systemproxy ist aktiv; Statusleiste priorisiert erfassten Traffic",
-    "taskbarPriorityTun": "TUN ist aktiv; Statusleiste priorisiert erfassten Traffic"
+    "taskbarPriorityTun": "TUN ist aktiv; Statusleiste priorisiert erfassten Traffic",
+    "sysLanLabel": "LAN-Verbindungen zulassen",
+    "translocatedHint": "Verschieben Sie Routa vor dem Aktivieren des Autostarts in den Ordner „Programme“",
+    "trayUnavailableHint": "Systemtray ist in dieser Desktop-Umgebung nicht verfügbar"
   },
   "network": {
     "delaySection": "Latenztest",

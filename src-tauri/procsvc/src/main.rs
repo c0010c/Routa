@@ -5,29 +5,55 @@
 //! 一次性命令可另带 `--error-file <路径>`：失败时把原因（中文）也写进这个新文件
 //! （经 UAC 提权运行时调用方看不到 stderr）。
 
+#[cfg(windows)]
 mod core_host;
+#[cfg(windows)]
 mod engine;
+#[cfg(windows)]
 mod fallback;
+#[cfg(windows)]
 mod install;
+#[cfg(windows)]
 mod localfile;
+#[cfg(windows)]
 mod paths;
+#[cfg(windows)]
 mod persist;
+#[cfg(windows)]
 mod reconcile;
+#[cfg(windows)]
 mod server;
+#[cfg(windows)]
 mod service;
+#[cfg(windows)]
 mod tcpkill;
+#[cfg(windows)]
 mod wfp;
 
-use std::ffi::OsString;
-use std::fs::OpenOptions;
-use std::io::Write;
-use std::os::windows::fs::OpenOptionsExt;
-use std::path::{Path, PathBuf};
-use std::process::ExitCode;
+#[cfg(not(windows))]
+fn main() -> std::process::ExitCode {
+    eprintln!("routa-procsvc is only supported on Windows");
+    std::process::ExitCode::FAILURE
+}
 
-use routa_procsvc_proto::ResolvedLanguage;
-use serde::Deserialize;
-use windows_sys::Win32::Storage::FileSystem::FILE_FLAG_OPEN_REPARSE_POINT;
+#[cfg(windows)]
+fn main() -> std::process::ExitCode {
+    win_main::run()
+}
+
+#[cfg(windows)]
+mod win_main {
+    use crate::{install, localfile, service};
+    use std::ffi::OsString;
+    use std::fs::OpenOptions;
+    use std::io::Write;
+    use std::os::windows::fs::OpenOptionsExt;
+    use std::path::{Path, PathBuf};
+    use std::process::ExitCode;
+
+    use routa_procsvc_proto::ResolvedLanguage;
+    use serde::Deserialize;
+    use windows_sys::Win32::Storage::FileSystem::FILE_FLAG_OPEN_REPARSE_POINT;
 
 const USAGE: &str = "Usage:
   routa-procsvc.exe --install --owner-sid <SID> --source <dir>
@@ -190,7 +216,7 @@ fn admin_required_message(lang: ResolvedLanguage) -> String {
         .unwrap_or_else(|_| "Administrator privileges required".to_string())
 }
 
-fn main() -> ExitCode {
+pub(super) fn run() -> ExitCode {
     if std::env::args_os().skip(1).collect::<Vec<_>>() == [OsString::from("--build-info")] {
         println!("{}", serde_json::json!({ "format": "ROUTA_BUILD_INFO_V1", "protocolVersion": routa_procsvc_proto::PROTO_VERSION }));
         return ExitCode::SUCCESS;
@@ -395,4 +421,5 @@ mod tests {
             assert!(!admin_required_message(lang).trim().is_empty());
         }
     }
+}
 }

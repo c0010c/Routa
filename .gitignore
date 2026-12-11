@@ -5,6 +5,7 @@ node_modules/
 target/
 dist/
 src-tauri/binaries/*.exe
+src-tauri/binaries/routa-mihomo*
 src-tauri/binaries/*.build.json
 spike/bin/
 spike/work/

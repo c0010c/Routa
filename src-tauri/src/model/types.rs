@@ -279,7 +279,7 @@ impl Listener {
             id: ListenerId::new(),
             name,
             listener_type: ListenerType::Mixed,
-            listen: "0.0.0.0".to_string(),
+            listen: "127.0.0.1".to_string(),
             port,
             auth: None,
             exit: None,

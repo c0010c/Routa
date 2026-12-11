@@ -729,10 +729,17 @@ pub(crate) fn open_in_os(target: impl AsRef<std::ffi::OsStr>) -> std::io::Result
     let prog = "open";
     #[cfg(all(not(windows), not(target_os = "macos")))]
     let prog = "xdg-open";
-    std::process::Command::new(prog)
+    let mut child = std::process::Command::new(prog)
         .arg(target)
-        .spawn()
-        .map(|_| ())
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()?;
+    // Reap the launcher process in the background so Unix systems do not accumulate zombies.
+    std::thread::spawn(move || {
+        let _ = child.wait();
+    });
+    Ok(())
 }
 
 #[tauri::command]

@@ -80,7 +80,10 @@
     "taskbarModeFixed": "ثابت",
     "taskbarListenerOption": "{{name}} ({{port}})",
     "taskbarPrioritySystem": "وكيل النظام نشط؛ يمنح شريط الحالة الأولوية لحركة المرور المُلتقطة",
-    "taskbarPriorityTun": "TUN نشط؛ يمنح شريط الحالة الأولوية لحركة المرور المُلتقطة"
+    "taskbarPriorityTun": "TUN نشط؛ يمنح شريط الحالة الأولوية لحركة المرور المُلتقطة",
+    "sysLanLabel": "السماح باتصالات الشبكة المحلية",
+    "translocatedHint": "انقل Routa إلى مجلد التطبيقات قبل تفعيل التشغيل التلقائي",
+    "trayUnavailableHint": "شريط النظام غير متاح في بيئة سطح المكتب هذه"
   },
   "network": {
     "delaySection": "اختبار الكمون",

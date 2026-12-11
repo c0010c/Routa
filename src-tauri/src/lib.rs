@@ -33,28 +33,42 @@ use tauri_specta::{collect_commands, Builder};
 use tokio::sync::mpsc;
 
 use crate::core::api::{HttpMihomoApi, MihomoApi};
-use crate::core::ports::WindowsPortOwners;
+use crate::core::ports::default_port_owners;
 use crate::core::process::{CoreLauncher, ProcessLauncher};
 use crate::model::Settings;
-use crate::netif::WindowsInterfaces;
+use crate::netif::default_interfaces;
 use crate::runtime::{ApiFor, LauncherFor, Runtime, RuntimeEvent};
 use crate::store::Store;
 
-/// The bundled mihomo: next to the exe in production (`mihomo.exe`), the
-/// binaries folder of the source tree in debug builds.
+/// The bundled mihomo: next to the executable in production (`mihomo.exe` on
+/// Windows, `routa-mihomo` on Unix), falling back to `src-tauri/binaries/` in
+/// debug builds.
 fn sidecar_path() -> PathBuf {
+    #[cfg(windows)]
+    const PROD_NAME: &str = "mihomo.exe";
+    #[cfg(not(windows))]
+    const PROD_NAME: &str = "routa-mihomo";
+
     if let Some(p) = std::env::current_exe()
         .ok()
-        .and_then(|e| e.parent().map(|d| d.join("mihomo.exe")))
+        .and_then(|e| e.parent().map(|d| d.join(PROD_NAME)))
         .filter(|p| p.exists())
     {
         return p;
     }
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("binaries/mihomo-x86_64-pc-windows-msvc.exe")
+    #[cfg(windows)]
+    {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("binaries/mihomo-x86_64-pc-windows-msvc.exe")
+    }
+    #[cfg(not(windows))]
+    {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("binaries/routa-mihomo")
+    }
 }
 
 /// The main window is created here rather than from tauri.conf.json so that
-/// its config is looked up and built in one place.
+/// its config is looked up and built in one place, avoiding RFC 7396 JSON Merge
+/// Patch array replacement across platform config overrides.
 fn create_main_window(app: &tauri::App) -> tauri::Result<()> {
     let config = app
         .config()
@@ -64,7 +78,15 @@ fn create_main_window(app: &tauri::App) -> tauri::Result<()> {
         .find(|w| w.label == "main")
         .expect("main window missing from tauri.conf.json")
         .clone();
-    tauri::WebviewWindowBuilder::from_config(app.handle(), &config)?.build()?;
+    let builder = tauri::WebviewWindowBuilder::from_config(app.handle(), &config)?;
+    #[cfg(target_os = "macos")]
+    let builder = builder
+        .decorations(true)
+        .title_bar_style(tauri::TitleBarStyle::Overlay)
+        .hidden_title(true);
+    #[cfg(target_os = "linux")]
+    let builder = builder.decorations(true);
+    builder.build()?;
     Ok(())
 }
 
@@ -85,10 +107,10 @@ fn build_runtime(
     let (tx, mut rx) = mpsc::channel::<RuntimeEvent>(1024);
     let rt = Arc::new(Runtime::new(
         store,
-        Arc::new(WindowsInterfaces),
+        default_interfaces(),
         launcher_for,
         api_for,
-        Arc::new(WindowsPortOwners),
+        default_port_owners(),
         tx,
     ));
     let handle = app.clone();
@@ -119,12 +141,23 @@ fn build_runtime(
 /// "install update?" dialog.
 const AUTOSTART_ARG: &str = "--autostart";
 
+/// Shared shutdown state machine gate (`0 = running`, `1 = shutting down`, `2 = done`).
+/// Allows `InstallThenRestart` to mark shutdown complete after explicit teardown.
+#[derive(Clone)]
+pub struct ExitGate(Arc<AtomicU8>);
+
+impl ExitGate {
+    pub fn mark_done(&self) {
+        self.0.store(2, Ordering::SeqCst);
+    }
+}
+
 /// Entries registered by older versions lack `--autostart`; enabling again
-/// rewrites them with it. Only for NSIS installs, so a dev build never points
+/// rewrites them with it. Only for installed builds, so a dev build never points
 /// the user's autostart entry at itself.
 fn reregister_autostart(app: &tauri::AppHandle) {
     use tauri_plugin_autostart::ManagerExt;
-    if !updater::is_nsis_install() {
+    if !updater::is_updater_supported() {
         return;
     }
     let autostart = app.autolaunch();
@@ -195,6 +228,7 @@ fn specta_builder() -> Builder<tauri::Wry> {
             desktop::set_language,
             desktop::set_desktop_connection,
             desktop::set_system_proxy_port,
+            desktop::set_system_proxy_lan,
             desktop::set_system_proxy_mode,
             desktop::select_system_node,
             desktop::change_process_node,
@@ -243,6 +277,17 @@ fn export_bindings(builder: &Builder<tauri::Wry>) {
 }
 
 pub fn run() {
+    #[cfg(target_os = "linux")]
+    {
+        // Work around blank/flickering WebKitGTK DMA-BUF rendering on Wayland + NVIDIA.
+        if std::env::var_os("WAYLAND_DISPLAY").is_some()
+            && std::path::Path::new("/proc/driver/nvidia/version").exists()
+            && std::env::var_os("WEBKIT_DISABLE_DMABUF_RENDERER").is_none()
+        {
+            std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
+        }
+    }
+
     let builder = specta_builder();
     #[cfg(debug_assertions)]
     {
@@ -253,7 +298,7 @@ pub fn run() {
         }
     }
 
-    let app = tauri::Builder::default()
+    let tauri_builder = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             if let Some(w) = app.get_webview_window("main") {
                 let _ = w.show();
@@ -265,7 +310,15 @@ pub fn run() {
             tauri_plugin_autostart::MacosLauncher::LaunchAgent,
             Some(vec![AUTOSTART_ARG]),
         ))
-        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_updater::Builder::new().build());
+    #[cfg(unix)]
+    let tauri_builder = if notify::unix_notifications_supported() {
+        tauri_builder.plugin(tauri_plugin_notification::init())
+    } else {
+        tauri_builder
+    };
+
+    let app = tauri_builder
         .invoke_handler(builder.invoke_handler())
         .setup(move |app| {
             create_main_window(app)?;
@@ -317,12 +370,27 @@ pub fn run() {
             app.manage(updater.clone());
             app.manage(managed_apps.clone());
             app.manage(procroute.clone());
+            #[cfg(target_os = "linux")]
+            {
+                if tray::is_supported_on_linux() {
+                    if let Err(e) = tray::setup(app.handle()) {
+                        eprintln!("tray setup failed, continuing without tray: {e}");
+                        desktop.set_tray_available(false);
+                    }
+                } else {
+                    eprintln!("tray library unavailable (libayatana-appindicator3); disabling tray");
+                    desktop.set_tray_available(false);
+                }
+            }
+            #[cfg(not(target_os = "linux"))]
             tray::setup(app.handle())?;
             #[cfg(windows)]
             if let Some(status) = taskbar_status::spawn(app.handle(), rt.clone(), desktop.clone()) {
                 app.manage(status);
             }
-            reregister_autostart(app.handle());
+            if !desktop.is_app_translocated() {
+                reregister_autostart(app.handle());
+            }
             let autostarted = std::env::args().any(|a| a == AUTOSTART_ARG);
             let handle = app.handle().clone();
             tauri::async_runtime::spawn(async move {
@@ -337,14 +405,17 @@ pub fn run() {
                     eprintln!("default proxy initialization: {e}");
                 }
                 apps::commands::sync_rules(&rt, &managed_apps.effective_catalog()).await;
-                let sync_rt = rt.clone();
-                let sync_apps = managed_apps.clone();
-                apps::fetch::spawn_refresh(managed_apps, move |_catalog| {
-                    let (rt, apps) = (sync_rt.clone(), sync_apps.clone());
-                    tauri::async_runtime::spawn(async move {
-                        apps::commands::sync_rules(&rt, &apps.effective_catalog()).await
+                #[cfg(windows)]
+                {
+                    let sync_rt = rt.clone();
+                    let sync_apps = managed_apps.clone();
+                    apps::fetch::spawn_refresh(managed_apps, move |_catalog| {
+                        let (rt, apps) = (sync_rt.clone(), sync_apps.clone());
+                        tauri::async_runtime::spawn(async move {
+                            apps::commands::sync_rules(&rt, &apps.effective_catalog()).await
+                        });
                     });
-                });
+                }
                 let session = procroute.startup_session(&rt).await;
                 match rt.start().await {
                     Ok(()) => eprintln!("runtime: started"),
@@ -354,7 +425,7 @@ pub fn run() {
                 // (no reason), which would push Block to every rule. Until
                 // then the service keeps its own "Routa absent" fallback.
                 procroute.spawn(rt.clone(), handle.clone(), session);
-                if updater::is_nsis_install() {
+                if updater::is_updater_supported() && !desktop.is_app_translocated() {
                     updater.spawn_background();
                 }
                 desktop.clone().spawn_monitor(rt.clone(), handle);
@@ -391,6 +462,7 @@ pub fn run() {
     // (set right before our own app.exit; requests then pass). RunEvent::Exit
     // is the fallback for paths that skip ExitRequested.
     let state = Arc::new(AtomicU8::new(0));
+    app.manage(ExitGate(state.clone()));
     app.run(move |app, event| match event {
         RunEvent::ExitRequested { api, .. } => {
             if state.load(Ordering::SeqCst) == 2 {
@@ -471,6 +543,13 @@ pub fn run() {
                     tauri::async_runtime::block_on(updater::install::run_pending_install(app, pr, bye));
                 }
             }
+        }
+        #[cfg(target_os = "macos")]
+        RunEvent::Reopen {
+            has_visible_windows: false,
+            ..
+        } => {
+            tray::show_main_window(app);
         }
         _ => {}
     });

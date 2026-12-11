@@ -80,7 +80,10 @@
     "taskbarModeFixed": "固定",
     "taskbarListenerOption": "{{name}}（{{port}}）",
     "taskbarPrioritySystem": "システムプロキシが有効なため、制御トラフィックを優先表示します",
-    "taskbarPriorityTun": "TUN が有効なため、制御トラフィックを優先表示します"
+    "taskbarPriorityTun": "TUN が有効なため、制御トラフィックを優先表示します",
+    "sysLanLabel": "LAN からの接続を許可",
+    "translocatedHint": "自動起動を有効にする前に Routa をアプリケーションフォルダへ移動してください",
+    "trayUnavailableHint": "現在のデスクトップ環境ではシステムトレイを利用できません"
   },
   "network": {
     "delaySection": "遅延測定",

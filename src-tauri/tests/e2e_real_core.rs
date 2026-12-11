@@ -10,10 +10,10 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use routa_lib::core::api::{HttpMihomoApi, MihomoApi};
-use routa_lib::core::ports::WindowsPortOwners;
+use routa_lib::core::ports::default_port_owners;
 use routa_lib::core::process::{CoreLauncher, CoreState, ProcessLauncher};
 use routa_lib::model::{Exit, ExitId, ExitKind, Listener, Model, Settings};
-use routa_lib::netif::WindowsInterfaces;
+use routa_lib::netif::default_interfaces;
 use routa_lib::runtime::{ApiFor, LauncherFor, Runtime};
 use routa_lib::store::Store;
 use tokio::sync::mpsc;
@@ -45,15 +45,20 @@ fn spawn_target(delay: Duration) -> u16 {
 }
 
 fn curl_status(proxy_port: u16, url: &str) -> String {
-    let out = Command::new("curl.exe")
-        .args(["-s", "-o", "NUL", "-w", "%{http_code}", "-m", "15", "-x"])
+    #[cfg(windows)]
+    let (bin, sink) = ("curl.exe", "NUL");
+    #[cfg(not(windows))]
+    let (bin, sink) = ("curl", "/dev/null");
+    let out = Command::new(bin)
+        .args(["-s", "-o", sink, "-w", "%{http_code}", "-m", "15", "-x"])
         .arg(format!("http://127.0.0.1:{proxy_port}"))
         .arg(url)
         .output()
-        .expect("curl.exe");
+        .expect("curl");
     String::from_utf8_lossy(&out.stdout).trim().to_string()
 }
 
+#[cfg(windows)]
 fn ps_count(marker: &str) -> usize {
     // Matches only mihomo processes whose command line mentions our temp workdir.
     let action = "Measure-Object | ForEach-Object { $_.Count }";
@@ -75,6 +80,23 @@ fn ps_count(marker: &str) -> usize {
     })
 }
 
+#[cfg(not(windows))]
+fn ps_count(marker: &str) -> usize {
+    let out = Command::new("pgrep")
+        .args(["-f", marker])
+        .output()
+        .expect("pgrep");
+    if !out.status.success() {
+        return 0;
+    }
+    let self_pid = std::process::id().to_string();
+    String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && *line != self_pid)
+        .count()
+}
+
 fn mihomo_running(marker: &str) -> bool {
     ps_count(marker) > 0
 }
@@ -85,6 +107,7 @@ struct KillOnDrop(String);
 
 impl Drop for KillOnDrop {
     fn drop(&mut self) {
+        #[cfg(windows)]
         let _ = Command::new("powershell")
             .args([
                 "-NoProfile",
@@ -94,6 +117,10 @@ impl Drop for KillOnDrop {
                     self.0.replace('\'', "")
                 ),
             ])
+            .output();
+        #[cfg(not(windows))]
+        let _ = Command::new("pkill")
+            .args(["-9", "-f", &self.0])
             .output();
     }
 }
@@ -143,10 +170,10 @@ async fn real_core_two_listeners_direct_exit() {
     tokio::spawn(async move { while rx.recv().await.is_some() {} });
     let rt = Arc::new(Runtime::new(
         store,
-        Arc::new(WindowsInterfaces),
+        default_interfaces(),
         launcher_for,
         api_for,
-        Arc::new(WindowsPortOwners),
+        default_port_owners(),
         tx,
     ));
     rt.start().await.expect("runtime start");

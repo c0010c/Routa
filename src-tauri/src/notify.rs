@@ -15,7 +15,24 @@ pub fn show(app: &AppHandle, notice: MonitorNotice) {
 }
 
 #[cfg(not(windows))]
-pub fn show(_app: &AppHandle, _notice: MonitorNotice) {}
+pub(crate) fn unix_notifications_supported() -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        // UNUserNotificationCenter aborts outside a bundled `.app` (e.g. `cargo run` dev binaries).
+        std::env::current_exe()
+            .map(|p| p.to_string_lossy().contains(".app/Contents/MacOS/"))
+            .unwrap_or(false)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        true
+    }
+}
+
+#[cfg(not(windows))]
+pub fn show(app: &AppHandle, notice: MonitorNotice) {
+    show_simple(app, notice.title, notice.body);
+}
 
 /// Shows a plain notification toast; clicking it brings the main window to the front.
 #[cfg(windows)]
@@ -27,7 +44,22 @@ pub fn show_simple(app: &AppHandle, title: impl Into<String>, body: impl Into<St
 }
 
 #[cfg(not(windows))]
-pub fn show_simple(_app: &AppHandle, _title: impl Into<String>, _body: impl Into<String>) {}
+pub fn show_simple(app: &AppHandle, title: impl Into<String>, body: impl Into<String>) {
+    if !unix_notifications_supported() {
+        return;
+    }
+    #[cfg(unix)]
+    {
+        use tauri_plugin_notification::NotificationExt;
+        let title = title.into();
+        let body = body.into();
+        if let Err(e) = app.notification().builder().title(&title).body(&body).show() {
+            eprintln!("notification failed: {e}");
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = (app, title, body);
+}
 
 #[cfg(windows)]
 fn show_toast_blocking(

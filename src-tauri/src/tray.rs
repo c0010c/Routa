@@ -738,6 +738,49 @@ pub fn show_main_window(app: &AppHandle) {
     }
 }
 
+/// Probes whether `libayatana-appindicator3.so.1` or `libappindicator3.so.1` can be loaded
+/// without triggering `libappindicator-sys`'s fatal `Lazy::new` `panic!`.
+#[cfg(target_os = "linux")]
+pub fn is_supported_on_linux() -> bool {
+    use std::ffi::CStr;
+    const LIBS: [&CStr; 2] = [
+        c"libayatana-appindicator3.so.1",
+        c"libappindicator3.so.1",
+    ];
+    for lib in LIBS {
+        // SAFETY: `lib` is a valid NUL-terminated static C string; dlclose matches dlopen.
+        let handle = unsafe { libc::dlopen(lib.as_ptr(), libc::RTLD_LAZY | libc::RTLD_LOCAL) };
+        if !handle.is_null() {
+            unsafe {
+                libc::dlclose(handle);
+            }
+            return true;
+        }
+    }
+    false
+}
+
+/// Checks whether the current Linux desktop session exposes a `StatusNotifierWatcher`
+/// (e.g. KDE Plasma, Ubuntu AppIndicator, XFCE/Cinnamon SNI). Native GNOME without the
+/// AppIndicator extension returns `false`.
+#[cfg(target_os = "linux")]
+pub fn has_status_notifier_watcher() -> bool {
+    let Ok(out) = std::process::Command::new("dbus-send")
+        .args([
+            "--session",
+            "--print-reply",
+            "--dest=org.freedesktop.DBus",
+            "/org/freedesktop/DBus",
+            "org.freedesktop.DBus.NameHasOwner",
+            "string:org.kde.StatusNotifierWatcher",
+        ])
+        .output()
+    else {
+        return false;
+    };
+    out.status.success() && String::from_utf8_lossy(&out.stdout).contains("boolean true")
+}
+
 pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     let lang = i18n::current_lang();
     let view = current_menu_view(app).unwrap_or_else(|| TrayMenuView {
@@ -755,11 +798,11 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     let menu = build_menu(app, &view)?;
 
     let initial_icon = current_icon_state(app);
-    TrayIconBuilder::with_id(TRAY_ID)
+    let mut builder = TrayIconBuilder::with_id(TRAY_ID)
         .icon(icon_for(initial_icon)?)
         .tooltip("Routa")
         .menu(&menu)
-        .show_menu_on_left_click(false)
+        .show_menu_on_left_click(cfg!(target_os = "macos"))
         .on_menu_event(|app, event| match event.id.as_ref() {
             "open" => show_main_window(app),
             "capture-system" => switch_capture(app, Some(CaptureMode::System)),
@@ -772,13 +815,20 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
                     switch_node(app, idx);
                 }
             }
-        })
-        .on_tray_icon_event(|tray, event| {
+        });
+    #[cfg(target_os = "macos")]
+    {
+        builder = builder.icon_as_template(true);
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        builder = builder.on_tray_icon_event(|tray, event| {
             if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = event {
                 show_main_window(tray.app_handle());
             }
-        })
-        .build(app)?;
+        });
+    }
+    builder.build(app)?;
     *SHOWN.lock().unwrap_or_else(|e| e.into_inner()) = Some(initial_icon);
     *SHOWN_MENU.lock().unwrap_or_else(|e| e.into_inner()) = Some(view);
 
@@ -990,6 +1040,14 @@ mod tests {
 
     fn sample_desktop(listener_id: Option<ListenerId>, conn: Option<CaptureMode>) -> DesktopState {
         DesktopState {
+            platform: crate::desktop::current_platform(),
+            capabilities: crate::desktop::DesktopCapabilities {
+                process_routing: cfg!(windows),
+                tun: cfg!(windows),
+                taskbar_status: false,
+                tray_available: true,
+                app_translocated: false,
+            },
             preferences: crate::desktop::UiPreferences {
                 listener_id,
                 ..Default::default()

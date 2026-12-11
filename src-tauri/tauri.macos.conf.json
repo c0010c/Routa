@@ -1,0 +1,11 @@
+{
+  "bundle": {
+    "targets": ["dmg", "app"],
+    "externalBin": ["binaries/routa-mihomo"],
+    "icon": ["icons/icon.icns"],
+    "macOS": {
+      "signingIdentity": "-",
+      "minimumSystemVersion": "12.0"
+    }
+  }
+}

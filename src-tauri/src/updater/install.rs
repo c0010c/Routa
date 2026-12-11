@@ -176,6 +176,9 @@ pub async fn startup_gate(
     pr: &ProcRouteManager,
     autostarted: bool,
 ) -> bool {
+    if super::install_strategy() != Some(super::InstallStrategy::ExitThenRun) {
+        return false;
+    }
     // Off the UI thread; the installer about to be launched is staged later,
     // so nothing current is kept here.
     tokio::task::spawn_blocking(|| {
@@ -316,7 +319,9 @@ mod tests {
         for lang in crate::i18n::ResolvedLanguage::ALL {
             let (title, body) = install_dialog_copy(lang, "1.2.3");
             assert!(title.contains("Routa"), "{lang:?}");
-            assert!(body.contains("1.2.3") && body.contains("UAC"), "{lang:?}");
+            assert!(body.contains("1.2.3"), "{lang:?}");
+            #[cfg(windows)]
+            assert!(body.contains("UAC"), "{lang:?}");
         }
     }
 

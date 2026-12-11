@@ -85,11 +85,21 @@ pub struct Applier {
 }
 
 pub(super) fn write_atomic(path: &Path, content: &str) -> std::io::Result<()> {
+    use std::io::Write;
     let mut tmp = path.as_os_str().to_owned();
     tmp.push(".tmp");
     let tmp = PathBuf::from(tmp);
-    std::fs::write(&tmp, content)?;
-    std::fs::rename(&tmp, path)
+    let result = (|| {
+        let mut f = crate::store::create_private_file(&tmp)?;
+        f.write_all(content.as_bytes())?;
+        f.flush()?;
+        drop(f);
+        std::fs::rename(&tmp, path)
+    })();
+    if result.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    result
 }
 
 impl Applier {

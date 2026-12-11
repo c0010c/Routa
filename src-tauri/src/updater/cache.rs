@@ -9,8 +9,10 @@ use std::path::{Path, PathBuf};
 use base64::Engine as _;
 use serde::{Deserialize, Serialize};
 
-const EXE: &str = "pending.exe";
-const EXE_TMP: &str = "pending.exe.tmp";
+const BIN: &str = "pending.bin";
+const BIN_TMP: &str = "pending.bin.tmp";
+/// Legacy Windows cache filename; read as fallback for in-flight upgrades.
+const LEGACY_EXE: &str = "pending.exe";
 const META: &str = "pending.json";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -36,14 +38,15 @@ impl Cache {
     }
 
     pub fn installer_path(&self) -> PathBuf {
-        self.dir.join(EXE)
+        self.dir.join(BIN)
     }
 
     pub fn write(&self, bytes: &[u8], pending: &Pending) -> io::Result<()> {
         fs::create_dir_all(&self.dir)?;
-        // Drop stale metadata first so a half-written cache is never trusted.
+        // Drop stale metadata and legacy cache file first so a half-written cache is never trusted.
         let _ = fs::remove_file(self.dir.join(META));
-        let tmp = self.dir.join(EXE_TMP);
+        let _ = fs::remove_file(self.dir.join(LEGACY_EXE));
+        let tmp = self.dir.join(BIN_TMP);
         {
             let mut f = fs::File::create(&tmp)?;
             f.write_all(bytes)?;
@@ -90,8 +93,12 @@ impl Cache {
         if version <= *current {
             return Err(format!("cached version {version} is not newer than current {current}"));
         }
-        let bytes = fs::read(self.installer_path())
-            .map_err(|e| format!("failed to read cached installer: {e}"))?;
+        let bytes = match fs::read(self.installer_path()) {
+            Ok(b) => b,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => fs::read(self.dir.join(LEGACY_EXE))
+                .map_err(|_| format!("failed to read cached installer: {e}"))?,
+            Err(e) => return Err(format!("failed to read cached installer: {e}")),
+        };
         verify(&bytes, &pending.signature, pubkey_b64, &pending.version)?;
         Ok((pending, bytes))
     }
@@ -119,12 +126,29 @@ pub fn verify(
     public_key
         .verify(bytes, &signature, true)
         .map_err(|e| format!("signature verification failed: {e}"))?;
+    let expected = semver::Version::parse(version)
+        .map_err(|e| format!("invalid target version '{version}': {e}"))?;
+    // Prefer the `version:<ver>` field written by Tauri CLI (matches tauri-plugin-updater's
+    // `signed_version()`), which works uniformly for `.exe`, `.deb`, `.rpm`, and `.app.tar.gz`.
+    if let Some(signed_ver_raw) = signature
+        .trusted_comment()
+        .split('\t')
+        .find_map(|part| part.strip_prefix("version:"))
+    {
+        let signed_ver = semver::Version::parse(signed_ver_raw.trim())
+            .map_err(|e| format!("invalid signed version '{signed_ver_raw}': {e}"))?;
+        if signed_ver != expected {
+            return Err(format!("signature is for version {signed_ver}, not {expected}"));
+        }
+        return Ok(());
+    }
+    // Fallback for legacy signatures without a `version:` field.
     let file = signature
         .trusted_comment()
         .split('\t')
         .find_map(|part| part.strip_prefix("file:"))
-        .ok_or_else(|| "signature trusted comment has no file name".to_string())?;
-    if !file.contains(&format!("_{version}_")) {
+        .ok_or_else(|| "signature trusted comment has no version or file name".to_string())?;
+    if !file.contains(&format!("_{version}_")) && !file.contains(&format!("-{version}-")) {
         return Err(format!("signature is for '{file}', not version {version}"));
     }
     Ok(())
@@ -136,19 +160,22 @@ pub(crate) mod test_support {
 
     pub const BYTES: &[u8] = b"fake installer bytes";
 
-    fn keypair_and_sign(bytes: &[u8], file: &str) -> (String, String) {
+    pub(crate) fn keypair_and_sign_comment(bytes: &[u8], comment: &str) -> (String, String) {
         let kp = minisign::KeyPair::generate_unencrypted_keypair().unwrap();
-        let comment = format!("timestamp:0\tfile:{file}");
         let sig = minisign::sign(
             Some(&kp.pk),
             &kp.sk,
             io::Cursor::new(bytes),
-            Some(&comment),
+            Some(comment),
             Some("test"),
         )
         .unwrap();
         let b64 = |s: String| base64::engine::general_purpose::STANDARD.encode(s);
         (b64(kp.pk.to_box().unwrap().into_string()), b64(sig.into_string()))
+    }
+
+    fn keypair_and_sign(bytes: &[u8], file: &str) -> (String, String) {
+        keypair_and_sign_comment(bytes, &format!("timestamp:0\tfile:{file}"))
     }
 
     /// A cache holding `BYTES` signed for `file`, recorded as `version`.
@@ -178,7 +205,21 @@ mod tests {
         assert_eq!(p.version, "0.4.0");
         assert_eq!(p.notes.as_deref(), Some("n"));
         assert!(cache.installer_path().exists());
-        assert!(!cache.dir.join(EXE_TMP).exists());
+        assert!(!cache.dir.join(BIN_TMP).exists());
+    }
+
+    #[test]
+    fn verifies_signed_version_comment_for_macos_and_rpm_assets() {
+        for (file, signed_ver) in [
+            ("routa.app.tar.gz", "0.10.0"),
+            ("routa-0.10.0-1.x86_64.rpm", "0.10.0"),
+            ("routa_0.10.0_amd64.deb", "0.10.0"),
+        ] {
+            let comment = format!("timestamp:0\tfile:{file}\tversion:{signed_ver}");
+            let (pk, sig) = test_support::keypair_and_sign_comment(test_support::BYTES, &comment);
+            assert!(verify(test_support::BYTES, &sig, &pk, "0.10.0").is_ok(), "{file}");
+            assert!(verify(test_support::BYTES, &sig, &pk, "0.10.1").is_err(), "{file}");
+        }
     }
 
     #[test]
@@ -218,8 +259,8 @@ mod tests {
         assert!(!cache.dir.join(META).exists());
 
         fs::create_dir_all(&cache.dir).unwrap();
-        fs::write(cache.dir.join(EXE_TMP), b"partial").unwrap();
+        fs::write(cache.dir.join(BIN_TMP), b"partial").unwrap();
         assert!(cache.load_verified(&pk, &v("0.3.0")).is_none());
-        assert!(!cache.dir.join(EXE_TMP).exists());
+        assert!(!cache.dir.join(BIN_TMP).exists());
     }
 }

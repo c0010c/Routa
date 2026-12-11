@@ -643,7 +643,7 @@ fn base_config(
     let root = map(vec![
         ("mode", s("rule")),
         ("log-level", s("warning")),
-        ("find-process-mode", s("always")),
+        ("find-process-mode", s(if cfg!(windows) { "always" } else { "off" })),
         ("unified-delay", Value::Bool(true)),
         ("allow-lan", Value::Bool(true)),
         ("external-controller", s(&format!("127.0.0.1:{controller_port}"))),
@@ -1548,7 +1548,8 @@ mod tests {
     #[test]
     fn find_process_mode_always() {
         let v = parse(&gen(&base()).yaml);
-        assert_eq!(v["find-process-mode"].as_str(), Some("always"));
+        let expected_find_process = if cfg!(windows) { "always" } else { "off" };
+        assert_eq!(v["find-process-mode"].as_str(), Some(expected_find_process));
         let e = parse(&empty_config(19098, "s"));
         assert!(e.get("find-process-mode").is_none());
     }

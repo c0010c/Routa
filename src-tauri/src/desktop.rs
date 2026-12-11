@@ -11,9 +11,14 @@ use crate::{
     system_proxy::SystemProxy,
 };
 use serde::{Deserialize, Serialize};
+#[cfg(any(target_os = "macos", test))]
+use std::path::Path;
 use std::{
     path::PathBuf,
-    sync::{Arc, Mutex},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc, Mutex,
+    },
     time::Duration,
 };
 
@@ -73,8 +78,63 @@ pub struct AutoTun {
     pub apps: usize,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "lowercase")]
+pub enum DesktopPlatform {
+    Windows,
+    Macos,
+    Linux,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct DesktopCapabilities {
+    pub process_routing: bool,
+    pub tun: bool,
+    pub taskbar_status: bool,
+    pub tray_available: bool,
+    pub app_translocated: bool,
+}
+
+pub fn current_platform() -> DesktopPlatform {
+    #[cfg(windows)]
+    {
+        DesktopPlatform::Windows
+    }
+    #[cfg(target_os = "macos")]
+    {
+        DesktopPlatform::Macos
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    {
+        DesktopPlatform::Linux
+    }
+}
+
+/// Detects whether a macOS executable is running directly from a mounted DMG (`/Volumes/`)
+/// or Gatekeeper's randomized read-only App Translocation path (`/AppTranslocation/`).
+#[cfg(any(target_os = "macos", test))]
+pub(crate) fn is_macos_translocated_path(path: &Path) -> bool {
+    let s = path.to_string_lossy();
+    s.starts_with("/Volumes/") || s.contains("/AppTranslocation/")
+}
+
+pub fn is_app_translocated() -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        std::env::current_exe()
+            .map(|p| is_macos_translocated_path(&p))
+            .unwrap_or(false)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        false
+    }
+}
+
 #[derive(Clone, Debug, Serialize, specta::Type)]
 pub struct DesktopState {
+    pub platform: DesktopPlatform,
+    pub capabilities: DesktopCapabilities,
     pub preferences: UiPreferences,
     pub resolved_language: ResolvedLanguage,
     pub connection: Option<CaptureMode>,
@@ -106,6 +166,7 @@ pub struct Desktop {
     error: Mutex<Option<BackendError>>,
     pub(crate) operation: tokio::sync::Mutex<()>,
     proxy: SystemProxy,
+    tray_available: AtomicBool,
 }
 pub(crate) fn result_ok(outcome: &ApplyOutcome) -> Result<(), BackendError> {
     match outcome {
@@ -143,7 +204,16 @@ pub(crate) fn validation(e: Vec<ValidationError>) -> BackendError {
 }
 impl Desktop {
     pub fn close_to_tray(&self) -> bool {
-        self.prefs().close_to_tray
+        self.tray_available.load(Ordering::Relaxed) && self.prefs().close_to_tray
+    }
+    pub fn set_tray_available(&self, available: bool) {
+        self.tray_available.store(available, Ordering::Relaxed);
+        if !available {
+            self.prefs.lock().unwrap().close_to_tray = false;
+        }
+    }
+    pub fn is_app_translocated(&self) -> bool {
+        is_app_translocated()
     }
     pub fn open(dir: PathBuf) -> Result<Self, BackendError> {
         let file = dir.join("ui-preferences.json");
@@ -164,13 +234,26 @@ impl Desktop {
         } else {
             None
         };
+        let default_close_to_tray = {
+            #[cfg(target_os = "linux")]
+            {
+                crate::tray::is_supported_on_linux() && crate::tray::has_status_notifier_watcher()
+            }
+            #[cfg(not(target_os = "linux"))]
+            {
+                true
+            }
+        };
         let prefs = loaded.unwrap_or_else(|| UiPreferences {
-            close_to_tray: true,
+            close_to_tray: default_close_to_tray,
             ..Default::default()
         });
         let proxy = SystemProxy::new(dir.join("system-proxy-lease.json"));
-        // Recover a previous interrupted run, but never clobber a newer proxy owner.
-        proxy.release()?;
+        // Recover a previous interrupted run, but never clobber a newer proxy owner
+        // or block app startup if OS proxy tools are temporarily unavailable.
+        if let Err(e) = proxy.release() {
+            eprintln!("system proxy recovery on startup failed: {e}");
+        }
         Ok(Self {
             file,
             prefs: Mutex::new(prefs),
@@ -178,6 +261,7 @@ impl Desktop {
             error: Mutex::new(None),
             operation: tokio::sync::Mutex::new(()),
             proxy,
+            tray_available: AtomicBool::new(true),
         })
     }
     fn prefs(&self) -> UiPreferences {
@@ -273,6 +357,44 @@ impl Desktop {
         }
         Ok(self.state(rt))
     }
+    /// Toggles LAN access on the managed system proxy listener (`127.0.0.1` vs `0.0.0.0`).
+    /// Does not touch OS system proxy settings (which always point to `127.0.0.1:<port>`).
+    pub async fn set_system_lan(&self, rt: &Runtime, allow: bool) -> Result<DesktopState, BackendError> {
+        let _guard = self.operation.lock().await;
+        self.ensure_managed(rt).await?;
+        let target_listen = if allow { "0.0.0.0" } else { "127.0.0.1" };
+        let before = rt.model();
+        let old_listen = before
+            .listeners
+            .iter()
+            .find(|l| l.managed.is_some())
+            .map(|l| l.listen.clone())
+            .ok_or(ErrorCode::SystemProxyEntryMissing)?;
+        if old_listen == target_listen {
+            return Ok(self.state(rt));
+        }
+        let outcome = rt
+            .mutate(|m| {
+                if let Some(l) = m.listeners.iter_mut().find(|l| l.managed.is_some()) {
+                    l.listen = target_listen.to_string();
+                }
+            })
+            .await
+            .map_err(validation)?;
+        if !matches!(outcome, ApplyOutcome::NotRunning { .. }) {
+            if let Err(error) = result_ok(&outcome) {
+                let _ = rt
+                    .mutate(|m| {
+                        if let Some(l) = m.listeners.iter_mut().find(|l| l.managed.is_some()) {
+                            l.listen = old_listen.clone();
+                        }
+                    })
+                    .await;
+                return Err(error);
+            }
+        }
+        Ok(self.state(rt))
+    }
     /// Rule / global / direct for the system proxy and TUN.
     pub async fn set_system_mode(
         &self,
@@ -332,7 +454,17 @@ impl Desktop {
                 None => false,
             };
         let resolved_language = i18n::resolve_language(prefs.language);
+        let taskbar_supported = taskbar_status_supported();
+        let tray_available = self.tray_available.load(Ordering::Relaxed);
         DesktopState {
+            platform: current_platform(),
+            capabilities: DesktopCapabilities {
+                process_routing: cfg!(windows),
+                tun: cfg!(windows),
+                taskbar_status: taskbar_supported,
+                tray_available,
+                app_translocated: is_app_translocated(),
+            },
             preferences: prefs,
             resolved_language,
             connection: requested.filter(|_| valid),
@@ -351,7 +483,7 @@ impl Desktop {
                 None
             },
             core_service_available: service,
-            taskbar_status_supported: taskbar_status_supported(),
+            taskbar_status_supported: taskbar_supported,
         }
     }
     pub fn resolved_language(&self) -> ResolvedLanguage {
@@ -719,6 +851,15 @@ pub async fn set_system_proxy_port(
     port: u16,
 ) -> Result<DesktopState, BackendError> {
     dt.set_system_port(&rt, port).await
+}
+#[tauri::command]
+#[specta::specta]
+pub async fn set_system_proxy_lan(
+    dt: Dt<'_>,
+    rt: Rt<'_>,
+    allow: bool,
+) -> Result<DesktopState, BackendError> {
+    dt.set_system_lan(&rt, allow).await
 }
 #[tauri::command]
 #[specta::specta]
@@ -1480,5 +1621,34 @@ mod tests {
         fake.managed = Some(ManagedListener::default());
         crate::commands::ops::save_listener(&rt, fake).await.unwrap();
         assert_eq!(rt.model().listeners.iter().filter(|l| l.managed.is_some()).count(), 1);
+    }
+    #[tokio::test]
+    async fn set_system_lan_toggles_managed_listen_address() {
+        let td = tempfile::tempdir().unwrap();
+        let rt = crate::commands::tests::runtime(&td);
+        let dt = Desktop::open(td.path().into()).unwrap();
+        dt.initialize(&rt).await.unwrap();
+        let listen = |rt: &Runtime| {
+            rt.model()
+                .listeners
+                .iter()
+                .find(|l| l.managed.is_some())
+                .unwrap()
+                .listen
+                .clone()
+        };
+        assert_eq!(listen(&rt), "127.0.0.1");
+        dt.set_system_lan(&rt, true).await.unwrap();
+        assert_eq!(listen(&rt), "0.0.0.0");
+        dt.set_system_lan(&rt, false).await.unwrap();
+        assert_eq!(listen(&rt), "127.0.0.1");
+    }
+    #[test]
+    fn macos_translocated_paths_are_detected() {
+        assert!(is_macos_translocated_path(Path::new("/Volumes/Routa/routa.app/Contents/MacOS/routa")));
+        assert!(is_macos_translocated_path(Path::new(
+            "/private/var/folders/xx/T/AppTranslocation/ABCD/d/routa.app/Contents/MacOS/routa"
+        )));
+        assert!(!is_macos_translocated_path(Path::new("/Applications/routa.app/Contents/MacOS/routa")));
     }
 }

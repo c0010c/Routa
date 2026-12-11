@@ -80,7 +80,17 @@ fn cli_candidates() -> Vec<PathBuf> {
         v.push(PathBuf::from(pf).join("Tailscale").join("tailscale.exe"));
     }
     #[cfg(target_os = "macos")]
-    v.push(PathBuf::from("/Applications/Tailscale.app/Contents/MacOS/Tailscale"));
+    {
+        v.push(PathBuf::from("/Applications/Tailscale.app/Contents/MacOS/Tailscale"));
+        v.push(PathBuf::from("/opt/homebrew/bin/tailscale"));
+        v.push(PathBuf::from("/usr/local/bin/tailscale"));
+    }
+    #[cfg(target_os = "linux")]
+    {
+        v.push(PathBuf::from("/snap/bin/tailscale"));
+        v.push(PathBuf::from("/usr/bin/tailscale"));
+        v.push(PathBuf::from("/usr/local/bin/tailscale"));
+    }
     v
 }
 

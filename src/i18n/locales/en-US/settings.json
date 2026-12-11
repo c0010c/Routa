@@ -80,7 +80,10 @@
     "taskbarModeFixed": "Fixed",
     "taskbarListenerOption": "{{name}} ({{port}})",
     "taskbarPrioritySystem": "System Proxy is active; status bar prioritizes captured traffic",
-    "taskbarPriorityTun": "TUN is active; status bar prioritizes captured traffic"
+    "taskbarPriorityTun": "TUN is active; status bar prioritizes captured traffic",
+    "sysLanLabel": "Allow LAN connections",
+    "translocatedHint": "Move Routa to Applications before enabling launch at login",
+    "trayUnavailableHint": "System tray is unavailable in this desktop environment"
   },
   "network": {
     "delaySection": "Latency Test",

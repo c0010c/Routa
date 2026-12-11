@@ -1,4 +1,4 @@
-import type { NodeRef, ProcessEntry, ProcessKind, ProcessRule } from "../bindings";
+import type { DesktopPlatform, NodeRef, ProcessEntry, ProcessKind, ProcessRule } from "../bindings";
 import i18n from "../i18n";
 
 /** 进程（进程名或完整路径）的文件名部分。 */
@@ -32,8 +32,9 @@ export function entryFromString(raw: string): ProcessEntry {
   return { kind, value: kind === "Path" ? v : fileName(v) };
 }
 
-/** 检测当前是否为 Windows 运行环境（用于在非 Windows 平台避免强制补全 .exe）。 */
-export function isWindowsPlatform(): boolean {
+/** 检测当前是否为 Windows 运行环境（优先读取后端下发的 platform 字段，避免多源 UA 判断）。 */
+export function isWindowsPlatform(platform?: DesktopPlatform): boolean {
+  if (platform) return platform === "windows";
   if (typeof navigator === "undefined") return true;
   const ua = `${navigator.platform ?? ""} ${navigator.userAgent ?? ""}`.toLowerCase();
   if (ua.includes("mac") || ua.includes("linux")) return false;

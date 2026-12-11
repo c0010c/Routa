@@ -80,7 +80,10 @@
     "taskbarModeFixed": "Sabit",
     "taskbarListenerOption": "{{name}} ({{port}})",
     "taskbarPrioritySystem": "Sistem Proxy'si etkin; durum çubuğu yakalanan trafiğe öncelik verir",
-    "taskbarPriorityTun": "TUN etkin; durum çubuğu yakalanan trafiğe öncelik verir"
+    "taskbarPriorityTun": "TUN etkin; durum çubuğu yakalanan trafiğe öncelik verir",
+    "sysLanLabel": "Yerel ağ (LAN) bağlantılarına izin ver",
+    "translocatedHint": "Otomatik başlatmayı açmadan önce Routa'yı Uygulamalar klasörüne taşıyın",
+    "trayUnavailableHint": "Bu masaüstü ortamında sistem tepsisi kullanılamıyor"
   },
   "network": {
     "delaySection": "Gecikme Testi",

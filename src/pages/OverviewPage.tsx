@@ -169,6 +169,8 @@ export function OverviewPage() {
     [model, status, defaultListenerId, defaultExitId, t],
   );
 
+  const processRoutingSupported = desktop?.capabilities?.process_routing ?? true;
+  const tunSupported = desktop?.capabilities?.tun ?? procroute?.guard_state !== "Unsupported";
   const connectionMode = desktop?.connection ?? null;
   const requestedMode = desktop?.requested ?? null;
   const hero = getHeroStateMeta(status?.core, connectionMode);
@@ -695,7 +697,7 @@ export function OverviewPage() {
                     formatBackendText(desktop?.tun_block_reason) ||
                     (connectionMode === "Tun" ? "" : summary.tunReason)
                   }
-                  showTun={procroute?.guard_state !== "Unsupported"}
+                  showTun={tunSupported}
                   onSelect={(m) => void handleSelectCapture(m)}
                 />
               </div>
@@ -1075,11 +1077,14 @@ export function OverviewPage() {
               display: "grid",
               gridTemplateColumns: narrowLayout
                 ? "minmax(0, 1fr)"
-                : "minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1fr)",
+                : processRoutingSupported
+                  ? "minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1fr)"
+                  : "minmax(0, 1fr) minmax(0, 1fr)",
               height: narrowLayout ? undefined : compactHeight ? 228 : 264,
             }}
           >
             {/* Column 1: Apps */}
+            {processRoutingSupported && (
             <div
               style={{
                 padding: colPadding,
@@ -1364,6 +1369,7 @@ export function OverviewPage() {
                 )}
               </div>
             </div>
+            )}
 
             {/* Column 2: Local Listeners */}
             <div

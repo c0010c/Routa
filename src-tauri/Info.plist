@@ -2,24 +2,7 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-	<key>CFBundleLocalizations</key>
-	<array>
-		<string>en</string>
-		<string>ru</string>
-		<string>zh-CN</string>
-		<string>zh-Hans</string>
-		<string>fa</string>
-		<string>tt</string>
-		<string>id</string>
-		<string>ar</string>
-		<string>ko</string>
-		<string>tr</string>
-		<string>de</string>
-		<string>es</string>
-		<string>ja</string>
-		<string>zh-TW</string>
-		<string>zh-Hant</string>
-		<string>pt-BR</string>
-	</array>
+  <key>NSLocalNetworkUsageDescription</key>
+  <string>Routa needs local network access to connect to proxy nodes and services on your local network.</string>
 </dict>
 </plist>

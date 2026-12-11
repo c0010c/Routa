@@ -45,6 +45,44 @@ pub(crate) fn read_json<T: DeserializeOwned>(path: &Path) -> io::Result<Option<T
     }
 }
 
+/// Restricts directory permissions to owner-only (`0700`) on Unix.
+pub(crate) fn set_dir_private(path: &Path) -> io::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(path, fs::Permissions::from_mode(0o700))?;
+    }
+    #[cfg(not(unix))]
+    let _ = path;
+    Ok(())
+}
+
+/// Restricts file permissions to owner-only (`0600`) on Unix.
+pub(crate) fn set_file_private(path: &Path) -> io::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(path, fs::Permissions::from_mode(0o600))?;
+    }
+    #[cfg(not(unix))]
+    let _ = path;
+    Ok(())
+}
+
+/// Creates a new/truncated file with owner-only permissions (`0600`) on Unix.
+pub(crate) fn create_private_file(path: &Path) -> io::Result<fs::File> {
+    let mut opts = fs::OpenOptions::new();
+    opts.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    let f = opts.open(path)?;
+    set_file_private(path)?;
+    Ok(f)
+}
+
 /// Write `<path>.tmp`, flush + sync, then rename over the target.
 pub(crate) fn write_json_atomic<T: Serialize>(path: &Path, value: &T) -> io::Result<()> {
     let data = serde_json::to_vec_pretty(value)
@@ -53,7 +91,7 @@ pub(crate) fn write_json_atomic<T: Serialize>(path: &Path, value: &T) -> io::Res
     tmp_name.push(".tmp");
     let tmp = PathBuf::from(tmp_name);
     let result = (|| {
-        let mut f = fs::File::create(&tmp)?;
+        let mut f = create_private_file(&tmp)?;
         f.write_all(&data)?;
         f.flush()?;
         f.sync_all()?;
@@ -90,7 +128,10 @@ fn drop_legacy_endpoints(raw: &mut serde_json::Value) -> bool {
 
 impl Store {
     pub fn open(dir: PathBuf) -> io::Result<Self> {
-        fs::create_dir_all(dir.join(CORE_DIR))?;
+        let core_dir = dir.join(CORE_DIR);
+        fs::create_dir_all(&core_dir)?;
+        set_dir_private(&dir)?;
+        set_dir_private(&core_dir)?;
         Ok(Self { dir })
     }
 

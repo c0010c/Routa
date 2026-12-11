@@ -606,6 +606,12 @@ export function SettingsPage() {
   const prefs = desktop?.preferences;
   const listeners = useMemo(() => (model?.listeners ?? []), [model]);
   const managed = useMemo(() => listeners.find((l) => l.managed) ?? null, [listeners]);
+  const sysAllowLan = managed ? !["127.0.0.1", "::1", "localhost"].includes(managed.listen) : false;
+  const processRoutingSupported = desktop?.capabilities?.process_routing ?? true;
+  const showTaskbarSection =
+    desktop?.capabilities?.taskbar_status ?? (desktop?.platform ?? "windows") === "windows";
+  const trayAvailable = desktop?.capabilities?.tray_available ?? true;
+  const appTranslocated = desktop?.capabilities?.app_translocated ?? false;
   const activeListeners = useMemo(
     () => listeners.filter((l) => l.user_enabled),
     [listeners],
@@ -755,7 +761,7 @@ export function SettingsPage() {
         >
           <Tabs.TabPane tab={t("tabs.general")} itemKey="general" />
           <Tabs.TabPane tab={t("tabs.network")} itemKey="network" />
-          <Tabs.TabPane tab={t("tabs.procroute")} itemKey="procroute" />
+          {processRoutingSupported && <Tabs.TabPane tab={t("tabs.procroute")} itemKey="procroute" />}
           <Tabs.TabPane tab={t("tabs.about")} itemKey="about" />
         </Tabs>
       }
@@ -783,6 +789,18 @@ export function SettingsPage() {
                     onChange={(v) => setSysPortDraft(v)}
                     onBlur={() => void commitSysPort()}
                     onEnterPress={() => void commitSysPort()}
+                  />
+                </SettingsRow>,
+                <SettingsRow key="sys-lan" label={t("general.sysLanLabel")}>
+                  <Switch
+                    aria-label={t("general.sysLanLabel")}
+                    disabled={!managed}
+                    checked={sysAllowLan}
+                    onChange={(v) => {
+                      void desktopMut
+                        .mutateAsync(() => desktopApi.setProxyLan(v))
+                        .catch((e) => showError(errorMessage(e)));
+                    }}
                   />
                 </SettingsRow>,
                 <SettingsRow key="sys-rules" label={t("general.sysRulesLabel")} hint={t("general.sysRulesHint")}>
@@ -838,9 +856,11 @@ export function SettingsPage() {
                   key="autostart"
                   label={t("general.autostartLabel")}
                   hint={t("general.autostartHint")}
+                  description={appTranslocated ? t("general.translocatedHint") : undefined}
                 >
                   <Switch
                     aria-label={t("general.autostartLabel")}
+                    disabled={appTranslocated}
                     checked={settings?.autostart ?? false}
                     onChange={(v) => {
                       void saveSettingsPatch({ autostart: v }).then((ok) => {
@@ -855,10 +875,15 @@ export function SettingsPage() {
                     }}
                   />
                 </SettingsRow>,
-                <SettingsRow key="tray" label={t("general.closeWindowLabel")}>
+                <SettingsRow
+                  key="tray"
+                  label={t("general.closeWindowLabel")}
+                  description={!trayAvailable ? t("general.trayUnavailableHint") : undefined}
+                >
                   <Select
                     style={{ width: 150 }}
-                    value={prefs?.close_to_tray ? "tray" : "exit"}
+                    disabled={!trayAvailable}
+                    value={trayAvailable && prefs?.close_to_tray ? "tray" : "exit"}
                     onChange={(v) => void savePrefsPatch({ close_to_tray: v === "tray" })}
                     optionList={[
                       { value: "tray", label: t("general.closeToTray") },
@@ -869,6 +894,7 @@ export function SettingsPage() {
               ]}
             </SettingsSection>
 
+            {showTaskbarSection && (
             <SettingsSection title={t("general.taskbarSection")}>
               {[
                 <SettingsRow
@@ -960,6 +986,7 @@ export function SettingsPage() {
                 </SettingsRow>,
               ]}
             </SettingsSection>
+            )}
           </div>
         )}
 

@@ -80,7 +80,10 @@
     "taskbarModeFixed": "固定",
     "taskbarListenerOption": "{{name}}（{{port}}）",
     "taskbarPrioritySystem": "已开启系统代理，状态栏优先显示接管流量",
-    "taskbarPriorityTun": "已开启TUN，状态栏优先显示接管流量"
+    "taskbarPriorityTun": "已开启TUN，状态栏优先显示接管流量",
+    "sysLanLabel": "允许局域网连接",
+    "translocatedHint": "请先将 Routa 移至「应用程序」文件夹后再开启开机自启",
+    "trayUnavailableHint": "当前桌面环境不支持系统托盘"
   },
   "network": {
     "delaySection": "测速",

@@ -80,7 +80,10 @@
     "taskbarModeFixed": "ثابت",
     "taskbarListenerOption": "{{name}} ({{port}})",
     "taskbarPrioritySystem": "پراکسی سیستم فعال است؛ نوار وضعیت ترافیک هدایت‌شده را در اولویت قرار می‌دهد",
-    "taskbarPriorityTun": "TUN فعال است؛ نوار وضعیت ترافیک هدایت‌شده را در اولویت قرار می‌دهد"
+    "taskbarPriorityTun": "TUN فعال است؛ نوار وضعیت ترافیک هدایت‌شده را در اولویت قرار می‌دهد",
+    "sysLanLabel": "اجازه اتصال از شبکه محلی (LAN)",
+    "translocatedHint": "پیش از فعال‌سازی اجرای خودکار، Routa را به پوشه Applications منتقل کنید",
+    "trayUnavailableHint": "سینی سیستم در این محیط دسکتاپ در دسترس نیست"
   },
   "network": {
     "delaySection": "تست تأخیر",

@@ -39,9 +39,18 @@ export const frontendSources = () => treeHash(root, [
   "src", "public", "index.html", "package.json", "pnpm-lock.yaml", "vite.config.ts",
   "tsconfig.json", "tsconfig.node.json", "scripts/build-frontend.mjs", "scripts/build-artifacts.mjs",
 ]);
+export function isWindowsTarget(env = process.env, platform = process.platform) {
+  const cfgTargetOs = env.CARGO_CFG_TARGET_OS?.trim().toLowerCase();
+  if (cfgTargetOs) return cfgTargetOs === "windows";
+  const target = env.TARGET?.trim().toLowerCase();
+  if (target) return target.includes("-windows-");
+  return platform === "win32";
+}
+
 export const guiSources = () => treeHash(root, [
   "src-tauri/src", "src-tauri/build.rs", "src-tauri/Cargo.toml", "src-tauri/Cargo.lock",
-  "src-tauri/tauri.conf.json", "src-tauri/capabilities", "src-tauri/icons", "src-tauri/nsis",
+  "src-tauri/tauri.conf.json", "src-tauri/tauri.macos.conf.json", "src-tauri/tauri.linux.conf.json",
+  "src-tauri/Info.plist", "src-tauri/capabilities", "src-tauri/icons", "src-tauri/nsis", "src-tauri/linux",
 ]);
 export const frontendFiles = () => treeHash(join(root, "dist"), ["."], ["routa-frontend.json"]);
 export const protocolVersion = () => Number(readFileSync(join(root, "src-tauri/procsvc-proto/src/lib.rs"), "utf8")

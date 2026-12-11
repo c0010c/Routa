@@ -147,6 +147,109 @@ impl InterfaceSource for WindowsInterfaces {
     }
 }
 
+#[cfg(any(unix, test))]
+fn is_filtered_unix_interface(name: &str, is_macos: bool) -> bool {
+    if name.is_empty() || name == "lo" {
+        return true;
+    }
+    if is_macos {
+        const MAC_PREFIXES: &[&str] = &[
+            "lo", "gif", "stf", "awdl", "llw", "anpi", "ap", "bridge", "XHC", "vh",
+        ];
+        MAC_PREFIXES.iter().any(|p| name.starts_with(p))
+    } else {
+        const LINUX_PREFIXES: &[&str] = &[
+            "docker", "br-", "veth", "virbr", "cni", "flannel", "kube-", "tun", "tap",
+        ];
+        LINUX_PREFIXES.iter().any(|p| name.starts_with(p))
+    }
+}
+
+#[cfg(any(unix, test))]
+fn aggregate_unix_interfaces(
+    entries: Vec<(String, std::net::IpAddr, bool)>,
+    is_macos: bool,
+) -> Vec<NetInterface> {
+    use std::collections::BTreeMap;
+    use std::net::IpAddr;
+
+    let mut grouped: BTreeMap<String, (Vec<Ipv4Addr>, Vec<Ipv6Addr>)> = BTreeMap::new();
+    for (name, ip, is_loopback) in entries {
+        if is_loopback || is_filtered_unix_interface(&name, is_macos) {
+            continue;
+        }
+        let slot = grouped.entry(name).or_default();
+        match ip {
+            IpAddr::V4(v) if is_routable_v4(v) && !slot.0.contains(&v) => slot.0.push(v),
+            IpAddr::V6(v) if is_routable_v6(v) && !slot.1.contains(&v) => slot.1.push(v),
+            _ => {}
+        }
+    }
+    grouped
+        .into_iter()
+        // Drop empty macOS utun* interfaces (system placeholders without routable IPs),
+        // while keeping active VPN/Tailscale utun interfaces that hold routable addresses.
+        .filter(|(name, (v4, v6))| {
+            !(is_macos && name.starts_with("utun") && v4.is_empty() && v6.is_empty())
+        })
+        .map(|(name, (ipv4, ipv6))| {
+            let is_up = !ipv4.is_empty() || !ipv6.is_empty();
+            NetInterface {
+                guid: InterfaceGuid(name.clone()),
+                friendly_name: name.clone(),
+                description: String::new(),
+                is_up,
+                ipv4,
+                ipv6,
+                mihomo_name: name,
+            }
+        })
+        .collect()
+}
+
+#[cfg(unix)]
+pub struct UnixInterfaces;
+
+#[cfg(unix)]
+impl InterfaceSource for UnixInterfaces {
+    fn list(&self) -> Vec<NetInterface> {
+        let Ok(addrs) = if_addrs::get_if_addrs() else {
+            return Vec::new();
+        };
+        let entries = addrs
+            .into_iter()
+            .map(|iface| (iface.name, iface.addr.ip(), iface.is_loopback()))
+            .collect();
+        aggregate_unix_interfaces(entries, cfg!(target_os = "macos"))
+    }
+}
+
+#[cfg(not(any(windows, unix)))]
+pub struct NoopInterfaces;
+
+#[cfg(not(any(windows, unix)))]
+impl InterfaceSource for NoopInterfaces {
+    fn list(&self) -> Vec<NetInterface> {
+        Vec::new()
+    }
+}
+
+/// Platform-default [`InterfaceSource`] implementation.
+pub fn default_interfaces() -> std::sync::Arc<dyn InterfaceSource> {
+    #[cfg(windows)]
+    {
+        std::sync::Arc::new(WindowsInterfaces)
+    }
+    #[cfg(unix)]
+    {
+        std::sync::Arc::new(UnixInterfaces)
+    }
+    #[cfg(not(any(windows, unix)))]
+    {
+        std::sync::Arc::new(NoopInterfaces)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -187,6 +290,42 @@ mod tests {
         let n = nic(true, &[Ipv4Addr::new(10, 0, 0, 1)], &[]);
         let src = FakeInterfaces::new(vec![n.clone()]);
         assert_eq!(src.list(), vec![n]);
+    }
+
+    #[test]
+    fn aggregate_unix_interfaces_groups_ips_and_filters_virtual_nics() {
+        use std::net::IpAddr;
+        let linux_nics = aggregate_unix_interfaces(
+            vec![
+                ("lo".into(), IpAddr::V4(Ipv4Addr::LOCALHOST), true),
+                ("docker0".into(), IpAddr::V4(Ipv4Addr::new(172, 17, 0, 1)), false),
+                ("veth1234".into(), IpAddr::V4(Ipv4Addr::new(10, 0, 0, 5)), false),
+                ("eth0".into(), IpAddr::V4(Ipv4Addr::new(192, 168, 1, 10)), false),
+                ("eth0".into(), IpAddr::V4(Ipv4Addr::new(169, 254, 1, 2)), false),
+                ("eth0".into(), IpAddr::V6("2001:db8::1".parse().unwrap()), false),
+                ("eth0".into(), IpAddr::V6("fe80::1".parse().unwrap()), false),
+                ("tailscale0".into(), IpAddr::V4(Ipv4Addr::new(100, 64, 0, 1)), false),
+            ],
+            false,
+        );
+        let names: Vec<&str> = linux_nics.iter().map(|n| n.mihomo_name.as_str()).collect();
+        assert_eq!(names, vec!["eth0", "tailscale0"]);
+        assert_eq!(linux_nics[0].ipv4, vec![Ipv4Addr::new(192, 168, 1, 10)]);
+        assert_eq!(linux_nics[0].ipv6, vec!["2001:db8::1".parse::<Ipv6Addr>().unwrap()]);
+        assert!(linux_nics[0].is_usable());
+
+        let mac_nics = aggregate_unix_interfaces(
+            vec![
+                ("lo0".into(), IpAddr::V4(Ipv4Addr::LOCALHOST), true),
+                ("awdl0".into(), IpAddr::V6("fe80::1".parse().unwrap()), false),
+                ("en0".into(), IpAddr::V4(Ipv4Addr::new(192, 168, 1, 20)), false),
+                ("utun0".into(), IpAddr::V6("fe80::2".parse().unwrap()), false),
+                ("utun4".into(), IpAddr::V4(Ipv4Addr::new(100, 100, 1, 2)), false),
+            ],
+            true,
+        );
+        let mac_names: Vec<&str> = mac_nics.iter().map(|n| n.mihomo_name.as_str()).collect();
+        assert_eq!(mac_names, vec!["en0", "utun4"]);
     }
 
     /// Manual: `cargo test netif:: -- --ignored --nocapture`, compare with Get-NetAdapter.

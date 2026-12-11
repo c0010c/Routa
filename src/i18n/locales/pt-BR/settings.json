@@ -80,7 +80,10 @@
     "taskbarModeFixed": "Fixo",
     "taskbarListenerOption": "{{name}} ({{port}})",
     "taskbarPrioritySystem": "Proxy do Sistema ativo; a barra prioriza o tráfego capturado",
-    "taskbarPriorityTun": "TUN ativo; a barra prioriza o tráfego capturado"
+    "taskbarPriorityTun": "TUN ativo; a barra prioriza o tráfego capturado",
+    "sysLanLabel": "Permitir conexões da rede local (LAN)",
+    "translocatedHint": "Mova o Routa para a pasta Aplicativos antes de ativar a inicialização automática",
+    "trayUnavailableHint": "A bandeja do sistema não está disponível neste ambiente de área de trabalho"
   },
   "network": {
     "delaySection": "Teste de Latência",
