@@ -1,0 +1,241 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="light">
+    <meta name="theme-color" content="#ffffff">
+    <title>Routa vs Clash Verge Rev：mihomo 桌面代理客户端怎么选？</title>
+    <meta name="description" content="客观对比 Routa 与 Clash Verge Rev（均基于 mihomo 内核、三端均支持系统代理与 TUN）：从覆写脚本生态、Windows 应用级按需分流与 WFP 防泄漏，到三端多端口严格物理网卡隔离，帮你按场景选型。">
+    <link rel="canonical" href="https://www.routa.cn/vs/clash-verge-rev.html">
+    <link rel="alternate" hreflang="zh-CN" href="https://www.routa.cn/vs/clash-verge-rev.html">
+    <link rel="alternate" hreflang="en" href="https://www.routa.cn/en/vs/clash-verge-rev.html">
+    <link rel="alternate" hreflang="x-default" href="https://www.routa.cn/vs/clash-verge-rev.html">
+    <link rel="icon" type="image/svg+xml" href="../assets/favicon.svg">
+    <meta property="og:type" content="article">
+    <meta property="og:locale" content="zh_CN">
+    <meta property="og:locale:alternate" content="en_US">
+    <meta property="og:site_name" content="Routa">
+    <meta property="og:title" content="Routa vs Clash Verge Rev：mihomo 桌面代理客户端怎么选？">
+    <meta property="og:description" content="均基于 mihomo 内核且三端均支持 TUN：覆写脚本与社区生态 vs Windows 应用级 WFP 防泄漏与三端多端口网卡隔离，客观梳理两款开源客户端的适用边界。">
+    <meta property="og:url" content="https://www.routa.cn/vs/clash-verge-rev.html">
+    <meta property="og:image" content="https://www.routa.cn/assets/og-card.png">
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:title" content="Routa vs Clash Verge Rev：mihomo 桌面代理客户端怎么选？">
+    <meta name="twitter:description" content="客观对比两款基于 mihomo 的开源桌面代理工具，帮你按需求选择。">
+    <meta name="twitter:image" content="https://www.routa.cn/assets/og-card.png">
+    <link rel="stylesheet" href="../assets/styles.css">
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "BreadcrumbList",
+        "itemListElement": [
+          {
+            "@type": "ListItem",
+            "position": 1,
+            "name": "首页",
+            "item": "https://www.routa.cn/"
+          },
+          {
+            "@type": "ListItem",
+            "position": 2,
+            "name": "Routa vs Clash Verge Rev",
+            "item": "https://www.routa.cn/vs/clash-verge-rev.html"
+          }
+        ]
+      }
+    </script>
+  </head>
+  <body>
+    <a class="skip-link" href="#main">跳转到正文</a>
+
+    <header class="site-header">
+      <div class="container header-inner">
+        <a class="brand" href="../index.html" aria-label="返回 Routa 首页">
+          <img src="../assets/favicon.svg" width="28" height="28" alt="">
+          <span>Routa</span>
+        </a>
+        <nav class="main-nav" aria-label="主导航">
+          <div class="nav-links">
+            <a href="../index.html#features">核心能力</a>
+            <a href="../index.html#scenarios">使用场景</a>
+            <a href="../index.html#faq">常见问题</a>
+            <a href="https://github.com/c0010c/Routa" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
+          </div>
+          <div class="nav-actions">
+            <div class="lang-switch" aria-label="切换语言">
+              <a class="is-active" href="./clash-verge-rev.html" aria-current="page">中</a>
+              <a href="../en/vs/clash-verge-rev.html" hreflang="en">EN</a>
+            </div>
+            <a class="btn btn-dark btn-sm" href="../index.html#download">下载</a>
+            <button class="menu-toggle" type="button" id="menu-toggle" aria-expanded="false" aria-controls="mobile-drawer" aria-label="展开导航菜单">
+              <span></span><span></span><span></span>
+            </button>
+          </div>
+        </nav>
+      </div>
+      <div class="mobile-drawer" id="mobile-drawer">
+        <a href="../index.html#features">核心能力</a>
+        <a href="../index.html#scenarios">使用场景</a>
+        <a href="../index.html#faq">常见问题</a>
+        <a href="https://github.com/c0010c/Routa" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
+      </div>
+    </header>
+
+    <main id="main">
+      <section class="page-hero">
+        <div class="container">
+          <nav class="breadcrumb" aria-label="面包屑导航">
+            <a href="../index.html">Routa 首页</a>
+            <span aria-hidden="true">/</span>
+            <span>选型对比</span>
+          </nav>
+          <h1>Routa vs Clash Verge Rev：mihomo 桌面代理客户端怎么选？</h1>
+          <p class="lead">
+            Clash Verge Rev 和 Routa 都基于成熟的 mihomo（Clash Meta）内核，均为支持 Windows / macOS / Linux 三端系统代理与 TUN 的开源项目。它们不是谁取代谁的关系，而是面向不同优先级的两种取向。
+          </p>
+          <div class="summary-callout">
+            <strong>一句话选型结论：</strong>
+            如果你依赖灵活的 <strong>YAML / JavaScript 覆写脚本</strong>、个性化主题与庞大的社区生态，或需要在 macOS / Linux 上同样通过规则脚本做进程分流，<strong>Clash Verge Rev</strong> 是非常成熟的选择；如果你最看重 <strong>Windows 应用级按需分流与 WFP 系统级防断线裸连</strong>，或需要在三端上使用<strong>多独立代理端口与严格物理网卡隔离</strong>、偏好清晰托管配置，<strong>Routa</strong> 会更贴合你的需求。
+          </div>
+        </div>
+      </section>
+
+      <section class="section">
+        <div class="container">
+          <div class="fit-grid">
+            <article class="fit-card">
+              <h2>更适合选择 Clash Verge Rev 的场景</h2>
+              <ul>
+                <li>习惯通过 Merge / JavaScript 覆写脚本深度定制规则集、DNS 或个性化界面主题。</li>
+                <li>需要在 macOS / Linux 上同样配合自定义规则做进程级分流。</li>
+                <li>以常规整机系统代理或整机 TUN 模式为主，偶尔手动微调分流规则。</li>
+                <li>希望依托体量庞大的社区教程、现成脚本与主题生态。</li>
+              </ul>
+            </article>
+
+            <article class="fit-card is-routa">
+              <h2>更适合选择 Routa 的场景</h2>
+              <ul>
+                <li>在 Windows 上不想为了 Claude、Cursor 等几个软件而开启整机 TUN 接管，希望按应用按需分流。</li>
+                <li>对<strong>防泄漏（Kill Switch）</strong>有强要求（Windows 端）：内核崩溃、重启或节点失效时，目标应用必须在系统层被 WFP 拦断，绝不静默回落直连。</li>
+                <li>需要在 Windows / macOS / Linux 上同时开多个独立代理端口（Mixed / HTTP / SOCKS5），各自绑定出口、域名/IPv4 CIDR 规则与物理网卡，网卡断开立即停用不串线。</li>
+                <li>偏好开箱即用、免折腾 YAML 覆写的托管式桌面体验（内置 14 种语言含 RTL、托盘状态着色、Win11 任务栏状态栏）。</li>
+              </ul>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <section class="section section-alt" aria-labelledby="table-title">
+        <div class="container">
+          <div class="section-header">
+            <p class="section-kicker">维度对比</p>
+            <h2 id="table-title">核心能力与设计取向对比</h2>
+            <p>按实际桌面使用中最常关心的 7 个维度整理。</p>
+          </div>
+
+          <div class="compare-table-wrap">
+            <table class="compare-table">
+              <thead>
+                <tr>
+                  <th scope="col">对比维度</th>
+                  <th scope="col">Clash Verge Rev</th>
+                  <th scope="col" class="col-routa">Routa</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>底层内核</td>
+                  <td>mihomo（支持切换内核版本）</td>
+                  <td class="col-routa">内置固定验证版 mihomo 内核（随应用托管与热重载）</td>
+                </tr>
+                <tr>
+                  <td>支持平台与 TUN</td>
+                  <td>Windows / macOS / Linux 全平台（三端均支持系统代理与 TUN）</td>
+                  <td class="col-routa">Windows 10/11 (x64)、macOS 12+ (Apple Silicon / Intel)、Linux x86_64 (.deb / .rpm)，三端均支持系统代理与整机 TUN</td>
+                </tr>
+                <tr>
+                  <td>应用 / 进程级分流</td>
+                  <td>主要通过整机 TUN + 规则配置实现进程分流</td>
+                  <td class="col-routa">一等公民级「应用」管理页：按需自动拉起 TUN，只接管指定应用，不打扰整机其他程序 <span class="scope-pill">目前仅 Windows</span></td>
+                </tr>
+                <tr>
+                  <td>断线防泄漏（Kill Switch）</td>
+                  <td>侧重代理转发；内核异常退出时需额外防火墙配置防回落</td>
+                  <td class="col-routa">内置 <strong>WFP 系统级故障阻断</strong>与启动前就绪检查，核心崩了或停了也拦截公网直连，绝不裸连 <span class="scope-pill">目前仅 Windows</span></td>
+                </tr>
+                <tr>
+                  <td>多端口与网卡隔离</td>
+                  <td>以主监听端口与整机策略为主，复杂多端口需自行编写监听器配置</td>
+                  <td class="col-routa">三端可视化管理多个独立 Mixed / HTTP / SOCKS5 端口，各自绑定出口、域名/IPv4 CIDR 规则与物理网卡，异常立即停用绝不静默回落</td>
+                </tr>
+                <tr>
+                  <td>配置生态与多语言</td>
+                  <td>支持 YAML 合并、JS 覆写脚本、多语言与丰富社区主题</td>
+                  <td class="col-routa">聚焦托管式清晰配置（订阅、策略组、Tailscale 节点），内置 14 种界面语言（含阿拉伯语/波斯语 RTL），减少手工维护成本</td>
+                </tr>
+                <tr>
+                  <td>桌面集成与更新</td>
+                  <td>系统托盘、服务模式、开机自启</td>
+                  <td class="col-routa">托盘状态着色快捷菜单（支持接管模式与默认出口切换/测速）、Win11 任务栏状态栏（仅 Win11）、内置诊断，以及后台定时检查验签、确认后一键升级</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <p class="compare-footnote">
+            说明：本页内容更新于 2026 年 12 月，基于两款开源项目当时的公开特性。开源软件持续迭代，如部分特性已有更新或存在偏差，欢迎在 <a class="inline-link" href="https://github.com/c0010c/Routa/issues" target="_blank" rel="noopener noreferrer">GitHub Issues</a> 指出。
+          </p>
+        </div>
+      </section>
+
+      <section class="section">
+        <div class="container">
+          <div class="download-box">
+            <div class="version-pill">
+              <span>最新版本</span>
+              <span data-release-version>v0.10.0</span>
+            </div>
+            <h2>试试 Routa</h2>
+            <p class="download-desc">开源免费，支持 Windows / macOS / Linux，保留熟悉的 mihomo 订阅格式，开箱即可上手。</p>
+            <div class="hero-actions">
+              <a
+                class="btn btn-primary btn-lg"
+                data-dl-primary
+                data-download-section="../index.html#download"
+                href="../index.html#download"
+              >
+                <span class="btn-os-icon" data-dl-primary-icon aria-hidden="true"></span>
+                <span data-dl-primary-label>下载 Routa</span>
+                <span class="dl-size" data-dl-primary-size></span>
+              </a>
+              <a class="btn btn-secondary btn-lg" href="../index.html#download" data-dl-secondary-label>查看全平台与校验文件</a>
+            </div>
+            <p class="download-note">支持 Windows / macOS / Linux · 14 种语言 · MIT 开源 · 需自备订阅或节点</p>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="container footer-inner">
+        <div class="footer-brand">
+          <a class="brand" href="../index.html" aria-label="返回 Routa 首页">
+            <img src="../assets/favicon.svg" width="24" height="24" alt="">
+            <span>Routa</span>
+          </a>
+          <span>基于 mihomo 的开源跨平台桌面代理管理工具</span>
+        </div>
+        <nav class="footer-nav" aria-label="页脚导航">
+          <a href="../index.html">返回首页</a>
+          <a href="../en/vs/clash-verge-rev.html" hreflang="en">English</a>
+          <a href="https://github.com/c0010c/Routa" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
+          <a href="https://github.com/c0010c/Routa/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">MIT 许可证 ↗</a>
+        </nav>
+      </div>
+    </footer>
+
+    <script type="module" src="../assets/app.js"></script>
+  </body>
+</html>

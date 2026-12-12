@@ -1,0 +1,241 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="light">
+    <meta name="theme-color" content="#ffffff">
+    <title>Routa vs Clash Verge Rev: Choosing a mihomo Desktop Proxy Client</title>
+    <meta name="description" content="An objective comparison of Routa and Clash Verge Rev (both powered by mihomo with cross-platform System Proxy and TUN): script ecosystems vs Windows per-app WFP leak protection and multi-port physical NIC isolation.">
+    <link rel="canonical" href="https://www.routa.cn/en/vs/clash-verge-rev.html">
+    <link rel="alternate" hreflang="zh-CN" href="https://www.routa.cn/vs/clash-verge-rev.html">
+    <link rel="alternate" hreflang="en" href="https://www.routa.cn/en/vs/clash-verge-rev.html">
+    <link rel="alternate" hreflang="x-default" href="https://www.routa.cn/vs/clash-verge-rev.html">
+    <link rel="icon" type="image/svg+xml" href="../../assets/favicon.svg">
+    <meta property="og:type" content="article">
+    <meta property="og:locale" content="en_US">
+    <meta property="og:locale:alternate" content="zh_CN">
+    <meta property="og:site_name" content="Routa">
+    <meta property="og:title" content="Routa vs Clash Verge Rev: Choosing a mihomo Desktop Proxy Client">
+    <meta property="og:description" content="Both run on mihomo with cross-platform TUN: YAML/JS override ecosystems vs Windows per-app WFP leak protection and multi-port NIC isolation.">
+    <meta property="og:url" content="https://www.routa.cn/en/vs/clash-verge-rev.html">
+    <meta property="og:image" content="https://www.routa.cn/assets/og-card.png">
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:title" content="Routa vs Clash Verge Rev: Choosing a mihomo Desktop Proxy Client">
+    <meta name="twitter:description" content="An objective 7-dimension comparison of two open-source mihomo desktop proxy clients.">
+    <meta name="twitter:image" content="https://www.routa.cn/assets/og-card.png">
+    <link rel="stylesheet" href="../../assets/styles.css">
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "BreadcrumbList",
+        "itemListElement": [
+          {
+            "@type": "ListItem",
+            "position": 1,
+            "name": "Home",
+            "item": "https://www.routa.cn/en/"
+          },
+          {
+            "@type": "ListItem",
+            "position": 2,
+            "name": "Routa vs Clash Verge Rev",
+            "item": "https://www.routa.cn/en/vs/clash-verge-rev.html"
+          }
+        ]
+      }
+    </script>
+  </head>
+  <body>
+    <a class="skip-link" href="#main">Skip to main content</a>
+
+    <header class="site-header">
+      <div class="container header-inner">
+        <a class="brand" href="../index.html" aria-label="Back to Routa Home">
+          <img src="../../assets/favicon.svg" width="28" height="28" alt="">
+          <span>Routa</span>
+        </a>
+        <nav class="main-nav" aria-label="Primary navigation">
+          <div class="nav-links">
+            <a href="../index.html#features">Features</a>
+            <a href="../index.html#scenarios">Use Cases</a>
+            <a href="../index.html#faq">FAQ</a>
+            <a href="https://github.com/c0010c/Routa" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
+          </div>
+          <div class="nav-actions">
+            <div class="lang-switch" aria-label="Language">
+              <a href="../../vs/clash-verge-rev.html" hreflang="zh-CN">中</a>
+              <a class="is-active" href="./clash-verge-rev.html" aria-current="page">EN</a>
+            </div>
+            <a class="btn btn-dark btn-sm" href="../index.html#download">Download</a>
+            <button class="menu-toggle" type="button" id="menu-toggle" aria-expanded="false" aria-controls="mobile-drawer" aria-label="Toggle navigation menu">
+              <span></span><span></span><span></span>
+            </button>
+          </div>
+        </nav>
+      </div>
+      <div class="mobile-drawer" id="mobile-drawer">
+        <a href="../index.html#features">Features</a>
+        <a href="../index.html#scenarios">Use Cases</a>
+        <a href="../index.html#faq">FAQ</a>
+        <a href="https://github.com/c0010c/Routa" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
+      </div>
+    </header>
+
+    <main id="main">
+      <section class="page-hero">
+        <div class="container">
+          <nav class="breadcrumb" aria-label="Breadcrumb">
+            <a href="../index.html">Routa Home</a>
+            <span aria-hidden="true">/</span>
+            <span>Comparison</span>
+          </nav>
+          <h1>Routa vs Clash Verge Rev: Which mihomo client fits you?</h1>
+          <p class="lead">
+            Both Clash Verge Rev and Routa are open-source desktop proxy clients powered by mihomo (Clash Meta) with System Proxy and TUN support across Windows, macOS, and Linux. Rather than replacing each other, they optimize for different priorities.
+          </p>
+          <div class="summary-callout">
+            <strong>TL;DR:</strong>
+            Choose <strong>Clash Verge Rev</strong> if you rely on custom <strong>YAML / JavaScript override scripts</strong>, rich community themes, or rule-based process routing across macOS and Linux. Choose <strong>Routa</strong> if you prioritize <strong>Windows on-demand per-app routing with WFP kill-switch leak protection</strong>, cross-platform <strong>multi-port physical NIC isolation</strong>, and clean managed configurations out of the box.
+          </div>
+        </div>
+      </section>
+
+      <section class="section">
+        <div class="container">
+          <div class="fit-grid">
+            <article class="fit-card">
+              <h2>When Clash Verge Rev fits better</h2>
+              <ul>
+                <li>You customize rule sets, DNS, or UI themes heavily via Merge / JavaScript override scripts.</li>
+                <li>You want script-driven process routing across macOS and Linux as well as Windows.</li>
+                <li>You mainly use standard full-device System Proxy or TUN with occasional manual rule tweaks.</li>
+                <li>You value a large community ecosystem of shared scripts, themes, and guides.</li>
+              </ul>
+            </article>
+
+            <article class="fit-card is-routa">
+              <h2>When Routa fits better</h2>
+              <ul>
+                <li>On Windows, you want to route only specific apps (Claude, Cursor, ChatGPT, Antigravity) without slowing down local apps, games, or LAN.</li>
+                <li>You require strict <strong>fail-closed leak protection (WFP Kill Switch)</strong> on Windows so protected apps never silently fall back to direct if the core crashes or restarts.</li>
+                <li>You run multiple isolated Mixed / HTTP / SOCKS5 ports across Windows, macOS, or Linux, each bound to its own node, domain/CIDR rules, and physical NIC.</li>
+                <li>You prefer clean managed configurations without hand-maintaining YAML overrides, with 14 UI languages (including RTL) and native tray controls.</li>
+              </ul>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <section class="section section-alt" aria-labelledby="table-title">
+        <div class="container">
+          <div class="section-header">
+            <p class="section-kicker">Side-by-Side</p>
+            <h2 id="table-title">Core capabilities &amp; design priorities</h2>
+            <p>7 practical dimensions that matter most in daily desktop use.</p>
+          </div>
+
+          <div class="compare-table-wrap">
+            <table class="compare-table">
+              <thead>
+                <tr>
+                  <th scope="col">Dimension</th>
+                  <th scope="col">Clash Verge Rev</th>
+                  <th scope="col" class="col-routa">Routa</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>Proxy Core</td>
+                  <td>mihomo (supports switching core versions)</td>
+                  <td class="col-routa">Bundled pinned &amp; verified mihomo core with managed hot-reload</td>
+                </tr>
+                <tr>
+                  <td>Platforms &amp; TUN</td>
+                  <td>Windows / macOS / Linux (System Proxy &amp; TUN on all three)</td>
+                  <td class="col-routa">Windows 10/11 (x64), macOS 12+ (Apple Silicon / Intel), Linux x86_64 (.deb / .rpm) — System Proxy &amp; full-device TUN on all three</td>
+                </tr>
+                <tr>
+                  <td>Per-App / Process Routing</td>
+                  <td>Typically handled via full-device TUN + custom process rules</td>
+                  <td class="col-routa">First-class “Apps” manager: on-demand managed TUN only for selected apps; other traffic stays natively direct <span class="scope-pill">Windows only</span></td>
+                </tr>
+                <tr>
+                  <td>Leak Protection (Kill Switch)</td>
+                  <td>Focused on proxy forwarding; preventing fallback on core exit requires extra firewall setup</td>
+                  <td class="col-routa">Built-in <strong>WFP OS-level fail-closed blocking</strong> &amp; pre-launch readiness check — blocks direct public egress even if the core exits <span class="scope-pill">Windows only</span></td>
+                </tr>
+                <tr>
+                  <td>Multi-Port &amp; NIC Isolation</td>
+                  <td>Centered around a main listener; multi-port topologies require manual listener config</td>
+                  <td class="col-routa">Visual multi-port manager (Mixed / HTTP / SOCKS5) across all 3 OSes, each bound to its own node, domain/CIDR rules &amp; physical NIC (drops immediately on disconnect)</td>
+                </tr>
+                <tr>
+                  <td>Config &amp; Localization</td>
+                  <td>YAML merge, JS override scripts, multi-language &amp; community themes</td>
+                  <td class="col-routa">Clean managed configs (subscriptions, groups, Tailscale nodes) &amp; 14 built-in languages (including Arabic/Persian RTL)</td>
+                </tr>
+                <tr>
+                  <td>Desktop Integration</td>
+                  <td>System tray, service mode, launch at login</td>
+                  <td class="col-routa">Color-coded tray quick menu (mode &amp; outbound switch / latency test), Win11 taskbar widget, built-in diagnostics &amp; signed background updates</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <p class="compare-footnote">
+            Note: Updated December 2026 based on publicly available features of both open-source projects. If anything has changed, feel free to report it on <a class="inline-link" href="https://github.com/c0010c/Routa/issues" target="_blank" rel="noopener noreferrer">GitHub Issues</a>.
+          </p>
+        </div>
+      </section>
+
+      <section class="section">
+        <div class="container">
+          <div class="download-box">
+            <div class="version-pill">
+              <span>Latest Release</span>
+              <span data-release-version>v0.10.0</span>
+            </div>
+            <h2>Try Routa</h2>
+            <p class="download-desc">Free, open-source, and compatible with your existing mihomo subscriptions across Windows, macOS, and Linux.</p>
+            <div class="hero-actions">
+              <a
+                class="btn btn-primary btn-lg"
+                data-dl-primary
+                data-download-section="../index.html#download"
+                href="../index.html#download"
+              >
+                <span class="btn-os-icon" data-dl-primary-icon aria-hidden="true"></span>
+                <span data-dl-primary-label>Download Routa</span>
+                <span class="dl-size" data-dl-primary-size></span>
+              </a>
+              <a class="btn btn-secondary btn-lg" href="../index.html#download" data-dl-secondary-label>All Platforms &amp; Checksums</a>
+            </div>
+            <p class="download-note">Windows / macOS / Linux · 14 Languages · MIT Open Source · Bring your own subscriptions or nodes</p>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="container footer-inner">
+        <div class="footer-brand">
+          <a class="brand" href="../index.html" aria-label="Back to Routa Home">
+            <img src="../../assets/favicon.svg" width="24" height="24" alt="">
+            <span>Routa</span>
+          </a>
+          <span>Open-source cross-platform desktop proxy manager powered by mihomo</span>
+        </div>
+        <nav class="footer-nav" aria-label="Footer navigation">
+          <a href="../index.html">Home</a>
+          <a href="../../vs/clash-verge-rev.html" hreflang="zh-CN">简体中文</a>
+          <a href="https://github.com/c0010c/Routa" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
+          <a href="https://github.com/c0010c/Routa/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">MIT License ↗</a>
+        </nav>
+      </div>
+    </footer>
+
+    <script type="module" src="../../assets/app.js"></script>
+  </body>
+</html>

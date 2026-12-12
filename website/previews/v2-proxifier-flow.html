@@ -1,0 +1,606 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="light">
+    <title>方案 B · 应用分流直觉型 — Routa 官网预览</title>
+    <link rel="icon" type="image/svg+xml" href="../site/assets/favicon.svg">
+    <style>
+      :root {
+        --bg: #ffffff;
+        --bg-soft: #f8fafc;
+        --ink: #0f172a;
+        --ink-2: #334155;
+        --muted: #64748b;
+        --line: #e2e8f0;
+        --line-strong: #cbd5e1;
+        --blue: #1d4ed8;
+        --blue-hover: #1e40af;
+        --blue-soft: #eff6ff;
+        --blue-border: #bfdbfe;
+        --radius-md: 14px;
+        --radius-lg: 20px;
+        --container: 1160px;
+      }
+      *, *::before, *::after { box-sizing: border-box; }
+      html { scroll-behavior: smooth; }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--ink);
+        font-family: "PingFang SC", "Microsoft YaHei UI", "Segoe UI", system-ui, -apple-system, sans-serif;
+        font-size: 16px;
+        line-height: 1.65;
+        -webkit-font-smoothing: antialiased;
+      }
+      img { max-width: 100%; height: auto; display: block; }
+      a { color: inherit; text-decoration: none; }
+      .container { width: min(var(--container), calc(100% - 40px)); margin-inline: auto; }
+      section[id] { scroll-margin-top: 76px; }
+
+      /* Header */
+      .site-header {
+        position: sticky;
+        top: 0;
+        z-index: 40;
+        background: rgba(255, 255, 255, 0.92);
+        backdrop-filter: blur(12px);
+        border-bottom: 1px solid var(--line);
+      }
+      .header-inner { height: 64px; display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+      .brand { display: inline-flex; align-items: center; gap: 10px; font-size: 18px; font-weight: 700; }
+      .main-nav { display: flex; align-items: center; gap: 6px; }
+      .main-nav a:not(.btn) { padding: 7px 11px; border-radius: 8px; font-size: 14px; font-weight: 500; color: var(--ink-2); }
+      .main-nav a:not(.btn):hover { background: var(--bg-soft); color: var(--ink); }
+      .lang-switch { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; padding: 2px; background: var(--bg-soft); margin-left: 6px; }
+      .lang-switch button { border: 0; background: transparent; color: var(--muted); font-size: 12.5px; font-weight: 600; padding: 4px 8px; border-radius: 6px; cursor: pointer; }
+      .lang-switch button.is-active { background: #fff; color: var(--ink); box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08); }
+
+      /* Buttons */
+      .btn {
+        display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+        padding: 10px 18px; border-radius: 10px; font-size: 14.5px; font-weight: 600;
+        border: 1px solid transparent; cursor: pointer; white-space: nowrap;
+        transition: background 0.15s ease, transform 0.12s ease;
+      }
+      .btn-sm { padding: 7px 14px; font-size: 13.5px; border-radius: 9px; }
+      .btn-lg { padding: 13px 22px; font-size: 15.5px; border-radius: 11px; }
+      .btn-primary { background: var(--blue); color: #fff; box-shadow: 0 4px 14px -4px rgba(29, 78, 216, 0.45); }
+      .btn-primary:hover { background: var(--blue-hover); transform: translateY(-1px); }
+      .btn-secondary { background: #fff; color: var(--ink); border-color: var(--line-strong); }
+      .btn-secondary:hover { background: var(--bg-soft); }
+
+      /* Split Hero */
+      .split-hero {
+        padding: 58px 0 68px;
+        background: linear-gradient(135deg, #f8fbff 0%, #ffffff 55%);
+        border-bottom: 1px solid var(--line);
+      }
+      .hero-grid {
+        display: grid;
+        grid-template-columns: 1fr 1.15fr;
+        gap: 44px;
+        align-items: center;
+      }
+      .eyebrow {
+        display: inline-flex; align-items: center; gap: 8px;
+        padding: 4px 12px; border-radius: 999px;
+        background: var(--blue-soft); border: 1px solid var(--blue-border);
+        color: var(--blue); font-size: 12.5px; font-weight: 600;
+      }
+      h1 {
+        margin: 16px 0 14px;
+        font-size: clamp(34px, 4.2vw, 48px);
+        line-height: 1.15;
+        letter-spacing: -0.03em;
+        text-wrap: balance;
+      }
+      .accent { color: var(--blue); }
+      .hero-sub { margin: 0 0 22px; font-size: 16.5px; color: var(--ink-2); max-width: 500px; }
+      .hero-bullets {
+        margin: 0 0 26px; padding: 0; list-style: none;
+        display: grid; gap: 8px; font-size: 14.5px; color: var(--ink-2);
+      }
+      .hero-bullets li { display: flex; align-items: center; gap: 8px; }
+      .check {
+        width: 18px; height: 18px; border-radius: 50%;
+        background: var(--blue-soft); color: var(--blue);
+        display: inline-flex; align-items: center; justify-content: center;
+        font-size: 11px; font-weight: 800; flex-shrink: 0;
+      }
+      .hero-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+      .hero-note { margin: 14px 0 0; font-size: 13px; color: var(--muted); }
+
+      .hero-visual {
+        position: relative;
+      }
+      .shot-frame {
+        border-radius: 16px;
+        overflow: hidden;
+        border: 1px solid var(--line);
+        box-shadow: 0 24px 52px -22px rgba(15, 23, 42, 0.22);
+        background: #fff;
+      }
+      .visual-caption {
+        margin-top: 10px;
+        display: flex;
+        justify-content: space-between;
+        font-size: 12.5px;
+        color: var(--muted);
+      }
+
+      /* Sections */
+      .section { padding: 72px 0; }
+      .section-alt { background: var(--bg-soft); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+      .section-head {
+        display: flex; align-items: flex-end; justify-content: space-between;
+        gap: 20px; margin-bottom: 34px; flex-wrap: wrap;
+      }
+      .kicker { margin: 0 0 6px; font-size: 12.5px; font-weight: 700; color: var(--blue); text-transform: uppercase; letter-spacing: 0.04em; }
+      h2 { margin: 0; font-size: clamp(24px, 3vw, 34px); line-height: 1.22; letter-spacing: -0.02em; }
+      .head-desc { margin: 0; color: var(--muted); font-size: 15px; max-width: 440px; }
+
+      /* 3 Scenarios Top */
+      .scenario-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; }
+      .scenario-card {
+        background: #fff;
+        border: 1px solid var(--line);
+        border-radius: var(--radius-md);
+        padding: 24px;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+      .scenario-card.is-featured { border-color: var(--blue-border); background: #f8fbff; }
+      .badge-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+      .pill {
+        display: inline-flex; padding: 2px 9px; border-radius: 6px;
+        font-size: 12px; font-weight: 600; background: var(--bg-soft); color: var(--ink-2);
+        border: 1px solid var(--line);
+      }
+      .pill-blue { background: var(--blue-soft); color: var(--blue); border-color: var(--blue-border); }
+      .scenario-card h3 { margin: 4px 0 0; font-size: 18px; }
+      .scenario-card p { margin: 0; font-size: 14.5px; color: var(--ink-2); flex: 1; }
+
+      /* Interactive Tabbed Showcase (Compact height, zero visual fatigue) */
+      .showcase-wrap {
+        background: #fff;
+        border: 1px solid var(--line);
+        border-radius: var(--radius-lg);
+        padding: 24px;
+        display: grid;
+        grid-template-columns: 320px 1fr;
+        gap: 28px;
+        align-items: center;
+      }
+      .showcase-tabs { display: grid; gap: 10px; }
+      .showcase-tab {
+        text-align: left;
+        padding: 16px 18px;
+        border-radius: 12px;
+        border: 1px solid var(--line);
+        background: #fff;
+        cursor: pointer;
+        transition: border-color 0.15s ease, background 0.15s ease;
+      }
+      .showcase-tab:hover { background: var(--bg-soft); }
+      .showcase-tab.is-active {
+        border-color: var(--blue);
+        background: var(--blue-soft);
+      }
+      .showcase-tab strong { display: block; font-size: 15.5px; color: var(--ink); margin-bottom: 4px; }
+      .showcase-tab span { display: block; font-size: 13.5px; color: var(--ink-2); line-height: 1.5; }
+      .showcase-stage {
+        border-radius: 14px;
+        overflow: hidden;
+        border: 1px solid var(--line);
+        background: var(--bg-soft);
+      }
+
+      /* Compact Comparison Strip */
+      .diff-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 24px; }
+      .diff-item { padding-top: 16px; border-top: 2px solid var(--line); }
+      .diff-item h3 { margin: 0 0 6px; font-size: 16.5px; }
+      .diff-item p { margin: 0; font-size: 14px; color: var(--muted); }
+      .compare-bar {
+        margin-top: 30px;
+        padding: 16px 22px;
+        border-radius: 12px;
+        background: #fff;
+        border: 1px solid var(--line);
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px;
+        flex-wrap: wrap;
+      }
+      .compare-bar p { margin: 0; font-size: 14.5px; color: var(--ink-2); }
+
+      /* Quickstart + Download Compact */
+      .bottom-grid { display: grid; grid-template-columns: 0.9fr 1.1fr; gap: 28px; align-items: start; }
+      .qs-card {
+        background: var(--bg-soft);
+        border: 1px solid var(--line);
+        border-radius: var(--radius-lg);
+        padding: 28px;
+      }
+      .qs-list { margin: 18px 0 0; padding: 0; list-style: none; display: grid; gap: 16px; }
+      .qs-list li { display: grid; grid-template-columns: 28px 1fr; gap: 12px; align-items: start; }
+      .qs-num {
+        width: 28px; height: 28px; border-radius: 8px;
+        background: #fff; border: 1px solid var(--line-strong);
+        display: flex; align-items: center; justify-content: center;
+        font-size: 13px; font-weight: 700; color: var(--blue);
+      }
+      .qs-list strong { display: block; font-size: 15px; margin-bottom: 2px; }
+      .qs-list span { font-size: 13.5px; color: var(--muted); }
+
+      .dl-panel-card {
+        background: #fff;
+        border: 1px solid var(--line);
+        border-radius: var(--radius-lg);
+        padding: 28px;
+      }
+      .os-tabs {
+        display: inline-flex; gap: 4px; padding: 4px;
+        background: var(--bg-soft); border: 1px solid var(--line); border-radius: 10px;
+        margin: 14px 0 18px;
+      }
+      .os-tab {
+        border: 0; background: transparent; padding: 6px 14px; border-radius: 7px;
+        font-size: 13.5px; font-weight: 600; color: var(--muted); cursor: pointer;
+      }
+      .os-tab.is-active { background: #fff; color: var(--ink); box-shadow: 0 1px 2px rgba(15, 23, 42, 0.1); }
+      .dl-row {
+        display: flex; align-items: center; justify-content: space-between; gap: 12px;
+        padding: 14px 16px; border: 1px solid var(--line); border-radius: 12px; margin-bottom: 10px;
+      }
+      .dl-row.is-primary { border-color: var(--blue-border); background: #f8fbff; }
+      .dl-row strong { display: block; font-size: 14.5px; }
+      .dl-row small { color: var(--muted); font-size: 12.5px; }
+      .dl-hint { margin: 10px 0 0; min-height: 40px; font-size: 13px; color: var(--muted); }
+
+      .site-footer { border-top: 1px solid var(--line); padding: 26px 0; font-size: 13.5px; color: var(--muted); }
+      .footer-inner { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
+
+      @media (max-width: 920px) {
+        .hero-grid, .scenario-grid, .showcase-wrap, .diff-grid, .bottom-grid { grid-template-columns: 1fr; }
+        .main-nav a:not(.btn) { display: none; }
+      }
+    </style>
+  </head>
+  <body>
+    <header class="site-header">
+      <div class="container header-inner">
+        <a class="brand" href="#">
+          <img src="../site/assets/favicon.svg" width="28" height="28" alt="">
+          <span>Routa</span>
+        </a>
+        <nav class="main-nav">
+          <a href="#scenarios" data-i18n="nav.scenarios">使用场景</a>
+          <a href="#showcase" data-i18n="nav.showcase">界面实览</a>
+          <a href="#diff" data-i18n="nav.diff">核心机制</a>
+          <a href="../site/vs/clash-verge-rev.html" data-i18n="nav.compare">vs Clash Verge Rev</a>
+          <div class="lang-switch">
+            <button type="button" class="is-active" data-lang="zh">中</button>
+            <button type="button" data-lang="en">EN</button>
+          </div>
+          <a class="btn btn-primary btn-sm" href="#download" data-i18n="nav.download">下载</a>
+        </nav>
+      </div>
+    </header>
+
+    <main>
+      <section class="split-hero">
+        <div class="container hero-grid">
+          <div>
+            <span class="eyebrow" data-i18n="hero.eyebrow">按应用分流 · 基于 mihomo · 开源免费</span>
+            <h1 data-i18n-html="hero.title">只代理你<span class="accent">需要的应用</span>。</h1>
+            <p class="hero-sub" data-i18n="hero.sub">
+              像开关一样为指定桌面软件分配节点并防止断线裸连；同时支持三端多独立代理端口与一键整机代理。
+            </p>
+            <ul class="hero-bullets">
+              <li><span class="check">✓</span><span data-i18n="hero.b1">按应用按需自动 TUN + WFP 断线防泄漏（Windows）</span></li>
+              <li><span class="check">✓</span><span data-i18n="hero.b2">多独立代理端口与严格物理网卡隔离（Win / macOS / Linux）</span></li>
+              <li><span class="check">✓</span><span data-i18n="hero.b3">托管式清晰配置 + 14 种界面语言，开箱即用</span></li>
+            </ul>
+            <div class="hero-actions">
+              <a class="btn btn-primary btn-lg" href="#download" data-i18n="hero.cta1">下载 Windows 版 (21.7 MB)</a>
+              <a class="btn btn-secondary btn-lg" href="#download" data-i18n="hero.cta2">macOS / Linux 下载</a>
+            </div>
+            <p class="hero-note" data-i18n="hero.note">MIT 开源 · 不内置节点，需自备订阅或线路</p>
+          </div>
+          <div class="hero-visual">
+            <div class="shot-frame">
+              <img src="../site/assets/apps.webp" alt="Routa Per-App Routing">
+            </div>
+            <div class="visual-caption">
+              <span data-i18n="hero.capL">实机界面：应用分流与 WFP 防泄漏守护</span>
+              <span>Windows 10 / 11</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="scenarios" class="section">
+        <div class="container">
+          <div class="section-head">
+            <div>
+              <p class="kicker" data-i18n="sc.kicker">三类核心场景</p>
+              <h2 data-i18n="sc.title">无论轻量使用还是多网卡开发，一套工具搞定</h2>
+            </div>
+            <p class="head-desc" data-i18n="sc.desc">不强迫整机接管，也不限制你的复杂多端口拓扑。</p>
+          </div>
+          <div class="scenario-grid">
+            <article class="scenario-card is-featured">
+              <div class="badge-row">
+                <span class="pill pill-blue" data-i18n="sc.c1.badge">主推场景</span>
+                <span class="pill">Windows</span>
+              </div>
+              <h3 data-i18n="sc.c1.t">AI 桌面端按应用专线</h3>
+              <p data-i18n="sc.c1.d">给 Claude、Cursor、ChatGPT、Antigravity 单独绑定节点并开启故障阻断。断线立刻拦截公网裸连，国内软件与游戏完全直连不受影响。</p>
+            </article>
+            <article class="scenario-card">
+              <div class="badge-row">
+                <span class="pill" data-i18n="sc.c2.badge">开发与办公</span>
+                <span class="pill" data-i18n="allOS">三端通用</span>
+              </div>
+              <h3 data-i18n="sc.c2.t">多端口与物理网卡隔离</h3>
+              <p data-i18n="sc.c2.d">浏览器走测速口、Claude Code 走固定美区口、办公内网走有线网卡口、局域网共享走独立口。网卡断开自动停用，绝不串线回落。</p>
+            </article>
+            <article class="scenario-card">
+              <div class="badge-row">
+                <span class="pill" data-i18n="sc.c3.badge">日常整机</span>
+                <span class="pill" data-i18n="allOS">三端通用</span>
+              </div>
+              <h3 data-i18n="sc.c3.t">免折腾 YAML 的整机代理</h3>
+              <p data-i18n="sc.c3.d">导入 Clash/mihomo 订阅即用，首页一键切换系统代理 / TUN 与规则 / 全局模式，托盘支持快捷切出口与测速，14 种语言自动跟随系统。</p>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <section id="showcase" class="section section-alt">
+        <div class="container">
+          <div class="section-head">
+            <div>
+              <p class="kicker" data-i18n="show.kicker">界面实览</p>
+              <h2 data-i18n="show.title">点击切换，三屏看懂 Routa</h2>
+            </div>
+            <p class="head-desc" data-i18n="show.desc">固定视窗切换，告别冗长图文堆叠。</p>
+          </div>
+          <div class="showcase-wrap">
+            <div class="showcase-tabs">
+              <button class="showcase-tab is-active" type="button" data-shot="../site/assets/apps.webp">
+                <strong data-i18n="show.t1">1. 应用分流与 WFP 防泄漏</strong>
+                <span data-i18n="show.d1">逐个开启应用分流与故障阻断，启动前自动检测通道就绪（Windows）。</span>
+              </button>
+              <button class="showcase-tab" type="button" data-shot="../site/assets/listeners.webp">
+                <strong data-i18n="show.t2">2. 多独立代理端口管理</strong>
+                <span data-i18n="show.d2">为不同工具建 Mixed/HTTP/SOCKS5 端口，绑定独立出口与物理网卡（三端通用）。</span>
+              </button>
+              <button class="showcase-tab" type="button" data-shot="../site/assets/overview.webp">
+                <strong data-i18n="show.t3">3. 首页总览与实时观测</strong>
+                <span data-i18n="show.d3">一键接管切换、实时上下行速率、订阅配额、Tailscale 节点与异常告警。</span>
+              </button>
+            </div>
+            <div class="showcase-stage">
+              <img id="showcase-img" src="../site/assets/apps.webp" alt="Routa Interface Preview">
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="diff" class="section">
+        <div class="container">
+          <div class="section-head">
+            <div>
+              <p class="kicker" data-i18n="diff.kicker">底层保障</p>
+              <h2 data-i18n="diff.title">为什么说 Routa 的边界更严？</h2>
+            </div>
+          </div>
+          <div class="diff-grid">
+            <div class="diff-item">
+              <h3 data-i18n="diff.i1.t">按需自动 TUN，不拖慢整机</h3>
+              <p data-i18n="diff.i1.d">启用第一条应用规则才拉起托管 TUN，停用后自动关闭，告别全局接管带来的副作用。</p>
+            </div>
+            <div class="diff-item">
+              <h3 data-i18n="diff.i2.t">内核退出也不裸连（WFP）</h3>
+              <p data-i18n="diff.i2.d">Windows 服务 RoutaProcSvc 在防火墙层拦截受保护程序公网直连，异常重启同样有效。</p>
+            </div>
+            <div class="diff-item">
+              <h3 data-i18n="diff.i3.t">内置验签内核与多语言集成</h3>
+              <p data-i18n="diff.i3.d">内置固定版 mihomo、14 种语言（含 RTL）、三端系统代理与托盘快切、后台静默验签升级。</p>
+            </div>
+          </div>
+          <div class="compare-bar">
+            <p data-i18n="diff.compareText">正在对比 Clash Verge Rev 等其他 mihomo 客户端？我们整理了 7 个维度的客观选型说明。</p>
+            <a class="btn btn-secondary btn-sm" href="../site/vs/clash-verge-rev.html" data-i18n="diff.compareBtn">查看选型对比 →</a>
+          </div>
+        </div>
+      </section>
+
+      <section id="download" class="section section-alt">
+        <div class="container bottom-grid">
+          <div class="qs-card">
+            <p class="kicker" data-i18n="qs.kicker">三步上手</p>
+            <h2 style="font-size: 26px;" data-i18n="qs.title">三分钟开始使用</h2>
+            <ol class="qs-list">
+              <li>
+                <div class="qs-num">1</div>
+                <div><strong data-i18n="qs.s1.t">安装 Routa</strong><span data-i18n="qs.s1.d">选择右侧对应平台安装包，内置 mihomo 内核。</span></div>
+              </li>
+              <li>
+                <div class="qs-num">2</div>
+                <div><strong data-i18n="qs.s2.t">导入订阅或节点</strong><span data-i18n="qs.s2.d">支持 Clash YAML 订阅、分享链接与 Tailscale。</span></div>
+              </li>
+              <li>
+                <div class="qs-num">3</div>
+                <div><strong data-i18n="qs.s3.t">按需开启分流</strong><span data-i18n="qs.s3.d">Windows 在「应用」页选软件；三端均可开系统代理或独立端口。</span></div>
+              </li>
+            </ol>
+          </div>
+
+          <div class="dl-panel-card">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;">
+              <h2 style="font-size: 26px;" data-i18n="dl.title">下载 Routa</h2>
+              <span class="pill pill-blue">v0.10.0 · MIT</span>
+            </div>
+            <div class="os-tabs">
+              <button class="os-tab is-active" type="button" data-os="windows">Windows</button>
+              <button class="os-tab" type="button" data-os="macos">macOS</button>
+              <button class="os-tab" type="button" data-os="linux">Linux</button>
+            </div>
+            <div data-os-panel="windows">
+              <div class="dl-row is-primary">
+                <div><strong data-i18n="dl.w1">标准安装包 (x64-setup.exe)</strong><small>Win10 / 11 · 21.7 MB</small></div>
+                <a class="btn btn-primary btn-sm" href="#download" data-i18n="dl.btn">下载</a>
+              </div>
+              <div class="dl-row">
+                <div><strong data-i18n="dl.w2">离线安装包 (内置 WebView2)</strong><small>Win10 / 11 · 162 MB</small></div>
+                <a class="btn btn-secondary btn-sm" href="#download" data-i18n="dl.btn">下载</a>
+              </div>
+              <p class="dl-hint" data-i18n="dl.wHint">完整包含按应用分流、按需 TUN、WFP 防泄漏与多独立端口隔离。</p>
+            </div>
+            <div data-os-panel="macos" hidden>
+              <div class="dl-row is-primary">
+                <div><strong>Apple Silicon (aarch64.dmg)</strong><small>M1–M4 · macOS 12+ · 28.1 MB</small></div>
+                <a class="btn btn-primary btn-sm" href="#download" data-i18n="dl.btn">下载</a>
+              </div>
+              <div class="dl-row">
+                <div><strong>Intel (x64.dmg)</strong><small>macOS 12+ · 29.4 MB</small></div>
+                <a class="btn btn-secondary btn-sm" href="#download" data-i18n="dl.btn">下载</a>
+              </div>
+              <p class="dl-hint" data-i18n="dl.mHint">支持系统代理与多独立端口隔离（拖入「应用程序」运行）；应用分流与 TUN 目前仅 Windows。</p>
+            </div>
+            <div data-os-panel="linux" hidden>
+              <div class="dl-row is-primary">
+                <div><strong>Debian / Ubuntu (.deb)</strong><small>x86_64 · glibc 2.35+ · 24.6 MB</small></div>
+                <a class="btn btn-primary btn-sm" href="#download" data-i18n="dl.btn">下载</a>
+              </div>
+              <div class="dl-row">
+                <div><strong>Fedora / RHEL (.rpm)</strong><small>x86_64 · WebKitGTK 4.1 · 24.8 MB</small></div>
+                <a class="btn btn-secondary btn-sm" href="#download" data-i18n="dl.btn">下载</a>
+              </div>
+              <p class="dl-hint" data-i18n="dl.lHint">支持 GNOME / KDE 系统代理与多独立端口隔离；应用分流与 TUN 目前仅 Windows。</p>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="container footer-inner">
+        <span>Routa · Preview B (Proxifier Split-Hero Flow)</span>
+        <span>Windows · macOS · Linux · MIT License</span>
+      </div>
+    </footer>
+
+    <script>
+      const I18N = {
+        en: {
+          "nav.scenarios": "Use Cases",
+          "nav.showcase": "Tour",
+          "nav.diff": "How It Works",
+          "nav.compare": "vs Clash Verge Rev",
+          "nav.download": "Download",
+          "hero.eyebrow": "Per-App Routing · Powered by mihomo · Open Source",
+          "hero.title": "Proxy only the <span class='accent'>apps you choose</span>.",
+          "hero.sub": "Assign dedicated nodes to desktop apps with zero-leak WFP protection, plus multi-port NIC isolation and one-click system proxy across three platforms.",
+          "hero.b1": "Per-app on-demand TUN + WFP kill switch (Windows)",
+          "hero.b2": "Multi-port listeners & strict physical NIC binding (Win / macOS / Linux)",
+          "hero.b3": "Clean managed profiles + 14 languages out of the box",
+          "hero.cta1": "Download for Windows (21.7 MB)",
+          "hero.cta2": "macOS / Linux",
+          "hero.note": "MIT open source · Bring your own subscriptions or nodes",
+          "hero.capL": "Live UI: Per-app routing & WFP leak protection",
+          "sc.kicker": "Three Core Workflows",
+          "sc.title": "From lightweight per-app routing to multi-NIC setups",
+          "sc.desc": "No forced global takeover, and no ceiling on multi-port isolation.",
+          "sc.c1.badge": "Primary",
+          "sc.c1.t": "Dedicated Routes for AI Desktop Apps",
+          "sc.c1.d": "Route Claude, Cursor, ChatGPT, and Antigravity through fixed nodes with WFP kill-switch blocking while local apps stay natively direct.",
+          "sc.c2.badge": "Dev & Office",
+          "sc.c2.t": "Multi-Port & Physical NIC Isolation",
+          "sc.c2.d": "Dedicated ports for browsers, Claude Code terminals, wired intranet, and LAN sharing—auto-disabled on NIC drop with zero fallback.",
+          "sc.c3.badge": "Everyday Proxy",
+          "sc.c3.t": "Managed System Proxy Without YAML Pain",
+          "sc.c3.d": "Import Clash/mihomo subscriptions, toggle System Proxy / TUN and Rule / Global from home or tray, with 14 auto-detected UI languages.",
+          "allOS": "All Platforms",
+          "show.kicker": "Interface Tour",
+          "show.title": "Three views to see how Routa works",
+          "show.desc": "Switch tabs in place—compact, visual, and clutter-free.",
+          "show.t1": "1. Per-App Routing & WFP Protection",
+          "show.d1": "Toggle routing and fail-closed protection per app with pre-launch readiness checks (Windows).",
+          "show.t2": "2. Multi-Port Isolated Listeners",
+          "show.d2": "Run Mixed/HTTP/SOCKS5 ports bound to independent nodes and physical NICs (All Platforms).",
+          "show.t3": "3. Overview & Live Observability",
+          "show.d3": "One-click mode switching, live speed graphs, quotas, Tailscale nodes, and alerts.",
+          "diff.kicker": "Under the Hood",
+          "diff.title": "Stricter boundaries by design",
+          "diff.i1.t": "On-demand TUN, zero global drag",
+          "diff.i1.d": "Managed TUN spins up only when app rules are active and shuts down automatically when unused.",
+          "diff.i2.t": "No leaks even if the core exits",
+          "diff.i2.d": "Windows service RoutaProcSvc enforces WFP firewall rules so protected apps never fall back to direct.",
+          "diff.i3.t": "Pinned core & 14-language native integration",
+          "diff.i3.d": "Verified mihomo core, RTL support, native system proxy & tray menus, and signed in-app updates.",
+          "diff.compareText": "Comparing Routa with Clash Verge Rev? Read our objective 7-dimension breakdown.",
+          "diff.compareBtn": "Read Comparison →",
+          "qs.kicker": "Quick Start",
+          "qs.title": "Ready in 3 minutes",
+          "qs.s1.t": "Install Routa",
+          "qs.s1.d": "Pick your OS installer on the right—mihomo core is bundled.",
+          "qs.s2.t": "Import subscriptions",
+          "qs.s2.d": "Supports Clash YAML, share links, manual nodes, and Tailscale.",
+          "qs.s3.t": "Start routing",
+          "qs.s3.d": "Enable app rules on Windows, or use System Proxy & isolated ports anywhere.",
+          "dl.title": "Download Routa",
+          "dl.w1": "Standard Installer (x64-setup.exe)",
+          "dl.w2": "Offline Installer (Bundled WebView2)",
+          "dl.btn": "Download",
+          "dl.wHint": "Includes per-app routing, on-demand TUN, WFP kill switch & multi-port isolation.",
+          "dl.mHint": "System proxy & multi-port NIC isolation (drag to /Applications). Per-app & TUN are Windows-only.",
+          "dl.lHint": "GNOME/KDE system proxy & multi-port NIC isolation. Per-app & TUN are Windows-only."
+        }
+      };
+
+      const originals = new Map();
+      document.querySelectorAll("[data-i18n], [data-i18n-html]").forEach((el) => {
+        originals.set(el, el.hasAttribute("data-i18n-html") ? el.innerHTML : el.textContent);
+      });
+      function setLang(lang) {
+        document.documentElement.lang = lang === "en" ? "en" : "zh-CN";
+        document.querySelectorAll(".lang-switch button").forEach((b) => b.classList.toggle("is-active", b.dataset.lang === lang));
+        originals.forEach((orig, el) => {
+          const key = el.dataset.i18n || el.dataset.i18nHtml;
+          const val = lang === "en" ? I18N.en[key] : orig;
+          if (!val) return;
+          if (el.hasAttribute("data-i18n-html")) el.innerHTML = val;
+          else el.textContent = val;
+        });
+      }
+      document.querySelectorAll(".lang-switch button").forEach((b) => b.addEventListener("click", () => setLang(b.dataset.lang)));
+
+      document.querySelectorAll(".showcase-tab").forEach((tab) => {
+        tab.addEventListener("click", () => {
+          document.querySelectorAll(".showcase-tab").forEach((t) => t.classList.remove("is-active"));
+          tab.classList.add("is-active");
+          document.getElementById("showcase-img").src = tab.dataset.shot;
+        });
+      });
+
+      document.querySelectorAll(".os-tab").forEach((tab) => {
+        tab.addEventListener("click", () => {
+          const os = tab.dataset.os;
+          document.querySelectorAll(".os-tab").forEach((t) => t.classList.toggle("is-active", t.dataset.os === os));
+          document.querySelectorAll("[data-os-panel]").forEach((p) => { p.hidden = p.dataset.osPanel !== os; });
+        });
+      });
+
+      window.addEventListener("message", (e) => {
+        if (e.data && e.data.type === "set-lang") setLang(e.data.lang);
+      });
+    </script>
+  </body>
+</html>
