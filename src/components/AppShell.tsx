@@ -15,7 +15,7 @@ import {
 import { useTranslation } from "react-i18next";
 import { useLocation, useNavigate } from "react-router-dom";
 import i18n, { isRtlLocale } from "../i18n";
-import { WindowTitleBar } from "./WindowTitleBar";
+import { useWindowFrameState, WindowResizeHandles, WindowTitleBar } from "./WindowTitleBar";
 import { configureRoutaToast } from "./ApplyResultSnackbar";
 import { useStatus } from "../api/client";
 import { useDesktopState } from "../api/desktop";
@@ -134,6 +134,9 @@ export function AppShell({ children }: { children: ReactNode }) {
   const { data: status } = useStatus();
   const { data: desktop } = useDesktopState();
   const processRoutingSupported = desktop?.capabilities?.process_routing ?? true;
+  const { maximized, fullscreen, setMaximized } = useWindowFrameState();
+  const needsCustomWindowFrame = desktop?.platform === "linux" || desktop?.platform === "macos";
+  const showCustomWindowFrame = needsCustomWindowFrame && !maximized && !fullscreen;
   useMonitorFocusNavigation();
 
   const core = status?.core;
@@ -182,8 +185,15 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   return (
     <div
-      style={{ width: "100vw", height: "100vh", display: "flex", overflow: "hidden" }}
+      style={{
+        width: "100vw",
+        height: "100vh",
+        display: "flex",
+        overflow: "hidden",
+        ...(showCustomWindowFrame ? { border: "1px solid var(--semi-color-border)" } : {}),
+      }}
     >
+      <WindowResizeHandles active={showCustomWindowFrame} />
       <div
         style={{
           width: "100%",
@@ -193,7 +203,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           overflow: "hidden",
         }}
       >
-        <WindowTitleBar />
+        <WindowTitleBar maximized={maximized} onMaximizedChange={setMaximized} />
 
         <div
           id="routa-window-body"

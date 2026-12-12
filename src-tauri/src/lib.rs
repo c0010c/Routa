@@ -79,13 +79,6 @@ fn create_main_window(app: &tauri::App) -> tauri::Result<()> {
         .expect("main window missing from tauri.conf.json")
         .clone();
     let builder = tauri::WebviewWindowBuilder::from_config(app.handle(), &config)?;
-    #[cfg(target_os = "macos")]
-    let builder = builder
-        .decorations(true)
-        .title_bar_style(tauri::TitleBarStyle::Overlay)
-        .hidden_title(true);
-    #[cfg(target_os = "linux")]
-    let builder = builder.decorations(true);
     builder.build()?;
     Ok(())
 }
