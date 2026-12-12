@@ -258,6 +258,7 @@
     "unnamedRule": "Aturan tanpa judul",
     "multiProcessLabel": "{{first}} ({{count}} aplikasi)",
     "notFullPath": "Bukan jalur lengkap (harus diawali huruf drive seperti C:\\)",
+    "notUnixFullPath": "Bukan jalur berkas lengkap (harus diawali /)",
     "notExe": "{{name}} bukan program .exe",
     "alreadyInRule": "Sudah ada dalam aturan ini",
     "nameConflict": "Sudah dicocokkan berdasarkan nama di aturan \"{{rule}}\"; pilih jalur tertentu untuk merutekan satu lokasi secara terpisah",

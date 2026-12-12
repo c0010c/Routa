@@ -258,6 +258,7 @@
     "unnamedRule": "Adsız kural",
     "multiProcessLabel": "{{first}} ({{count}} işlem)",
     "notFullPath": "Tam yol değil (C:\\ gibi bir sürücü harfiyle başlamalıdır)",
+    "notUnixFullPath": "Tam dosya yolu değil (/ ile başlamalıdır)",
     "notExe": "{{name}} bir .exe yürütülebilir dosyası değil",
     "alreadyInRule": "Zaten bu kuralda",
     "nameConflict": "\"{{rule}}\" kuralında ad ile zaten eşleşiyor; tek bir konumu ayrı yönlendirmek için belirli bir yol seçin",

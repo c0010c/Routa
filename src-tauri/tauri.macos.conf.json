@@ -1,7 +1,7 @@
 {
   "bundle": {
     "targets": ["dmg", "app"],
-    "externalBin": ["binaries/routa-mihomo"],
+    "externalBin": ["binaries/routa-mihomo", "binaries/routa-procsvc"],
     "icon": ["icons/icon.icns"],
     "macOS": {
       "signingIdentity": "-",

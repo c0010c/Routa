@@ -459,8 +459,8 @@ impl Desktop {
         DesktopState {
             platform: current_platform(),
             capabilities: DesktopCapabilities {
-                process_routing: cfg!(windows),
-                tun: cfg!(windows),
+                process_routing: cfg!(any(windows, unix)),
+                tun: cfg!(any(windows, unix)),
                 taskbar_status: taskbar_supported,
                 tray_available,
                 app_translocated: is_app_translocated(),
@@ -471,7 +471,7 @@ impl Desktop {
             requested,
             error: self.error.lock().unwrap().clone(),
             auto_tun: (tun_ready && status.tun_mode == TunMode::Auto).then(|| AutoTun { apps: status.tun_app_count }),
-            tun_block_reason: if !cfg!(windows) {
+            tun_block_reason: if !cfg!(any(windows, unix)) {
                 Some(ErrorCode::TunUnsupportedOnPlatform.into())
             } else if !service {
                 Some(ErrorCode::TunRequiresServiceInstall.into())
@@ -684,7 +684,7 @@ impl Desktop {
     ) -> Result<DesktopState, BackendError> {
         // 在拿 operation 锁前做 TUN 准入检查：UAC 安装/等待不阻塞监控或退出。
         if mode == Some(CaptureMode::Tun) {
-            if !cfg!(windows) {
+            if !cfg!(any(windows, unix)) {
                 return Err(ErrorCode::TunUnsupportedOnPlatform.into());
             }
             rt.check_tun_admission()?;
@@ -829,7 +829,9 @@ pub async fn set_language(
     pr: Pr<'_>,
     lang: Language,
 ) -> Result<ResolvedLanguage, BackendError> {
-    use tauri::{Emitter, Manager};
+    use tauri::Emitter;
+    #[cfg(windows)]
+    use tauri::Manager;
     let resolved = dt.set_language(lang).await?;
     i18n::set_global(resolved);
     crate::tray::refresh(&app);
@@ -1420,6 +1422,8 @@ mod tests {
             on_fault: FaultPolicy::Block,
             install: vec![],
             processes: procs.iter().map(|s| s.to_string()).collect(),
+            macos: None,
+            linux: None,
         }
     }
     fn manual_node() -> NodeRef {

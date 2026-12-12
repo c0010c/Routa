@@ -258,6 +258,7 @@
     "unnamedRule": "Regra sem nome",
     "multiProcessLabel": "{{first}} ({{count}} processos)",
     "notFullPath": "Não é um caminho completo (deve começar com letra de unidade, como C:\\)",
+    "notUnixFullPath": "Não é um caminho completo de arquivo (deve começar com /)",
     "notExe": "{{name}} não é um executável .exe",
     "alreadyInRule": "Já está nesta regra",
     "nameConflict": "Já correspondido por nome na regra \"{{rule}}\"; selecione um caminho específico para rotear um local separadamente",

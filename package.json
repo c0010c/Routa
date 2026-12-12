@@ -10,6 +10,7 @@
     "tauri": "tauri",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
+    "prebuild": "node scripts/prebuild.mjs",
     "fetch-mihomo": "node scripts/fetch-mihomo.mjs",
     "build-procsvc": "node scripts/build-procsvc.mjs"
   },

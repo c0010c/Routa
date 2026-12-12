@@ -571,20 +571,32 @@ mod tests {
 
     #[test]
     fn name_and_path_of_same_program_coexist() {
-        let m = pmodel(|l| vec![ProcessRule { processes: vec![ProcessEntry::name("a.exe"), ProcessEntry::path(r"C:\x\a.exe")], ..nrule(&[], l) }]);
+        #[cfg(windows)]
+        let (name, path) = ("a.exe", r"C:\x\a.exe");
+        #[cfg(not(windows))]
+        let (name, path) = ("a", "/opt/x/a");
+        let m = pmodel(|l| vec![ProcessRule { processes: vec![ProcessEntry::name(name), ProcessEntry::path(path)], ..nrule(&[], l) }]);
         assert_eq!(validate(&m), Ok(()));
     }
 
     #[test]
     fn name_vs_other_rule_path_is_not_duplicate() {
-        assert_eq!(validate(&pmodel(|l| vec![nrule(&["a.exe"], l), prule(r"C:\x\A.exe", l)])), Ok(()));
+        #[cfg(windows)]
+        let (name, path) = ("a.exe", r"C:\x\A.exe");
+        #[cfg(not(windows))]
+        let (name, path) = ("a", "/opt/x/A");
+        assert_eq!(validate(&pmodel(|l| vec![nrule(&[name], l), prule(path, l)])), Ok(()));
     }
 
     #[test]
     fn name_vs_name_and_same_path_are_duplicates() {
+        #[cfg(windows)]
+        let (p1, p2) = (r"C:\x\a.exe", "c:/X/A.exe");
+        #[cfg(not(windows))]
+        let (p1, p2) = ("/opt/x/a", " /opt/X/A ");
         for m in [
             pmodel(|l| vec![nrule(&["a.exe"], l), nrule(&["b.exe", "A.EXE"], l)]),
-            pmodel(|l| vec![prule(r"C:\x\a.exe", l), prule("c:/X/A.exe", l)]),
+            pmodel(|l| vec![prule(p1, l), prule(p2, l)]),
             pmodel(|l| vec![nrule(&["a.exe", "A.EXE"], l)]),
         ] {
             assert_eq!(dups(&m), 1, "{:?}", errs(&m));
@@ -629,7 +641,10 @@ mod tests {
 
     #[test]
     fn manual_path_to_app_process_name_reports_app_process() {
+        #[cfg(windows)]
         let path = r"C:\Apps\chatgpt.EXE";
+        #[cfg(not(windows))]
+        let path = "/opt/apps/chatgpt.EXE";
         let manual = ProcessRule { processes: vec![ProcessEntry::path(path)], ..Default::default() };
         for rules in [vec![chatgpt_app_rule(), manual.clone()], vec![manual, chatgpt_app_rule()]] {
             let mut m = Model::default();
@@ -658,18 +673,26 @@ mod tests {
 
     #[test]
     fn process_rule_duplicate_path_case_insensitive() {
-        let m = pmodel(|l| vec![prule("C:\\测试\\Ä.exe", l), prule("c:/测试/ä.EXE", l)]);
+        #[cfg(windows)]
+        let (p1, p2, single) = ("C:\\测试\\Ä.exe", "c:/测试/ä.EXE", " C:/a/b.exe ");
+        #[cfg(not(windows))]
+        let (p1, p2, single) = ("/opt/测试/Ä", "/OPT/测试/ä", " /opt/a/b ");
+        let m = pmodel(|l| vec![prule(p1, l), prule(p2, l)]);
         let e = errs(&m);
         assert_eq!(e.len(), 1, "{e:?}");
         assert!(matches!(&e[0], ValidationError::DuplicateProcessRule { .. }));
-        assert_eq!(validate(&pmodel(|l| vec![prule(" C:/a/b.exe ", l)])), Ok(()));
+        assert_eq!(validate(&pmodel(|l| vec![prule(single, l)])), Ok(()));
     }
 
     #[test]
     fn process_rule_without_node_or_with_missing_node_is_valid() {
         let dangling = |e: &[ValidationError]| e.iter().any(|x| matches!(x, ValidationError::DanglingRef { .. }));
+        #[cfg(windows)]
+        let path = r"C:\a.exe";
+        #[cfg(not(windows))]
+        let path = "/opt/a";
         // node = None.
-        let mut m = pmodel(|l| vec![prule(r"C:\a.exe", l)]);
+        let mut m = pmodel(|l| vec![prule(path, l)]);
         assert!(!dangling(&errs(&m)), "{:?}", errs(&m));
         assert_eq!(validate(&m), Ok(()));
         // node = a subscription node that does not exist.
@@ -705,8 +728,12 @@ mod tests {
 
     #[test]
     fn process_rule_rejects_core_exe() {
-        let m = pmodel(|l| vec![prule("C:/Core/Mihomo.EXE", l)]);
-        let forbidden = vec![std::path::PathBuf::from("C:\\Other\\x.exe"), std::path::PathBuf::from("c:\\core\\mihomo.exe")];
+        #[cfg(windows)]
+        let (target_path, other_path, core_path) = ("C:/Core/Mihomo.EXE", "C:\\Other\\x.exe", "c:\\core\\mihomo.exe");
+        #[cfg(not(windows))]
+        let (target_path, other_path, core_path) = ("/opt/Core/Routa-Mihomo", "/opt/Other/x", "/opt/core/routa-mihomo");
+        let m = pmodel(|l| vec![prule(target_path, l)]);
+        let forbidden = vec![std::path::PathBuf::from(other_path), std::path::PathBuf::from(core_path)];
         let e = validate_forbidden_exes(&m.process_routing, &forbidden).unwrap_err();
         assert!(matches!(&e[0], ValidationError::InvalidExePath { .. }));
         assert_eq!(validate_forbidden_exes(&m.process_routing, &forbidden[..1]), Ok(()));

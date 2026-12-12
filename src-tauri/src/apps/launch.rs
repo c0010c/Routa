@@ -44,7 +44,74 @@ pub fn launch(t: &LaunchTarget) -> Result<(), BackendError> {
         .map_err(|e| BackendError::detail(ErrorCode::AppLaunchFailed, e.to_string()))
 }
 
-#[cfg(not(windows))]
+#[cfg(unix)]
+fn spawn_reaped(mut cmd: std::process::Command) -> std::io::Result<()> {
+    let mut child = cmd.spawn()?;
+    let _ = std::thread::Builder::new()
+        .name("routa-app-reap".into())
+        .spawn(move || {
+            let _ = child.wait();
+        });
+    Ok(())
+}
+
+#[cfg(target_os = "macos")]
+pub fn launch(t: &LaunchTarget) -> Result<(), BackendError> {
+    let path = match t {
+        LaunchTarget::AppBundle(p) | LaunchTarget::Exe(p) => p,
+        _ => return Err(ErrorCode::UnsupportedOnPlatform.into()),
+    };
+    let mut cmd = std::process::Command::new("open");
+    cmd.arg("-a").arg(path);
+    spawn_reaped(cmd)
+        .map_err(|e| BackendError::detail(ErrorCode::AppLaunchFailed, e.to_string()))
+}
+
+#[cfg(target_os = "linux")]
+pub fn launch(t: &LaunchTarget) -> Result<(), BackendError> {
+    use std::os::unix::process::CommandExt;
+    use std::process::{Command, Stdio};
+
+    if let LaunchTarget::Desktop { id, exec, .. } = t {
+        let mut gtk = Command::new("gtk-launch");
+        gtk.arg(id)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        if spawn_reaped(gtk).is_ok() {
+            return Ok(());
+        }
+        let mut cmd = Command::new(exec);
+        cmd.stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        unsafe {
+            cmd.pre_exec(|| {
+                libc::setsid();
+                Ok(())
+            });
+        }
+        return spawn_reaped(cmd)
+            .map_err(|e| BackendError::detail(ErrorCode::AppLaunchFailed, e.to_string()));
+    }
+    let LaunchTarget::Exe(p) = t else {
+        return Err(ErrorCode::UnsupportedOnPlatform.into());
+    };
+    let mut cmd = Command::new(p);
+    cmd.stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    unsafe {
+        cmd.pre_exec(|| {
+            libc::setsid();
+            Ok(())
+        });
+    }
+    spawn_reaped(cmd)
+        .map_err(|e| BackendError::detail(ErrorCode::AppLaunchFailed, e.to_string()))
+}
+
+#[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
 pub fn launch(_t: &LaunchTarget) -> Result<(), BackendError> {
     Err(ErrorCode::UnsupportedOnPlatform.into())
 }
@@ -117,7 +184,46 @@ pub fn focus_or_launch(t: &LaunchTarget) -> Result<LaunchOutcome, BackendError> 
     Ok(outcome)
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+pub fn focus_or_launch(t: &LaunchTarget) -> Result<LaunchOutcome, BackendError> {
+    let processes = crate::procroute::processes::process_identities();
+    let running = t.matching_pids(&processes).next().is_some();
+    launch(t)?;
+    Ok(decide_focus(running))
+}
+
+#[cfg(target_os = "linux")]
+pub fn focus_or_launch(t: &LaunchTarget) -> Result<LaunchOutcome, BackendError> {
+    let processes = crate::procroute::processes::process_identities();
+    let pids: std::collections::HashSet<u32> = t.matching_pids(&processes).collect();
+    if !pids.is_empty()
+        && std::env::var_os("DISPLAY").is_some()
+        && std::env::var_os("WAYLAND_DISPLAY").is_none()
+    {
+        if let Ok(out) = std::process::Command::new("wmctrl").args(["-lp"]).output() {
+            if out.status.success() {
+                let stdout = String::from_utf8_lossy(&out.stdout);
+                for line in stdout.lines() {
+                    let cols: Vec<&str> = line.split_whitespace().collect();
+                    if cols.len() >= 3 {
+                        if let Ok(pid) = cols[2].parse::<u32>() {
+                            if pids.contains(&pid) {
+                                let _ = std::process::Command::new("wmctrl")
+                                    .args(["-i", "-a", cols[0]])
+                                    .status();
+                                return Ok(LaunchOutcome::Focused);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    launch(t)?;
+    Ok(LaunchOutcome::Launched)
+}
+
+#[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
 pub fn focus_or_launch(_t: &LaunchTarget) -> Result<LaunchOutcome, BackendError> {
     Err(ErrorCode::UnsupportedOnPlatform.into())
 }

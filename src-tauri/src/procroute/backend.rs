@@ -111,10 +111,14 @@ pub enum SettleOutcome {
 /// 平台能力声明（按 OS 编译期确定）。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PlatformCapabilities {
-    /// 开启 TUN 前是否强制要求平台助手服务已安装并运行（Windows = true；macOS / Linux 初期 = false）。
+    /// 开启 TUN 前是否强制要求平台助手服务已安装并运行。
     pub requires_helper_for_tun: bool,
-    /// 是否支持安装/卸载/残留清理等维护命令。
+    /// 是否支持安装/卸载等维护命令。
     pub supports_maintenance: bool,
+    /// 是否支持系统级防泄漏防火墙门卫（Windows WFP = true；macOS / Linux 本期 = false）。
+    pub supports_guard: bool,
+    /// 后台重连检测到 Stopped 时是否允许免交互静默拉起服务（Windows SCM = true；Unix 需提权 = false）。
+    pub auto_start_service: bool,
 }
 
 /// 一次性提权维护命令。
@@ -176,8 +180,8 @@ pub trait PlatformBackend: Send + Sync {
     /// 建立与平台后端的会话并完成握手；失败时返回此刻的组件状态。
     async fn connect(&self) -> Result<Box<dyn BackendSession>, ComponentState>;
 
-    /// 尝试拉起已安装但处于 Stopped 状态的后台服务。
-    fn start_service(&self) -> Result<(), String>;
+    /// 尝试拉起已安装但处于 Stopped 状态的后台服务（在独立阻塞线程或非阻塞 SCM 调用中执行）。
+    async fn start_service(&self) -> Result<(), String>;
 
     /// 升级安装器启动前的一次性结算（Attach + Goodbye），使后端按正常退出回落。
     async fn settle_graceful(&self, pid: u32) -> SettleOutcome;

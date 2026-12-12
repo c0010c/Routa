@@ -138,7 +138,11 @@ async function main() {
   const targetPath = join(binDir, spec.outputFile);
   const receiptPath = `${targetPath}.fetch.json`;
 
+  const procsvcDigestPath = join(root, "src-tauri", "procsvc", `mihomo.${targetTriple}.sha256`);
   if (isAlreadyInstalled(targetPath, receiptPath, spec)) {
+    if (spec.archiveFormat === "gz" && !existsSync(procsvcDigestPath)) {
+      writeFileSync(procsvcDigestPath, `${sha256(readFileSync(targetPath))}\n`);
+    }
     console.log(`mihomo ${MIHOMO_VERSION} (${targetTriple}) already present, skipping`);
     return;
   }
@@ -177,6 +181,7 @@ async function main() {
     if (spec.executable) {
       chmodSync(targetPath, 0o755);
     }
+    writeFileSync(procsvcDigestPath, `${binDigest}\n`);
     writeFileSync(
       receiptPath,
       JSON.stringify({ version: MIHOMO_VERSION, targetTriple, archiveSha256: spec.archiveSha256, binSha256: binDigest }, null, 2),

@@ -1,0 +1,865 @@
+//! Unix（Linux systemd / macOS launchd）特权后台服务实现。
+//!
+//! 职责：
+//! - 通过 Unix Domain Socket（`0600`，归属 `owner_uid`，父目录 `root:root 0755`）提供同构 `procsvc-proto` 会话；
+//! - 校验连接方 UID 仅放行安装时登记的 `owner_uid`（以及 root），占线时立即返回 `service busy`；
+//! - 并发监听 `SIGTERM` / `SIGINT`，即使桌面端保持在线也能即时中断会话并回收 `routa-mihomo`；
+//! - 在 `owner.json` 记录服务与内核的 SHA-256 指纹，供桌面端升级检测；
+//! - 提供 `--install` / `--uninstall` / `--check-install` / `--service` 子命令。
+
+use std::ffi::{CString, OsString};
+use std::fs::{self, File, OpenOptions};
+use std::io::{self, Write};
+use std::os::unix::ffi::OsStrExt;
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
+use std::path::{Path, PathBuf};
+use std::process::{Command as StdCommand, ExitCode};
+use std::sync::Arc;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+#[cfg(target_os = "macos")]
+use routa_procsvc_proto::UNIX_SERVICE_ID;
+use routa_procsvc_proto::{
+    decode, decode_len, encode, DesiredState, Interruption, InterruptionReason, Request,
+    ResolvedLanguage, Response, RuleStatus, SvcStatus, PROTO_VERSION, UNIX_SOCKET_PATH,
+};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::{UnixListener, UnixStream};
+use tokio::sync::{watch, Mutex};
+
+use crate::core_host::{verify_binary, CoreHost, Prepared};
+
+const USAGE: &str = "Usage:
+  routa-procsvc --service
+  routa-procsvc --install --owner-uid <UID> --source <dir>
+  routa-procsvc --uninstall
+  routa-procsvc --check-install --source <dir> --owner-uid <UID>
+All commands accept --error-file <new-path> and --lang <tag>.";
+
+#[cfg(target_os = "macos")]
+const INSTALL_DIR: &str = "/Library/Application Support/Routa/service";
+#[cfg(not(target_os = "macos"))]
+const INSTALL_DIR: &str = "/usr/local/libexec/routa-procsvc";
+
+#[cfg(target_os = "macos")]
+const DATA_DIR: &str = "/Library/Application Support/Routa";
+#[cfg(not(target_os = "macos"))]
+const DATA_DIR: &str = "/var/lib/routa-procsvc";
+
+#[cfg(target_os = "macos")]
+const LAUNCHD_PLIST: &str = "/Library/LaunchDaemons/com.routa.procsvc.plist";
+#[cfg(not(target_os = "macos"))]
+const SYSTEMD_UNIT: &str = "/etc/systemd/system/routa-procsvc.service";
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+struct OwnerMeta {
+    owner_uid: u32,
+    proto_version: u32,
+    #[serde(default)]
+    service_sha256: String,
+    #[serde(default)]
+    core_sha256: String,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum CliCommand {
+    Service,
+    Install { owner_uid: u32, source: PathBuf },
+    Uninstall,
+    CheckInstall { owner_uid: u32, source: PathBuf },
+}
+
+fn sha256_file(path: &Path) -> Result<String, String> {
+    let mut file = File::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let mut hasher = Sha256::new();
+    io::copy(&mut file, &mut hasher).map_err(|e| format!("{}: {e}", path.display()))?;
+    Ok(format!("{:x}", hasher.finalize()))
+}
+
+fn take_lang(args: Vec<OsString>) -> (Vec<OsString>, ResolvedLanguage) {
+    let mut rest = Vec::with_capacity(args.len());
+    let mut lang = ResolvedLanguage::ZhCn;
+    let mut iter = args.into_iter();
+    while let Some(a) = iter.next() {
+        if a == "--lang" {
+            if let Some(val) = iter.next().and_then(|v| v.into_string().ok()) {
+                if let Some(parsed) = ResolvedLanguage::from_tag(&val) {
+                    lang = parsed;
+                }
+            }
+        } else {
+            rest.push(a);
+        }
+    }
+    (rest, lang)
+}
+
+fn take_error_file(args: Vec<OsString>) -> (Vec<OsString>, Result<Option<PathBuf>, String>) {
+    let mut rest = Vec::with_capacity(args.len());
+    let mut file = Ok(None);
+    let mut iter = args.into_iter();
+    while let Some(a) = iter.next() {
+        if a != "--error-file" {
+            rest.push(a);
+            continue;
+        }
+        file = match (file, iter.next()) {
+            (Ok(None), Some(p)) => Ok(Some(PathBuf::from(p))),
+            (Ok(None), None) => Err("missing value for --error-file".to_string()),
+            (Ok(Some(_)), _) => Err("duplicate argument: --error-file".to_string()),
+            (Err(e), _) => Err(e),
+        };
+    }
+    (rest, file)
+}
+
+fn write_error_file(path: &Path, msg: &str) -> Result<(), String> {
+    let mut file = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .custom_flags(libc::O_NOFOLLOW)
+        .mode(0o644)
+        .open(path)
+        .map_err(|e| e.to_string())?;
+    file.write_all(msg.as_bytes()).map_err(|e| e.to_string())?;
+    file.sync_all().map_err(|e| e.to_string())
+}
+
+fn parse_args(args: Vec<OsString>) -> Result<CliCommand, String> {
+    if args.is_empty() {
+        return Ok(CliCommand::Service);
+    }
+    let first = args[0].to_string_lossy();
+    match first.as_ref() {
+        "--service" if args.len() == 1 => Ok(CliCommand::Service),
+        "--uninstall" if args.len() == 1 => Ok(CliCommand::Uninstall),
+        "--install" | "--check-install" => {
+            let mut owner_uid: Option<u32> = None;
+            let mut source: Option<PathBuf> = None;
+            let mut i = 1;
+            while i < args.len() {
+                let flag = args[i].to_string_lossy();
+                let next = args
+                    .get(i + 1)
+                    .ok_or_else(|| format!("missing value for {flag}"))?;
+                match flag.as_ref() {
+                    "--owner-uid" => {
+                        let raw = next.to_string_lossy();
+                        owner_uid = Some(
+                            raw.parse::<u32>()
+                                .map_err(|_| format!("invalid --owner-uid: {raw}"))?,
+                        );
+                    }
+                    "--source" => {
+                        source = Some(PathBuf::from(next));
+                    }
+                    other => return Err(format!("unknown argument: {other}")),
+                }
+                i += 2;
+            }
+            let owner_uid = owner_uid.ok_or_else(|| "missing --owner-uid".to_string())?;
+            let source = source.ok_or_else(|| "missing --source".to_string())?;
+            if first == "--install" {
+                Ok(CliCommand::Install { owner_uid, source })
+            } else {
+                Ok(CliCommand::CheckInstall { owner_uid, source })
+            }
+        }
+        other => Err(format!("unknown argument: {other}")),
+    }
+}
+
+fn require_root() -> Result<(), (u8, String)> {
+    if unsafe { libc::geteuid() } != 0 {
+        return Err((2, "administrator privileges are required".to_string()));
+    }
+    Ok(())
+}
+
+fn run_cmd(program: &str, args: &[&str]) -> Result<(), String> {
+    let out = StdCommand::new(program)
+        .args(args)
+        .output()
+        .map_err(|e| format!("failed to run {program}: {e}"))?;
+    if !out.status.success() {
+        let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
+        let stdout = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        let detail = if !stderr.is_empty() { stderr } else { stdout };
+        return Err(format!("{program} {:?} failed: {detail}", args));
+    }
+    Ok(())
+}
+
+fn copy_exec(src: &Path, dst: &Path) -> Result<(), String> {
+    let meta = fs::symlink_metadata(src).map_err(|e| format!("{}: {e}", src.display()))?;
+    if meta.file_type().is_symlink() || !meta.is_file() {
+        return Err(format!("source binary must be a regular file: {}", src.display()));
+    }
+    let tmp = dst.with_extension("tmp");
+    let _ = fs::remove_file(&tmp);
+    fs::copy(src, &tmp).map_err(|e| format!("failed to copy {}: {e}", src.display()))?;
+    fs::set_permissions(&tmp, fs::Permissions::from_mode(0o755))
+        .map_err(|e| format!("failed to chmod {}: {e}", tmp.display()))?;
+    fs::rename(&tmp, dst).map_err(|e| format!("failed to install {}: {e}", dst.display()))?;
+    Ok(())
+}
+
+fn owner_meta_path() -> PathBuf {
+    Path::new(INSTALL_DIR).join("owner.json")
+}
+
+fn read_owner_meta() -> Option<OwnerMeta> {
+    let bytes = fs::read(owner_meta_path()).ok()?;
+    serde_json::from_slice(&bytes).ok()
+}
+
+fn resolve_source_binaries(source: &Path) -> Result<(PathBuf, PathBuf), (u8, String)> {
+    let self_exe = std::env::current_exe().map_err(|e| (3, e.to_string()))?;
+    let svc_prod = source.join("routa-procsvc");
+    let svc_dev = source.join(format!("routa-procsvc-{}", env!("ROUTA_TARGET_TRIPLE")));
+    let svc_source = if svc_prod.is_file() {
+        svc_prod
+    } else if svc_dev.is_file() {
+        svc_dev
+    } else {
+        self_exe
+    };
+
+    let core_prod = source.join("routa-mihomo");
+    let core_dev = source.join(format!("routa-mihomo-{}", env!("ROUTA_TARGET_TRIPLE")));
+    let src_core = if core_prod.is_file() {
+        core_prod
+    } else if core_dev.is_file() {
+        core_dev
+    } else {
+        return Err((
+            3,
+            format!("bundled mihomo binary not found in {}", source.display()),
+        ));
+    };
+    Ok((svc_source, src_core))
+}
+
+fn install_service(owner_uid: u32, source: &Path) -> Result<(), (u8, String)> {
+    require_root()?;
+    let (svc_source, src_core) = resolve_source_binaries(source)?;
+    verify_binary(&src_core).map_err(|e| (3, e))?;
+
+    let install_dir = Path::new(INSTALL_DIR);
+    fs::create_dir_all(install_dir).map_err(|e| (3, e.to_string()))?;
+    fs::set_permissions(install_dir, fs::Permissions::from_mode(0o755))
+        .map_err(|e| (3, e.to_string()))?;
+
+    let dst_svc = install_dir.join("routa-procsvc");
+    let dst_core = install_dir.join("routa-mihomo");
+    copy_exec(&svc_source, &dst_svc).map_err(|e| (3, e))?;
+    copy_exec(&src_core, &dst_core).map_err(|e| (3, e))?;
+
+    let service_sha256 = sha256_file(&dst_svc).map_err(|e| (3, e))?;
+    let core_sha256 = sha256_file(&dst_core).map_err(|e| (3, e))?;
+
+    let meta = OwnerMeta {
+        owner_uid,
+        proto_version: PROTO_VERSION,
+        service_sha256,
+        core_sha256,
+    };
+    let meta_bytes = serde_json::to_vec_pretty(&meta).map_err(|e| (3, e.to_string()))?;
+    let meta_tmp = owner_meta_path().with_extension("tmp");
+    fs::write(&meta_tmp, &meta_bytes).map_err(|e| (3, e.to_string()))?;
+    fs::set_permissions(&meta_tmp, fs::Permissions::from_mode(0o644))
+        .map_err(|e| (3, e.to_string()))?;
+    fs::rename(&meta_tmp, owner_meta_path()).map_err(|e| (3, e.to_string()))?;
+
+    #[cfg(target_os = "macos")]
+    {
+        let plist = format!(
+            r#"<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>{UNIX_SERVICE_ID}</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>{svc}</string>
+    <string>--service</string>
+  </array>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <dict>
+    <key>SuccessfulExit</key>
+    <false/>
+  </dict>
+</dict>
+</plist>
+"#,
+            svc = dst_svc.display()
+        );
+        fs::write(LAUNCHD_PLIST, plist).map_err(|e| (3, e.to_string()))?;
+        fs::set_permissions(LAUNCHD_PLIST, fs::Permissions::from_mode(0o644))
+            .map_err(|e| (3, e.to_string()))?;
+        let target = format!("system/{UNIX_SERVICE_ID}");
+        let _ = run_cmd("launchctl", &["bootout", &target]);
+        run_cmd("launchctl", &["bootstrap", "system", LAUNCHD_PLIST]).map_err(|e| (3, e))?;
+        run_cmd("launchctl", &["kickstart", "-k", &target]).map_err(|e| (3, e))?;
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    {
+        let unit = format!(
+            "[Unit]\n\
+             Description=Routa Privileged TUN and Process Routing Service\n\
+             After=network.target\n\
+             \n\
+             [Service]\n\
+             Type=simple\n\
+             ExecStart={} --service\n\
+             Restart=on-failure\n\
+             RestartSec=2\n\
+             RuntimeDirectory=routa-procsvc\n\
+             RuntimeDirectoryMode=0755\n\
+             \n\
+             [Install]\n\
+             WantedBy=multi-user.target\n",
+            dst_svc.display()
+        );
+        fs::write(SYSTEMD_UNIT, unit).map_err(|e| (3, e.to_string()))?;
+        fs::set_permissions(SYSTEMD_UNIT, fs::Permissions::from_mode(0o644))
+            .map_err(|e| (3, e.to_string()))?;
+        run_cmd("systemctl", &["daemon-reload"]).map_err(|e| (3, e))?;
+        run_cmd("systemctl", &["enable", "routa-procsvc.service"]).map_err(|e| (3, e))?;
+        run_cmd("systemctl", &["restart", "routa-procsvc.service"]).map_err(|e| (3, e))?;
+    }
+
+    Ok(())
+}
+
+fn uninstall_service() -> Result<(), (u8, String)> {
+    require_root()?;
+    #[cfg(target_os = "macos")]
+    {
+        let target = format!("system/{UNIX_SERVICE_ID}");
+        let _ = run_cmd("launchctl", &["bootout", &target]);
+        let _ = fs::remove_file(LAUNCHD_PLIST);
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = run_cmd("systemctl", &["disable", "--now", "routa-procsvc.service"]);
+        let _ = fs::remove_file(SYSTEMD_UNIT);
+        let _ = run_cmd("systemctl", &["daemon-reload"]);
+    }
+    let _ = fs::remove_file(UNIX_SOCKET_PATH);
+    if let Some(parent) = Path::new(UNIX_SOCKET_PATH).parent() {
+        let _ = fs::remove_dir(parent);
+    }
+    let _ = fs::remove_dir_all(INSTALL_DIR);
+    let _ = fs::remove_dir_all(DATA_DIR);
+    Ok(())
+}
+
+fn check_install(owner_uid: u32, source: &Path) -> Result<(), (u8, String)> {
+    let install_dir = Path::new(INSTALL_DIR);
+    let dst_svc = install_dir.join("routa-procsvc");
+    let dst_core = install_dir.join("routa-mihomo");
+    if !dst_svc.is_file() || !dst_core.is_file() {
+        return Err((3, "service binaries are missing".into()));
+    }
+    verify_binary(&dst_core).map_err(|e| (3, e))?;
+    let meta = read_owner_meta().ok_or_else(|| (3, "owner metadata missing".into()))?;
+    if meta.owner_uid != owner_uid {
+        return Err((3, "service is owned by another user".into()));
+    }
+    if meta.proto_version != PROTO_VERSION {
+        return Err((3, "service protocol version mismatch".into()));
+    }
+    if let Ok((src_svc, src_core)) = resolve_source_binaries(source) {
+        let expected_svc = sha256_file(&src_svc).map_err(|e| (3, e))?;
+        let expected_core = sha256_file(&src_core).map_err(|e| (3, e))?;
+        let actual_svc = sha256_file(&dst_svc).map_err(|e| (3, e))?;
+        let actual_core = sha256_file(&dst_core).map_err(|e| (3, e))?;
+        if meta.service_sha256 != expected_svc
+            || actual_svc != expected_svc
+            || meta.core_sha256 != expected_core
+            || actual_core != expected_core
+        {
+            return Err((3, "installed service binary digest mismatch".into()));
+        }
+    }
+    Ok(())
+}
+
+struct SessionState {
+    core: CoreHost,
+    owner_uid: u32,
+    rules: Vec<String>,
+    last_interruption: Option<Interruption>,
+}
+
+fn now_unix() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0)
+}
+
+fn pid_alive(pid: u32) -> bool {
+    if pid == 0 {
+        return false;
+    }
+    let rc = unsafe { libc::kill(pid as libc::pid_t, 0) };
+    if rc == 0 {
+        return true;
+    }
+    io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
+}
+
+async fn read_request(stream: &mut UnixStream) -> io::Result<Option<Request>> {
+    let mut header = [0u8; 4];
+    match stream.read_exact(&mut header).await {
+        Ok(_) => {}
+        Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => return Ok(None),
+        Err(e) => return Err(e),
+    }
+    let len = decode_len(header).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+    let mut body = vec![0u8; len];
+    stream.read_exact(&mut body).await?;
+    let req = decode(&body).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+    Ok(Some(req))
+}
+
+async fn write_response(stream: &mut UnixStream, resp: &Response) -> io::Result<()> {
+    let frame = encode(resp).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+    stream.write_all(&frame).await?;
+    stream.flush().await
+}
+
+fn build_status(st: &mut SessionState) -> SvcStatus {
+    st.core.refresh();
+    let tun_active = st.core.tun_active();
+    let rules = st
+        .rules
+        .iter()
+        .map(|id| RuleStatus {
+            id: id.clone(),
+            action: Some(if tun_active {
+                "Tun".to_string()
+            } else {
+                "Direct".to_string()
+            }),
+            reason: None,
+        })
+        .collect();
+    SvcStatus {
+        needs_guard_sync: false,
+        core: st.core.state(),
+        tun_luid: None,
+        version: PROTO_VERSION,
+        owner_sid: format!("uid:{}", st.owner_uid),
+        last_interruption: st.last_interruption.clone(),
+        truncated_flows: false,
+        conflicts: Vec::new(),
+        rules,
+        learned: Vec::new(),
+    }
+}
+
+async fn reject_short_lived_client(mut stream: UnixStream, msg: &'static str) {
+    // 先尝试读取首个请求帧（例如 Hello），避免写完立即关闭引发对端 ECONNRESET 而丢掉错误正文。
+    let _ = tokio::time::timeout(Duration::from_millis(500), read_request(&mut stream)).await;
+    let _ = write_response(&mut stream, &Response::Error(msg.into())).await;
+    let _ = stream.shutdown().await;
+}
+
+async fn handle_client(
+    mut stream: UnixStream,
+    state: Arc<Mutex<SessionState>>,
+    mut cancel: watch::Receiver<bool>,
+) {
+    let mut attached_pid: Option<u32> = None;
+    let mut said_goodbye = false;
+    let mut service_stopping = false;
+    let mut watchdog = tokio::time::interval(Duration::from_secs(1));
+    watchdog.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+
+    loop {
+        if *cancel.borrow() {
+            service_stopping = true;
+            break;
+        }
+        let req = tokio::select! {
+            biased;
+            _ = cancel.changed() => {
+                service_stopping = true;
+                break;
+            }
+            res = read_request(&mut stream) => match res {
+                Ok(Some(req)) => req,
+                Ok(None) | Err(_) => break,
+            },
+            _ = watchdog.tick(), if attached_pid.is_some() => {
+                if let Some(pid) = attached_pid {
+                    if !pid_alive(pid) {
+                        break;
+                    }
+                }
+                continue;
+            }
+        };
+
+        let resp = match req {
+            Request::Hello { version } => {
+                let accepted = version == PROTO_VERSION;
+                let reply = Response::Hello {
+                    version: PROTO_VERSION,
+                    accepted,
+                };
+                let _ = write_response(&mut stream, &reply).await;
+                if !accepted {
+                    return;
+                }
+                continue;
+            }
+            Request::Attach { routa_pid } => {
+                attached_pid = Some(routa_pid);
+                Response::Ok
+            }
+            Request::Apply(DesiredState { rules, routa_pid })
+            | Request::RetryApply(DesiredState { rules, routa_pid }) => {
+                attached_pid = Some(routa_pid);
+                let mut st = state.lock().await;
+                st.rules = rules.into_iter().map(|r| r.id).collect();
+                Response::Applied { errors: Vec::new() }
+            }
+            Request::GetStatus => {
+                let mut st = state.lock().await;
+                Response::Status(build_status(&mut st))
+            }
+            Request::CleanupFilters => Response::Ok,
+            Request::Goodbye => {
+                said_goodbye = true;
+                let mut st = state.lock().await;
+                st.core.stop();
+                st.rules.clear();
+                let _ = write_response(&mut stream, &Response::Ok).await;
+                break;
+            }
+            Request::Core(op) => {
+                let prepared = {
+                    let mut st = state.lock().await;
+                    st.core.prepare(op)
+                };
+                match prepared {
+                    Ok(Prepared::Immediate(resp)) => resp,
+                    Ok(Prepared::Network(work)) => {
+                        let result = work.execute().await;
+                        let mut st = state.lock().await;
+                        st.core.finish(work, result)
+                    }
+                    Err(msg) => Response::Error(msg),
+                }
+            }
+        };
+
+        if write_response(&mut stream, &resp).await.is_err() {
+            break;
+        }
+    }
+
+    if attached_pid.is_some() && !said_goodbye && !service_stopping {
+        let mut st = state.lock().await;
+        st.core.stop();
+        st.rules.clear();
+        st.last_interruption = Some(Interruption {
+            at_unix: now_unix(),
+            reason: InterruptionReason::RoutaCrashed,
+        });
+    }
+}
+
+/// 父目录须保持归属当前服务用户（生产态为 `root:root 0755`），绝不能移交给普通用户以免被 `unlink` 替换 Socket。
+fn bind_owner_only_socket(sock_path: &Path, owner_uid: u32) -> Result<UnixListener, String> {
+    if let Some(parent) = sock_path.parent() {
+        fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        let meta = fs::symlink_metadata(parent).map_err(|e| e.to_string())?;
+        if meta.file_type().is_symlink() || !meta.is_dir() {
+            return Err(format!(
+                "refusing non-directory socket parent: {}",
+                parent.display()
+            ));
+        }
+        let euid = unsafe { libc::geteuid() };
+        if euid == 0 && meta.uid() != 0 {
+            return Err(format!(
+                "socket parent directory must be owned by root (found uid {}): {}",
+                meta.uid(),
+                parent.display()
+            ));
+        }
+        fs::set_permissions(parent, fs::Permissions::from_mode(0o755))
+            .map_err(|e| e.to_string())?;
+    }
+    match fs::remove_file(sock_path) {
+        Ok(()) => {}
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+        Err(e) => return Err(e.to_string()),
+    }
+
+    // 绑定期间使用 0o177 umask，确保 socket 落地瞬间即为 0600，不存在全开放竞态窗口。
+    let prev_umask = unsafe { libc::umask(0o177) };
+    let bind_res = UnixListener::bind(sock_path);
+    unsafe {
+        libc::umask(prev_umask);
+    }
+    let listener = bind_res.map_err(|e| e.to_string())?;
+
+    fs::set_permissions(sock_path, fs::Permissions::from_mode(0o600))
+        .map_err(|e| e.to_string())?;
+    if unsafe { libc::geteuid() } == 0 && owner_uid != 0 {
+        let c_path = CString::new(sock_path.as_os_str().as_bytes())
+            .map_err(|_| "socket path contains NUL".to_string())?;
+        let rc = unsafe { libc::lchown(c_path.as_ptr(), owner_uid, !0 as libc::gid_t) };
+        if rc != 0 {
+            return Err(format!(
+                "failed to chown socket to uid {owner_uid}: {}",
+                io::Error::last_os_error()
+            ));
+        }
+    }
+    Ok(listener)
+}
+
+async fn serve_listener_loop(
+    listener: UnixListener,
+    state: Arc<Mutex<SessionState>>,
+    mut shutdown: watch::Receiver<bool>,
+) {
+    let mut active_client: Option<(watch::Sender<bool>, tokio::task::JoinHandle<()>)> = None;
+
+    loop {
+        if active_client.as_ref().is_some_and(|(_, h)| h.is_finished()) {
+            if let Some((_, h)) = active_client.take() {
+                let _ = h.await;
+            }
+        }
+        if *shutdown.borrow() {
+            break;
+        }
+
+        tokio::select! {
+            biased;
+            _ = shutdown.changed() => break,
+            _ = async {
+                match active_client.as_mut() {
+                    Some((_, h)) => { let _ = h.await; }
+                    None => std::future::pending::<()>().await,
+                }
+            } => {
+                active_client = None;
+            }
+            accepted = listener.accept() => match accepted {
+                Ok((stream, _)) => {
+                    let owner_uid = state.lock().await.owner_uid;
+                    let peer_uid = match stream.peer_cred() {
+                        Ok(cred) => cred.uid(),
+                        Err(_) => {
+                            tokio::spawn(reject_short_lived_client(stream, "failed to verify peer uid"));
+                            continue;
+                        }
+                    };
+                    if peer_uid != owner_uid && peer_uid != 0 {
+                        tokio::spawn(reject_short_lived_client(stream, "owned by other user"));
+                        continue;
+                    }
+                    if active_client.as_ref().is_some_and(|(_, h)| !h.is_finished()) {
+                        tokio::spawn(reject_short_lived_client(stream, "service busy"));
+                        continue;
+                    }
+                    if let Some((_, finished)) = active_client.take() {
+                        let _ = finished.await;
+                    }
+                    let (cancel_tx, cancel_rx) = watch::channel(false);
+                    let st = Arc::clone(&state);
+                    let handle = tokio::spawn(async move {
+                        handle_client(stream, st, cancel_rx).await;
+                    });
+                    active_client = Some((cancel_tx, handle));
+                }
+                Err(e) => {
+                    eprintln!("unix accept error: {e}");
+                    tokio::time::sleep(Duration::from_millis(100)).await;
+                }
+            }
+        }
+    }
+
+    if let Some((cancel_tx, handle)) = active_client.take() {
+        let _ = cancel_tx.send(true);
+        let _ = handle.await;
+    }
+}
+
+async fn run_service_loop() -> Result<(), String> {
+    let owner_uid = read_owner_meta().map(|m| m.owner_uid).unwrap_or(0);
+    let sock_path = Path::new(UNIX_SOCKET_PATH);
+    let listener = bind_owner_only_socket(sock_path, owner_uid)?;
+
+    let state = Arc::new(Mutex::new(SessionState {
+        core: CoreHost::new(PathBuf::from(INSTALL_DIR)),
+        owner_uid,
+        rules: Vec::new(),
+        last_interruption: None,
+    }));
+
+    let mut sigterm =
+        tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+            .map_err(|e| e.to_string())?;
+    let mut sigint =
+        tokio::signal::unix::signal(tokio::signal::unix::SignalKind::interrupt())
+            .map_err(|e| e.to_string())?;
+
+    let (shutdown_tx, shutdown_rx) = watch::channel(false);
+    tokio::spawn(async move {
+        tokio::select! {
+            _ = sigterm.recv() => {}
+            _ = sigint.recv() => {}
+        }
+        let _ = shutdown_tx.send(true);
+    });
+
+    serve_listener_loop(listener, Arc::clone(&state), shutdown_rx).await;
+
+    state.lock().await.core.stop();
+    let _ = fs::remove_file(sock_path);
+    Ok(())
+}
+
+pub fn run() -> ExitCode {
+    let raw: Vec<OsString> = std::env::args_os().skip(1).collect();
+    if raw.len() == 1 && raw[0] == "--build-info" {
+        println!(
+            "{}",
+            serde_json::json!({
+                "format": "ROUTA_BUILD_INFO_V1",
+                "protocolVersion": PROTO_VERSION
+            })
+        );
+        return ExitCode::SUCCESS;
+    }
+    let (raw, _lang) = take_lang(raw);
+    let (args, err_file) = take_error_file(raw);
+    let err_file = match err_file {
+        Ok(f) => f,
+        Err(msg) => {
+            eprintln!("{msg}\n{USAGE}");
+            return ExitCode::from(1);
+        }
+    };
+    let cmd = match parse_args(args) {
+        Ok(c) => c,
+        Err(msg) => {
+            if let Some(p) = &err_file {
+                let _ = write_error_file(p, &msg);
+            }
+            eprintln!("{msg}\n{USAGE}");
+            return ExitCode::from(1);
+        }
+    };
+
+    let result = match cmd {
+        CliCommand::Service => {
+            let rt = match tokio::runtime::Builder::new_multi_thread()
+                .enable_all()
+                .build()
+            {
+                Ok(rt) => rt,
+                Err(e) => {
+                    eprintln!("tokio runtime init failed: {e}");
+                    return ExitCode::from(3);
+                }
+            };
+            rt.block_on(run_service_loop()).map_err(|e| (3u8, e))
+        }
+        CliCommand::Install { owner_uid, source } => install_service(owner_uid, &source),
+        CliCommand::Uninstall => uninstall_service(),
+        CliCommand::CheckInstall { owner_uid, source } => check_install(owner_uid, &source),
+    };
+
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err((code, msg)) => {
+            if let Some(p) = &err_file {
+                let _ = write_error_file(p, &msg);
+            }
+            eprintln!("{msg}");
+            ExitCode::from(code)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    async fn exchange_once(stream: &mut UnixStream, req: &Request) -> Response {
+        let frame = encode(req).unwrap();
+        stream.write_all(&frame).await.unwrap();
+        stream.flush().await.unwrap();
+        let mut header = [0u8; 4];
+        stream.read_exact(&mut header).await.unwrap();
+        let mut body = vec![0u8; decode_len(header).unwrap()];
+        stream.read_exact(&mut body).await.unwrap();
+        decode(&body).unwrap()
+    }
+
+    #[test]
+    fn owner_meta_deserializes_legacy_without_hashes_as_empty() {
+        let legacy = br#"{"owner_uid": 1000, "proto_version": 13}"#;
+        let parsed: OwnerMeta = serde_json::from_slice(legacy).unwrap();
+        assert_eq!(parsed.owner_uid, 1000);
+        assert!(parsed.service_sha256.is_empty() && parsed.core_sha256.is_empty());
+    }
+
+    #[tokio::test]
+    async fn active_session_immediately_rejects_second_client_with_busy_and_honors_shutdown() {
+        let dir = tempfile::tempdir().unwrap();
+        let sock = dir.path().join("routa.sock");
+        let uid = unsafe { libc::geteuid() };
+        let listener = bind_owner_only_socket(&sock, uid).unwrap();
+        let mode = fs::symlink_metadata(&sock).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600, "socket must be owner-only 0600");
+
+        let state = Arc::new(Mutex::new(SessionState {
+            core: CoreHost::new(dir.path().to_path_buf()),
+            owner_uid: uid,
+            rules: Vec::new(),
+            last_interruption: None,
+        }));
+        let (shutdown_tx, shutdown_rx) = watch::channel(false);
+        let server = tokio::spawn(serve_listener_loop(listener, Arc::clone(&state), shutdown_rx));
+
+        let mut first = UnixStream::connect(&sock).await.unwrap();
+        let hello = exchange_once(&mut first, &Request::Hello { version: PROTO_VERSION }).await;
+        assert!(matches!(hello, Response::Hello { accepted: true, .. }));
+
+        // 第二个并发连接应立即收到 service busy，而不是卡在 backlog 中等 5s 超时。
+        let mut second = UnixStream::connect(&sock).await.unwrap();
+        let second_reply = tokio::time::timeout(
+            Duration::from_secs(1),
+            exchange_once(&mut second, &Request::Hello { version: PROTO_VERSION }),
+        )
+        .await
+        .expect("second client must not hang");
+        assert_eq!(second_reply, Response::Error("service busy".into()));
+
+        // 发送停服信号后，即使第一个长连接仍在线，服务循环也必须立即退出。
+        shutdown_tx.send(true).unwrap();
+        tokio::time::timeout(Duration::from_secs(1), server)
+            .await
+            .expect("service loop must exit promptly on shutdown signal")
+            .unwrap();
+    }
+}

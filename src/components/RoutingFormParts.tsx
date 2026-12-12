@@ -37,8 +37,11 @@ import {
   defaultKind,
   entryError,
   fileName,
+  foldProcessKey,
   groupsOf,
   isWindowsPlatform,
+  sameProcessValue,
+  selectableOutboundInterfaces,
   type ProcessGroup,
 } from "../lib/processRule";
 import { InfoButton, scrollExpandedIntoView } from "./Primitives";
@@ -305,7 +308,7 @@ export function ProcessEntriesField({
   const dedupedRunning = useMemo(() => {
     const map = new Map<string, (typeof runningProcesses)[number]>();
     for (const p of runningProcesses) {
-      const k = p.exe_path.toLowerCase();
+      const k = foldProcessKey(p.exe_path);
       if (!map.has(k)) map.set(k, p);
     }
     return Array.from(map.values());
@@ -347,8 +350,9 @@ export function ProcessEntriesField({
         setErr(formatError(res.error));
         return;
       }
-      if (res.data?.path) {
-        addEntry({ kind: "Path", value: res.data.path });
+      const pickedPath = res.data?.exe_path || res.data?.path;
+      if (pickedPath) {
+        addEntry({ kind: "Path", value: pickedPath });
       }
     } finally {
       setPickingFile(false);
@@ -403,11 +407,11 @@ export function ProcessEntriesField({
             if (!p) return;
             const nameTaken = others.some((r) =>
               r.processes.some(
-                (e) => e.kind === "Name" && e.value.toLowerCase() === p.name.toLowerCase(),
+                (e) => e.kind === "Name" && sameProcessValue(e.value, p.name),
               ),
             );
             const hasNameLocal = entries.some(
-              (e) => e.kind === "Name" && e.value.toLowerCase() === p.name.toLowerCase(),
+              (e) => e.kind === "Name" && sameProcessValue(e.value, p.name),
             );
             addEntry({
               kind: nameTaken || hasNameLocal ? "Path" : "Name",
@@ -418,8 +422,8 @@ export function ProcessEntriesField({
           {dedupedRunning.map((p) => {
             const added = entries.some(
               (e) =>
-                e.value.toLowerCase() === p.name.toLowerCase() ||
-                e.value.toLowerCase() === p.exe_path.toLowerCase(),
+                sameProcessValue(e.value, p.name) ||
+                sameProcessValue(e.value, p.exe_path),
             );
             return (
               <Select.Option key={p.exe_path} value={p.exe_path} label={p.name}>
@@ -459,15 +463,13 @@ export function ProcessEntriesField({
             );
           })}
         </Select>
-        {isWindowsPlatform() && (
-          <Button
-            loading={pickingFile}
-            onClick={() => void handlePickFile()}
-            style={{ flexShrink: 0 }}
-          >
-            {t("routingForm.pickFile")}
-          </Button>
-        )}
+        <Button
+          loading={pickingFile}
+          onClick={() => void handlePickFile()}
+          style={{ flexShrink: 0 }}
+        >
+          {t("routingForm.pickFile")}
+        </Button>
       </div>
 
       {err && (
@@ -687,7 +689,7 @@ export function RoutingAdvancedSection({
                 onChange={(v) => onIfaceChange(String(v ?? ""))}
                 optionList={[
                   { value: "", label: t("routingForm.defaultInterface") },
-                  ...interfaces.map((i) => ({
+                  ...selectableOutboundInterfaces(interfaces).map((i) => ({
                     value: i.guid,
                     label: i.friendly_name,
                   })),

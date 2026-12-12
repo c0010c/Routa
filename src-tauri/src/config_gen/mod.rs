@@ -643,7 +643,7 @@ fn base_config(
     let root = map(vec![
         ("mode", s("rule")),
         ("log-level", s("warning")),
-        ("find-process-mode", s(if cfg!(windows) { "always" } else { "off" })),
+        ("find-process-mode", s("always")),
         ("unified-delay", Value::Bool(true)),
         ("allow-lan", Value::Bool(true)),
         ("external-controller", s(&format!("127.0.0.1:{controller_port}"))),
@@ -993,9 +993,10 @@ pub fn generate_for_capture(input: &GenInput, mode: TunMode) -> Generated {
     generated.plan.tun_rules = tun_plan.planned;
     root["ipv6"] = Value::Bool(true);
     root["auto-detect-interface"] = Value::Bool(true);
-    root["tun"] = map(vec![
+    #[cfg_attr(not(target_os = "macos"), allow(unused_mut))]
+    let mut tun_fields = vec![
         ("enable", Value::Bool(true)),
-        ("device", s("RoutaTun")),
+        ("device", s(routa_procsvc_proto::TUN_DEVICE_NAME)),
         ("inet6-address", Value::Sequence(vec![s("fdfe:dcba:9876::1/126")])),
         ("stack", s("gvisor")),
         ("auto-route", Value::Bool(true)),
@@ -1005,7 +1006,13 @@ pub fn generate_for_capture(input: &GenInput, mode: TunMode) -> Generated {
             "dns-hijack",
             Value::Sequence(vec![s("any:53"), s("tcp://any:53")]),
         ),
-    ]);
+    ];
+    #[cfg(target_os = "macos")]
+    tun_fields.insert(
+        2,
+        ("inet4-address", Value::Sequence(vec![s("198.18.0.1/30")])),
+    );
+    root["tun"] = map(tun_fields);
     root["dns"] = match input.model.settings.dns_mode {
         DnsMode::System => map(vec![
             ("enable", Value::Bool(true)),
@@ -1028,6 +1035,8 @@ pub fn generate_for_capture(input: &GenInput, mode: TunMode) -> Generated {
                         "DOMAIN-SUFFIX,msftconnecttest.com,real-ip",
                         "DOMAIN-SUFFIX,msftncsi.com,real-ip",
                         "DOMAIN,time.windows.com,real-ip",
+                        "DOMAIN,captive.apple.com,real-ip",
+                        "DOMAIN,connectivitycheck.gstatic.com,real-ip",
                         "DOMAIN-SUFFIX,pool.ntp.org,real-ip",
                         "MATCH,fake-ip",
                     ]
@@ -1292,11 +1301,6 @@ mod tests {
     #[test]
     fn basic_matches_fixture() {
         let expected = include_str!("../../tests/fixtures/gen_expected_basic.yaml").replace("\r\n", "\n");
-        let expected = if cfg!(windows) {
-            expected
-        } else {
-            expected.replace("find-process-mode: always\n", "find-process-mode: off\n")
-        };
         assert_eq!(gen(&base()).yaml, expected);
     }
 
@@ -1561,8 +1565,7 @@ mod tests {
     #[test]
     fn find_process_mode_always() {
         let v = parse(&gen(&base()).yaml);
-        let expected_find_process = if cfg!(windows) { "always" } else { "off" };
-        assert_eq!(v["find-process-mode"].as_str(), Some(expected_find_process));
+        assert_eq!(v["find-process-mode"].as_str(), Some("always"));
         let e = parse(&empty_config(19098, "s"));
         assert!(e.get("find-process-mode").is_none());
     }

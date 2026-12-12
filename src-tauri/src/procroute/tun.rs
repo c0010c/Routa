@@ -40,13 +40,17 @@ pub struct TunRulePlan {
     pub planned: BTreeMap<ProcessRuleId, PlannedTunRule>,
 }
 
-/// 平台感知的路径/进程名比较键：Windows 不区分大小写且统一反斜杠，非 Windows 保持大小写敏感。
+/// 平台感知的路径/进程名比较键：Windows 与 macOS 不区分大小写（Windows 统一反斜杠），Linux 保持大小写敏感。
 fn match_key(s: &str) -> String {
     #[cfg(windows)]
     {
         normalize_exe_path(s).to_lowercase()
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    {
+        s.trim().to_lowercase()
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
     {
         s.trim().to_string()
     }
@@ -300,10 +304,24 @@ mod tests {
     use routa_procsvc_proto::FaultPolicy;
 
     use super::*;
+    #[cfg(windows)]
     use crate::core::api::ConnMeta;
     use crate::model::{
         ManualNode, ManualNodeId, ManualNodeKind, NodeRef, ProcessRule,
     };
+
+    #[cfg(windows)]
+    const CHATGPT_NAME: &str = "ChatGPT.exe";
+    #[cfg(not(windows))]
+    const CHATGPT_NAME: &str = "ChatGPT";
+    #[cfg(windows)]
+    const CHATGPT_PATH: &str = r"C:\Apps\ChatGPT.exe";
+    #[cfg(not(windows))]
+    const CHATGPT_PATH: &str = "/Applications/ChatGPT.app/Contents/MacOS/ChatGPT";
+    #[cfg(windows)]
+    const BAD_NAME: &str = "bad.exe";
+    #[cfg(not(windows))]
+    const BAD_NAME: &str = "bad";
 
     fn model_with_rules() -> Model {
         let mut m = Model::default();
@@ -320,7 +338,7 @@ mod tests {
         m.process_routing.rules.push(ProcessRule {
             id: ProcessRuleId("r1".into()),
             name: "按名".into(),
-            processes: vec![ProcessEntry::name("ChatGPT.exe")],
+            processes: vec![ProcessEntry::name(CHATGPT_NAME)],
             target: Some(crate::model::RuleTarget::Node(n1.clone())),
             on_fault: FaultPolicy::Block,
             reset_on_change: true,
@@ -330,7 +348,7 @@ mod tests {
         m.process_routing.rules.push(ProcessRule {
             id: ProcessRuleId("r2".into()),
             name: "按路径".into(),
-            processes: vec![ProcessEntry::path(r"C:\Apps\ChatGPT.exe")],
+            processes: vec![ProcessEntry::path(CHATGPT_PATH)],
             target: Some(crate::model::RuleTarget::Node(n1)),
             on_fault: FaultPolicy::Direct,
             reset_on_change: true,
@@ -340,7 +358,7 @@ mod tests {
         m.process_routing.rules.push(ProcessRule {
             id: ProcessRuleId("r3".into()),
             name: "未选节点".into(),
-            processes: vec![ProcessEntry::name("bad.exe")],
+            processes: vec![ProcessEntry::name(BAD_NAME)],
             target: None,
             on_fault: FaultPolicy::Direct,
             reset_on_change: true,
@@ -359,9 +377,9 @@ mod tests {
         assert_eq!(
             plan.rules,
             vec![
-                r"PROCESS-PATH,C:\Apps\ChatGPT.exe,__app_r2",
-                "PROCESS-NAME,ChatGPT.exe,__app_r1",
-                "PROCESS-NAME,bad.exe,__app_r3",
+                format!("PROCESS-PATH,{CHATGPT_PATH},__app_r2"),
+                format!("PROCESS-NAME,{CHATGPT_NAME},__app_r1"),
+                format!("PROCESS-NAME,{BAD_NAME},__app_r3"),
             ]
         );
         assert_eq!(plan.planned[&ProcessRuleId("r3".into())].target, "REJECT");

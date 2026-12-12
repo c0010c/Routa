@@ -60,6 +60,7 @@ windows-sys = { version = "0.61", features = ["Win32_NetworkManagement_IpHelper"
 [target."cfg(unix)".dependencies]
 libc = "0.2"
 if-addrs = "0.14"
+sha2 = "0.10"
 tauri-plugin-notification = "2"
 
 [target."cfg(target_os = \"macos\")".dependencies]

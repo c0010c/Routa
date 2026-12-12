@@ -10,9 +10,16 @@ fn tailscale_interface(model: &Model, r: &NodeRef) -> Option<Option<InterfaceGui
     }
 }
 
-/// exe 路径规范化：去首尾空白、`/` → `\`。判重时再对结果取 `to_lowercase()`。
+/// exe 路径规范化：Windows 去首尾空白并将 `/` → `\`；Unix 保留 `/`。
 pub fn normalize_exe_path(p: &str) -> String {
-    p.trim().replace('/', "\\")
+    #[cfg(windows)]
+    {
+        p.trim().replace('/', "\\")
+    }
+    #[cfg(not(windows))]
+    {
+        p.trim().to_string()
+    }
 }
 
 /// 修剪规则已知的程序位置：规则停用或 `on_fault≠Block` 时清空；否则只保留文件名对得上
@@ -187,20 +194,36 @@ mod tests {
 
     #[test]
     fn prune_learned_clears_on_direct_disable_and_removed_name() {
+        #[cfg(windows)]
+        let (proc_name, own_p, p_a, p_a_dup, p_b) = (
+            "a.exe",
+            r"C:\P\a.exe",
+            r"C:\A\a.exe",
+            r"c:/a/A.EXE",
+            r"C:\B\b.exe",
+        );
+        #[cfg(not(windows))]
+        let (proc_name, own_p, p_a, p_a_dup, p_b) = (
+            "a",
+            "/opt/P/a",
+            "/opt/A/a",
+            " /opt/a/a ",
+            "/opt/B/b",
+        );
         let base = ProcessRule {
-            processes: vec![ProcessEntry::name("a.exe"), ProcessEntry::path(r"C:\P\a.exe")],
+            processes: vec![ProcessEntry::name(proc_name), ProcessEntry::path(own_p)],
             learned: vec![
-                r"C:\A\a.exe".into(),
-                r"c:/a/A.EXE".into(),
-                r"C:\P\a.exe".into(),
-                r"C:\B\b.exe".into(),
+                p_a.into(),
+                p_a_dup.into(),
+                own_p.into(),
+                p_b.into(),
             ],
             on_fault: FaultPolicy::Block,
             ..ProcessRule::default()
         };
         let mut r = base.clone();
         prune_learned(&mut r);
-        assert_eq!(r.learned, vec![r"C:\A\a.exe".to_string()]);
+        assert_eq!(r.learned, vec![p_a.to_string()]);
 
         let mut r = ProcessRule { on_fault: FaultPolicy::Direct, ..base.clone() };
         prune_learned(&mut r);
@@ -211,7 +234,7 @@ mod tests {
         assert!(r.learned.is_empty());
 
         // 去掉进程名条目后，它的位置一并清掉。
-        let mut r = ProcessRule { processes: vec![ProcessEntry::path(r"C:\P\a.exe")], ..base.clone() };
+        let mut r = ProcessRule { processes: vec![ProcessEntry::path(own_p)], ..base.clone() };
         prune_learned(&mut r);
         assert!(r.learned.is_empty());
 
@@ -224,20 +247,38 @@ mod tests {
 
     #[test]
     fn prune_learned_drops_paths_the_service_would_reject() {
-        let mut r = ProcessRule {
-            processes: vec![ProcessEntry::name("a.exe")],
-            learned: vec![
+        #[cfg(windows)]
+        let (proc_name, learned, expected) = (
+            "a.exe",
+            vec![
                 r"\\srv\share\a.exe".into(),
                 r"C:\x,y\a.exe".into(),
                 r"C:\x;y\a.exe".into(),
                 r"\\?\C:\A\a.exe".into(),
                 r"C:\A\a.exe".into(),
             ],
+            r"C:\A\a.exe",
+        );
+        #[cfg(not(windows))]
+        let (proc_name, learned, expected) = (
+            "a",
+            vec![
+                "//srv/share/a".into(),
+                "/opt/x,y/a".into(),
+                "/opt/x;y/a".into(),
+                "rel/a".into(),
+                "/opt/A/a".into(),
+            ],
+            "/opt/A/a",
+        );
+        let mut r = ProcessRule {
+            processes: vec![ProcessEntry::name(proc_name)],
+            learned,
             on_fault: FaultPolicy::Block,
             ..ProcessRule::default()
         };
         prune_learned(&mut r);
-        assert_eq!(r.learned, vec![r"C:\A\a.exe".to_string()]);
+        assert_eq!(r.learned, vec![expected.to_string()]);
     }
 
     #[test]

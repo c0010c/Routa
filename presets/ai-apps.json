@@ -11,7 +11,23 @@
       "install": [
         { "type": "store", "family": "OpenAI.Codex_2p2nqsd0c76g0", "app_id": "App" }
       ],
-      "processes": ["ChatGPT.exe", "Codex.exe", "codex-command-runner.exe"]
+      "processes": ["ChatGPT.exe", "Codex.exe", "codex-command-runner.exe"],
+      "macos": {
+        "install": [
+          { "type": "app_bundle", "path": "/Applications/ChatGPT.app" },
+          { "type": "app_bundle", "path": "~/Applications/ChatGPT.app" },
+          { "type": "app_bundle", "path": "/Applications/Codex.app" }
+        ],
+        "processes": ["ChatGPT", "Codex", "codex"]
+      },
+      "linux": {
+        "install": [
+          { "type": "bin", "path": "~/.local/bin/codex" },
+          { "type": "bin", "path": "/usr/local/bin/codex" },
+          { "type": "bin", "path": "/usr/bin/codex" }
+        ],
+        "processes": ["codex"]
+      }
     },
     {
       "id": "antigravity",
@@ -24,7 +40,22 @@
         { "type": "exe", "path": "%LOCALAPPDATA%\\Programs\\antigravity\\Antigravity.exe" },
         { "type": "exe", "path": "%PROGRAMFILES%\\antigravity\\Antigravity.exe" }
       ],
-      "processes": ["Antigravity.exe", "language_server.exe"]
+      "processes": ["Antigravity.exe", "language_server.exe"],
+      "macos": {
+        "install": [
+          { "type": "app_bundle", "path": "/Applications/Antigravity.app" },
+          { "type": "app_bundle", "path": "~/Applications/Antigravity.app" }
+        ],
+        "processes": ["Antigravity", "language_server_macos_arm", "language_server_macos_x64"]
+      },
+      "linux": {
+        "install": [
+          { "type": "desktop", "id": "antigravity" },
+          { "type": "bin", "path": "/usr/share/antigravity/antigravity" },
+          { "type": "bin", "path": "/usr/bin/antigravity" }
+        ],
+        "processes": ["antigravity", "language_server_linux_x64", "language_server_linux_arm"]
+      }
     },
     {
       "id": "claude",
@@ -37,7 +68,23 @@
         { "type": "store", "family": "Claude_pzs8sxrjxfjjc", "app_id": "Claude" },
         { "type": "exe", "path": "%LOCALAPPDATA%\\AnthropicClaude\\claude.exe" }
       ],
-      "processes": ["claude.exe", "cowork-svc.exe", "claude-ssh-proxy.exe", "claude-ssh-broker.exe"]
+      "processes": ["claude.exe", "cowork-svc.exe", "claude-ssh-proxy.exe", "claude-ssh-broker.exe"],
+      "macos": {
+        "install": [
+          { "type": "app_bundle", "path": "/Applications/Claude.app" },
+          { "type": "app_bundle", "path": "~/Applications/Claude.app" }
+        ],
+        "processes": ["Claude", "claude"]
+      },
+      "linux": {
+        "install": [
+          { "type": "desktop", "id": "claude-desktop" },
+          { "type": "bin", "path": "~/.local/bin/claude" },
+          { "type": "bin", "path": "/usr/local/bin/claude" },
+          { "type": "bin", "path": "/usr/bin/claude" }
+        ],
+        "processes": ["claude", "claude-desktop"]
+      }
     },
     {
       "id": "cursor",
@@ -50,7 +97,23 @@
         { "type": "exe", "path": "%LOCALAPPDATA%\\Programs\\cursor\\Cursor.exe" },
         { "type": "exe", "path": "%PROGRAMFILES%\\cursor\\Cursor.exe" }
       ],
-      "processes": ["Cursor.exe"]
+      "processes": ["Cursor.exe"],
+      "macos": {
+        "install": [
+          { "type": "app_bundle", "path": "/Applications/Cursor.app" },
+          { "type": "app_bundle", "path": "~/Applications/Cursor.app" }
+        ],
+        "processes": ["Cursor"]
+      },
+      "linux": {
+        "install": [
+          { "type": "desktop", "id": "cursor" },
+          { "type": "bin", "path": "/usr/share/cursor/cursor" },
+          { "type": "bin", "path": "/opt/cursor/cursor" },
+          { "type": "bin", "path": "/usr/bin/cursor" }
+        ],
+        "processes": ["cursor"]
+      }
     }
   ]
 }

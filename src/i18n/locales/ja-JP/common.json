@@ -258,6 +258,7 @@
     "unnamedRule": "無題のルール",
     "multiProcessLabel": "{{first}} ほか {{count}} 件",
     "notFullPath": "フルパスではありません（C:\\ などのドライブ文字から始まる必要があります）",
+    "notUnixFullPath": "実行ファイルのフルパスではありません（/ から始まる必要があります）",
     "notExe": "{{name}} は .exe 実行ファイルではありません",
     "alreadyInRule": "このルールに既に含まれています",
     "nameConflict": "ルール「{{rule}}」でプロセス名により一致しています。特定の場所だけ分ける場合はパスを選択してください",

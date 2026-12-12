@@ -157,6 +157,8 @@ mod tests {
             on_fault: FaultPolicy::Block,
             install: vec![],
             processes: procs.iter().map(|s| s.to_string()).collect(),
+            macos: None,
+            linux: None,
         }
     }
 
@@ -311,9 +313,13 @@ mod tests {
 
     #[test]
     fn sync_skips_processes_held_by_manual_rules_and_still_removes_gone_apps() {
+        #[cfg(windows)]
+        let helper_path = "C:\\X\\Helper.exe";
+        #[cfg(not(windows))]
+        let helper_path = "/opt/x/Helper.exe";
         let manual = vec![
             rule("byname", vec![ProcessEntry::name("codex.EXE")]),
-            rule("bypath", vec![ProcessEntry::path("C:\\X\\Helper.exe")]),
+            rule("bypath", vec![ProcessEntry::path(helper_path)]),
         ];
         let mut p = pr(manual.clone());
         enable(&mut p, &app("chatgpt", &["ChatGPT.exe"]), RuleTarget::Node(node("n")));

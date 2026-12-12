@@ -7,6 +7,8 @@ use super::backend::PlatformBackend;
 
 #[cfg(windows)]
 pub mod windows;
+#[cfg(unix)]
+pub mod unix;
 
 pub mod noop;
 
@@ -16,7 +18,11 @@ pub fn default_backend() -> Arc<dyn PlatformBackend> {
     {
         Arc::new(windows::WindowsBackend)
     }
-    #[cfg(not(windows))]
+    #[cfg(unix)]
+    {
+        Arc::new(unix::UnixBackend)
+    }
+    #[cfg(not(any(windows, unix)))]
     {
         Arc::new(noop::NoopBackend)
     }

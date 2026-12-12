@@ -10,11 +10,16 @@ use super::detect::LaunchTarget;
 #[cfg(windows)]
 const ICON_PX: i32 = 96;
 
-/// Shell 解析名：商店应用走 AppsFolder，exe 用路径本身。
+/// Shell 解析名：商店应用走 AppsFolder，exe / bundle 用路径本身。
 pub fn parsing_name(target: &LaunchTarget) -> String {
     match target {
         LaunchTarget::Aumid(aumid) => format!("shell:AppsFolder\\{aumid}"),
-        LaunchTarget::Exe(path) => path.to_string_lossy().into_owned(),
+        LaunchTarget::Exe(path) | LaunchTarget::AppBundle(path) => {
+            path.to_string_lossy().into_owned()
+        }
+        LaunchTarget::Desktop { id, icon, .. } => {
+            format!("desktop:{id}:{}", icon.as_deref().unwrap_or(""))
+        }
     }
 }
 
@@ -26,10 +31,7 @@ pub fn local_icon(target: &LaunchTarget) -> Option<String> {
     if let Some(hit) = cache.lock().unwrap_or_else(|e| e.into_inner()).get(&key) {
         return hit.clone();
     }
-    let icon = extract(&key).map(|png| {
-        use base64::Engine;
-        format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(png))
-    });
+    let icon = extract_data_uri(target, &key);
     if icon.is_none() {
         eprintln!("apps: no local icon for {key}");
     }
@@ -37,12 +39,181 @@ pub fn local_icon(target: &LaunchTarget) -> Option<String> {
     icon
 }
 
+#[cfg(windows)]
+fn extract_data_uri(_target: &LaunchTarget, key: &str) -> Option<String> {
+    use base64::Engine;
+    extract(key).map(|png| {
+        format!(
+            "data:image/png;base64,{}",
+            base64::engine::general_purpose::STANDARD.encode(png)
+        )
+    })
+}
+
+#[cfg(target_os = "macos")]
+fn extract_via_nsworkspace(path: &std::path::Path) -> Option<String> {
+    const JXA: &str = r#"ObjC.import("AppKit");
+function run(argv) {
+  var img = $.NSWorkspace.sharedWorkspace.iconForFile(argv[0]);
+  if (!img || img.isNil()) return "";
+  img.setSize($.NSMakeSize(96, 96));
+  var tiff = img.TIFFRepresentation;
+  if (!tiff || tiff.isNil()) return "";
+  var rep = $.NSBitmapImageRep.imageRepWithData(tiff);
+  if (!rep || rep.isNil()) return "";
+  var png = rep.representationUsingTypeProperties($.NSBitmapImageFileTypePNG, $());
+  if (!png || png.isNil()) return "";
+  return ObjC.unwrap(png.base64EncodedStringWithOptions(0));
+}"#;
+    let out = std::process::Command::new("/usr/bin/osascript")
+        .args(["-l", "JavaScript", "-e", JXA, "--"])
+        .arg(path)
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let b64 = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    (!b64.is_empty()).then(|| format!("data:image/png;base64,{b64}"))
+}
+
+#[cfg(target_os = "macos")]
+fn extract_data_uri(target: &LaunchTarget, _key: &str) -> Option<String> {
+    use base64::Engine;
+    use std::path::PathBuf;
+
+    let primary_path: &std::path::Path = match target {
+        LaunchTarget::AppBundle(p) | LaunchTarget::Exe(p) => p.as_path(),
+        _ => return None,
+    };
+    if let Some(uri) = extract_via_nsworkspace(primary_path) {
+        return Some(uri);
+    }
+
+    let bundle: PathBuf = match target {
+        LaunchTarget::AppBundle(p) => p.clone(),
+        LaunchTarget::Exe(p) => p
+            .ancestors()
+            .find(|a| a.extension().is_some_and(|e| e.eq_ignore_ascii_case("app")))?
+            .to_path_buf(),
+        _ => return None,
+    };
+    let plist = bundle.join("Contents/Info.plist");
+    let out = std::process::Command::new("plutil")
+        .args(["-extract", "CFBundleIconFile", "raw", "-o", "-"])
+        .arg(&plist)
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let mut icon_name = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    if icon_name.is_empty() {
+        return None;
+    }
+    if !icon_name.contains('.') {
+        icon_name.push_str(".icns");
+    }
+    let icns = bundle.join("Contents/Resources").join(&icon_name);
+    if !icns.is_file() {
+        return None;
+    }
+    let tmp = std::env::temp_dir().join(format!("routa-icon-{}.png", uuid::Uuid::new_v4()));
+    let sips = std::process::Command::new("/usr/bin/sips")
+        .args(["-s", "format", "png", "-z", "96", "96"])
+        .arg(&icns)
+        .arg("--out")
+        .arg(&tmp)
+        .output()
+        .ok()?;
+    let bytes = if sips.status.success() {
+        std::fs::read(&tmp).ok()
+    } else {
+        None
+    };
+    let _ = std::fs::remove_file(&tmp);
+    bytes.map(|png| {
+        format!(
+            "data:image/png;base64,{}",
+            base64::engine::general_purpose::STANDARD.encode(png)
+        )
+    })
+}
+
+#[cfg(target_os = "linux")]
+fn extract_data_uri(target: &LaunchTarget, _key: &str) -> Option<String> {
+    use base64::Engine;
+    use std::path::{Path, PathBuf};
+
+    let icon_name = match target {
+        LaunchTarget::Desktop { icon: Some(icon), .. } => icon.as_str(),
+        _ => return None,
+    };
+    let encode_file = |path: &Path| -> Option<String> {
+        let bytes = std::fs::read(path).ok()?;
+        if bytes.len() > 256 * 1024 {
+            return None;
+        }
+        let mime = match path.extension().and_then(|e| e.to_str()) {
+            Some("svg") => "image/svg+xml",
+            Some("png") => "image/png",
+            _ => return None,
+        };
+        Some(format!(
+            "data:{mime};base64,{}",
+            base64::engine::general_purpose::STANDARD.encode(bytes)
+        ))
+    };
+
+    let direct = Path::new(icon_name);
+    if direct.is_absolute() && direct.is_file() {
+        return encode_file(direct);
+    }
+
+    let mut bases = Vec::new();
+    if let Ok(home) = std::env::var("HOME") {
+        bases.push(PathBuf::from(&home).join(".local/share/icons/hicolor"));
+        bases.push(PathBuf::from(home).join(".local/share/flatpak/exports/share/icons/hicolor"));
+    }
+    bases.push(PathBuf::from("/usr/share/icons/hicolor"));
+    bases.push(PathBuf::from("/var/lib/flatpak/exports/share/icons/hicolor"));
+    let sizes = ["128x128", "96x96", "64x64", "256x256", "48x48", "scalable"];
+    for base in &bases {
+        for size in sizes {
+            for ext in ["png", "svg"] {
+                let cand = base.join(size).join("apps").join(format!("{icon_name}.{ext}"));
+                if cand.is_file() {
+                    if let Some(uri) = encode_file(&cand) {
+                        return Some(uri);
+                    }
+                }
+            }
+        }
+    }
+    for ext in ["png", "svg"] {
+        let cand = PathBuf::from("/usr/share/pixmaps").join(format!("{icon_name}.{ext}"));
+        if cand.is_file() {
+            if let Some(uri) = encode_file(&cand) {
+                return Some(uri);
+            }
+        }
+    }
+    None
+}
+
+#[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
+fn extract_data_uri(_target: &LaunchTarget, _key: &str) -> Option<String> {
+    None
+}
+
 /// Shell 给出的 32 位位图是否为预乘 alpha：预乘时每个颜色分量都不超过 alpha。
+#[cfg(any(windows, test))]
 fn premultiplied(bgra: &[u8]) -> bool {
     bgra.chunks_exact(4).all(|p| p[0] <= p[3] && p[1] <= p[3] && p[2] <= p[3])
 }
 
 /// BGRA（可能预乘、可能整张无 alpha）→ 直通 alpha 的 RGBA。
+#[cfg(any(windows, test))]
 fn to_rgba(mut px: Vec<u8>) -> Vec<u8> {
     let no_alpha = px.chunks_exact(4).all(|p| p[3] == 0);
     let unpremultiply = !no_alpha && premultiplied(&px);
@@ -60,6 +231,7 @@ fn to_rgba(mut px: Vec<u8>) -> Vec<u8> {
     px
 }
 
+#[cfg(any(windows, test))]
 fn encode_png(width: u32, height: u32, rgba: &[u8]) -> Option<Vec<u8>> {
     let mut out = Vec::new();
     let mut enc = png::Encoder::new(&mut out, width, height);
@@ -119,11 +291,6 @@ fn extract(parsing_name: &str) -> Option<Vec<u8>> {
         }
         result
     }
-}
-
-#[cfg(not(windows))]
-fn extract(_parsing_name: &str) -> Option<Vec<u8>> {
-    None
 }
 
 #[cfg(test)]

@@ -51,7 +51,14 @@ async fn tray_node_selection_does_not_overwrite_existing_user_exit_or_listener()
 const PORT: u16 = 7891;
 const NIC_GUID: &str = "{11111111-0000-0000-0000-000000000001}";
 /// What `FakeLauncher` reports as the binary it launches.
+#[cfg(windows)]
 const BUNDLED_CORE: &str = r"C:\Routa\mihomo.exe";
+#[cfg(not(windows))]
+const BUNDLED_CORE: &str = "/opt/routa/routa-mihomo";
+#[cfg(windows)]
+const GAME_EXE: &str = r"C:\Apps\game.exe";
+#[cfg(not(windows))]
+const GAME_EXE: &str = "/opt/apps/game";
 
 type ExitCell = Arc<Mutex<Option<Option<i32>>>>;
 
@@ -1671,7 +1678,7 @@ async fn process_routing_change_does_not_reload_core() {
     h.rt
         .mutate_process_routing(|pr| {
 
-            pr.rules.push(process_rule(r"C:\Apps\game.exe"));
+            pr.rules.push(process_rule(GAME_EXE));
         })
         .await
         .unwrap();
@@ -1680,7 +1687,7 @@ async fn process_routing_change_does_not_reload_core() {
     assert_eq!(h.launcher.checks.lock().unwrap().len(), checks);
     assert_eq!(h.launcher.count(), 1);
     let saved = Store::open(h.data.clone()).unwrap().load_model().unwrap();
-    assert_eq!(saved.process_routing.rules[0].processes, vec![ProcessEntry::path(r"C:\Apps\game.exe")]);
+    assert_eq!(saved.process_routing.rules[0].processes, vec![ProcessEntry::path(GAME_EXE)]);
     assert_eq!(h.rt.model(), saved);
     assert!(drain(&mut h.events).iter().any(|e| matches!(e, RuntimeEvent::Status(_))));
     // The engine's copy changed too: a later mutation keeps the rule.
@@ -1695,8 +1702,10 @@ async fn process_routing_rejects_forbidden_and_invalid_rules() {
     let h = harness(&m);
     let before = std::fs::read_to_string(h.data.join("state.json")).unwrap();
     let own = std::env::current_exe().unwrap().to_string_lossy().into_owned();
-    let helper = std::env::current_exe().unwrap().with_file_name("routa-procsvc.exe").to_string_lossy().into_owned();
+    let helper_name = if cfg!(windows) { "routa-procsvc.exe" } else { "routa-procsvc" };
+    let helper = std::env::current_exe().unwrap().with_file_name(helper_name).to_string_lossy().into_owned();
     let mut forbidden = vec![own, BUNDLED_CORE.to_string(), helper];
+    #[cfg(windows)]
     if let Some(pf) = std::env::var_os("ProgramFiles") {
         forbidden.push(
             Path::new(&pf)
@@ -1705,6 +1714,10 @@ async fn process_routing_rejects_forbidden_and_invalid_rules() {
                 .into_owned(),
         );
     }
+    #[cfg(target_os = "macos")]
+    forbidden.push("/Library/Application Support/Routa/service/ROUTA-PROCSVC".into());
+    #[cfg(all(unix, not(target_os = "macos")))]
+    forbidden.push("/usr/local/libexec/routa-procsvc/ROUTA-PROCSVC".into());
 
     for exe in &forbidden {
         let errs = h
@@ -1718,8 +1731,8 @@ async fn process_routing_rejects_forbidden_and_invalid_rules() {
     let errs = h
         .rt
         .mutate_process_routing(|pr| {
-            pr.rules.push(process_rule(r"C:\Apps\game.exe"));
-            let mut dup = process_rule(r"C:\Apps\game.exe");
+            pr.rules.push(process_rule(GAME_EXE));
+            let mut dup = process_rule(GAME_EXE);
             dup.id = ProcessRuleId::new();
             pr.rules.push(dup);
         })
@@ -1733,7 +1746,7 @@ async fn process_routing_rejects_forbidden_and_invalid_rules() {
     // After shutdown nothing is saved.
     h.rt.shutdown().await;
     h.rt
-        .mutate_process_routing(|pr| pr.rules.push(process_rule(r"C:\Apps\game.exe")))
+        .mutate_process_routing(|pr| pr.rules.push(process_rule(GAME_EXE)))
         .await
         .unwrap();
     assert_eq!(std::fs::read_to_string(h.data.join("state.json")).unwrap(), before);
@@ -1765,7 +1778,7 @@ async fn rule_edit_rejects_a_different_interface_for_a_shared_tailscale_node() {
     let mut model = model_with_node();
     model.manual_nodes[0].kind = ManualNodeKind::Tailscale(crate::model::TailscaleOpts::defaults_for("shared"));
     let h = harness(&model);
-    let mut rule = node_rule(r"C:\Apps\game.exe");
+    let mut rule = node_rule(GAME_EXE);
     rule.interface = Some(InterfaceGuid("other".into()));
     let errors = h.rt.mutate_process_routing(|pr| pr.rules.push(rule.clone())).await.unwrap_err();
     assert!(errors.iter().any(|e| matches!(e, ValidationError::RuleInterfaceMismatch { .. })));
@@ -1780,7 +1793,7 @@ async fn saving_local_rule_does_not_allocate_a_port_or_reload() {
     h.rt.restart_core().await;
     let reloads = h.api.reloads.lock().unwrap().len();
 
-    crate::commands::ops::save_process_rule(&h.rt, node_rule(r"C:\Apps\game.exe")).await.unwrap();
+    crate::commands::ops::save_process_rule(&h.rt, node_rule(GAME_EXE)).await.unwrap();
 
     assert_eq!(h.rt.model().listeners.len(), 1);
     assert_eq!(h.rt.model().exits.len(), 1);
@@ -1792,7 +1805,7 @@ async fn saving_local_rule_does_not_allocate_a_port_or_reload() {
 async fn renaming_rule_does_not_reload() {
     let h = harness(&model_with_node());
     h.rt.restart_core().await;
-    let mut rule = node_rule(r"C:\Apps\game.exe");
+    let mut rule = node_rule(GAME_EXE);
     crate::commands::ops::save_process_rule(&h.rt, rule.clone()).await.unwrap();
     let reloads = h.api.reloads.lock().unwrap().len();
     let checks = h.launcher.checks.lock().unwrap().len();
@@ -1809,7 +1822,7 @@ async fn renaming_rule_does_not_reload() {
 async fn deleting_manual_node_used_by_rule_succeeds() {
     let h = harness(&model_with_node());
     h.rt.restart_core().await;
-    crate::commands::ops::save_process_rule(&h.rt, node_rule(r"C:\Apps\game.exe")).await.unwrap();
+    crate::commands::ops::save_process_rule(&h.rt, node_rule(GAME_EXE)).await.unwrap();
     assert_eq!(h.rt.model().listeners.len(), 1);
 
     crate::commands::ops::delete_manual_node_replacing(&h.rt, ManualNodeId("m1".into()), None).await.unwrap();
@@ -1825,7 +1838,7 @@ async fn deleting_manual_node_used_by_rule_succeeds() {
 async fn app_rules_leave_ports_available_to_user_listeners() {
     let h = harness(&model_with_node());
     h.rt.restart_core().await;
-    crate::commands::ops::save_process_rule(&h.rt, node_rule(r"C:\Apps\game.exe")).await.unwrap();
+    crate::commands::ops::save_process_rule(&h.rt, node_rule(GAME_EXE)).await.unwrap();
     assert_eq!(h.rt.model().listeners.len(), 1);
 
     let mut l = Listener::new_default("L2".into(), 37800);
@@ -1848,7 +1861,7 @@ async fn set_rule_enabled_preserves_user_listeners() {
     h.enable_test_tun().await.unwrap();
     let ui = crate::desktop::Desktop::open(h.data.clone()).unwrap();
     let pr = noop_procroute();
-    let rule = node_rule(r"C:\Apps\game.exe");
+    let rule = node_rule(GAME_EXE);
     crate::commands::ops::save_process_rule(&h.rt, rule.clone()).await.unwrap();
     assert_eq!(h.rt.model().listeners.len(), 1);
     let reloads = h.api.reloads.lock().unwrap().len();
@@ -1879,7 +1892,7 @@ async fn change_process_node_updates_target_without_allocating_a_port() {
     h.rt.restart_core().await;
     let ui = crate::desktop::Desktop::open(h.data.clone()).unwrap();
     let pr = noop_procroute();
-    let rule = node_rule(r"C:\Apps\game.exe");
+    let rule = node_rule(GAME_EXE);
     crate::commands::ops::save_process_rule(&h.rt, rule.clone()).await.unwrap();
     let m2 = NodeRef::Manual { manual_id: ManualNodeId("m2".into()) };
 
@@ -1969,7 +1982,7 @@ async fn process_rule_save_and_delete_return_the_reload_outcome() {
     let h = harness(&model_with_node());
     h.rt.restart_core().await;
     h.enable_test_tun().await.unwrap();
-    let mut rule = node_rule(r"C:\Apps\game.exe");
+    let mut rule = node_rule(GAME_EXE);
     reject_next_reload(&h.api);
     let out = crate::commands::ops::save_process_rule(&h.rt, rule.clone()).await.unwrap();
     assert!(matches!(out, Some(ApplyOutcome::FailedClosed { .. })), "{out:?}");
@@ -1988,7 +2001,7 @@ async fn change_process_node_reverts_when_the_reload_fails() {
     h.enable_test_tun().await.unwrap();
     let ui = crate::desktop::Desktop::open(h.data.clone()).unwrap();
     let pr = noop_procroute();
-    let rule = node_rule(r"C:\Apps\game.exe");
+    let rule = node_rule(GAME_EXE);
     crate::commands::ops::save_process_rule(&h.rt, rule.clone()).await.unwrap();
     let m2 = NodeRef::Manual { manual_id: ManualNodeId("m2".into()) };
 
@@ -2007,7 +2020,7 @@ async fn set_rule_enabled_reverts_when_the_reload_fails() {
     h.enable_test_tun().await.unwrap();
     let ui = crate::desktop::Desktop::open(h.data.clone()).unwrap();
     let pr = noop_procroute();
-    let rule = node_rule(r"C:\Apps\game.exe");
+    let rule = node_rule(GAME_EXE);
     crate::commands::ops::save_process_rule(&h.rt, rule.clone()).await.unwrap();
 
     reject_next_reload(&h.api);
@@ -2024,7 +2037,7 @@ async fn confirmed_rule_save_without_component_saves_and_returns_outcome() {
     h.rt.restart_core().await;
     let ui = crate::desktop::Desktop::open(h.data.clone()).unwrap();
     let pr = noop_procroute();
-    let mut rule = node_rule(r"C:\Apps\game.exe");
+    let mut rule = node_rule(GAME_EXE);
 
     let out = ui.save_process_rule_confirmed(&h.rt, &pr, rule.clone()).await.unwrap();
     assert_eq!(out, None);
@@ -2048,7 +2061,7 @@ async fn confirmed_rule_save_reverts_when_the_reload_fails() {
     h.enable_test_tun().await.unwrap();
     let ui = crate::desktop::Desktop::open(h.data.clone()).unwrap();
     let pr = noop_procroute();
-    let rule = node_rule(r"C:\Apps\game.exe");
+    let rule = node_rule(GAME_EXE);
 
     // A new rule is removed again.
     reject_next_reload(&h.api);
@@ -2545,7 +2558,7 @@ async fn an_occupied_listener_port_does_not_block_user_tun() {
 #[tokio::test(start_paused = true)]
 async fn dns_change_reloads_user_tun_without_restarting_or_rewriting_rules() {
     let mut model = model_with_node();
-    let mut rule = node_rule(r"C:\Apps\game.exe");
+    let mut rule = node_rule(GAME_EXE);
     rule.on_fault = FaultPolicy::Block;
     model.process_routing.rules.push(rule.clone());
     let h = harness(&model);
@@ -2556,7 +2569,7 @@ async fn dns_change_reloads_user_tun_without_restarting_or_rewriting_rules() {
     settings.dns_mode = DnsMode::System;
     h.rt.save_settings(settings, |_| Ok(())).await.unwrap();
     assert!(last_reload(&h.api).contains("redir-host"));
-    assert!(last_reload(&h.api).contains("RoutaTun"));
+    assert!(last_reload(&h.api).contains(routa_procsvc_proto::TUN_DEVICE_NAME));
     let saved = Store::open(h.data.clone()).unwrap().load_model().unwrap();
     assert_eq!(saved.settings.dns_mode, DnsMode::System);
     assert_eq!(saved.process_routing.rules, vec![rule]);
@@ -2574,7 +2587,7 @@ async fn route_conflicts_gate_new_tuns_and_only_warn_for_active_tuns() {
     *h.nics.route_warning.lock().unwrap() = Some(warning.clone());
     let target = Some(ExitId("exit-1".into()));
     assert_eq!(h.rt.set_tun_exit(target.clone()).await.unwrap_err(), warning);
-    let rule = node_rule(r"C:\Apps\game.exe");
+    let rule = node_rule(GAME_EXE);
     assert!(h.rt.mutate_process_routing(|r| r.rules.push(rule.clone())).await.is_err());
     assert!(h.rt.model().process_routing.rules.is_empty());
 

@@ -56,13 +56,28 @@ fn sidecar_path() -> PathBuf {
     {
         return p;
     }
-    #[cfg(windows)]
+    #[cfg(debug_assertions)]
     {
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("binaries/mihomo-x86_64-pc-windows-msvc.exe")
+        let bin_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("binaries");
+        #[cfg(windows)]
+        {
+            return bin_dir.join(format!("mihomo-{}.exe", env!("ROUTA_TARGET_TRIPLE")));
+        }
+        #[cfg(not(windows))]
+        {
+            let suffixed = bin_dir.join(format!("routa-mihomo-{}", env!("ROUTA_TARGET_TRIPLE")));
+            if suffixed.is_file() {
+                return suffixed;
+            }
+            return bin_dir.join(PROD_NAME);
+        }
     }
-    #[cfg(not(windows))]
+    #[cfg(not(debug_assertions))]
     {
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("binaries/routa-mihomo")
+        std::env::current_exe()
+            .ok()
+            .and_then(|e| e.parent().map(|d| d.join(PROD_NAME)))
+            .unwrap_or_else(|| PathBuf::from(PROD_NAME))
     }
 }
 

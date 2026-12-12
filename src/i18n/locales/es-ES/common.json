@@ -258,6 +258,7 @@
     "unnamedRule": "Regla sin nombre",
     "multiProcessLabel": "{{first}} ({{count}} procesos)",
     "notFullPath": "No es una ruta completa (debe empezar por una letra de unidad, como C:\\)",
+    "notUnixFullPath": "No es una ruta de archivo completa (debe empezar por /)",
     "notExe": "{{name}} no es un ejecutable .exe",
     "alreadyInRule": "Ya está en esta regla",
     "nameConflict": "Ya coincide por nombre en la regla «{{rule}}»; selecciona una ruta concreta para enrutar una ubicación por separado",

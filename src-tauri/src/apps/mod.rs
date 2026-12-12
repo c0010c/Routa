@@ -124,7 +124,9 @@ impl ManagedApps {
         let cfg = self.user_config();
         let mut out = Vec::with_capacity(base.apps.len() + cfg.custom_apps.len());
 
-        for app in base.apps {
+        for mut app in base.apps {
+            app.install = app.effective_install().to_vec();
+            app.processes = app.effective_processes().to_vec();
             if let Some(ov) = cfg.builtin_overrides.get(&app.id) {
                 let customized = ov.name.is_some()
                     || ov.launch_path.is_some()
@@ -176,6 +178,8 @@ impl ManagedApps {
                     on_fault: custom.on_fault.clone(),
                     install: vec![],
                     processes: custom.processes.clone(),
+                    macos: None,
+                    linux: None,
                 },
                 is_custom: true,
                 hidden: false,

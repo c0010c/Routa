@@ -20,6 +20,8 @@ impl PlatformBackend for NoopBackend {
         PlatformCapabilities {
             requires_helper_for_tun: false,
             supports_maintenance: false,
+            supports_guard: false,
+            auto_start_service: false,
         }
     }
 
@@ -27,7 +29,7 @@ impl PlatformBackend for NoopBackend {
         Err(ComponentState::NotInstalled)
     }
 
-    fn start_service(&self) -> Result<(), String> {
+    async fn start_service(&self) -> Result<(), String> {
         Err("routing service is not supported on this platform".into())
     }
 
@@ -60,6 +62,8 @@ mod tests {
             PlatformCapabilities {
                 requires_helper_for_tun: false,
                 supports_maintenance: false,
+                supports_guard: false,
+                auto_start_service: false,
             }
         );
         assert!(matches!(b.connect().await, Err(ComponentState::NotInstalled)));

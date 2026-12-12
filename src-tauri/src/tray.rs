@@ -569,7 +569,7 @@ fn build_menu(app: &AppHandle, view: &TrayMenuView) -> tauri::Result<Menu<tauri:
         view.capture_mode == Some(CaptureMode::System),
         None::<&str>,
     )?)?;
-    #[cfg(windows)]
+    #[cfg(any(windows, unix))]
     menu.append(&CheckMenuItem::with_id(
         app,
         "capture-tun",

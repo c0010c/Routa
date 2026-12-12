@@ -93,6 +93,17 @@ describe("entryError", () => {
     expect(entryError(n("g.exe"), [], [other])).toBeUndefined();
     expect(entryError(p("C:\\a\\a.exe"), [], [other])).toBeUndefined();
   });
+  it("validates Unix paths and process names on macOS and Linux with platform case sensitivity", () => {
+    expect(entryError(n("cursor"), [], [], "linux")).toBeUndefined();
+    expect(entryError(n("Cursor"), [n("cursor")], [], "linux")).toBeUndefined();
+    expect(entryError(n("Cursor"), [n("cursor")], [], "macos")).toBe("已经在这条规则里");
+
+    expect(entryError(p("/usr/bin/curl"), [], [], "linux")).toBeUndefined();
+    expect(entryError(p("/Applications/Cursor.app/Contents/MacOS/Cursor"), [], [], "macos")).toBeUndefined();
+    expect(entryError(p("usr/bin/curl"), [], [], "linux")).toContain("/");
+    expect(entryError(p("/usr/bin/"), [], [], "linux")).toContain("/");
+    expect(entryError(n("bin/curl"), [], [], "linux")).toBeTruthy();
+  });
 });
 
 describe("pathOwners / learningNames / skippedOf", () => {

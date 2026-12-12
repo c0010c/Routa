@@ -634,9 +634,13 @@ async updateCheck() : Promise<Result<UpdateView, null>> {
 }
 },
 /**
- * Installs the ready update: re-verifies it, then exits through the normal
- * exit sequence; the exit hook in `lib.rs` starts the installer only once
- * the service has confirmed Goodbye (see `install::run_pending_install`).
+ * Installs the ready update:
+ * - Windows NSIS (`ExitThenRun`): re-verifies cache and exits through `lib.rs`
+ * exit hook, which spawns the installer only after service Goodbye.
+ * - macOS / Linux (`InstallThenRestart`): runs `update.install(&bytes)` while
+ * alive (so cancelled auth or dpkg lock leaves proxy & core intact), then
+ * explicitly awaits proxy release + core shutdown before relaunching without
+ * `--autostart` and exiting cleanly.
  */
 async updateInstall() : Promise<Result<null, BackendError>> {
     try {
@@ -939,7 +943,7 @@ export type ParsedProxy = { raw: JsonValue;
  * `["interface-name", "routing-mark", "dialer-proxy"]` in that order.
  */
 stripped: string[] }
-export type PickedExe = { path: string; name: string; icon: string | null }
+export type PickedExe = { path: string; name: string; exe_path: string; exe_name: string; icon: string | null }
 export type PortConflictTarget = "Controller" | { Listener: string }
 export type PortRule = { matcher: RuleMatch; value: string; action: RuleAction }
 export type ProcRouteStatus = { component: ComponentState; tun_ready: boolean; guard_state: GuardState; 

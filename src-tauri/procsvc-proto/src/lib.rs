@@ -10,6 +10,25 @@ use serde::{de::DeserializeOwned, Deserialize, Serialize};
 pub const PROTO_VERSION: u32 = 13;
 pub const PIPE_NAME: &str = r"\\.\pipe\RoutaProcSvc";
 pub const SERVICE_NAME: &str = "RoutaProcSvc";
+pub const TUN_DEVICE_WINDOWS_LINUX: &str = "RoutaTun";
+pub const TUN_DEVICE_MACOS: &str = "utun1989";
+#[cfg(target_os = "macos")]
+pub const TUN_DEVICE_NAME: &str = TUN_DEVICE_MACOS;
+#[cfg(not(target_os = "macos"))]
+pub const TUN_DEVICE_NAME: &str = TUN_DEVICE_WINDOWS_LINUX;
+#[cfg(target_os = "macos")]
+pub const UNIX_SOCKET_PATH: &str = "/var/run/routa-procsvc/routa.sock";
+#[cfg(all(unix, not(target_os = "macos")))]
+pub const UNIX_SOCKET_PATH: &str = "/run/routa-procsvc/routa.sock";
+#[cfg(unix)]
+pub const UNIX_SERVICE_ID: &str = "com.routa.procsvc";
+
+/// 判断网卡名是否为 Routa 自身创建的虚拟 TUN 网卡（跨平台同时识别 `RoutaTun` 与 `utun1989`）。
+pub fn is_routa_tun_device(name: &str) -> bool {
+    let trimmed = name.trim();
+    trimmed.eq_ignore_ascii_case(TUN_DEVICE_WINDOWS_LINUX)
+        || trimmed.eq_ignore_ascii_case(TUN_DEVICE_MACOS)
+}
 /// 应用分流中允许绕过 TUN 的局域网、链路本地、组播和有限广播目的地址。
 pub const APP_ROUTING_LAN_CIDRS: &[&str] = &[
     "10.0.0.0/8",
@@ -434,33 +453,51 @@ impl std::fmt::Display for ExePathProblem {
     }
 }
 
-/// exe 路径的共享校验（Routa 与服务端同用）。入参应已规范化（去首尾空白、`/` → `\`）。
-/// 合法返回 None，否则返回结构化错误原因。
-///
-/// 只接受本地盘符路径 `X:\…`：服务以 LocalSystem 身份打开规则里的程序文件，
-/// UNC（`\\srv\share`）以及 `\\?\`、`\\.\` 前缀会让它以机器账户访问网络。
+/// exe 路径的共享校验（Routa 与服务端同用）。
+/// Windows：只接受本地盘符路径 `X:\…`（拒绝 UNC / 设备前缀）且须以 `.exe` 结尾。
+/// Unix（macOS / Linux）：须为 `/` 开头的绝对路径，不含 `,` `;`，不能以 `/` 结尾。
 pub fn exe_path_problem(p: &str) -> Option<ExePathProblem> {
-    let b = p.as_bytes();
     if p.is_empty() {
-        Some(ExePathProblem::Empty)
-    } else if p.contains([',', ';']) {
-        Some(ExePathProblem::InvalidChars)
-    } else if p.starts_with(r"\\") {
-        Some(ExePathProblem::NetworkOrDevicePath)
-    } else if b.len() < 4
-        || !b[0].is_ascii_alphabetic()
-        || b[1] != b':'
-        || b[2] != b'\\'
-        // 盘符之后必须还有文件部分。
-        || !std::path::Path::new(p)
-            .components()
-            .any(|c| matches!(c, std::path::Component::Normal(_)))
+        return Some(ExePathProblem::Empty);
+    }
+    if p.contains([',', ';']) {
+        return Some(ExePathProblem::InvalidChars);
+    }
+    #[cfg(windows)]
     {
-        Some(ExePathProblem::NotAbsoluteLocalPath)
-    } else if !p.to_lowercase().ends_with(".exe") {
-        Some(ExePathProblem::NotExe)
-    } else {
-        None
+        let b = p.as_bytes();
+        if p.starts_with(r"\\") {
+            Some(ExePathProblem::NetworkOrDevicePath)
+        } else if b.len() < 4
+            || !b[0].is_ascii_alphabetic()
+            || b[1] != b':'
+            || b[2] != b'\\'
+            // 盘符之后必须还有文件部分。
+            || !std::path::Path::new(p)
+                .components()
+                .any(|c| matches!(c, std::path::Component::Normal(_)))
+        {
+            Some(ExePathProblem::NotAbsoluteLocalPath)
+        } else if !p.to_lowercase().ends_with(".exe") {
+            Some(ExePathProblem::NotExe)
+        } else {
+            None
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        if p.starts_with("//") {
+            Some(ExePathProblem::NetworkOrDevicePath)
+        } else if !p.starts_with('/')
+            || p.ends_with('/')
+            || !std::path::Path::new(p)
+                .components()
+                .any(|c| matches!(c, std::path::Component::Normal(_)))
+        {
+            Some(ExePathProblem::NotAbsoluteLocalPath)
+        } else {
+            None
+        }
     }
 }
 
@@ -477,27 +514,48 @@ pub fn process_name_problem(p: &str) -> Option<ExePathProblem> {
         Some(ExePathProblem::ProcessNameContainsPath)
     } else if p.contains([',', ';', '*', '?', '"']) {
         Some(ExePathProblem::ProcessNameInvalidChars)
-    } else if !p.to_lowercase().ends_with(".exe") || p.len() <= 4 {
-        Some(ExePathProblem::NotExe)
     } else {
+        #[cfg(windows)]
+        if !p.to_lowercase().ends_with(".exe") || p.len() <= 4 {
+            return Some(ExePathProblem::NotExe);
+        }
         None
     }
 }
 
-/// 守护路径（按进程名 `name` 阻断的规则交给 WFP 按完整路径阻断的位置）的共享校验，
-/// Routa 记录 / 下发前与服务端收下前同用：`path` 须是 [`exe_path_problem`] 认可的本地完整路径，
-/// 且文件名就是 `name`。两者都先规范化（去首尾空白、`/` → `\`），文件名不区分大小写。
+/// 守护路径的共享校验：
+/// `path` 须是 [`exe_path_problem`] 认可的本地完整路径，且文件名就是 `name`。
 /// 合法返回 None，否则返回结构化错误原因。
 pub fn guard_path_problem(name: &str, path: &str) -> Option<ExePathProblem> {
-    let path = path.trim().replace('/', "\\");
-    if let Some(reason) = exe_path_problem(&path) {
-        return Some(reason);
+    #[cfg(windows)]
+    {
+        let path = path.trim().replace('/', "\\");
+        if let Some(reason) = exe_path_problem(&path) {
+            return Some(reason);
+        }
+        let file = path.rsplit('\\').next().unwrap_or(&path).to_lowercase();
+        let name = name.trim();
+        (file != name.to_lowercase()).then(|| ExePathProblem::GuardFileNameMismatch {
+            expected: name.to_string(),
+        })
     }
-    let file = path.rsplit('\\').next().unwrap_or(&path).to_lowercase();
-    let name = name.trim();
-    (file != name.to_lowercase()).then(|| ExePathProblem::GuardFileNameMismatch {
-        expected: name.to_string(),
-    })
+    #[cfg(not(windows))]
+    {
+        let path = path.trim();
+        if let Some(reason) = exe_path_problem(path) {
+            return Some(reason);
+        }
+        let file = path.rsplit('/').next().unwrap_or(path);
+        let name = name.trim();
+        let matches = if cfg!(target_os = "macos") {
+            file.eq_ignore_ascii_case(name)
+        } else {
+            file == name
+        };
+        (!matches).then(|| ExePathProblem::GuardFileNameMismatch {
+            expected: name.to_string(),
+        })
+    }
 }
 
 /// 规则里一个进程的校验：进程名按 [`process_name_problem`]，完整路径按 [`exe_path_problem`]。
@@ -612,6 +670,7 @@ mod tests {
         assert_eq!(back, resp);
     }
 
+    #[cfg(windows)]
     #[test]
     fn exe_path_problem_table() {
         let bad = [
@@ -639,6 +698,18 @@ mod tests {
         }
     }
 
+    #[cfg(not(windows))]
+    #[test]
+    fn exe_path_problem_table_unix() {
+        for bad in ["", "/", "/usr/bin/", "usr/bin/curl", "/usr/bin/a,b", "/usr/bin/a;b"] {
+            assert!(exe_path_problem(bad).is_some(), "{bad:?} should be rejected");
+        }
+        for ok in ["/usr/bin/curl", "/Applications/Cursor.app/Contents/MacOS/Cursor", "/opt/app/bin"] {
+            assert_eq!(exe_path_problem(ok), None, "{ok:?}");
+        }
+    }
+
+    #[cfg(windows)]
     #[test]
     fn guard_path_problem_table() {
         assert_eq!(guard_path_problem("ChatGPT.exe", r"C:\N\chatgpt.EXE"), None);
@@ -659,6 +730,21 @@ mod tests {
         );
     }
 
+    #[cfg(not(windows))]
+    #[test]
+    fn guard_path_problem_table_unix() {
+        assert_eq!(guard_path_problem("cursor", "/usr/bin/cursor"), None);
+        assert_eq!(guard_path_problem(" cursor ", " /opt/cursor "), None);
+        for bad in ["/usr/bin/a,b/cursor", "/usr/bin/a;b/cursor", "cursor", "/usr/bin/other"] {
+            assert!(guard_path_problem("cursor", bad).is_some(), "{bad:?}");
+        }
+        assert_eq!(
+            guard_path_problem("b", "/usr/bin/c"),
+            Some(ExePathProblem::GuardFileNameMismatch { expected: "b".into() })
+        );
+    }
+
+    #[cfg(windows)]
     #[test]
     fn process_problem_table() {
         for p in ["a.exe", "ChatGPT.exe", "测试.EXE", r"C:\a.exe"] {
@@ -669,6 +755,18 @@ mod tests {
         }
         assert!(is_process_name("a.exe") && !is_process_name(r"C:\a.exe") && !is_process_name("C:/a.exe"));
         assert!(!is_process_name("C:a.exe") && process_name_problem("C:a.exe").is_some());
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn process_problem_table_unix() {
+        for p in ["cursor", "Cursor", "language_server", "/usr/bin/curl"] {
+            assert_eq!(process_problem(p), None, "{p:?}");
+        }
+        for p in ["", "a;b", "a,b", "*a", "a?", "a\"b", "x/a", "/usr/bin/"] {
+            assert!(process_problem(p).is_some(), "{p:?} should be rejected");
+        }
+        assert!(is_process_name("cursor") && !is_process_name("/usr/bin/cursor"));
     }
 
     #[test]

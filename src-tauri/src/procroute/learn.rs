@@ -92,8 +92,8 @@ pub fn newly_learning(before: Option<&ProcessRule>, after: &ProcessRule) -> Vec<
 /// （排除本规则的 `Path` 条目和归其他启用规则管的路径）。
 pub fn seed(model: &Model, before: Option<&ProcessRule>, rule: &mut ProcessRule, running: &[RunningProcess]) {
     for name in newly_learning(before, rule) {
-        let name = exe_key(&name);
-        for p in running.iter().filter(|p| exe_key(&p.name) == name) {
+        let name_key = exe_key(&name);
+        for p in running.iter().filter(|p| exe_key(&p.name) == name_key) {
             let path = normalize_exe_path(&p.exe_path);
             let key = exe_key(&path);
             if guard_path_problem(&name, &path).is_some()
@@ -181,82 +181,127 @@ mod tests {
 
     #[test]
     fn merge_reported_adds_once() {
-        let mut pr = model(vec![block_rule("r1", vec![ProcessEntry::name("ChatGPT.exe")])]).process_routing;
+        #[cfg(windows)]
+        let (proc_name, p1, p1_dup, p2, expected) = (
+            "ChatGPT.exe",
+            r"C:\A\ChatGPT.exe",
+            r"c:/a/chatgpt.exe",
+            r"C:\B\ChatGPT.exe",
+            r"C:\A\ChatGPT.exe",
+        );
+        #[cfg(not(windows))]
+        let (proc_name, p1, p1_dup, p2, expected) = (
+            "ChatGPT",
+            "/opt/A/ChatGPT",
+            " /opt/a/ChatGPT ",
+            "/opt/B/ChatGPT",
+            "/opt/A/ChatGPT",
+        );
+        let mut pr = model(vec![block_rule("r1", vec![ProcessEntry::name(proc_name)])]).process_routing;
         let reported = vec![
-            LearnedPath { rule_id: "r1|chatgpt.exe".into(), path: r"C:\A\ChatGPT.exe".into() },
-            LearnedPath { rule_id: "r1|chatgpt.exe".into(), path: r"c:/a/chatgpt.exe".into() },
-            LearnedPath { rule_id: "gone|chatgpt.exe".into(), path: r"C:\B\ChatGPT.exe".into() },
+            LearnedPath { rule_id: "r1|chatgpt".into(), path: p1.into() },
+            LearnedPath { rule_id: "r1|chatgpt".into(), path: p1_dup.into() },
+            LearnedPath { rule_id: "gone|chatgpt".into(), path: p2.into() },
         ];
         assert!(merge_reported(&mut pr, &reported));
-        assert_eq!(pr.rules[0].learned, vec![r"C:\A\ChatGPT.exe".to_string()]);
+        assert_eq!(pr.rules[0].learned, vec![expected.to_string()]);
         assert!(!merge_reported(&mut pr, &reported));
         assert_eq!(pr.rules[0].learned.len(), 1);
     }
 
     #[test]
     fn seed_only_for_newly_learning_names() {
+        #[cfg(windows)]
+        let (proc_name, proc_name_upper, p_a, p_b, p_other) = (
+            "chrome.exe",
+            "Chrome.exe",
+            r"C:\A\chrome.exe",
+            r"C:\B\chrome.exe",
+            r"C:\A\other.exe",
+        );
+        #[cfg(not(windows))]
+        let (proc_name, proc_name_upper, p_a, p_b, p_other) = (
+            "chrome",
+            "Chrome",
+            "/opt/A/chrome",
+            "/opt/B/chrome",
+            "/opt/A/other",
+        );
         let other = ProcessRule {
             id: ProcessRuleId("r2".into()),
-            processes: vec![ProcessEntry::path(r"C:\B\chrome.exe")],
+            processes: vec![ProcessEntry::path(p_b)],
             ..ProcessRule::default()
         };
         let m = model(vec![other]);
-        let procs = vec![running(1, r"C:\A\chrome.exe"), running(2, r"C:\B\chrome.exe"), running(3, r"C:\A\other.exe")];
+        let procs = vec![running(1, p_a), running(2, p_b), running(3, p_other)];
 
-        let mut rule = block_rule("r1", vec![ProcessEntry::name("chrome.exe")]);
+        let mut rule = block_rule("r1", vec![ProcessEntry::name(proc_name)]);
         seed(&m, None, &mut rule, &procs);
-        assert_eq!(rule.learned, vec![r"C:\A\chrome.exe".to_string()]);
+        assert_eq!(rule.learned, vec![p_a.to_string()]);
 
         // 之前已是同名 Block：不再预记录。
-        let before = block_rule("r1", vec![ProcessEntry::name("Chrome.exe")]);
-        let mut rule = block_rule("r1", vec![ProcessEntry::name("chrome.exe")]);
+        let before = block_rule("r1", vec![ProcessEntry::name(proc_name_upper)]);
+        let mut rule = block_rule("r1", vec![ProcessEntry::name(proc_name)]);
         seed(&m, Some(&before), &mut rule, &procs);
         assert!(rule.learned.is_empty());
 
         // 之前是 Direct：本次才进入学习。
         let before = ProcessRule { on_fault: FaultPolicy::Direct, ..before };
-        let mut rule = block_rule("r1", vec![ProcessEntry::name("chrome.exe")]);
+        let mut rule = block_rule("r1", vec![ProcessEntry::name(proc_name)]);
         seed(&m, Some(&before), &mut rule, &procs);
-        assert_eq!(rule.learned, vec![r"C:\A\chrome.exe".to_string()]);
-        assert_eq!(newly_learning(Some(&before), &rule), vec!["chrome.exe".to_string()]);
+        assert_eq!(rule.learned, vec![p_a.to_string()]);
+        assert_eq!(newly_learning(Some(&before), &rule), vec![proc_name.to_string()]);
     }
 
     #[test]
     fn paths_the_service_rejects_are_never_seeded_merged_or_sent() {
+        #[cfg(windows)]
         const BAD: [&str; 3] = [r"\\srv\share\chrome.exe", r"C:\a,b\chrome.exe", r"C:\a;b\chrome.exe"];
+        #[cfg(not(windows))]
+        const BAD: [&str; 3] = ["//srv/share/chrome", "/opt/a,b/chrome", "/opt/a;b/chrome"];
+        #[cfg(windows)]
         const GOOD: &str = r"C:\A\chrome.exe";
+        #[cfg(not(windows))]
+        const GOOD: &str = "/opt/A/chrome";
+        #[cfg(windows)]
+        const NAME: &str = "chrome.exe";
+        #[cfg(not(windows))]
+        const NAME: &str = "chrome";
         let m = model(vec![]);
 
         // seed
         let mut procs: Vec<RunningProcess> = BAD.iter().map(|p| running(1, p)).collect();
         procs.push(running(2, GOOD));
-        let mut rule = block_rule("r1", vec![ProcessEntry::name("chrome.exe")]);
+        let mut rule = block_rule("r1", vec![ProcessEntry::name(NAME)]);
         seed(&m, None, &mut rule, &procs);
         assert_eq!(rule.learned, vec![GOOD.to_string()]);
 
         // merge_reported
-        let mut pr = model(vec![block_rule("r1", vec![ProcessEntry::name("chrome.exe")])]).process_routing;
+        let mut pr = model(vec![block_rule("r1", vec![ProcessEntry::name(NAME)])]).process_routing;
         let reported: Vec<LearnedPath> =
-            BAD.iter().map(|p| LearnedPath { rule_id: "r1|chrome.exe".into(), path: p.to_string() }).collect();
+            BAD.iter().map(|p| LearnedPath { rule_id: "r1|chrome".into(), path: p.to_string() }).collect();
         assert!(!merge_reported(&mut pr, &reported));
         assert!(pr.rules[0].learned.is_empty());
 
         // guard_paths: an already-stored bad path is not sent
-        let mut r = block_rule("r1", vec![ProcessEntry::name("chrome.exe")]);
+        let mut r = block_rule("r1", vec![ProcessEntry::name(NAME)]);
         r.learned = BAD.iter().map(|p| p.to_string()).chain([GOOD.to_string()]).collect();
         let m = model(vec![r.clone()]);
-        assert_eq!(guard_paths(&m, &r, "chrome.exe"), vec![GOOD.to_string()]);
+        assert_eq!(guard_paths(&m, &r, NAME), vec![GOOD.to_string()]);
 
-        // from_package: the sibling in a bad new folder is not taken
-        let old = r"C:\Program Files\WindowsApps\Pkg_1.0.0.0_x64__abc";
-        let mut r = block_rule("r1", vec![ProcessEntry::name("chrome.exe")]);
-        r.learned = vec![format!(r"{old}\chrome.exe")];
-        let m = model(vec![r]);
-        let new_name = "Pkg_2.0.0.0_x64__abc";
-        let all = |_: &str| true;
-        assert_eq!(from_package(&m, new_name, &format!(r"C:\Program Files\WindowsApps\{new_name}"), &all).len(), 1);
-        assert!(from_package(&m, new_name, &format!(r"C:\Odd,Dir\{new_name}"), &all).is_empty());
-        assert!(from_package(&m, new_name, &format!(r"\\srv\share\{new_name}"), &all).is_empty());
+        // from_package: the sibling in a bad new folder is not taken (Windows MSIX paths)
+        #[cfg(windows)]
+        {
+            let old = r"C:\Program Files\WindowsApps\Pkg_1.0.0.0_x64__abc";
+            let mut r = block_rule("r1", vec![ProcessEntry::name("chrome.exe")]);
+            r.learned = vec![format!(r"{old}\chrome.exe")];
+            let m = model(vec![r]);
+            let new_name = "Pkg_2.0.0.0_x64__abc";
+            let all = |_: &str| true;
+            assert_eq!(from_package(&m, new_name, &format!(r"C:\Program Files\WindowsApps\{new_name}"), &all).len(), 1);
+            assert!(from_package(&m, new_name, &format!(r"C:\Odd,Dir\{new_name}"), &all).is_empty());
+            assert!(from_package(&m, new_name, &format!(r"\\srv\share\{new_name}"), &all).is_empty());
+        }
     }
 
     #[test]
@@ -270,6 +315,7 @@ mod tests {
         assert!(!drop_missing(&mut pr, &exists));
     }
 
+    #[cfg(windows)]
     #[test]
     fn from_package_requires_existing_file() {
         let old = r"C:\Program Files\WindowsApps\OpenAI.Codex_26.1029.7803.0_x64__2p2nqsd0c76g0";

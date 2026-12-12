@@ -1166,7 +1166,7 @@ export function SettingsPage() {
                     {t("procroute.cleanupBtn")}
                   </Button>
                 </SettingsRow>,
-                procStatus && procStatus.guard_state !== "Unsupported" && <SettingsRow
+                procStatus && processRoutingSupported && <SettingsRow
                   key="uninstall"
                   label={t("procroute.uninstallLabel")}
                   description={t("procroute.uninstallDesc")}

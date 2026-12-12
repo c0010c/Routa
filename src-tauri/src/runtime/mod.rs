@@ -878,11 +878,19 @@ impl Inner {
         Ok(())
     }
 
+    fn outbound_nics(&self) -> Vec<NetInterface> {
+        self.nics
+            .list()
+            .into_iter()
+            .filter(|n| !n.is_own_tun())
+            .collect()
+    }
+
     /// evaluate → generate → apply (when a core runs) → update status → emit.
     /// `None` when no core is running (health and interfaces still update).
     /// After a successful reload the Tailscale instances are prewarmed.
     async fn apply_once(self: &Arc<Self>, eng: &mut Engine) -> Option<ApplyOutcome> {
-        let nics = self.nics.list();
+        let nics = self.outbound_nics();
         let Engine {
             model,
             core,
@@ -1154,7 +1162,7 @@ impl Inner {
         if self.is_shut_down() {
             return false;
         }
-        let current = self.nics.list();
+        let current = self.outbound_nics();
         if self.status.lock().unwrap().interfaces == current {
             return false;
         }
@@ -1663,11 +1671,11 @@ impl Runtime {
     }
 
     pub fn tun_adapter_ready(&self) -> bool {
-        self.inner
-            .nics
-            .list()
-            .iter()
-            .any(|n| n.is_up && (n.friendly_name.eq_ignore_ascii_case("RoutaTun") || n.mihomo_name.eq_ignore_ascii_case("RoutaTun")))
+        self.inner.nics.list().iter().any(|n| {
+            n.is_up
+                && (routa_procsvc_proto::is_routa_tun_device(&n.friendly_name)
+                    || routa_procsvc_proto::is_routa_tun_device(&n.mihomo_name))
+        })
     }
 
     pub fn status(&self) -> RuntimeStatus {

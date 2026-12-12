@@ -9,6 +9,7 @@ import { ApplyResultProvider } from "./components/ApplyResultSnackbar";
 import { AppShell } from "./components/AppShell";
 import { ExitConfirmDialog } from "./components/ExitConfirmDialog";
 import { getSemiLocale, isRtlLocale, syncResolvedLanguage } from "./i18n";
+import { setDetectedPlatform } from "./lib/processRule";
 import { AppsPage } from "./pages/AppsPage";
 import { ConnectionsPage } from "./pages/ConnectionsPage";
 import { DiagnosticsPage } from "./pages/DiagnosticsPage";
@@ -24,10 +25,13 @@ function Events() {
   useRuntimeEvents();
   const { data: desktop } = useDesktopState();
   useEffect(() => {
+    if (desktop?.platform) {
+      setDetectedPlatform(desktop.platform);
+    }
     if (desktop?.resolved_language) {
       void syncResolvedLanguage(desktop.resolved_language);
     }
-  }, [desktop?.resolved_language]);
+  }, [desktop?.platform, desktop?.resolved_language]);
   return null;
 }
 

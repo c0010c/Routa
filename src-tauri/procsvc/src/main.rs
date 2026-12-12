@@ -5,7 +5,6 @@
 //! 一次性命令可另带 `--error-file <路径>`：失败时把原因（中文）也写进这个新文件
 //! （经 UAC 提权运行时调用方看不到 stderr）。
 
-#[cfg(windows)]
 mod core_host;
 #[cfg(windows)]
 mod engine;
@@ -29,10 +28,17 @@ mod service;
 mod tcpkill;
 #[cfg(windows)]
 mod wfp;
+#[cfg(unix)]
+mod unix_service;
 
-#[cfg(not(windows))]
+#[cfg(unix)]
 fn main() -> std::process::ExitCode {
-    eprintln!("routa-procsvc is only supported on Windows");
+    unix_service::run()
+}
+
+#[cfg(not(any(windows, unix)))]
+fn main() -> std::process::ExitCode {
+    eprintln!("routa-procsvc is not supported on this platform");
     std::process::ExitCode::FAILURE
 }
 

@@ -1,5 +1,60 @@
-import type { DesktopPlatform, NodeRef, ProcessEntry, ProcessKind, ProcessRule } from "../bindings";
+import type {
+  DesktopPlatform,
+  NetInterface,
+  NodeRef,
+  ProcessEntry,
+  ProcessKind,
+  ProcessRule,
+} from "../bindings";
 import i18n from "../i18n";
+
+/** 排除 Routa 自身创建的虚拟 TUN 网卡（`RoutaTun` / `utun1989`），避免出站绑定回环。 */
+export function isOwnTunInterface(nic: Pick<NetInterface, "friendly_name" | "mihomo_name">): boolean {
+  const f = nic.friendly_name.trim().toLowerCase();
+  const m = nic.mihomo_name.trim().toLowerCase();
+  return f === "routatun" || m === "routatun" || f === "utun1989" || m === "utun1989";
+}
+
+export function selectableOutboundInterfaces(interfaces: NetInterface[]): NetInterface[] {
+  return interfaces.filter((i) => !isOwnTunInterface(i));
+}
+
+let detectedPlatformOverride: DesktopPlatform | undefined;
+
+/** 由应用根组件在拿到后端 `desktop_state.platform` 后同步（单测也可按需覆盖与重置）。 */
+export function setDetectedPlatform(platform: DesktopPlatform | undefined): void {
+  detectedPlatformOverride = platform;
+}
+
+/** 解析当前桌面运行平台：显式参数 > 后端同步值 > 真实 WebView UA（忽略 jsdom 宿主 UA 以保持单测确定性）。 */
+export function detectDesktopPlatform(platform?: DesktopPlatform): DesktopPlatform {
+  if (platform) return platform;
+  if (detectedPlatformOverride) return detectedPlatformOverride;
+  if (typeof navigator === "undefined") return "windows";
+  const ua = `${navigator.platform ?? ""} ${navigator.userAgent ?? ""}`.toLowerCase();
+  if (ua.includes("jsdom")) return "windows";
+  if (ua.includes("mac")) return "macos";
+  if (ua.includes("linux")) return "linux";
+  return "windows";
+}
+
+/** 检测当前是否为 Windows 运行环境。 */
+export function isWindowsPlatform(platform?: DesktopPlatform): boolean {
+  return detectDesktopPlatform(platform) === "windows";
+}
+
+/** Linux 文件系统区分大小写；Windows 与默认 macOS（APFS）按大小写不敏感匹配。 */
+export function isCaseSensitivePlatform(platform?: DesktopPlatform): boolean {
+  return detectDesktopPlatform(platform) === "linux";
+}
+
+export function foldProcessKey(value: string, platform?: DesktopPlatform): string {
+  return isCaseSensitivePlatform(platform) ? value : value.toLowerCase();
+}
+
+export function sameProcessValue(a: string, b: string, platform?: DesktopPlatform): boolean {
+  return foldProcessKey(a, platform) === foldProcessKey(b, platform);
+}
 
 /** 进程（进程名或完整路径）的文件名部分。 */
 export function fileName(path: string): string {
@@ -13,9 +68,7 @@ export function ruleNode(rule?: ProcessRule | null): NodeRef | null {
 /** 由「应用」页管理的规则：进程分流页不显示、不可编辑。 */
 export const isAppRule = (r: ProcessRule) => r.app_id != null;
 
-const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
-
-/** 输入框里的原始文本 -> 条目值：去引号、`/` 换成 `\`、去首尾空白。 */
+/** 输入框里的原始文本 -> 条目值：去引号、`/` 换成 `\`（Windows）、去首尾空白。 */
 export function cleanEntry(raw: string): string {
   return raw.trim().replace(/^"|"$/g, "").replace(/\//g, "\\").trim();
 }
@@ -32,15 +85,6 @@ export function entryFromString(raw: string): ProcessEntry {
   return { kind, value: kind === "Path" ? v : fileName(v) };
 }
 
-/** 检测当前是否为 Windows 运行环境（优先读取后端下发的 platform 字段，避免多源 UA 判断）。 */
-export function isWindowsPlatform(platform?: DesktopPlatform): boolean {
-  if (platform) return platform === "windows";
-  if (typeof navigator === "undefined") return true;
-  const ua = `${navigator.platform ?? ""} ${navigator.userAgent ?? ""}`.toLowerCase();
-  if (ua.includes("mac") || ua.includes("linux")) return false;
-  return true;
-}
-
 /** 一个程序（按文件名）在规则里的所有条目。 */
 export interface ProcessGroup {
   key: string;
@@ -49,11 +93,11 @@ export interface ProcessGroup {
   paths: string[];
 }
 
-export function groupsOf(entries: ProcessEntry[]): ProcessGroup[] {
+export function groupsOf(entries: ProcessEntry[], platform?: DesktopPlatform): ProcessGroup[] {
   const out: ProcessGroup[] = [];
   for (const e of entries) {
     const name = fileName(e.value);
-    const key = name.toLowerCase();
+    const key = foldProcessKey(name, platform);
     let g = out.find((x) => x.key === key);
     if (!g) out.push((g = { key, name, hasName: false, paths: [] }));
     if (e.kind === "Name") g.hasName = true;
@@ -71,9 +115,9 @@ export function chipLabel(g: ProcessGroup): string {
 }
 
 /** 规则的显示名：名称为空时按程序分组，多个程序时写成「a.exe 等 3 个」。 */
-export function ruleLabel(rule: Pick<ProcessRule, "name" | "processes">): string {
+export function ruleLabel(rule: Pick<ProcessRule, "name" | "processes">, platform?: DesktopPlatform): string {
   if (rule.name.trim()) return rule.name.trim();
-  const gs = groupsOf(rule.processes);
+  const gs = groupsOf(rule.processes, platform);
   if (gs.length === 0) return i18n.t("common:processRule.unnamedRule");
   return gs.length === 1
     ? gs[0].name
@@ -81,21 +125,55 @@ export function ruleLabel(rule: Pick<ProcessRule, "name" | "processes">): string
 }
 
 /** 冲突：进程名和进程名、同一个路径和同一个路径。进程名和路径不冲突（路径优先）。 */
-const overlaps = (a: ProcessEntry, b: ProcessEntry) =>
-  a.kind === b.kind && (a.kind === "Path" ? same(a.value, b.value) : same(fileName(a.value), fileName(b.value)));
+const overlaps = (a: ProcessEntry, b: ProcessEntry, platform?: DesktopPlatform) =>
+  a.kind === b.kind &&
+  (a.kind === "Path"
+    ? sameProcessValue(a.value, b.value, platform)
+    : sameProcessValue(fileName(a.value), fileName(b.value), platform));
+
+function hasControlChars(s: string): boolean {
+  for (let i = 0; i < s.length; i += 1) {
+    const code = s.charCodeAt(i);
+    if (code < 0x20 || code === 0x7f) return true;
+  }
+  return false;
+}
 
 /** 校验一个条目。`entries` 是本规则全部条目（可含 `e` 自身，按引用排除）；`others` 是其他规则（含停用）。 */
-export function entryError(e: ProcessEntry, entries: ProcessEntry[], others: ProcessRule[]): string | undefined {
+export function entryError(
+  e: ProcessEntry,
+  entries: ProcessEntry[],
+  others: ProcessRule[],
+  platform?: DesktopPlatform,
+): string | undefined {
   const v = e.value.trim();
-  // 只收本地盘符路径：UNC（\\server\share）与 \\?\ 之类的设备路径服务端也会拒收。
-  if (e.kind === "Path" && !/^[a-zA-Z]:\\/.test(v)) return i18n.t("common:processRule.notFullPath");
-  if (!/\.exe$/i.test(v)) return i18n.t("common:processRule.notExe", { name: fileName(v) });
-  if (entries.some((x) => x !== e && overlaps(x, e))) return i18n.t("common:processRule.alreadyInRule");
-  const owner = others.find((r) => r.processes.some((x) => overlaps(x, e)));
+  if (hasControlChars(v)) return i18n.t("validation:exePathProblem.ControlChars");
+
+  if (isWindowsPlatform(platform)) {
+    // 只收本地盘符路径：UNC（\\server\share）与 \\?\ 之类的设备路径服务端也会拒收。
+    if (e.kind === "Path" && !/^[a-zA-Z]:\\/.test(v)) return i18n.t("common:processRule.notFullPath");
+    if (!/\.exe$/i.test(v)) return i18n.t("common:processRule.notExe", { name: fileName(v) });
+    if (e.kind === "Path" && /[,;]/.test(v)) return i18n.t("validation:exePathProblem.InvalidChars");
+    if (e.kind === "Name" && /[,;*?"]/.test(v)) return i18n.t("validation:exePathProblem.ProcessNameInvalidChars");
+  } else if (e.kind === "Path") {
+    if (!v.startsWith("/") || v === "/" || v.endsWith("/")) {
+      return i18n.t("common:processRule.notUnixFullPath");
+    }
+    if (/[,;]/.test(v)) return i18n.t("validation:exePathProblem.InvalidChars");
+  } else {
+    if (!v) return i18n.t("validation:exePathProblem.ProcessNameEmpty");
+    if (/[\\/:]/.test(v)) return i18n.t("validation:exePathProblem.ProcessNameContainsPath");
+    if (/[,;*?"]/.test(v)) return i18n.t("validation:exePathProblem.ProcessNameInvalidChars");
+  }
+
+  if (entries.some((x) => x !== e && overlaps(x, e, platform))) {
+    return i18n.t("common:processRule.alreadyInRule");
+  }
+  const owner = others.find((r) => r.processes.some((x) => overlaps(x, e, platform)));
   if (owner)
     return e.kind === "Name"
-      ? i18n.t("common:processRule.nameConflict", { rule: ruleLabel(owner) })
-      : i18n.t("common:processRule.pathConflict", { rule: ruleLabel(owner) });
+      ? i18n.t("common:processRule.nameConflict", { rule: ruleLabel(owner, platform) })
+      : i18n.t("common:processRule.pathConflict", { rule: ruleLabel(owner, platform) });
   return undefined;
 }
 
@@ -105,30 +183,39 @@ const isActive = (r: ProcessRule) => r.user_enabled;
 export function pathOwners(
   name: string,
   others: ProcessRule[],
+  platform?: DesktopPlatform,
 ): { rule: ProcessRule; path: string }[] {
   return others
     .filter((r) => isActive(r))
     .flatMap((r) =>
       r.processes
-        .filter((x) => x.kind === "Path" && same(fileName(x.value), name))
+        .filter((x) => x.kind === "Path" && sameProcessValue(fileName(x.value), name, platform))
         .map((x) => ({ rule: r, path: x.value })),
     );
 }
 
 /** 按进程名阻断时会自动记录位置的程序名。 */
-export function learningNames(rule: Pick<ProcessRule, "on_fault" | "processes">): string[] {
-  return rule.on_fault === "Block" ? groupsOf(rule.processes).filter((g) => g.hasName).map((g) => g.name) : [];
+export function learningNames(rule: Pick<ProcessRule, "on_fault" | "processes">, platform?: DesktopPlatform): string[] {
+  return rule.on_fault === "Block"
+    ? groupsOf(rule.processes, platform)
+        .filter((g) => g.hasName)
+        .map((g) => g.name)
+    : [];
 }
 
 /** 不会记录的位置：属于其他启用规则的路径。 */
-export function skippedOf(rule: ProcessRule, others: ProcessRule[]) {
-  return learningNames(rule).flatMap((n) => pathOwners(n, others));
+export function skippedOf(rule: ProcessRule, others: ProcessRule[], platform?: DesktopPlatform) {
+  return learningNames(rule, platform).flatMap((n) => pathOwners(n, others, platform));
 }
 
 /** 保存后新增的"会记录位置"的程序名（用于保存前提示）。 */
-export function newlyLearning(before: ProcessRule | undefined, after: ProcessRule): string[] {
-  const prev = before ? learningNames(before) : [];
-  return learningNames(after).filter((n) => !prev.some((x) => same(x, n)));
+export function newlyLearning(
+  before: ProcessRule | undefined,
+  after: ProcessRule,
+  platform?: DesktopPlatform,
+): string[] {
+  const prev = before ? learningNames(before, platform) : [];
+  return learningNames(after, platform).filter((n) => !prev.some((x) => sameProcessValue(x, n, platform)));
 }
 
 /** 启用且故障时阻断的规则。 */

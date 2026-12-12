@@ -1,6 +1,15 @@
 use super::*;
 use crate::model::health::evaluate;
 
+#[cfg(windows)]
+const CLIENT_PATH: &str = r"C:\Apps\client.exe";
+#[cfg(not(windows))]
+const CLIENT_PATH: &str = "/opt/apps/client";
+#[cfg(windows)]
+const CLIENT_NAME: &str = "client.exe";
+#[cfg(not(windows))]
+const CLIENT_NAME: &str = "client";
+
 fn fixture(path: &str, name: &str, ports: [u16; 2]) -> Model {
     let mut m = Model::default();
     for (id, process, port) in [
@@ -47,7 +56,7 @@ fn managed(m: &Model, nics: &[NetInterface]) -> Generated {
 
 #[test]
 fn automatic_tun_tracks_enabled_rules_and_resolved_interfaces() {
-    let mut m = fixture(r"C:\Apps\client.exe", "client.exe", [10001, 10002]);
+    let mut m = fixture(CLIENT_PATH, CLIENT_NAME, [10001, 10002]);
     let nic = NetInterface {
         guid: InterfaceGuid("selected".into()),
         friendly_name: "Wi-Fi".into(),
@@ -65,6 +74,11 @@ fn automatic_tun_tracks_enabled_rules_and_resolved_interfaces() {
     assert_eq!(TunMode::effective(&m, Some(&exit), false), TunMode::Off);
     assert_eq!(TunMode::effective(&m, Some(&exit), true), TunMode::User(exit));
     let config: Value = serde_yaml_ng::from_str(&gen.yaml).unwrap();
+    let json_cfg: serde_json::Value = serde_yaml_ng::from_str(&gen.yaml).unwrap();
+    assert!(
+        routa_procsvc_proto::managed_config::render(json_cfg, 9090, "test").is_ok(),
+        "generated TUN config must pass managed_config::render"
+    );
     assert!(config["listeners"].as_sequence().unwrap().is_empty());
     let rules = config["rules"].as_sequence().unwrap();
     let lan = routa_procsvc_proto::APP_ROUTING_LAN_CIDRS.len();
@@ -74,8 +88,8 @@ fn automatic_tun_tracks_enabled_rules_and_resolved_interfaces() {
     assert_eq!(
         rules[lan..],
         [
-            s(r"PROCESS-PATH,C:\Apps\client.exe,__app_path"),
-            s("PROCESS-NAME,client.exe,__app_name"),
+            s(&format!("PROCESS-PATH,{CLIENT_PATH},__app_path")),
+            s(&format!("PROCESS-NAME,{CLIENT_NAME},__app_name")),
             s("MATCH,DIRECT")
         ]
     );
@@ -116,7 +130,7 @@ fn automatic_tun_tracks_enabled_rules_and_resolved_interfaces() {
 
 #[test]
 fn shared_tailscale_instance_never_ignores_the_rules_selected_interface() {
-    let mut model = fixture(r"C:\Apps\client.exe", "client.exe", [10001, 10002]);
+    let mut model = fixture(CLIENT_PATH, CLIENT_NAME, [10001, 10002]);
     let nic = NetInterface {
         guid: InterfaceGuid("selected".into()), friendly_name: "Wi-Fi".into(),
         description: String::new(), is_up: true, ipv4: vec!["192.168.1.51".parse().unwrap()],
@@ -139,7 +153,7 @@ fn shared_tailscale_instance_never_ignores_the_rules_selected_interface() {
 
 #[test]
 fn both_tun_dns_modes_generate_distinct_resolvers() {
-    let mut model = fixture(r"C:\Apps\client.exe", "client.exe", [10001, 10002]);
+    let mut model = fixture(CLIENT_PATH, CLIENT_NAME, [10001, 10002]);
     for mode in [DnsMode::FakeIp, DnsMode::System] {
         model.settings.dns_mode = mode;
         let yaml = managed(&model, &[]).yaml;
@@ -176,7 +190,7 @@ fn both_tun_dns_modes_generate_distinct_resolvers() {
 
 #[test]
 fn direct_target_and_offline_interface_keep_their_routing() {
-    let mut model = fixture(r"C:\Apps\client.exe", "client.exe", [10001, 10002]);
+    let mut model = fixture(CLIENT_PATH, CLIENT_NAME, [10001, 10002]);
     model.process_routing.rules[0].target = Some(RuleTarget::Direct);
     let config = |m: &Model| serde_yaml_ng::from_str::<Value>(&managed(m, &[]).yaml).unwrap();
     let v = config(&model);
