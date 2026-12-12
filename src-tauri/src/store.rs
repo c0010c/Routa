@@ -84,15 +84,19 @@ pub(crate) fn create_private_file(path: &Path) -> io::Result<fs::File> {
 }
 
 /// Write `<path>.tmp`, flush + sync, then rename over the target.
-pub(crate) fn write_json_atomic<T: Serialize>(path: &Path, value: &T) -> io::Result<()> {
-    let data = serde_json::to_vec_pretty(value)
-        .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+pub(crate) fn write_bytes_atomic(path: &Path, data: &[u8]) -> io::Result<()> {
+    if let Some(dir) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
+        if !dir.exists() {
+            fs::create_dir_all(dir)?;
+            set_dir_private(dir)?;
+        }
+    }
     let mut tmp_name = path.as_os_str().to_owned();
     tmp_name.push(".tmp");
     let tmp = PathBuf::from(tmp_name);
     let result = (|| {
         let mut f = create_private_file(&tmp)?;
-        f.write_all(&data)?;
+        f.write_all(data)?;
         f.flush()?;
         f.sync_all()?;
         drop(f);
@@ -102,6 +106,13 @@ pub(crate) fn write_json_atomic<T: Serialize>(path: &Path, value: &T) -> io::Res
         let _ = fs::remove_file(&tmp);
     }
     result
+}
+
+/// Write `<path>.tmp`, flush + sync, then rename over the target.
+pub(crate) fn write_json_atomic<T: Serialize>(path: &Path, value: &T) -> io::Result<()> {
+    let data = serde_json::to_vec_pretty(value)
+        .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+    write_bytes_atomic(path, &data)
 }
 
 const PROCESS_ROUTING_VERSION: u64 = 2;

@@ -284,7 +284,7 @@ mod tests {
     }
 
     fn cat(apps: Vec<CatalogApp>) -> Catalog {
-        Catalog { schema_version: 1, apps }
+        Catalog { schema_version: 1, revision: 1, apps }
     }
 
     #[test]

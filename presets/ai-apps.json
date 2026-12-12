@@ -1,5 +1,6 @@
 {
   "schema_version": 1,
+  "revision": 1,
   "apps": [
     {
       "id": "chatgpt",
@@ -18,7 +19,7 @@
           { "type": "app_bundle", "path": "~/Applications/ChatGPT.app" },
           { "type": "app_bundle", "path": "/Applications/Codex.app" }
         ],
-        "processes": ["ChatGPT", "Codex", "codex"]
+        "processes": ["ChatGPT", "Codex"]
       },
       "linux": {
         "install": [
@@ -74,7 +75,7 @@
           { "type": "app_bundle", "path": "/Applications/Claude.app" },
           { "type": "app_bundle", "path": "~/Applications/Claude.app" }
         ],
-        "processes": ["Claude", "claude"]
+        "processes": ["Claude"]
       },
       "linux": {
         "install": [

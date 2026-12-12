@@ -127,6 +127,10 @@ impl ManagedApps {
         for mut app in base.apps {
             app.install = app.effective_install().to_vec();
             app.processes = app.effective_processes().to_vec();
+            #[cfg(not(windows))]
+            {
+                app.on_fault = FaultPolicy::Direct;
+            }
             if let Some(ov) = cfg.builtin_overrides.get(&app.id) {
                 let customized = ov.name.is_some()
                     || ov.launch_path.is_some()
@@ -141,6 +145,7 @@ impl ManagedApps {
                 if let Some(ref procs) = ov.processes {
                     merged.processes = procs.clone();
                 }
+                #[cfg(windows)]
                 if let Some(ref fault) = ov.on_fault {
                     merged.on_fault = fault.clone();
                 }
@@ -155,6 +160,9 @@ impl ManagedApps {
                     target: ov.target.clone(),
                 });
             } else {
+                if app.install.is_empty() && app.processes.is_empty() {
+                    continue;
+                }
                 out.push(EffectiveApp {
                     catalog: app,
                     is_custom: false,
@@ -169,13 +177,18 @@ impl ManagedApps {
         }
 
         for custom in cfg.custom_apps {
+            let on_fault = if cfg!(windows) {
+                custom.on_fault.clone()
+            } else {
+                FaultPolicy::Direct
+            };
             out.push(EffectiveApp {
                 catalog: CatalogApp {
                     id: custom.id.clone(),
                     name: custom.name.clone(),
                     icon: String::new(),
                     download_url: String::new(),
-                    on_fault: custom.on_fault.clone(),
+                    on_fault,
                     install: vec![],
                     processes: custom.processes.clone(),
                     macos: None,
@@ -199,6 +212,7 @@ impl ManagedApps {
         let base = self.catalog();
         Catalog {
             schema_version: base.schema_version,
+            revision: base.revision,
             apps: self.effective_apps().into_iter().map(|e| e.catalog).collect(),
         }
     }
@@ -262,5 +276,23 @@ mod tests {
         assert_eq!(gpt.catalog.name, "ChatGPT Custom");
         assert!(gpt.hidden);
         assert!(gpt.customized);
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn unix_effective_apps_normalizes_on_fault_to_direct_and_skips_windows_only() {
+        let td = tempfile::tempdir().unwrap();
+        let apps = ManagedApps::new(td.path().join("ai-apps.json"));
+        let mut cat = bundled();
+        let mut win_only = cat.apps[0].clone();
+        win_only.id = "win-only".into();
+        win_only.macos = None;
+        win_only.linux = None;
+        cat.apps.push(win_only);
+        apps.set(cat);
+
+        let eff = apps.effective_apps();
+        assert!(!eff.iter().any(|e| e.catalog.id == "win-only"));
+        assert!(eff.iter().all(|e| e.catalog.on_fault == FaultPolicy::Direct));
     }
 }

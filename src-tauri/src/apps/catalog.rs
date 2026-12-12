@@ -9,6 +9,8 @@ pub(crate) const EXE_ROOTS: [&str; 4] = ["%LOCALAPPDATA%", "%PROGRAMFILES%", "%P
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, specta::Type)]
 pub struct Catalog {
     pub schema_version: u32,
+    #[serde(default)]
+    pub revision: u64,
     pub apps: Vec<CatalogApp>,
 }
 
@@ -134,7 +136,11 @@ fn validate_app(a: &CatalogApp) -> Result<(), String> {
     }
     let mut seen = HashSet::new();
     for p in &a.processes {
-        if p.is_empty() || p.trim() != p || !routa_procsvc_proto::is_process_name(p) {
+        if p.is_empty()
+            || p.trim() != p
+            || p.chars().any(char::is_control)
+            || !routa_procsvc_proto::is_process_name(p)
+        {
             return Err(format!("invalid process name: {p}"));
         }
         // 与模型校验一致，否则规则写入时会被拒绝。
@@ -154,14 +160,17 @@ fn validate_app(a: &CatalogApp) -> Result<(), String> {
         }
         let mut seen_unix = HashSet::new();
         for p in &spec.processes {
+            // Do not call `process_name_problem(p)` here: on Windows builds it
+            // requires `.exe`, which would reject valid macOS/Linux presets.
             if p.is_empty()
                 || p.trim() != p
+                || p.chars().any(char::is_control)
                 || !routa_procsvc_proto::is_process_name(p)
                 || p.contains([',', ';', '*', '?', '"'])
             {
                 return Err(format!("invalid unix process name: {p}"));
             }
-            if !seen_unix.insert(p.as_str()) {
+            if !seen_unix.insert(p.to_lowercase()) {
                 return Err(format!("duplicate unix process name: {p}"));
             }
         }
@@ -247,6 +256,7 @@ mod tests {
     fn bundled_catalog_is_valid() {
         let c = bundled();
         assert_eq!(c.schema_version, 1);
+        assert!(c.revision >= 1);
         assert_eq!(
             c.apps.iter().map(|a| a.id.as_str()).collect::<Vec<_>>(),
             ["chatgpt", "antigravity", "claude", "cursor"]
@@ -348,5 +358,22 @@ mod tests {
         assert_eq!(parse_catalog(&app_json(&[])).unwrap().apps[0].on_fault, FaultPolicy::Block);
         let c = parse_catalog(&app_json(&[("on_fault", r#""Direct""#)])).unwrap();
         assert_eq!(c.apps[0].on_fault, FaultPolicy::Direct);
+    }
+
+    #[test]
+    fn rejects_unix_case_duplicate_and_control_chars() {
+        let dup_macos = r#"{"install":[],"processes":["Claude","claude"]}"#;
+        assert!(parse_catalog(&app_json(&[("macos", dup_macos)])).is_err());
+
+        let ctrl_linux = r#"{"install":[],"processes":["foo\nbar"]}"#;
+        assert!(parse_catalog(&app_json(&[("linux", ctrl_linux)])).is_err());
+
+        assert!(parse_catalog(&app_json(&[("processes", r#"["a\nb.exe"]"#)])).is_err());
+    }
+
+    #[test]
+    fn missing_revision_defaults_to_zero() {
+        let c = parse_catalog(&app_json(&[])).unwrap();
+        assert_eq!(c.revision, 0);
     }
 }

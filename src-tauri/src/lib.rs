@@ -413,14 +413,24 @@ pub fn run() {
                     eprintln!("default proxy initialization: {e}");
                 }
                 apps::commands::sync_rules(&rt, &managed_apps.effective_catalog()).await;
-                #[cfg(windows)]
                 {
                     let sync_rt = rt.clone();
+                    let sync_dt = desktop.clone();
                     let sync_apps = managed_apps.clone();
+                    let sync_handle = handle.clone();
                     apps::fetch::spawn_refresh(managed_apps, move |_catalog| {
-                        let (rt, apps) = (sync_rt.clone(), sync_apps.clone());
+                        let (rt, dt, apps, handle) = (
+                            sync_rt.clone(),
+                            sync_dt.clone(),
+                            sync_apps.clone(),
+                            sync_handle.clone(),
+                        );
                         tauri::async_runtime::spawn(async move {
-                            apps::commands::sync_rules(&rt, &apps.effective_catalog()).await
+                            let _op = dt.operation.lock().await;
+                            apps::commands::sync_rules(&rt, &apps.effective_catalog()).await;
+                            if let Err(e) = handle.emit("apps-changed", ()) {
+                                eprintln!("emit apps-changed failed: {e}");
+                            }
                         });
                     });
                 }
