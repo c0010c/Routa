@@ -7,7 +7,7 @@ use std::sync::{Mutex, OnceLock};
 use super::detect::LaunchTarget;
 
 /// 取图尺寸（px）。卡片显示 48px，按 2 倍屏取。
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux", test))]
 const ICON_PX: i32 = 96;
 
 /// Shell 解析名：商店应用走 AppsFolder，exe / bundle 用路径本身。
@@ -141,64 +141,384 @@ fn extract_data_uri(target: &LaunchTarget, _key: &str) -> Option<String> {
 }
 
 #[cfg(target_os = "linux")]
-fn extract_data_uri(target: &LaunchTarget, _key: &str) -> Option<String> {
-    use base64::Engine;
-    use std::path::{Path, PathBuf};
+const MAX_SVG_BYTES: usize = 256 * 1024;
 
-    let icon_name = match target {
-        LaunchTarget::Desktop { icon: Some(icon), .. } => icon.as_str(),
+#[cfg(target_os = "linux")]
+const MAX_RAW_PNG_BYTES: usize = 256 * 1024;
+
+#[cfg(any(target_os = "linux", test))]
+fn resize_rgba_bilinear(src: &[u8], src_w: u32, src_h: u32, dst_w: u32, dst_h: u32) -> Vec<u8> {
+    let mut dst = vec![0u8; (dst_w * dst_h * 4) as usize];
+    for y in 0..dst_h {
+        let fy = if dst_h > 1 {
+            (y as f32) * ((src_h - 1) as f32) / ((dst_h - 1) as f32)
+        } else {
+            0.0
+        };
+        let y0 = (fy.floor() as u32).min(src_h - 1);
+        let y1 = (y0 + 1).min(src_h - 1);
+        let wy = fy - y0 as f32;
+        for x in 0..dst_w {
+            let fx = if dst_w > 1 {
+                (x as f32) * ((src_w - 1) as f32) / ((dst_w - 1) as f32)
+            } else {
+                0.0
+            };
+            let x0 = (fx.floor() as u32).min(src_w - 1);
+            let x1 = (x0 + 1).min(src_w - 1);
+            let wx = fx - x0 as f32;
+
+            let idx = |px: u32, py: u32| ((py * src_w + px) * 4) as usize;
+            let c00 = idx(x0, y0);
+            let c10 = idx(x1, y0);
+            let c01 = idx(x0, y1);
+            let c11 = idx(x1, y1);
+            let out_idx = ((y * dst_w + x) * 4) as usize;
+            for ch in 0..4 {
+                let top = src[c00 + ch] as f32 * (1.0 - wx) + src[c10 + ch] as f32 * wx;
+                let bot = src[c01 + ch] as f32 * (1.0 - wx) + src[c11 + ch] as f32 * wx;
+                let val = top * (1.0 - wy) + bot * wy;
+                dst[out_idx + ch] = val.round().clamp(0.0, 255.0) as u8;
+            }
+        }
+    }
+    dst
+}
+
+/// 将 PNG 图标归一化到 <= 96x96（对齐 Windows/macOS 基准），避免大尺寸高清图标被直接丢弃。
+#[cfg(any(target_os = "linux", test))]
+fn normalize_png_bytes(bytes: &[u8]) -> Option<Vec<u8>> {
+    let mut decoder = png::Decoder::new(std::io::Cursor::new(bytes));
+    decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
+    let mut reader = decoder.read_info().ok()?;
+    let info = reader.info();
+    let (w, h) = (info.width, info.height);
+    if w == 0 || h == 0 || w > 4096 || h > 4096 {
+        return None;
+    }
+    let max_dim = ICON_PX as u32;
+    if w <= max_dim && h <= max_dim && bytes.len() <= 256 * 1024 {
+        return Some(bytes.to_vec());
+    }
+    let buf_size = reader.output_buffer_size()?;
+    let mut raw = vec![0u8; buf_size];
+    let frame = reader.next_frame(&mut raw).ok()?;
+    let pixels = &raw[..frame.buffer_size()];
+    let rgba: Vec<u8> = match frame.color_type {
+        png::ColorType::Rgba => pixels.to_vec(),
+        png::ColorType::Rgb => {
+            let mut out = Vec::with_capacity((w * h * 4) as usize);
+            for p in pixels.chunks_exact(3) {
+                out.extend_from_slice(&[p[0], p[1], p[2], 255]);
+            }
+            out
+        }
+        png::ColorType::GrayscaleAlpha => {
+            let mut out = Vec::with_capacity((w * h * 4) as usize);
+            for p in pixels.chunks_exact(2) {
+                out.extend_from_slice(&[p[0], p[0], p[0], p[1]]);
+            }
+            out
+        }
+        png::ColorType::Grayscale => {
+            let mut out = Vec::with_capacity((w * h * 4) as usize);
+            for &g in pixels {
+                out.extend_from_slice(&[g, g, g, 255]);
+            }
+            out
+        }
         _ => return None,
     };
-    let encode_file = |path: &Path| -> Option<String> {
-        let bytes = std::fs::read(path).ok()?;
-        if bytes.len() > 256 * 1024 {
+    let (dst_w, dst_h) = if w >= h {
+        let dw = max_dim.min(w);
+        let dh = ((h as f32 * dw as f32 / w as f32).round() as u32).max(1);
+        (dw, dh)
+    } else {
+        let dh = max_dim.min(h);
+        let dw = ((w as f32 * dh as f32 / h as f32).round() as u32).max(1);
+        (dw, dh)
+    };
+    let scaled = resize_rgba_bilinear(&rgba, w, h, dst_w, dst_h);
+    encode_png(dst_w, dst_h, &scaled)
+}
+
+#[cfg(target_os = "linux")]
+fn encode_icon_file(path: &std::path::Path) -> Option<String> {
+    use base64::Engine;
+
+    let bytes = std::fs::read(path).ok()?;
+    if bytes.is_empty() {
+        return None;
+    }
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|s| s.to_ascii_lowercase());
+    let is_png = ext.as_deref() == Some("png") || bytes.starts_with(b"\x89PNG\r\n\x1a\n");
+    if is_png {
+        // 避免读取异常巨大的文件占用过多内存（上限 8 MiB）。
+        if bytes.len() > 8 * 1024 * 1024 {
             return None;
         }
-        let mime = match path.extension().and_then(|e| e.to_str()) {
-            Some("svg") => "image/svg+xml",
-            Some("png") => "image/png",
-            _ => return None,
+        let png = if bytes.len() <= MAX_RAW_PNG_BYTES {
+            normalize_png_bytes(&bytes).unwrap_or(bytes)
+        } else {
+            normalize_png_bytes(&bytes)?
         };
-        Some(format!(
-            "data:{mime};base64,{}",
+        return Some(format!(
+            "data:image/png;base64,{}",
+            base64::engine::general_purpose::STANDARD.encode(png)
+        ));
+    }
+    let is_svg = ext.as_deref() == Some("svg")
+        || bytes.starts_with(b"<svg")
+        || bytes.starts_with(b"<?xml");
+    if is_svg && bytes.len() <= MAX_SVG_BYTES {
+        return Some(format!(
+            "data:image/svg+xml;base64,{}",
             base64::engine::general_purpose::STANDARD.encode(bytes)
-        ))
+        ));
+    }
+    None
+}
+
+#[cfg(target_os = "linux")]
+fn active_icon_themes() -> Vec<String> {
+    let mut themes = Vec::new();
+    let mut push_theme = |t: String| {
+        let t = t.trim().to_string();
+        if !t.is_empty() && !themes.contains(&t) {
+            themes.push(t);
+        }
     };
-
-    let direct = Path::new(icon_name);
-    if direct.is_absolute() && direct.is_file() {
-        return encode_file(direct);
-    }
-
-    let mut bases = Vec::new();
     if let Ok(home) = std::env::var("HOME") {
-        bases.push(PathBuf::from(&home).join(".local/share/icons/hicolor"));
-        bases.push(PathBuf::from(home).join(".local/share/flatpak/exports/share/icons/hicolor"));
-    }
-    bases.push(PathBuf::from("/usr/share/icons/hicolor"));
-    bases.push(PathBuf::from("/var/lib/flatpak/exports/share/icons/hicolor"));
-    let sizes = ["128x128", "96x96", "64x64", "256x256", "48x48", "scalable"];
-    for base in &bases {
-        for size in sizes {
-            for ext in ["png", "svg"] {
-                let cand = base.join(size).join("apps").join(format!("{icon_name}.{ext}"));
-                if cand.is_file() {
-                    if let Some(uri) = encode_file(&cand) {
-                        return Some(uri);
+        let home = std::path::PathBuf::from(home);
+        for rel in [".config/gtk-3.0/settings.ini", ".config/gtk-4.0/settings.ini"] {
+            if let Ok(text) = std::fs::read_to_string(home.join(rel)) {
+                for line in text.lines() {
+                    if let Some(val) = line.trim().strip_prefix("gtk-icon-theme-name") {
+                        if let Some(name) = val.trim_start().strip_prefix('=') {
+                            push_theme(name.trim().trim_matches('"').to_string());
+                        }
                     }
                 }
             }
         }
     }
+    push_theme("hicolor".into());
+    push_theme("Adwaita".into());
+    push_theme("breeze".into());
+    themes
+}
+
+#[cfg(target_os = "linux")]
+fn resolve_icon_name(icon_name: &str) -> Option<String> {
+    use std::path::Path;
+
+    let direct = Path::new(icon_name);
+    if direct.is_absolute() && direct.is_file() {
+        return encode_icon_file(direct);
+    }
+
+    let stem = icon_name
+        .strip_suffix(".png")
+        .or_else(|| icon_name.strip_suffix(".svg"))
+        .unwrap_or(icon_name);
+
+    let data_dirs = super::detect::xdg_data_dirs();
+    let themes = active_icon_themes();
+    let std_sizes = ["128x128", "96x96", "64x64", "256x256", "48x48", "512x512", "scalable"];
+    let alt_sizes = ["128", "96", "64", "48", "scalable"];
+
+    for theme in &themes {
+        for data_dir in &data_dirs {
+            let theme_dir = data_dir.join("icons").join(theme);
+            if !theme_dir.is_dir() {
+                continue;
+            }
+            for size in std_sizes {
+                for ext in ["png", "svg"] {
+                    let cand = theme_dir.join(size).join("apps").join(format!("{stem}.{ext}"));
+                    if cand.is_file() {
+                        if let Some(uri) = encode_icon_file(&cand) {
+                            return Some(uri);
+                        }
+                    }
+                }
+            }
+            for size in alt_sizes {
+                for ext in ["png", "svg"] {
+                    let cand = theme_dir.join("apps").join(size).join(format!("{stem}.{ext}"));
+                    if cand.is_file() {
+                        if let Some(uri) = encode_icon_file(&cand) {
+                            return Some(uri);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    for data_dir in &data_dirs {
+        let pix = data_dir.join("pixmaps");
+        for ext in ["png", "svg"] {
+            let cand = pix.join(format!("{stem}.{ext}"));
+            if cand.is_file() {
+                if let Some(uri) = encode_icon_file(&cand) {
+                    return Some(uri);
+                }
+            }
+        }
+    }
     for ext in ["png", "svg"] {
-        let cand = PathBuf::from("/usr/share/pixmaps").join(format!("{icon_name}.{ext}"));
+        let cand = std::path::PathBuf::from("/usr/share/pixmaps").join(format!("{stem}.{ext}"));
         if cand.is_file() {
-            if let Some(uri) = encode_file(&cand) {
+            if let Some(uri) = encode_icon_file(&cand) {
                 return Some(uri);
             }
         }
     }
     None
+}
+
+#[cfg(target_os = "linux")]
+fn probe_adjacent_icons(exe_path: &std::path::Path) -> Option<String> {
+    use std::path::PathBuf;
+
+    let canon = dunce::canonicalize(exe_path).unwrap_or_else(|_| exe_path.to_path_buf());
+    let mut dirs = Vec::new();
+    for p in [exe_path, canon.as_path()] {
+        if let Some(dir) = p.parent() {
+            let dir_buf = dir.to_path_buf();
+            if !dirs.contains(&dir_buf) {
+                dirs.push(dir_buf);
+            }
+        }
+    }
+
+    let mut stems = Vec::new();
+    for p in [exe_path, canon.as_path()] {
+        if let Some(s) = p.file_stem().and_then(|n| n.to_str()).filter(|s| !s.is_empty()) {
+            let own = s.to_string();
+            let low = s.to_ascii_lowercase();
+            if !stems.contains(&own) {
+                stems.push(own);
+            }
+            if !stems.contains(&low) {
+                stems.push(low);
+            }
+        }
+    }
+
+    for dir in &dirs {
+        let dir_icon = dir.join(".DirIcon");
+        if dir_icon.is_file() {
+            if let Some(uri) = encode_icon_file(&dir_icon) {
+                return Some(uri);
+            }
+        }
+        let search_dirs: [PathBuf; 5] = [
+            dir.clone(),
+            dir.join("resources/app"),
+            dir.join("resources"),
+            dir.join("icons"),
+            dir.join("share"),
+        ];
+        for sd in &search_dirs {
+            if !sd.is_dir() {
+                continue;
+            }
+            for stem in &stems {
+                for ext in ["png", "svg"] {
+                    let cand = sd.join(format!("{stem}.{ext}"));
+                    if cand.is_file() {
+                        if let Some(uri) = encode_icon_file(&cand) {
+                            return Some(uri);
+                        }
+                    }
+                }
+            }
+            for generic in ["icon.png", "icon.svg", "app.png", "app.svg"] {
+                let cand = sd.join(generic);
+                if cand.is_file() {
+                    if let Some(uri) = encode_icon_file(&cand) {
+                        return Some(uri);
+                    }
+                }
+            }
+        }
+
+        // 若位于 <prefix>/bin/<exe>，检查 <prefix>/share/icons 与 <prefix>/share/pixmaps。
+        if dir.file_name().and_then(|n| n.to_str()) == Some("bin") {
+            if let Some(prefix) = dir.parent() {
+                let share = prefix.join("share");
+                for stem in &stems {
+                    for size in ["128x128", "96x96", "64x64", "256x256", "48x48", "scalable"] {
+                        for ext in ["png", "svg"] {
+                            let cand = share
+                                .join("icons/hicolor")
+                                .join(size)
+                                .join("apps")
+                                .join(format!("{stem}.{ext}"));
+                            if cand.is_file() {
+                                if let Some(uri) = encode_icon_file(&cand) {
+                                    return Some(uri);
+                                }
+                            }
+                        }
+                    }
+                    for ext in ["png", "svg"] {
+                        let cand = share.join("pixmaps").join(format!("{stem}.{ext}"));
+                        if cand.is_file() {
+                            if let Some(uri) = encode_icon_file(&cand) {
+                                return Some(uri);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    None
+}
+
+#[cfg(target_os = "linux")]
+fn is_generic_runtime_stem(stem: &str) -> bool {
+    matches!(
+        stem.to_ascii_lowercase().as_str(),
+        "sh" | "bash" | "zsh" | "dash" | "fish" | "env" | "python" | "python3" | "node" | "java"
+            | "ruby" | "perl" | "php"
+    )
+}
+
+#[cfg(target_os = "linux")]
+fn extract_data_uri(target: &LaunchTarget, _key: &str) -> Option<String> {
+    match target {
+        LaunchTarget::Desktop { icon: Some(icon), .. } => resolve_icon_name(icon),
+        LaunchTarget::Desktop { exec, .. } | LaunchTarget::Exe(exec) => {
+            if let Some(info) = super::detect::find_desktop_for_exe(exec) {
+                if let Some(ref icon_name) = info.icon {
+                    if let Some(uri) = resolve_icon_name(icon_name) {
+                        return Some(uri);
+                    }
+                }
+            }
+            if let Some(uri) = probe_adjacent_icons(exec) {
+                return Some(uri);
+            }
+            let stem = exec.file_stem().and_then(|n| n.to_str())?;
+            if is_generic_runtime_stem(stem) {
+                return None;
+            }
+            resolve_icon_name(stem)
+                .or_else(|| {
+                    let low = stem.to_ascii_lowercase();
+                    (low != stem).then(|| resolve_icon_name(&low)).flatten()
+                })
+        }
+        _ => None,
+    }
 }
 
 #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
@@ -231,7 +551,7 @@ fn to_rgba(mut px: Vec<u8>) -> Vec<u8> {
     px
 }
 
-#[cfg(any(windows, test))]
+#[cfg(any(windows, target_os = "linux", test))]
 fn encode_png(width: u32, height: u32, rgba: &[u8]) -> Option<Vec<u8>> {
     let mut out = Vec::new();
     let mut enc = png::Encoder::new(&mut out, width, height);
@@ -343,6 +663,38 @@ mod tests {
                 std::fs::write(dir.join(format!("{}.png", app.id)), png).unwrap();
             }
         }
+    }
+
+    #[test]
+    fn normalizes_large_png_down_to_icon_px_preserving_aspect() {
+        let big_rgba = vec![200u8; 200 * 100 * 4];
+        let big_png = encode_png(200, 100, &big_rgba).unwrap();
+        let norm = normalize_png_bytes(&big_png).unwrap();
+        let dec = png::Decoder::new(std::io::Cursor::new(&norm));
+        let reader = dec.read_info().unwrap();
+        assert_eq!(reader.info().width, 96);
+        assert_eq!(reader.info().height, 48);
+
+        let small_rgba = vec![100u8; 32 * 32 * 4];
+        let small_png = encode_png(32, 32, &small_rgba).unwrap();
+        assert_eq!(normalize_png_bytes(&small_png).unwrap(), small_png);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn extracts_icon_for_linux_exe_from_adjacent_and_prefix_dirs() {
+        let dir = tempfile::tempdir().unwrap();
+        let bin_dir = dir.path().join("bin");
+        let icon_dir = dir.path().join("share/icons/hicolor/64x64/apps");
+        std::fs::create_dir_all(&bin_dir).unwrap();
+        std::fs::create_dir_all(&icon_dir).unwrap();
+        let exe = bin_dir.join("my-custom-tool");
+        std::fs::write(&exe, b"#!/bin/sh\n").unwrap();
+        let sample_png = encode_png(2, 2, &[255; 16]).unwrap();
+        std::fs::write(icon_dir.join("my-custom-tool.png"), &sample_png).unwrap();
+
+        let uri = probe_adjacent_icons(&exe).expect("should find icon under prefix share/icons");
+        assert!(uri.starts_with("data:image/png;base64,"));
     }
 
     #[cfg(windows)]

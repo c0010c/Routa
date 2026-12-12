@@ -100,6 +100,63 @@ pub(crate) fn parse_desktop_exec_program(exec_line: &str) -> Option<String> {
     (!prog.is_empty() && !prog.starts_with('%')).then(|| prog.clone())
 }
 
+#[cfg(any(target_os = "linux", test))]
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct DesktopEntryInfo {
+    pub id: String,
+    pub path: PathBuf,
+    pub name: Option<String>,
+    pub exec: PathBuf,
+    pub try_exec: Option<PathBuf>,
+    pub icon: Option<String>,
+    pub dbus_activatable: bool,
+    pub no_display: bool,
+    pub startup_wm_class: Option<String>,
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn xdg_data_dirs() -> Vec<PathBuf> {
+    let mut dirs = Vec::new();
+    let mut push_unique = |p: PathBuf| {
+        if !p.as_os_str().is_empty() && !dirs.contains(&p) {
+            dirs.push(p);
+        }
+    };
+
+    if let Ok(xdg_home) = std::env::var("XDG_DATA_HOME") {
+        if !xdg_home.trim().is_empty() {
+            push_unique(PathBuf::from(xdg_home));
+        }
+    } else if let Ok(home) = std::env::var("HOME") {
+        push_unique(PathBuf::from(&home).join(".local/share"));
+    }
+
+    if let Ok(xdg_dirs) = std::env::var("XDG_DATA_DIRS") {
+        for part in std::env::split_paths(&xdg_dirs) {
+            push_unique(part);
+        }
+    } else {
+        push_unique(PathBuf::from("/usr/local/share"));
+        push_unique(PathBuf::from("/usr/share"));
+    }
+
+    if let Ok(home) = std::env::var("HOME") {
+        push_unique(PathBuf::from(&home).join(".local/share/flatpak/exports/share"));
+    }
+    push_unique(PathBuf::from("/var/lib/flatpak/exports/share"));
+    push_unique(PathBuf::from("/var/lib/snapd/desktop"));
+
+    dirs
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn desktop_application_dirs() -> Vec<PathBuf> {
+    xdg_data_dirs()
+        .into_iter()
+        .map(|d| d.join("applications"))
+        .collect()
+}
+
 #[cfg(target_os = "linux")]
 fn resolve_command_on_path(bin: &str) -> Option<PathBuf> {
     if bin.contains('/') {
@@ -117,25 +174,46 @@ fn resolve_command_on_path(bin: &str) -> Option<PathBuf> {
 }
 
 #[cfg(target_os = "linux")]
-fn parse_desktop_file(id: &str) -> Option<LaunchTarget> {
-    let mut dirs = Vec::new();
-    if let Ok(home) = std::env::var("HOME") {
-        dirs.push(PathBuf::from(home).join(".local/share/applications"));
+fn desktop_id_from_path(path: &Path, app_dirs: &[PathBuf]) -> String {
+    for dir in app_dirs {
+        if let Ok(rel) = path.strip_prefix(dir) {
+            let rel_str = rel.to_string_lossy();
+            let trimmed = rel_str.strip_suffix(".desktop").unwrap_or(&rel_str);
+            return trimmed.replace('/', "-");
+        }
     }
-    dirs.push(PathBuf::from("/usr/local/share/applications"));
-    dirs.push(PathBuf::from("/usr/share/applications"));
-    dirs.push(PathBuf::from("/var/lib/flatpak/exports/share/applications"));
+    path.file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("")
+        .to_string()
+}
 
-    let filename = if id.ends_with(".desktop") {
-        id.to_string()
-    } else {
-        format!("{id}.desktop")
-    };
-    let path = dirs.into_iter().map(|d| d.join(&filename)).find(|p| p.is_file())?;
-    let content = std::fs::read_to_string(&path).ok()?;
+#[cfg(target_os = "linux")]
+pub(crate) fn parse_desktop_file_at(path: &Path) -> Option<DesktopEntryInfo> {
+    let content = std::fs::read_to_string(path).ok()?;
+    let app_dirs = desktop_application_dirs();
+    let id = desktop_id_from_path(path, &app_dirs);
+    parse_desktop_content(&content, path, &id, resolve_command_on_path)
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn parse_desktop_content(
+    content: &str,
+    path: &Path,
+    id: &str,
+    resolve_bin: impl Fn(&str) -> Option<PathBuf>,
+) -> Option<DesktopEntryInfo> {
     let mut in_entry = false;
+    let mut entry_type: Option<String> = None;
+    let mut name: Option<String> = None;
     let mut exec_raw: Option<String> = None;
+    let mut try_exec_raw: Option<String> = None;
     let mut icon: Option<String> = None;
+    let mut dbus_activatable = false;
+    let mut no_display = false;
+    let mut hidden = false;
+    let mut startup_wm_class: Option<String> = None;
+
     for raw_line in content.lines() {
         let line = raw_line.trim();
         if line.is_empty() || line.starts_with('#') {
@@ -148,22 +226,128 @@ fn parse_desktop_file(id: &str) -> Option<LaunchTarget> {
         if !in_entry {
             continue;
         }
-        if let Some(v) = line.strip_prefix("Exec=") {
+        if let Some(v) = line.strip_prefix("Type=") {
+            entry_type = Some(v.trim().to_string());
+        } else if let Some(v) = line.strip_prefix("Name=") {
+            let t = v.trim();
+            if !t.is_empty() {
+                name = Some(t.to_string());
+            }
+        } else if let Some(v) = line.strip_prefix("Exec=") {
             exec_raw = Some(v.trim().to_string());
+        } else if let Some(v) = line.strip_prefix("TryExec=") {
+            let t = v.trim();
+            if !t.is_empty() {
+                try_exec_raw = Some(t.to_string());
+            }
         } else if let Some(v) = line.strip_prefix("Icon=") {
             let trimmed = v.trim();
             if !trimmed.is_empty() {
                 icon = Some(trimmed.to_string());
             }
+        } else if let Some(v) = line.strip_prefix("DBusActivatable=") {
+            dbus_activatable = v.trim().eq_ignore_ascii_case("true");
+        } else if let Some(v) = line.strip_prefix("NoDisplay=") {
+            no_display = v.trim().eq_ignore_ascii_case("true");
+        } else if let Some(v) = line.strip_prefix("Hidden=") {
+            hidden = v.trim().eq_ignore_ascii_case("true");
+        } else if let Some(v) = line.strip_prefix("StartupWMClass=") {
+            let t = v.trim();
+            if !t.is_empty() {
+                startup_wm_class = Some(t.to_string());
+            }
         }
     }
+
+    if hidden {
+        return None;
+    }
+    if let Some(ref ty) = entry_type {
+        if ty != "Application" {
+            return None;
+        }
+    }
+
     let exec_line = exec_raw?;
     let first_token = parse_desktop_exec_program(&exec_line)?;
-    let exec = resolve_command_on_path(&first_token)?;
-    Some(LaunchTarget::Desktop {
+    let exec = resolve_bin(&first_token)?;
+    let try_exec = try_exec_raw.as_deref().and_then(&resolve_bin);
+
+    Some(DesktopEntryInfo {
         id: id.trim_end_matches(".desktop").to_string(),
+        path: path.to_path_buf(),
+        name,
         exec,
+        try_exec,
         icon,
+        dbus_activatable,
+        no_display,
+        startup_wm_class,
+    })
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn find_desktop_by_id(id: &str) -> Option<DesktopEntryInfo> {
+    let dirs = desktop_application_dirs();
+    let filename = if id.ends_with(".desktop") {
+        id.to_string()
+    } else {
+        format!("{id}.desktop")
+    };
+    let path = dirs.into_iter().map(|d| d.join(&filename)).find(|p| p.is_file())?;
+    let content = std::fs::read_to_string(&path).ok()?;
+    parse_desktop_content(&content, &path, id, resolve_command_on_path)
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn find_desktop_for_exe(exe: &Path) -> Option<DesktopEntryInfo> {
+    let target_canon = dunce::canonicalize(exe).unwrap_or_else(|_| exe.to_path_buf());
+    let mut best: Option<(u8, DesktopEntryInfo)> = None;
+
+    for dir in desktop_application_dirs() {
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.extension().and_then(|e| e.to_str()) != Some("desktop") || !path.is_file() {
+                continue;
+            }
+            let Some(info) = parse_desktop_file_at(&path) else {
+                continue;
+            };
+            let exec_canon = dunce::canonicalize(&info.exec).unwrap_or_else(|_| info.exec.clone());
+            let try_match = info.try_exec.as_ref().is_some_and(|t| {
+                dunce::canonicalize(t).unwrap_or_else(|_| t.clone()) == target_canon
+            });
+            if exec_canon != target_canon && !try_match {
+                continue;
+            }
+            let score = match (!info.no_display, info.icon.is_some()) {
+                (true, true) => 3,
+                (true, false) => 2,
+                (false, true) => 1,
+                (false, false) => 0,
+            };
+            if score == 3 {
+                return Some(info);
+            }
+            if best.as_ref().is_none_or(|(s, _)| score > *s) {
+                best = Some((score, info));
+            }
+        }
+    }
+
+    best.map(|(_, info)| info)
+}
+
+#[cfg(target_os = "linux")]
+fn parse_desktop_file(id: &str) -> Option<LaunchTarget> {
+    let info = find_desktop_by_id(id)?;
+    Some(LaunchTarget::Desktop {
+        id: info.id,
+        exec: info.exec,
+        icon: info.icon,
     })
 }
 
@@ -376,6 +560,37 @@ mod tests {
             Some("/usr/share/code/code".into())
         );
         assert_eq!(parse_desktop_exec_program("env FOO=1"), None);
+    }
+
+    #[test]
+    fn parse_desktop_content_extracts_metadata_and_skips_hidden_or_non_app() {
+        let resolve = |bin: &str| Some(PathBuf::from(bin));
+        let desktop = "[Desktop Entry]\n\
+Type=Application\n\
+Name=Cursor\n\
+Exec=/opt/cursor/cursor %F\n\
+TryExec=/opt/cursor/cursor\n\
+Icon=cursor\n\
+DBusActivatable=true\n\
+StartupWMClass=Cursor\n\
+[Desktop Action new-window]\n\
+Exec=/opt/cursor/cursor --new-window\n";
+        let info = parse_desktop_content(desktop, Path::new("/usr/share/applications/cursor.desktop"), "cursor", resolve)
+            .expect("valid desktop entry");
+        assert_eq!(info.id, "cursor");
+        assert_eq!(info.name.as_deref(), Some("Cursor"));
+        assert_eq!(info.exec, PathBuf::from("/opt/cursor/cursor"));
+        assert_eq!(info.try_exec, Some(PathBuf::from("/opt/cursor/cursor")));
+        assert_eq!(info.icon.as_deref(), Some("cursor"));
+        assert!(info.dbus_activatable);
+        assert!(!info.no_display);
+        assert_eq!(info.startup_wm_class.as_deref(), Some("Cursor"));
+
+        let hidden = "[Desktop Entry]\nType=Application\nHidden=true\nExec=/bin/true\n";
+        assert!(parse_desktop_content(hidden, Path::new("/a.desktop"), "a", resolve).is_none());
+
+        let link = "[Desktop Entry]\nType=Link\nExec=/bin/true\n";
+        assert!(parse_desktop_content(link, Path::new("/b.desktop"), "b", resolve).is_none());
     }
 
     #[cfg(windows)]
