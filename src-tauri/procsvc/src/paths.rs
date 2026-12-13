@@ -1,6 +1,8 @@
-//! exe 路径工具：不区分大小写的比较、按 PID 取完整映像路径。
+//! exe 路径工具：跨平台路径比较、按 PID 取完整映像路径。
 
+#[cfg(windows)]
 use windows_sys::Win32::Foundation::CloseHandle;
+#[cfg(windows)]
 use windows_sys::Win32::System::Threading::{
     OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
 };
@@ -20,7 +22,8 @@ pub fn matches_process(kind: ProcessKind, pattern: &str, exe: &str) -> bool {
     match kind {
         ProcessKind::Name => {
             let key = exe_key(exe);
-            exe_key(pattern) == key.rsplit('\\').next().unwrap_or(&key)
+            let sep = if cfg!(windows) { '\\' } else { '/' };
+            exe_key(pattern) == key.rsplit(sep).next().unwrap_or(&key)
         }
         ProcessKind::Path => same_path(pattern, exe),
     }
@@ -45,7 +48,8 @@ pub fn reset_hits(pattern: &str, path_rule_exes: &[String], exe: &str) -> bool {
         && (kind == ProcessKind::Path || !path_rule_exes.iter().any(|p| same_path(p, exe)))
 }
 
-/// 进程的完整映像路径（Win32 形式）；进程已退出或无权访问时为 None。
+/// 进程的完整映像路径；进程已退出或无权访问时为 None。
+#[cfg(windows)]
 pub fn exe_of_pid(pid: u32) -> Option<String> {
     // 长路径上限：最多 32767 个 UTF-16 单元。
     let mut buf = vec![0u16; 32768];
@@ -63,16 +67,40 @@ pub fn exe_of_pid(pid: u32) -> Option<String> {
     (ok != 0).then(|| String::from_utf16_lossy(&buf[..len as usize]))
 }
 
+#[cfg(target_os = "linux")]
+pub fn exe_of_pid(pid: u32) -> Option<String> {
+    let target = std::fs::read_link(format!("/proc/{pid}/exe")).ok()?;
+    let raw = target.to_string_lossy();
+    let cleaned = raw.strip_suffix(" (deleted)").unwrap_or(&raw);
+    (!cleaned.is_empty()).then(|| cleaned.to_string())
+}
+
+#[cfg(all(not(windows), not(target_os = "linux")))]
+#[allow(dead_code)]
+pub fn exe_of_pid(_pid: u32) -> Option<String> {
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    #[cfg(windows)]
     #[test]
     fn same_path_variants() {
         assert!(same_path(r"C:\测试\Ä.exe", "c:/测试/ä.EXE "));
         assert!(!same_path(r"C:\a\b.exe", r"C:\a\b.exe.bak"));
     }
 
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn same_path_variants_linux() {
+        assert!(same_path("/usr/bin/curl", " /usr/bin/curl "));
+        assert!(!same_path("/usr/bin/curl", "/usr/bin/CURL"));
+        assert!(!same_path("/usr/bin/curl", "/usr/bin/curl.bak"));
+    }
+
+    #[cfg(windows)]
     #[test]
     fn name_reset_skips_programs_owned_by_path_rules() {
         let canary = r"C:\Canary\chrome.exe";
@@ -86,6 +114,20 @@ mod tests {
         assert!(!reset_hits(r"C:\Canary\chrome.exe", &paths, stable));
     }
 
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn name_reset_skips_programs_owned_by_path_rules_linux() {
+        let canary = "/opt/canary/chrome";
+        let stable = "/usr/bin/chrome";
+        let paths = vec![canary.to_string()];
+        assert!(reset_hits("chrome", &paths, stable));
+        assert!(!reset_hits("chrome", &paths, canary));
+        assert!(reset_hits("chrome", &[], canary));
+        assert!(reset_hits(canary, &paths, canary));
+        assert!(!reset_hits(canary, &paths, stable));
+    }
+
+    #[cfg(windows)]
     #[test]
     fn matches_process_by_name_or_path() {
         use ProcessKind::{Name, Path};
@@ -100,12 +142,28 @@ mod tests {
         assert!(!matches_process(Name, r"c:\apps\chatgpt\chatgpt.exe", exe));
     }
 
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn matches_process_by_name_or_path_linux() {
+        use ProcessKind::{Name, Path};
+        let exe = "/usr/bin/cursor";
+        assert!(matches_process(Name, "cursor", exe));
+        assert!(!matches_process(Name, "Cursor", exe));
+        assert!(matches_process(Path, "/usr/bin/cursor", exe));
+        assert!(!matches_process(Path, "/opt/cursor", exe));
+        assert!(!matches_process(Path, "cursor", exe));
+        assert!(!matches_process(Name, "/usr/bin/cursor", exe));
+    }
+
     #[test]
     fn pattern_kind_of_engine_string() {
         assert_eq!(pattern_kind("a.exe"), ProcessKind::Name);
         assert_eq!(pattern_kind(r"C:\a\a.exe"), ProcessKind::Path);
+        assert_eq!(pattern_kind("curl"), ProcessKind::Name);
+        assert_eq!(pattern_kind("/usr/bin/curl"), ProcessKind::Path);
     }
 
+    #[cfg(any(windows, target_os = "linux"))]
     #[test]
     fn exe_of_own_pid() {
         let me = std::env::current_exe().unwrap();

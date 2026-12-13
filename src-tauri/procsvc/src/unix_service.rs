@@ -7,7 +7,8 @@
 //! - 在 `owner.json` 记录服务与内核的 SHA-256 指纹，供桌面端升级检测；
 //! - 提供 `--install` / `--uninstall` / `--check-install` / `--service` 子命令。
 
-use std::ffi::{CString, OsString};
+use std::collections::HashSet;
+use std::ffi::{CStr, CString, OsString};
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
 use std::os::unix::ffi::OsStrExt;
@@ -20,22 +21,35 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 #[cfg(target_os = "macos")]
 use routa_procsvc_proto::UNIX_SERVICE_ID;
 use routa_procsvc_proto::{
-    decode, decode_len, encode, DesiredState, Interruption, InterruptionReason, Request,
-    ResolvedLanguage, Response, RuleStatus, SvcStatus, PROTO_VERSION, UNIX_SOCKET_PATH,
+    decode, decode_len, encode, Action, DesiredState, FaultPolicy, GuardBackendState,
+    Interruption, InterruptionReason, Request, ResolvedLanguage, Response, RuleSpec, RuleStatus,
+    RuleStatusReason, SvcStatus, PROTO_VERSION, UNIX_SOCKET_PATH,
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{UnixListener, UnixStream};
 use tokio::sync::{watch, Mutex};
+use tokio::time::Instant;
 
 use crate::core_host::{verify_binary, CoreHost, Prepared};
+use crate::engine::{ConnKiller, Guard};
+use crate::fallback::{fallback, RoutaGone};
+#[cfg(target_os = "linux")]
+use crate::linux_guard::{cleanup_pinned_filters, LinuxGuard};
+#[cfg(target_os = "linux")]
+use crate::linux_tcpkill::LinuxConnKiller;
+use crate::persist;
+use crate::reconcile::{exe_key, guard_exes, Reconciler};
+use crate::validate::validate_desired;
 
 const USAGE: &str = "Usage:
   routa-procsvc --service
   routa-procsvc --install --owner-uid <UID> --source <dir>
   routa-procsvc --uninstall
+  routa-procsvc --cleanup
   routa-procsvc --check-install --source <dir> --owner-uid <UID>
+  routa-procsvc --watch-parent-eof --child-pid <PID> [--workdir <dir>]
 All commands accept --error-file <new-path> and --lang <tag>.";
 
 #[cfg(target_os = "macos")]
@@ -52,6 +66,10 @@ const DATA_DIR: &str = "/var/lib/routa-procsvc";
 const LAUNCHD_PLIST: &str = "/Library/LaunchDaemons/com.routa.procsvc.plist";
 #[cfg(not(target_os = "macos"))]
 const SYSTEMD_UNIT: &str = "/etc/systemd/system/routa-procsvc.service";
+#[cfg(not(target_os = "macos"))]
+const POLKIT_RULES_DIR: &str = "/etc/polkit-1/rules.d";
+#[cfg(not(target_os = "macos"))]
+const POLKIT_RULE_PATH: &str = "/etc/polkit-1/rules.d/60-routa-procsvc.rules";
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 struct OwnerMeta {
@@ -68,7 +86,9 @@ enum CliCommand {
     Service,
     Install { owner_uid: u32, source: PathBuf },
     Uninstall,
+    Cleanup,
     CheckInstall { owner_uid: u32, source: PathBuf },
+    WatchParentEof { child_pid: u32, workdir: Option<PathBuf> },
 }
 
 fn sha256_file(path: &Path) -> Result<String, String> {
@@ -76,24 +96,6 @@ fn sha256_file(path: &Path) -> Result<String, String> {
     let mut hasher = Sha256::new();
     io::copy(&mut file, &mut hasher).map_err(|e| format!("{}: {e}", path.display()))?;
     Ok(format!("{:x}", hasher.finalize()))
-}
-
-fn take_lang(args: Vec<OsString>) -> (Vec<OsString>, ResolvedLanguage) {
-    let mut rest = Vec::with_capacity(args.len());
-    let mut lang = ResolvedLanguage::ZhCn;
-    let mut iter = args.into_iter();
-    while let Some(a) = iter.next() {
-        if a == "--lang" {
-            if let Some(val) = iter.next().and_then(|v| v.into_string().ok()) {
-                if let Some(parsed) = ResolvedLanguage::from_tag(&val) {
-                    lang = parsed;
-                }
-            }
-        } else {
-            rest.push(a);
-        }
-    }
-    (rest, lang)
 }
 
 fn take_error_file(args: Vec<OsString>) -> (Vec<OsString>, Result<Option<PathBuf>, String>) {
@@ -135,6 +137,7 @@ fn parse_args(args: Vec<OsString>) -> Result<CliCommand, String> {
     match first.as_ref() {
         "--service" if args.len() == 1 => Ok(CliCommand::Service),
         "--uninstall" if args.len() == 1 => Ok(CliCommand::Uninstall),
+        "--cleanup" if args.len() == 1 => Ok(CliCommand::Cleanup),
         "--install" | "--check-install" => {
             let mut owner_uid: Option<u32> = None;
             let mut source: Option<PathBuf> = None;
@@ -167,13 +170,40 @@ fn parse_args(args: Vec<OsString>) -> Result<CliCommand, String> {
                 Ok(CliCommand::CheckInstall { owner_uid, source })
             }
         }
+        "--watch-parent-eof" => {
+            let mut child_pid: Option<u32> = None;
+            let mut workdir: Option<PathBuf> = None;
+            let mut i = 1;
+            while i < args.len() {
+                let flag = args[i].to_string_lossy();
+                let next = args
+                    .get(i + 1)
+                    .ok_or_else(|| format!("missing value for {flag}"))?;
+                match flag.as_ref() {
+                    "--child-pid" => {
+                        let raw = next.to_string_lossy();
+                        child_pid = Some(
+                            raw.parse::<u32>()
+                                .map_err(|_| format!("invalid --child-pid: {raw}"))?,
+                        );
+                    }
+                    "--workdir" => {
+                        workdir = Some(PathBuf::from(next));
+                    }
+                    other => return Err(format!("unknown argument: {other}")),
+                }
+                i += 2;
+            }
+            let child_pid = child_pid.ok_or_else(|| "missing --child-pid".to_string())?;
+            Ok(CliCommand::WatchParentEof { child_pid, workdir })
+        }
         other => Err(format!("unknown argument: {other}")),
     }
 }
 
-fn require_root() -> Result<(), (u8, String)> {
+fn require_root(lang: ResolvedLanguage) -> Result<(), (u8, String)> {
     if unsafe { libc::geteuid() } != 0 {
-        return Err((2, "administrator privileges are required".to_string()));
+        return Err((2, crate::admin_required_message(lang)));
     }
     Ok(())
 }
@@ -242,8 +272,68 @@ fn resolve_source_binaries(source: &Path) -> Result<(PathBuf, PathBuf), (u8, Str
     Ok((svc_source, src_core))
 }
 
-fn install_service(owner_uid: u32, source: &Path) -> Result<(), (u8, String)> {
-    require_root()?;
+#[cfg(not(target_os = "macos"))]
+fn resolve_username(uid: u32) -> Option<String> {
+    let pw = unsafe { libc::getpwuid(uid as libc::uid_t) };
+    if pw.is_null() {
+        return None;
+    }
+    let name_ptr = unsafe { (*pw).pw_name };
+    if name_ptr.is_null() {
+        return None;
+    }
+    let name = unsafe { CStr::from_ptr(name_ptr) }.to_str().ok()?.trim();
+    (!name.is_empty()).then(|| name.to_string())
+}
+
+#[cfg(not(target_os = "macos"))]
+fn render_polkit_rule(username: &str) -> String {
+    let quoted_user = serde_json::to_string(username).unwrap_or_else(|_| "\"\"".to_string());
+    format!(
+        "// Managed by Routa (routa-procsvc). Allows only the owning user to start the service.\n\
+         polkit.addRule(function(action, subject) {{\n\
+             if (action.id == \"org.freedesktop.systemd1.manage-units\" &&\n\
+                 action.lookup(\"unit\") == \"routa-procsvc.service\" &&\n\
+                 action.lookup(\"verb\") == \"start\" &&\n\
+                 subject.user == {quoted_user}) {{\n\
+                 return polkit.Result.YES;\n\
+             }}\n\
+         }});\n"
+    )
+}
+
+#[cfg(not(target_os = "macos"))]
+fn render_systemd_unit(exec_path: &Path) -> String {
+    format!(
+        "[Unit]\n\
+         Description=Routa Privileged TUN and Process Routing Service\n\
+         DefaultDependencies=no\n\
+         After=local-fs.target sys-fs-bpf.mount\n\
+         RequiresMountsFor={DATA_DIR}\n\
+         Before=network-pre.target network.target shutdown.target\n\
+         Wants=network-pre.target\n\
+         Conflicts=shutdown.target\n\
+         \n\
+         [Service]\n\
+         Type=simple\n\
+         ExecStart={} --service\n\
+         Restart=always\n\
+         RestartSec=2\n\
+         RuntimeDirectory=routa-procsvc\n\
+         RuntimeDirectoryMode=0755\n\
+         \n\
+         [Install]\n\
+         WantedBy=multi-user.target\n",
+        exec_path.display()
+    )
+}
+
+fn install_service(
+    owner_uid: u32,
+    source: &Path,
+    lang: ResolvedLanguage,
+) -> Result<(), (u8, String)> {
+    require_root(lang)?;
     let (svc_source, src_core) = resolve_source_binaries(source)?;
     verify_binary(&src_core).map_err(|e| (3, e))?;
 
@@ -310,26 +400,18 @@ fn install_service(owner_uid: u32, source: &Path) -> Result<(), (u8, String)> {
 
     #[cfg(not(target_os = "macos"))]
     {
-        let unit = format!(
-            "[Unit]\n\
-             Description=Routa Privileged TUN and Process Routing Service\n\
-             After=network.target\n\
-             \n\
-             [Service]\n\
-             Type=simple\n\
-             ExecStart={} --service\n\
-             Restart=on-failure\n\
-             RestartSec=2\n\
-             RuntimeDirectory=routa-procsvc\n\
-             RuntimeDirectoryMode=0755\n\
-             \n\
-             [Install]\n\
-             WantedBy=multi-user.target\n",
-            dst_svc.display()
-        );
+        let unit = render_systemd_unit(&dst_svc);
         fs::write(SYSTEMD_UNIT, unit).map_err(|e| (3, e.to_string()))?;
         fs::set_permissions(SYSTEMD_UNIT, fs::Permissions::from_mode(0o644))
             .map_err(|e| (3, e.to_string()))?;
+        if Path::new(POLKIT_RULES_DIR).is_dir() {
+            if let Some(username) = resolve_username(owner_uid) {
+                let rule = render_polkit_rule(&username);
+                fs::write(POLKIT_RULE_PATH, rule).map_err(|e| (3, e.to_string()))?;
+                fs::set_permissions(POLKIT_RULE_PATH, fs::Permissions::from_mode(0o644))
+                    .map_err(|e| (3, e.to_string()))?;
+            }
+        }
         run_cmd("systemctl", &["daemon-reload"]).map_err(|e| (3, e))?;
         run_cmd("systemctl", &["enable", "routa-procsvc.service"]).map_err(|e| (3, e))?;
         run_cmd("systemctl", &["restart", "routa-procsvc.service"]).map_err(|e| (3, e))?;
@@ -338,8 +420,8 @@ fn install_service(owner_uid: u32, source: &Path) -> Result<(), (u8, String)> {
     Ok(())
 }
 
-fn uninstall_service() -> Result<(), (u8, String)> {
-    require_root()?;
+fn uninstall_service(lang: ResolvedLanguage) -> Result<(), (u8, String)> {
+    require_root(lang)?;
     #[cfg(target_os = "macos")]
     {
         let target = format!("system/{UNIX_SERVICE_ID}");
@@ -350,7 +432,10 @@ fn uninstall_service() -> Result<(), (u8, String)> {
     {
         let _ = run_cmd("systemctl", &["disable", "--now", "routa-procsvc.service"]);
         let _ = fs::remove_file(SYSTEMD_UNIT);
+        let _ = fs::remove_file(POLKIT_RULE_PATH);
         let _ = run_cmd("systemctl", &["daemon-reload"]);
+        #[cfg(target_os = "linux")]
+        let _ = cleanup_pinned_filters(Path::new(DATA_DIR));
     }
     let _ = fs::remove_file(UNIX_SOCKET_PATH);
     if let Some(parent) = Path::new(UNIX_SOCKET_PATH).parent() {
@@ -358,6 +443,14 @@ fn uninstall_service() -> Result<(), (u8, String)> {
     }
     let _ = fs::remove_dir_all(INSTALL_DIR);
     let _ = fs::remove_dir_all(DATA_DIR);
+    Ok(())
+}
+
+fn cleanup_service_filters(lang: ResolvedLanguage) -> Result<(), (u8, String)> {
+    require_root(lang)?;
+    #[cfg(target_os = "linux")]
+    cleanup_pinned_filters(Path::new(DATA_DIR)).map_err(|e| (3, e))?;
+    let _ = fs::remove_file(Path::new(DATA_DIR).join(persist::STATE_FILE));
     Ok(())
 }
 
@@ -392,11 +485,374 @@ fn check_install(owner_uid: u32, source: &Path) -> Result<(), (u8, String)> {
     Ok(())
 }
 
+#[cfg(test)]
+#[derive(Default)]
+struct TestGuard {
+    blocks: std::collections::BTreeMap<String, String>,
+    cleaned_all: bool,
+}
+
+enum UnixGuard {
+    #[cfg(target_os = "linux")]
+    Linux(LinuxGuard),
+    #[cfg(test)]
+    Fake(TestGuard),
+    Noop,
+}
+
+impl UnixGuard {
+    fn is_active(&self) -> bool {
+        #[cfg(target_os = "linux")]
+        if matches!(self, Self::Linux(_)) {
+            return true;
+        }
+        #[cfg(test)]
+        if matches!(self, Self::Fake(_)) {
+            return true;
+        }
+        false
+    }
+
+    fn refresh_inodes_if_changed(&mut self) {
+        #[cfg(target_os = "linux")]
+        if let Self::Linux(g) = self {
+            g.refresh_inodes_if_changed();
+        }
+    }
+}
+
+impl Guard for UnixGuard {
+    fn ensure_block(&mut self, exe: &str) -> Result<(), String> {
+        match self {
+            #[cfg(target_os = "linux")]
+            Self::Linux(g) => g.ensure_block(exe),
+            #[cfg(test)]
+            Self::Fake(g) => {
+                g.blocks.insert(exe_key(exe), exe.to_string());
+                Ok(())
+            }
+            Self::Noop => Ok(()),
+        }
+    }
+
+    fn remove_block(&mut self, exe: &str) -> Result<(), String> {
+        match self {
+            #[cfg(target_os = "linux")]
+            Self::Linux(g) => g.remove_block(exe),
+            #[cfg(test)]
+            Self::Fake(g) => {
+                g.blocks.remove(&exe_key(exe));
+                Ok(())
+            }
+            Self::Noop => Ok(()),
+        }
+    }
+
+    fn tun_luid(&self) -> Option<u64> {
+        match self {
+            #[cfg(target_os = "linux")]
+            Self::Linux(g) => g.tun_luid(),
+            #[cfg(test)]
+            Self::Fake(_) => None,
+            Self::Noop => None,
+        }
+    }
+
+    fn permit_tun(&mut self, exe: &str, luid: u64) -> Result<(), String> {
+        match self {
+            #[cfg(target_os = "linux")]
+            Self::Linux(g) => g.permit_tun(exe, luid),
+            #[cfg(test)]
+            Self::Fake(_) => Ok(()),
+            Self::Noop => Ok(()),
+        }
+    }
+
+    fn revoke(&mut self, exe: &str) -> Result<(), String> {
+        match self {
+            #[cfg(target_os = "linux")]
+            Self::Linux(g) => g.revoke(exe),
+            #[cfg(test)]
+            Self::Fake(_) => Ok(()),
+            Self::Noop => Ok(()),
+        }
+    }
+
+    fn cleanup_all(&mut self) -> Result<(), String> {
+        match self {
+            #[cfg(target_os = "linux")]
+            Self::Linux(g) => g.cleanup_all(),
+            #[cfg(test)]
+            Self::Fake(g) => {
+                g.blocks.clear();
+                g.cleaned_all = true;
+                Ok(())
+            }
+            Self::Noop => Ok(()),
+        }
+    }
+
+    fn blocked_exes(&mut self) -> Result<Vec<String>, String> {
+        match self {
+            #[cfg(target_os = "linux")]
+            Self::Linux(g) => g.blocked_exes(),
+            #[cfg(test)]
+            Self::Fake(g) => Ok(g.blocks.values().cloned().collect()),
+            Self::Noop => Ok(Vec::new()),
+        }
+    }
+}
+
+enum UnixConnKiller {
+    #[cfg(target_os = "linux")]
+    Linux(LinuxConnKiller),
+    Noop,
+}
+
+impl ConnKiller for UnixConnKiller {
+    fn reset_ipv4_tcp(&mut self, exe: &str, path_rule_exes: &[String]) -> Result<u32, String> {
+        match self {
+            #[cfg(target_os = "linux")]
+            Self::Linux(k) => k.reset_ipv4_tcp(exe, path_rule_exes),
+            Self::Noop => Ok(0),
+        }
+    }
+}
+
+/// 禁止作为规则目标的组件自身二进制：已安装及运行中的 `routa-procsvc` 与 `routa-mihomo`。
+fn own_exes() -> Vec<String> {
+    let install_dir = Path::new(INSTALL_DIR);
+    let mut paths = vec![
+        install_dir.join("routa-procsvc"),
+        install_dir.join("routa-mihomo"),
+    ];
+    if let Ok(cur) = std::env::current_exe() {
+        if let Some(parent) = cur.parent() {
+            paths.push(parent.join("routa-mihomo"));
+        }
+        paths.push(cur);
+    }
+    let mut out = Vec::new();
+    for p in paths {
+        let key = exe_key(&p.to_string_lossy());
+        if !out.contains(&key) {
+            out.push(key);
+        }
+    }
+    out
+}
+
+fn guarded_keys(rules: &[RuleSpec]) -> HashSet<String> {
+    rules.iter().flat_map(guard_exes).map(exe_key).collect()
+}
+
+fn applied(errors: Vec<String>) -> Response {
+    if errors.is_empty() {
+        Response::Ok
+    } else {
+        Response::Applied { errors }
+    }
+}
+
 struct SessionState {
     core: CoreHost,
     owner_uid: u32,
-    rules: Vec<String>,
+    guard_backend: GuardBackendState,
+    reconciler: Reconciler<UnixGuard, UnixConnKiller>,
+    state_path: PathBuf,
+    last: Option<DesiredState>,
+    has_desired: bool,
+    fallback_retry: Option<Instant>,
+    fallback_cleanup: bool,
     last_interruption: Option<Interruption>,
+}
+
+impl SessionState {
+    fn new(install_dir: PathBuf, data_dir: PathBuf, owner_uid: u32, enable_guard: bool) -> Self {
+        #[cfg(target_os = "linux")]
+        let (guard, killer, guard_backend) = if enable_guard {
+            match LinuxGuard::new(data_dir.clone()) {
+                Ok(g) => (
+                    UnixGuard::Linux(g),
+                    UnixConnKiller::Linux(LinuxConnKiller),
+                    GuardBackendState::Active,
+                ),
+                Err(e) => {
+                    eprintln!("linux eBPF guard unavailable, falling back to noop: {e}");
+                    (
+                        UnixGuard::Noop,
+                        UnixConnKiller::Noop,
+                        GuardBackendState::Unavailable { reason: e },
+                    )
+                }
+            }
+        } else {
+            (
+                UnixGuard::Noop,
+                UnixConnKiller::Noop,
+                GuardBackendState::Unsupported,
+            )
+        };
+        #[cfg(not(target_os = "linux"))]
+        let (guard, killer, guard_backend) = {
+            let _ = enable_guard;
+            (
+                UnixGuard::Noop,
+                UnixConnKiller::Noop,
+                GuardBackendState::Unsupported,
+            )
+        };
+
+        let state_path = data_dir.join(persist::STATE_FILE);
+        let mut st = Self {
+            core: CoreHost::new(install_dir),
+            owner_uid,
+            guard_backend,
+            reconciler: Reconciler::new(guard, killer),
+            state_path,
+            last: None,
+            has_desired: false,
+            fallback_retry: None,
+            fallback_cleanup: false,
+            last_interruption: None,
+        };
+
+        if st.reconciler.guard().is_active() {
+            let previous_stop_clean = persist::take_clean_stop(&data_dir);
+            if let Some(saved) = persist::load(&st.state_path) {
+                let why = if previous_stop_clean {
+                    RoutaGone::NeverConnected
+                } else {
+                    RoutaGone::Crashed
+                };
+                st.fallback_cleanup = true;
+                st.last = Some(saved);
+                st.enforce_fallback(why);
+                if !previous_stop_clean {
+                    st.last_interruption = Some(Interruption {
+                        at_unix: now_unix(),
+                        reason: InterruptionReason::ServiceRestarted,
+                    });
+                }
+            }
+        }
+
+        st
+    }
+
+    fn apply_desired(&mut self, desired: DesiredState, retry: bool) -> Response {
+        if let Err(e) = validate_desired(&desired, &own_exes()) {
+            return Response::Error(e);
+        }
+        if let Some(parent) = self.state_path.parent() {
+            if let Err(e) = fs::create_dir_all(parent) {
+                return Response::Error(format!("failed to create state dir: {e}"));
+            }
+        }
+        if let Err(e) = persist::save(&self.state_path, &desired) {
+            return Response::Error(format!("failed to save state: {e}"));
+        }
+        let tun_active = self.core.tun_active();
+        let errors = if self.reconciler.guard().is_active() {
+            let rules = if tun_active {
+                desired.rules.clone()
+            } else {
+                fallback(&desired, RoutaGone::NeverConnected)
+            };
+            let errs = if retry {
+                self.reconciler.retry(rules)
+            } else {
+                self.reconciler.apply(rules)
+            };
+            self.fallback_retry = (!tun_active && !errs.is_empty())
+                .then(|| Instant::now() + Duration::from_secs(2));
+            errs
+        } else {
+            self.fallback_retry = None;
+            Vec::new()
+        };
+        self.has_desired = tun_active;
+        self.last = Some(desired);
+        applied(errors)
+    }
+
+    fn remove_stale_blocks(&mut self, keep: &HashSet<String>) -> Result<Vec<String>, String> {
+        let guard = self.reconciler.guard();
+        let exes = guard
+            .blocked_exes()
+            .map_err(|e| format!("failed to query persistent blocks: {e}"))?;
+        Ok(exes
+            .into_iter()
+            .filter(|exe| !keep.contains(&exe_key(exe)))
+            .filter_map(|exe| {
+                guard
+                    .remove_block(&exe)
+                    .err()
+                    .map(|e| format!("failed to remove persistent block for {exe}: {e}"))
+            })
+            .collect())
+    }
+
+    fn cleanup_stale_filters(&mut self) -> Response {
+        let keep = self.reconciler.protected_keys();
+        match self.remove_stale_blocks(&keep) {
+            Ok(mut errors) => {
+                if keep.is_empty() && errors.is_empty() {
+                    if let Err(e) = self.reconciler.guard().cleanup_all() {
+                        errors.push(e);
+                    }
+                    if errors.is_empty()
+                        && self.last.as_ref().is_none_or(|d| d.rules.is_empty())
+                    {
+                        let _ = fs::remove_file(&self.state_path);
+                        self.last = None;
+                        self.has_desired = false;
+                    }
+                }
+                applied(errors)
+            }
+            Err(e) => Response::Error(e),
+        }
+    }
+
+    fn enforce_fallback(&mut self, why: RoutaGone) {
+        self.has_desired = false;
+        if !self.reconciler.guard().is_active() {
+            return;
+        }
+        let Some(saved) = self.last.clone() else {
+            return;
+        };
+        let desired = fallback(&saved, why);
+        let keep = guarded_keys(&desired);
+        let mut errors = self.reconciler.retry(desired);
+        if errors.is_empty() && self.fallback_cleanup {
+            match self.remove_stale_blocks(&keep) {
+                Ok(cleanup) => errors.extend(cleanup),
+                Err(e) => errors.push(e),
+            }
+            self.fallback_cleanup = !errors.is_empty();
+        }
+        self.fallback_retry =
+            (!errors.is_empty()).then(|| Instant::now() + Duration::from_secs(2));
+    }
+
+    fn sync_guard_runtime(&mut self) {
+        self.reconciler.guard().refresh_inodes_if_changed();
+        if !self.reconciler.guard().is_active() {
+            return;
+        }
+        let tun_active = self.core.tun_active();
+        if self.has_desired && !tun_active {
+            self.enforce_fallback(RoutaGone::Crashed);
+        } else if self.has_desired && self.reconciler.tun_interface_changed() {
+            if let Some(saved) = self.last.clone() {
+                let _ = self.reconciler.apply(saved.rules);
+            }
+        } else if self.fallback_retry.is_some_and(|at| Instant::now() >= at) {
+            self.enforce_fallback(RoutaGone::NeverConnected);
+        }
+    }
 }
 
 fn now_unix() -> i64 {
@@ -439,24 +895,67 @@ async fn write_response(stream: &mut UnixStream, resp: &Response) -> io::Result<
 
 fn build_status(st: &mut SessionState) -> SvcStatus {
     st.core.refresh();
+    st.sync_guard_runtime();
+    let guard_active = st.reconciler.guard().is_active();
     let tun_active = st.core.tun_active();
-    let rules = st
-        .rules
-        .iter()
-        .map(|id| RuleStatus {
-            id: id.clone(),
-            action: Some(if tun_active {
-                "Tun".to_string()
-            } else {
-                "Direct".to_string()
-            }),
-            reason: None,
-        })
-        .collect();
+    let tun_luid = st.reconciler.guard().tun_luid();
+    let rules = match &st.guard_backend {
+        GuardBackendState::Active => st.reconciler.status(),
+        GuardBackendState::Unavailable { .. } => st
+            .last
+            .as_ref()
+            .map(|d| {
+                d.rules
+                    .iter()
+                    .map(|r| {
+                        let needs_kernel_guard =
+                            r.on_fault == FaultPolicy::Block || r.action == Action::Block;
+                        if needs_kernel_guard {
+                            RuleStatus {
+                                id: r.id.clone(),
+                                action: None,
+                                reason: Some(RuleStatusReason::GuardStateUnconfirmed),
+                            }
+                        } else {
+                            RuleStatus {
+                                id: r.id.clone(),
+                                action: Some(if tun_active {
+                                    "Tun".to_string()
+                                } else {
+                                    "Direct".to_string()
+                                }),
+                                reason: None,
+                            }
+                        }
+                    })
+                    .collect()
+            })
+            .unwrap_or_default(),
+        GuardBackendState::Unsupported => st
+            .last
+            .as_ref()
+            .map(|d| {
+                d.rules
+                    .iter()
+                    .map(|r| RuleStatus {
+                        id: r.id.clone(),
+                        action: Some(if tun_active {
+                            "Tun".to_string()
+                        } else {
+                            "Direct".to_string()
+                        }),
+                        reason: None,
+                    })
+                    .collect()
+            })
+            .unwrap_or_default(),
+    };
+    let needs_guard_sync = guard_active && tun_active && !st.has_desired && st.last.is_some();
     SvcStatus {
-        needs_guard_sync: false,
+        needs_guard_sync,
+        guard_backend: st.guard_backend.clone(),
         core: st.core.state(),
-        tun_luid: None,
+        tun_luid,
         version: PROTO_VERSION,
         owner_sid: format!("uid:{}", st.owner_uid),
         last_interruption: st.last_interruption.clone(),
@@ -506,6 +1005,8 @@ async fn handle_client(
                         break;
                     }
                 }
+                let mut st = state.lock().await;
+                st.sync_guard_runtime();
                 continue;
             }
         };
@@ -527,23 +1028,29 @@ async fn handle_client(
                 attached_pid = Some(routa_pid);
                 Response::Ok
             }
-            Request::Apply(DesiredState { rules, routa_pid })
-            | Request::RetryApply(DesiredState { rules, routa_pid }) => {
-                attached_pid = Some(routa_pid);
+            Request::Apply(desired) => {
+                attached_pid = Some(desired.routa_pid);
                 let mut st = state.lock().await;
-                st.rules = rules.into_iter().map(|r| r.id).collect();
-                Response::Applied { errors: Vec::new() }
+                st.apply_desired(desired, false)
+            }
+            Request::RetryApply(desired) => {
+                attached_pid = Some(desired.routa_pid);
+                let mut st = state.lock().await;
+                st.apply_desired(desired, true)
             }
             Request::GetStatus => {
                 let mut st = state.lock().await;
                 Response::Status(build_status(&mut st))
             }
-            Request::CleanupFilters => Response::Ok,
+            Request::CleanupFilters => {
+                let mut st = state.lock().await;
+                st.cleanup_stale_filters()
+            }
             Request::Goodbye => {
                 said_goodbye = true;
                 let mut st = state.lock().await;
                 st.core.stop();
-                st.rules.clear();
+                st.enforce_fallback(RoutaGone::Graceful);
                 let _ = write_response(&mut stream, &Response::Ok).await;
                 break;
             }
@@ -572,7 +1079,7 @@ async fn handle_client(
     if attached_pid.is_some() && !said_goodbye && !service_stopping {
         let mut st = state.lock().await;
         st.core.stop();
-        st.rules.clear();
+        st.enforce_fallback(RoutaGone::Crashed);
         st.last_interruption = Some(Interruption {
             at_unix: now_unix(),
             reason: InterruptionReason::RoutaCrashed,
@@ -638,6 +1145,8 @@ async fn serve_listener_loop(
     mut shutdown: watch::Receiver<bool>,
 ) {
     let mut active_client: Option<(watch::Sender<bool>, tokio::task::JoinHandle<()>)> = None;
+    let mut idle_tick = tokio::time::interval(Duration::from_secs(1));
+    idle_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
 
     loop {
         if active_client.as_ref().is_some_and(|(_, h)| h.is_finished()) {
@@ -652,6 +1161,11 @@ async fn serve_listener_loop(
         tokio::select! {
             biased;
             _ = shutdown.changed() => break,
+            _ = idle_tick.tick() => {
+                let mut st = state.lock().await;
+                st.core.refresh();
+                st.sync_guard_runtime();
+            }
             _ = async {
                 match active_client.as_mut() {
                     Some((_, h)) => { let _ = h.await; }
@@ -707,12 +1221,14 @@ async fn run_service_loop() -> Result<(), String> {
     let sock_path = Path::new(UNIX_SOCKET_PATH);
     let listener = bind_owner_only_socket(sock_path, owner_uid)?;
 
-    let state = Arc::new(Mutex::new(SessionState {
-        core: CoreHost::new(PathBuf::from(INSTALL_DIR)),
+    let data_dir = PathBuf::from(DATA_DIR);
+    let _ = fs::create_dir_all(&data_dir);
+    let state = Arc::new(Mutex::new(SessionState::new(
+        PathBuf::from(INSTALL_DIR),
+        data_dir.clone(),
         owner_uid,
-        rules: Vec::new(),
-        last_interruption: None,
-    }));
+        true,
+    )));
 
     let mut sigterm =
         tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
@@ -733,7 +1249,128 @@ async fn run_service_loop() -> Result<(), String> {
     serve_listener_loop(listener, Arc::clone(&state), shutdown_rx).await;
 
     state.lock().await.core.stop();
+    let _ = persist::mark_clean_stop(&data_dir);
     let _ = fs::remove_file(sock_path);
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+fn child_matches_workdir(pid: u32, workdir: &Path) -> bool {
+    let Ok(bytes) = fs::read(format!("/proc/{pid}/cmdline")) else {
+        return false;
+    };
+    let args: Vec<String> = bytes
+        .split(|&b| b == 0)
+        .filter(|s| !s.is_empty())
+        .map(|s| String::from_utf8_lossy(s).into_owned())
+        .collect();
+    let raw = workdir.to_string_lossy();
+    let canon = workdir.canonicalize().ok();
+    let canon_str = canon.as_ref().map(|p| p.to_string_lossy());
+    args.windows(2).any(|pair| {
+        pair[0] == "-d"
+            && (pair[1] == raw.as_ref() || canon_str.as_deref() == Some(pair[1].as_str()))
+    })
+}
+
+#[cfg(target_os = "macos")]
+fn child_matches_workdir(pid: u32, workdir: &Path) -> bool {
+    let Ok(out) = StdCommand::new("/bin/ps")
+        .args(["-p", &pid.to_string(), "-o", "command="])
+        .output()
+    else {
+        return false;
+    };
+    if !out.status.success() {
+        return false;
+    }
+    let cmd = String::from_utf8_lossy(&out.stdout);
+    let raw = workdir.to_string_lossy();
+    let canon = workdir.canonicalize().ok();
+    let canon_str = canon.as_ref().map(|p| p.to_string_lossy());
+    cmd.contains(&format!("-d {raw}"))
+        || canon_str
+            .as_deref()
+            .is_some_and(|c| cmd.contains(&format!("-d {c}")))
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+fn child_matches_workdir(_pid: u32, _workdir: &Path) -> bool {
+    true
+}
+
+/// 轻量非特权「父死子随」看门狗（Linux & macOS 通用）：
+/// 阻塞等待 stdin 管道；若父进程正常停机前写入 `Q` 则安静退出；
+/// 若父进程崩溃或被 `SIGKILL` 导致管道立即 EOF，则校验并终止目标 `child_pid`（`SIGTERM` -> 超时 `SIGKILL`）。
+fn run_watch_parent_eof(child_pid: u32, workdir: Option<&Path>) -> Result<(), (u8, String)> {
+    if child_pid <= 1 {
+        return Err((1, format!("invalid --child-pid: {child_pid}")));
+    }
+    let mut pfd = libc::pollfd {
+        fd: libc::STDIN_FILENO,
+        events: libc::POLLIN,
+        revents: 0,
+    };
+    loop {
+        pfd.revents = 0;
+        let rc = unsafe { libc::poll(&mut pfd, 1, 1000) };
+        if rc < 0 {
+            let err = io::Error::last_os_error();
+            if err.kind() == io::ErrorKind::Interrupted {
+                continue;
+            }
+            break;
+        }
+        if rc == 0 {
+            if !pid_alive(child_pid) {
+                return Ok(());
+            }
+            continue;
+        }
+        let mut buf = [0u8; 16];
+        let n = unsafe { libc::read(libc::STDIN_FILENO, buf.as_mut_ptr().cast(), buf.len()) };
+        if n > 0 {
+            if buf[..n as usize].contains(&b'Q') {
+                // 父进程正常解除守护，直接退出而不向子进程发信号。
+                return Ok(());
+            }
+            continue;
+        }
+        if n < 0 {
+            let err = io::Error::last_os_error();
+            if err.kind() == io::ErrorKind::Interrupted {
+                continue;
+            }
+        }
+        // n == 0 (EOF) 或读取出错：父进程写端已关闭（崩溃 / SIGKILL）。
+        break;
+    }
+
+    if !pid_alive(child_pid) {
+        return Ok(());
+    }
+    if let Some(dir) = workdir {
+        if !child_matches_workdir(child_pid, dir) {
+            return Ok(());
+        }
+    }
+    let target = child_pid as libc::pid_t;
+    unsafe {
+        libc::kill(target, libc::SIGTERM);
+    }
+    let term_deadline = std::time::Instant::now() + Duration::from_secs(2);
+    while pid_alive(child_pid) && std::time::Instant::now() < term_deadline {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    if pid_alive(child_pid) {
+        unsafe {
+            libc::kill(target, libc::SIGKILL);
+        }
+        let kill_deadline = std::time::Instant::now() + Duration::from_secs(1);
+        while pid_alive(child_pid) && std::time::Instant::now() < kill_deadline {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
     Ok(())
 }
 
@@ -749,7 +1386,7 @@ pub fn run() -> ExitCode {
         );
         return ExitCode::SUCCESS;
     }
-    let (raw, _lang) = take_lang(raw);
+    let (raw, lang) = crate::take_lang(raw);
     let (args, err_file) = take_error_file(raw);
     let err_file = match err_file {
         Ok(f) => f,
@@ -783,9 +1420,13 @@ pub fn run() -> ExitCode {
             };
             rt.block_on(run_service_loop()).map_err(|e| (3u8, e))
         }
-        CliCommand::Install { owner_uid, source } => install_service(owner_uid, &source),
-        CliCommand::Uninstall => uninstall_service(),
+        CliCommand::Install { owner_uid, source } => install_service(owner_uid, &source, lang),
+        CliCommand::Uninstall => uninstall_service(lang),
+        CliCommand::Cleanup => cleanup_service_filters(lang),
         CliCommand::CheckInstall { owner_uid, source } => check_install(owner_uid, &source),
+        CliCommand::WatchParentEof { child_pid, workdir } => {
+            run_watch_parent_eof(child_pid, workdir.as_deref())
+        }
     };
 
     match result {
@@ -832,12 +1473,12 @@ mod tests {
         let mode = fs::symlink_metadata(&sock).unwrap().permissions().mode() & 0o777;
         assert_eq!(mode, 0o600, "socket must be owner-only 0600");
 
-        let state = Arc::new(Mutex::new(SessionState {
-            core: CoreHost::new(dir.path().to_path_buf()),
-            owner_uid: uid,
-            rules: Vec::new(),
-            last_interruption: None,
-        }));
+        let state = Arc::new(Mutex::new(SessionState::new(
+            dir.path().to_path_buf(),
+            dir.path().to_path_buf(),
+            uid,
+            false,
+        )));
         let (shutdown_tx, shutdown_rx) = watch::channel(false);
         let server = tokio::spawn(serve_listener_loop(listener, Arc::clone(&state), shutdown_rx));
 
@@ -861,5 +1502,156 @@ mod tests {
             .await
             .expect("service loop must exit promptly on shutdown signal")
             .unwrap();
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn systemd_unit_and_polkit_rule_match_hardening_requirements() {
+        let unit = render_systemd_unit(Path::new("/usr/local/libexec/routa-procsvc/routa-procsvc"));
+        for required in [
+            "DefaultDependencies=no",
+            "After=local-fs.target sys-fs-bpf.mount",
+            "RequiresMountsFor=/var/lib/routa-procsvc",
+            "Before=network-pre.target network.target shutdown.target",
+            "Wants=network-pre.target",
+            "Conflicts=shutdown.target",
+            "Restart=always",
+        ] {
+            assert!(unit.contains(required), "missing {required} in:\n{unit}");
+        }
+
+        let rule = render_polkit_rule("alice");
+        assert!(rule.contains("org.freedesktop.systemd1.manage-units"));
+        assert!(rule.contains("routa-procsvc.service"));
+        assert!(rule.contains("action.lookup(\"verb\") == \"start\""));
+        assert!(rule.contains("subject.user == \"alice\""));
+        assert!(!rule.contains("\"stop\""));
+    }
+
+    #[test]
+    fn parse_args_supports_watch_parent_eof() {
+        let parsed = parse_args(vec![
+            OsString::from("--watch-parent-eof"),
+            OsString::from("--child-pid"),
+            OsString::from("4242"),
+            OsString::from("--workdir"),
+            OsString::from("/tmp/routa-work"),
+        ])
+        .unwrap();
+        assert_eq!(
+            parsed,
+            CliCommand::WatchParentEof {
+                child_pid: 4242,
+                workdir: Some(PathBuf::from("/tmp/routa-work")),
+            }
+        );
+    }
+
+    #[test]
+    fn unavailable_guard_backend_never_fabricates_healthy_block_rules() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut st = SessionState::new(
+            dir.path().to_path_buf(),
+            dir.path().to_path_buf(),
+            1000,
+            false,
+        );
+        st.guard_backend = GuardBackendState::Unavailable {
+            reason: "BTF vmlinux missing".into(),
+        };
+        let desired = DesiredState {
+            routa_pid: std::process::id(),
+            rules: vec![RuleSpec {
+                id: "r1".into(),
+                exe_path: "/usr/bin/curl".into(),
+                kind: routa_procsvc_proto::ProcessKind::Path,
+                guard_paths: vec![],
+                action: Action::Tun,
+                on_fault: FaultPolicy::Block,
+                reset_on_change: false,
+            }],
+        };
+        assert_eq!(st.apply_desired(desired, false), Response::Ok);
+        let status = build_status(&mut st);
+        assert_eq!(
+            status.guard_backend,
+            GuardBackendState::Unavailable {
+                reason: "BTF vmlinux missing".into()
+            }
+        );
+        assert_eq!(status.rules.len(), 1);
+        assert_eq!(status.rules[0].action, None);
+        assert_eq!(
+            status.rules[0].reason,
+            Some(RuleStatusReason::GuardStateUnconfirmed)
+        );
+    }
+
+    #[test]
+    fn apply_rejects_self_or_core_and_cleanup_only_removes_stale_blocks() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut fake = TestGuard::default();
+        fake.blocks
+            .insert(exe_key("/usr/bin/stale-app"), "/usr/bin/stale-app".into());
+
+        let mut st = SessionState {
+            core: CoreHost::new(dir.path().to_path_buf()),
+            owner_uid: 1000,
+            guard_backend: GuardBackendState::Active,
+            reconciler: Reconciler::new(UnixGuard::Fake(fake), UnixConnKiller::Noop),
+            state_path: dir.path().join(persist::STATE_FILE),
+            last: None,
+            has_desired: false,
+            fallback_retry: None,
+            fallback_cleanup: false,
+            last_interruption: None,
+        };
+
+        // 禁止将托管内核加入规则
+        let bad = DesiredState {
+            routa_pid: std::process::id(),
+            rules: vec![RuleSpec {
+                id: "bad".into(),
+                exe_path: "routa-mihomo".into(),
+                kind: routa_procsvc_proto::ProcessKind::Name,
+                guard_paths: vec![],
+                action: Action::Block,
+                on_fault: FaultPolicy::Block,
+                reset_on_change: false,
+            }],
+        };
+        assert!(matches!(st.apply_desired(bad, false), Response::Error(_)));
+
+        // 下发一条正常受保护规则
+        let good = DesiredState {
+            routa_pid: std::process::id(),
+            rules: vec![RuleSpec {
+                id: "r1".into(),
+                exe_path: "/usr/bin/curl".into(),
+                kind: routa_procsvc_proto::ProcessKind::Path,
+                guard_paths: vec![],
+                action: Action::Block,
+                on_fault: FaultPolicy::Block,
+                reset_on_change: false,
+            }],
+        };
+        assert_eq!(st.apply_desired(good, false), Response::Ok);
+        assert!(st.state_path.exists());
+
+        // CleanupFilters 仅删除陈旧的 /usr/bin/stale-app，保留 /usr/bin/curl 与 state.json
+        assert_eq!(st.cleanup_stale_filters(), Response::Ok);
+        let remaining = st.reconciler.guard().blocked_exes().unwrap();
+        assert_eq!(remaining, vec!["/usr/bin/curl".to_string()]);
+        assert!(st.state_path.exists());
+
+        // 清空规则后再 CleanupFilters：无任何受保护阻断项时彻底清理
+        let empty = DesiredState {
+            routa_pid: std::process::id(),
+            rules: vec![],
+        };
+        assert_eq!(st.apply_desired(empty, false), Response::Ok);
+        assert_eq!(st.cleanup_stale_filters(), Response::Ok);
+        assert!(st.reconciler.guard().blocked_exes().unwrap().is_empty());
+        assert!(!st.state_path.exists());
     }
 }

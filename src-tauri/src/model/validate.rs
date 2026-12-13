@@ -123,15 +123,15 @@ pub(crate) fn process_entry_problem(kind: ProcessKind, value: &str) -> Option<Ex
 
 fn validate_process_routing(model: &Model, errors: &mut Vec<ValidationError>) {
     let pr = &model.process_routing;
-    // 应用规则的进程名（小写）→ 应用规则名称。
+    // 应用规则的进程名（按平台大小写规则折叠）→ 应用规则名称。
     let app_names: std::collections::HashMap<String, &str> = pr
         .rules
         .iter()
         .filter(|r| r.app_id.is_some())
         .flat_map(|r| r.processes.iter().filter(|e| e.kind == ProcessKind::Name).map(move |e| (r, e)))
-        .map(|(r, e)| (normalize_exe_path(&e.value).to_lowercase(), r.name.as_str()))
+        .map(|(r, e)| (super::normalize::fold_exe_key(&e.value), r.name.as_str()))
         .collect();
-    // 每个合法条目按 (类型, 小写值) 分组，按出现顺序记下所在规则与规范化后的值。
+    // 每个合法条目按 (类型, 判同键) 分组，按出现顺序记下所在规则与规范化后的值。
     type Hits<'a> = Vec<(&'a ProcessRule, String)>;
     let mut groups: Vec<((ProcessKind, String), Hits)> = Vec::new();
     let mut index: std::collections::HashMap<(ProcessKind, String), usize> = std::collections::HashMap::new();
@@ -152,7 +152,7 @@ fn validate_process_routing(model: &Model, errors: &mut Vec<ValidationError>) {
                 continue;
             }
             // 进程名只与进程名比、路径只与路径比；按路径的规则优先，二者共存不算重复。
-            let key = (entry.kind, p.to_lowercase());
+            let key = (entry.kind, super::normalize::fold_exe_key(&p));
             let i = *index.entry(key.clone()).or_insert_with(|| {
                 groups.push((key, Vec::new()));
                 groups.len() - 1
@@ -160,7 +160,7 @@ fn validate_process_routing(model: &Model, errors: &mut Vec<ValidationError>) {
             groups[i].1.push((r, p));
         }
     }
-    for ((kind, low), hits) in &groups {
+    for ((kind, folded), hits) in &groups {
         let manual = hits.iter().find(|(r, _)| r.app_id.is_none());
         // 与应用规则重复，或手动规则的路径指向应用规则管理的进程名（服务优先按路径匹配，
         // 应用开关会因此失效）：提示该进程由哪个应用管理。
@@ -168,7 +168,7 @@ fn validate_process_routing(model: &Model, errors: &mut Vec<ValidationError>) {
         let path_app = || {
             manual
                 .filter(|_| *kind == ProcessKind::Path)
-                .and_then(|_| app_names.get(process_file_name(low)).copied())
+                .and_then(|_| app_names.get(process_file_name(folded)).copied())
         };
         match shared_app.map(|r| r.name.as_str()).or_else(path_app) {
             Some(app) => errors.push(ValidationError::AppProcess {
@@ -591,15 +591,22 @@ mod tests {
     #[test]
     fn name_vs_name_and_same_path_are_duplicates() {
         #[cfg(windows)]
-        let (p1, p2) = (r"C:\x\a.exe", "c:/X/A.exe");
-        #[cfg(not(windows))]
-        let (p1, p2) = ("/opt/x/a", " /opt/X/A ");
+        let (n_dup, p1, p2) = ("A.EXE", r"C:\x\a.exe", "c:/X/A.exe");
+        #[cfg(target_os = "macos")]
+        let (n_dup, p1, p2) = ("A.EXE", "/opt/x/a", " /opt/X/A ");
+        #[cfg(not(any(windows, target_os = "macos")))]
+        let (n_dup, p1, p2) = (" a.exe ", "/opt/x/a", " /opt/x/a ");
         for m in [
-            pmodel(|l| vec![nrule(&["a.exe"], l), nrule(&["b.exe", "A.EXE"], l)]),
+            pmodel(|l| vec![nrule(&["a.exe"], l), nrule(&["b.exe", n_dup], l)]),
             pmodel(|l| vec![prule(p1, l), prule(p2, l)]),
-            pmodel(|l| vec![nrule(&["a.exe", "A.EXE"], l)]),
+            pmodel(|l| vec![nrule(&["a.exe", n_dup], l)]),
         ] {
             assert_eq!(dups(&m), 1, "{:?}", errs(&m));
+        }
+        #[cfg(not(any(windows, target_os = "macos")))]
+        {
+            assert_eq!(validate(&pmodel(|l| vec![nrule(&["cursor", "Cursor"], l)])), Ok(()));
+            assert_eq!(validate(&pmodel(|l| vec![prule("/opt/x/a", l), prule("/opt/X/A", l)])), Ok(()));
         }
     }
 
@@ -617,6 +624,10 @@ mod tests {
     }
     #[test]
     fn duplicate_with_app_rule_reports_app_process() {
+        #[cfg(any(windows, target_os = "macos"))]
+        let manual_name = "chatgpt.exe";
+        #[cfg(not(any(windows, target_os = "macos")))]
+        let manual_name = "ChatGPT.exe";
         let mut m = Model::default();
         m.process_routing.rules.push(ProcessRule {
             name: "ChatGPT".into(),
@@ -624,9 +635,9 @@ mod tests {
             processes: vec![ProcessEntry::name("ChatGPT.exe")],
             ..Default::default()
         });
-        m.process_routing.rules.push(ProcessRule { processes: vec![ProcessEntry::name("chatgpt.exe")], ..Default::default() });
+        m.process_routing.rules.push(ProcessRule { processes: vec![ProcessEntry::name(manual_name)], ..Default::default() });
         let e = errs(&m);
-        assert!(e.contains(&ValidationError::AppProcess { exe_path: "chatgpt.exe".into(), app: "ChatGPT".into() }), "{e:?}");
+        assert!(e.contains(&ValidationError::AppProcess { exe_path: manual_name.into(), app: "ChatGPT".into() }), "{e:?}");
         assert!(!e.iter().any(|e| matches!(e, ValidationError::DuplicateProcessRule { .. })));
     }
 
@@ -643,8 +654,10 @@ mod tests {
     fn manual_path_to_app_process_name_reports_app_process() {
         #[cfg(windows)]
         let path = r"C:\Apps\chatgpt.EXE";
-        #[cfg(not(windows))]
+        #[cfg(target_os = "macos")]
         let path = "/opt/apps/chatgpt.EXE";
+        #[cfg(not(any(windows, target_os = "macos")))]
+        let path = "/opt/apps/ChatGPT.exe";
         let manual = ProcessRule { processes: vec![ProcessEntry::path(path)], ..Default::default() };
         for rules in [vec![chatgpt_app_rule(), manual.clone()], vec![manual, chatgpt_app_rule()]] {
             let mut m = Model::default();
@@ -656,11 +669,15 @@ mod tests {
 
     #[test]
     fn app_rule_after_two_manual_duplicates_reports_app_process() {
-        let manual = || ProcessRule { processes: vec![ProcessEntry::name("chatgpt.exe")], ..Default::default() };
+        #[cfg(any(windows, target_os = "macos"))]
+        let manual_name = "chatgpt.exe";
+        #[cfg(not(any(windows, target_os = "macos")))]
+        let manual_name = "ChatGPT.exe";
+        let manual = || ProcessRule { processes: vec![ProcessEntry::name(manual_name)], ..Default::default() };
         let mut m = Model::default();
         m.process_routing.rules = vec![manual(), manual(), chatgpt_app_rule()];
         let e = errs(&m);
-        assert_eq!(e, vec![ValidationError::AppProcess { exe_path: "chatgpt.exe".into(), app: "ChatGPT".into() }]);
+        assert_eq!(e, vec![ValidationError::AppProcess { exe_path: manual_name.into(), app: "ChatGPT".into() }]);
     }
 
     fn pmodel(rules: impl FnOnce(&Listener) -> Vec<ProcessRule>) -> Model {
@@ -672,11 +689,13 @@ mod tests {
     }
 
     #[test]
-    fn process_rule_duplicate_path_case_insensitive() {
+    fn process_rule_duplicate_path_respects_platform_case_rules() {
         #[cfg(windows)]
         let (p1, p2, single) = ("C:\\测试\\Ä.exe", "c:/测试/ä.EXE", " C:/a/b.exe ");
-        #[cfg(not(windows))]
+        #[cfg(target_os = "macos")]
         let (p1, p2, single) = ("/opt/测试/Ä", "/OPT/测试/ä", " /opt/a/b ");
+        #[cfg(not(any(windows, target_os = "macos")))]
+        let (p1, p2, single) = ("/opt/测试/Ä", " /opt/测试/Ä ", " /opt/a/b ");
         let m = pmodel(|l| vec![prule(p1, l), prule(p2, l)]);
         let e = errs(&m);
         assert_eq!(e.len(), 1, "{e:?}");

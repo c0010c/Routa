@@ -7,12 +7,12 @@ use routa_procsvc_proto::{guard_path_problem, FaultPolicy, LearnedPath, ProcessK
 
 use super::decide::rule_of_spec;
 use super::processes::RunningProcess;
-use crate::model::normalize::normalize_exe_path;
+use crate::model::normalize::{fold_exe_key, normalize_exe_path};
 use crate::model::{Model, ProcessRouting, ProcessRule, ProcessRuleId};
 
-/// 判同用的键：去首尾空白、`/` → `\`、小写（与服务端 `exe_key` 一致）。
+/// 判同用的键：去首尾空白、Windows `/` → `\`、按平台大小写规则折叠（与服务端 `exe_key` 一致）。
 pub fn exe_key(p: &str) -> String {
-    normalize_exe_path(p).to_lowercase()
+    fold_exe_key(p)
 }
 
 /// 规则处在学习状态：启用、Block、至少一个按进程名的条目。
@@ -189,11 +189,19 @@ mod tests {
             r"C:\B\ChatGPT.exe",
             r"C:\A\ChatGPT.exe",
         );
-        #[cfg(not(windows))]
+        #[cfg(target_os = "macos")]
         let (proc_name, p1, p1_dup, p2, expected) = (
             "ChatGPT",
             "/opt/A/ChatGPT",
-            " /opt/a/ChatGPT ",
+            " /opt/a/chatgpt ",
+            "/opt/B/ChatGPT",
+            "/opt/A/ChatGPT",
+        );
+        #[cfg(not(any(windows, target_os = "macos")))]
+        let (proc_name, p1, p1_dup, p2, expected) = (
+            "ChatGPT",
+            "/opt/A/ChatGPT",
+            " /opt/A/ChatGPT ",
             "/opt/B/ChatGPT",
             "/opt/A/ChatGPT",
         );
@@ -212,17 +220,25 @@ mod tests {
     #[test]
     fn seed_only_for_newly_learning_names() {
         #[cfg(windows)]
-        let (proc_name, proc_name_upper, p_a, p_b, p_other) = (
+        let (proc_name, proc_name_same, p_a, p_b, p_other) = (
             "chrome.exe",
             "Chrome.exe",
             r"C:\A\chrome.exe",
             r"C:\B\chrome.exe",
             r"C:\A\other.exe",
         );
-        #[cfg(not(windows))]
-        let (proc_name, proc_name_upper, p_a, p_b, p_other) = (
+        #[cfg(target_os = "macos")]
+        let (proc_name, proc_name_same, p_a, p_b, p_other) = (
             "chrome",
             "Chrome",
+            "/opt/A/chrome",
+            "/opt/B/chrome",
+            "/opt/A/other",
+        );
+        #[cfg(not(any(windows, target_os = "macos")))]
+        let (proc_name, proc_name_same, p_a, p_b, p_other) = (
+            "chrome",
+            " chrome ",
             "/opt/A/chrome",
             "/opt/B/chrome",
             "/opt/A/other",
@@ -240,10 +256,19 @@ mod tests {
         assert_eq!(rule.learned, vec![p_a.to_string()]);
 
         // 之前已是同名 Block：不再预记录。
-        let before = block_rule("r1", vec![ProcessEntry::name(proc_name_upper)]);
+        let before = block_rule("r1", vec![ProcessEntry::name(proc_name_same)]);
         let mut rule = block_rule("r1", vec![ProcessEntry::name(proc_name)]);
         seed(&m, Some(&before), &mut rule, &procs);
         assert!(rule.learned.is_empty());
+
+        #[cfg(not(any(windows, target_os = "macos")))]
+        {
+            // Linux 进程名区分大小写：之前是 "Chrome"，改为 "chrome" 时属于新进入学习的进程名。
+            let before_upper = block_rule("r1", vec![ProcessEntry::name("Chrome")]);
+            let mut rule_lower = block_rule("r1", vec![ProcessEntry::name("chrome")]);
+            seed(&m, Some(&before_upper), &mut rule_lower, &procs);
+            assert_eq!(rule_lower.learned, vec![p_a.to_string()]);
+        }
 
         // 之前是 Direct：本次才进入学习。
         let before = ProcessRule { on_fault: FaultPolicy::Direct, ..before };

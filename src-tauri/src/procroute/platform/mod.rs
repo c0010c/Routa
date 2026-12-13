@@ -32,3 +32,8 @@ pub fn default_backend() -> Arc<dyn PlatformBackend> {
 pub fn component_exes() -> Vec<PathBuf> {
     default_backend().component_exes()
 }
+
+/// 当前平台与运行环境是否支持系统级进程断流保护（Guard）。
+pub fn supports_guard() -> bool {
+    default_backend().capabilities().supports_guard
+}

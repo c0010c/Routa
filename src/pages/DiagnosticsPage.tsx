@@ -55,6 +55,10 @@ export function DiagnosticsPage() {
 
   const core = status?.core;
   const component = procStatus?.component;
+  const tunSupported =
+    desktop?.capabilities?.tun ?? procStatus?.guard_state !== "Unsupported";
+  const processRoutingSupported =
+    desktop?.capabilities?.process_routing ?? procStatus?.guard_state !== "Unsupported";
   const connectionMode = desktop?.connection ?? null;
   const listeners = useMemo(() => (model?.listeners ?? []), [model]);
   const effectiveIds = useMemo(
@@ -180,7 +184,7 @@ export function DiagnosticsPage() {
       label: t("rows.tunRouteConflictLabel"),
       value:
         (status?.tun_route_warning ? formatBackendText(status.tun_route_warning) : null) ??
-        (procStatus?.guard_state === "Unsupported"
+        (!tunSupported
           ? t("rows.unsupported")
           : status
             ? t("rows.noRouteConflict")
@@ -198,7 +202,7 @@ export function DiagnosticsPage() {
             ? "err"
             : "warn",
       action:
-        procStatus?.guard_state !== "Unsupported" && component && component !== "Running" && component !== "OwnedByOtherUser" ? (
+        processRoutingSupported && component && component !== "Running" && component !== "OwnedByOtherUser" ? (
           <Button
             size="small"
             theme="light"

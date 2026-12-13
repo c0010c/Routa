@@ -1,13 +1,13 @@
 //! Routa 与进程分流服务（RoutaProcSvc）之间命名管道协议：消息类型与分帧。
 
 pub mod managed_config;
-#[cfg(windows)]
 pub mod netroute;
 
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 
-// v13 expands ResolvedLanguage to 14 locales and removes pipe-level SetLang session state.
-pub const PROTO_VERSION: u32 = 13;
+// v14 adds GuardBackendState to SvcStatus so the desktop client never misreports
+// a degraded/unavailable eBPF guard as Active.
+pub const PROTO_VERSION: u32 = 14;
 pub const PIPE_NAME: &str = r"\\.\pipe\RoutaProcSvc";
 pub const SERVICE_NAME: &str = "RoutaProcSvc";
 pub const TUN_DEVICE_WINDOWS_LINUX: &str = "RoutaTun";
@@ -357,11 +357,23 @@ pub struct Flow {
     pub received: u64,
 }
 
+/// 服务端原生内核门卫后端的真实运行状态。
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+pub enum GuardBackendState {
+    Active,
+    Unavailable { reason: String },
+    #[default]
+    Unsupported,
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct SvcStatus {
     /// A newly active hosted TUN needs the current desktop rules before WFP can permit it.
     #[serde(default)]
     pub needs_guard_sync: bool,
+    #[serde(default)]
+    pub guard_backend: GuardBackendState,
     #[serde(default)]
     pub core: CoreState,
     /// 当前处于运行状态的 RoutaTun 接口。
@@ -641,11 +653,21 @@ mod tests {
         assert!(decode::<RuleSpec>(json.as_bytes()).unwrap().guard_paths.is_empty());
 
         let json = r#"{"version":5,"owner_sid":"s","last_interruption":null,"truncated_flows":false,"conflicts":[],"rules":[]}"#;
-        assert!(decode::<SvcStatus>(json.as_bytes()).unwrap().learned.is_empty());
+        let parsed_status = decode::<SvcStatus>(json.as_bytes()).unwrap();
+        assert!(parsed_status.learned.is_empty());
+        assert_eq!(parsed_status.guard_backend, GuardBackendState::Unsupported);
 
         let ds = serde_json::to_string(&DesiredState { rules: vec![], routa_pid: 1 }).unwrap();
         assert!(!ds.contains("on_routa_exit"));
-        assert_eq!(PROTO_VERSION, 13);
+        assert_eq!(PROTO_VERSION, 14);
+        for gb in [
+            GuardBackendState::Active,
+            GuardBackendState::Unavailable { reason: "btf missing".into() },
+            GuardBackendState::Unsupported,
+        ] {
+            let buf = encode(&gb).unwrap();
+            assert_eq!(decode::<GuardBackendState>(&buf[4..]).unwrap(), gb);
+        }
         let tun_json = serde_json::to_string(&Action::Tun).unwrap();
         assert_eq!(serde_json::from_str::<Action>(&tun_json).unwrap(), Action::Tun);
         let lp = LearnedPath { rule_id: "r1".into(), path: r"C:\a\x.exe".into() };

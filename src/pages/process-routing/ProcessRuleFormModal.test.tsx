@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import type { ProcessRule } from "../../bindings";
+import { setDetectedPlatform } from "../../lib/processRule";
 import { ProcessRuleFormModal } from "./shared";
 
 const capability = vi.hoisted(() => ({ guard_state: "Inactive" }));
@@ -64,5 +65,43 @@ it("hides blocking on unsupported platforms and saves a node rule with direct fa
     );
   } finally {
     capability.guard_state = "Inactive";
+  }
+});
+
+it("removes uppercase process chips on Linux without touching lowercase processes", async () => {
+  setDetectedPlatform("linux");
+  try {
+    const rule: ProcessRule = {
+      id: "linux-case",
+      name: "Linux 大小写",
+      processes: [
+        { kind: "Name", value: "Cursor" },
+        { kind: "Name", value: "cursor" },
+      ],
+      learned: [],
+      target: { Node: { manual_id: "node" } },
+      interface: null,
+      interface_name: null,
+      on_fault: "Direct",
+      user_enabled: true,
+      reset_on_change: false,
+      app_id: null,
+    };
+    render(<ProcessRuleFormModal rule={rule} onClose={() => {}} />);
+    const upperChip = screen.getByText("Cursor").closest(".semi-tag") as HTMLElement;
+    const closeBtn = upperChip.querySelector(".semi-tag-close") as HTMLElement;
+    fireEvent.click(closeBtn);
+    expect(screen.queryByText("Cursor")).toBeNull();
+    expect(screen.getByText("cursor")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "保存" }));
+    await waitFor(() =>
+      expect(save).toHaveBeenLastCalledWith({
+        ...rule,
+        processes: [{ kind: "Name", value: "cursor" }],
+      }),
+    );
+  } finally {
+    setDetectedPlatform(undefined);
   }
 });

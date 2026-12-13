@@ -467,6 +467,17 @@ impl Link {
             GuardState::Unsupported
         } else if !needs_guard {
             GuardState::Inactive
+        } else if let Some(routa_procsvc_proto::GuardBackendState::Unavailable { reason }) =
+            self.svc.as_ref().map(|s| &s.guard_backend)
+        {
+            GuardState::Degraded {
+                reason: BackendError::detail(ErrorCode::OperationFailed, reason.clone()),
+            }
+        } else if matches!(
+            self.svc.as_ref().map(|s| &s.guard_backend),
+            Some(routa_procsvc_proto::GuardBackendState::Unsupported)
+        ) {
+            GuardState::Unsupported
         } else if desired.rules.iter().any(|r| {
             r.on_fault == routa_procsvc_proto::FaultPolicy::Block
                 && r.kind == routa_procsvc_proto::ProcessKind::Name
@@ -1155,6 +1166,7 @@ mod tests {
             if self.status_replies.is_empty() {
                 return Ok(SvcStatus {
                     needs_guard_sync: false,
+                    guard_backend: routa_procsvc_proto::GuardBackendState::Active,
                     core: Default::default(),
                     tun_luid: None,
                     version: PROTO_VERSION,
@@ -1540,6 +1552,7 @@ mod tests {
         link.syncer.last_sent = Some(desired.clone());
         link.svc = Some(SvcStatus {
             needs_guard_sync: false,
+            guard_backend: routa_procsvc_proto::GuardBackendState::Active,
             core: Default::default(),
             tun_luid: None,
             version: PROTO_VERSION,
@@ -1594,6 +1607,7 @@ mod tests {
         link.bps.insert("r1".into(), (10, 20));
         link.svc = Some(SvcStatus {
             needs_guard_sync: false,
+            guard_backend: routa_procsvc_proto::GuardBackendState::Active,
             core: Default::default(),
             tun_luid: None,
             version: PROTO_VERSION,
@@ -1646,6 +1660,7 @@ mod tests {
         };
         link.svc = Some(SvcStatus {
             needs_guard_sync: false,
+            guard_backend: routa_procsvc_proto::GuardBackendState::Active,
             core: Default::default(),
             tun_luid: None,
             version: PROTO_VERSION,
@@ -1718,5 +1733,45 @@ mod tests {
         assert_eq!(desired(&model, true).rules[0].action, routa_procsvc_proto::Action::Block);
         model.process_routing.rules[0].on_fault = routa_procsvc_proto::FaultPolicy::Direct;
         assert!(desired(&model, true).rules.is_empty());
+    }
+
+    #[test]
+    fn unavailable_guard_backend_marks_guard_state_degraded_never_active() {
+        let desired = state("/usr/bin/curl");
+        let mut link = Link::default();
+        let (session, _) = FakeSession::new(vec![]);
+        link.attach(Ok(Box::new(session)));
+        link.syncer.last_sent = Some(desired.clone());
+        link.syncer.attempted = Some(desired.clone());
+        link.svc = Some(SvcStatus {
+            needs_guard_sync: false,
+            guard_backend: routa_procsvc_proto::GuardBackendState::Unavailable {
+                reason: "eBPF fentry attach failed".into(),
+            },
+            core: Default::default(),
+            tun_luid: None,
+            version: PROTO_VERSION,
+            owner_sid: "uid:1000".into(),
+            last_interruption: None,
+            truncated_flows: false,
+            conflicts: vec![],
+            rules: vec![routa_procsvc_proto::RuleStatus {
+                id: "r1".into(),
+                action: None,
+                reason: Some(routa_procsvc_proto::RuleStatusReason::GuardStateUnconfirmed),
+            }],
+            learned: vec![],
+        });
+
+        let view = link.view(&desired, &HashMap::new());
+        assert_eq!(
+            view.guard_state,
+            GuardState::Degraded {
+                reason: BackendError::detail(
+                    ErrorCode::OperationFailed,
+                    "eBPF fentry attach failed",
+                ),
+            }
+        );
     }
 }

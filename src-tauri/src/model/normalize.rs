@@ -22,22 +22,35 @@ pub fn normalize_exe_path(p: &str) -> String {
     }
 }
 
+/// 进程名或路径的判同键：先做 [`normalize_exe_path`]，Windows 与 macOS（默认 APFS）按不区分大小写折叠，
+/// Linux 区分大小写（与服务端 `exe_key` 及前端 `foldProcessKey` 一致）。
+pub fn fold_exe_key(p: &str) -> String {
+    let norm = normalize_exe_path(p);
+    #[cfg(any(windows, target_os = "macos"))]
+    {
+        norm.to_lowercase()
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    {
+        norm
+    }
+}
+
 /// 修剪规则已知的程序位置：规则停用或 `on_fault≠Block` 时清空；否则只保留文件名对得上
-/// 某个 `Name` 条目、且不是本规则 `Path` 条目的路径，按不区分大小写去重。
+/// 某个 `Name` 条目、且不是本规则 `Path` 条目的路径，按平台大小写规则去重。
 pub fn prune_learned(r: &mut ProcessRule) {
     if !r.user_enabled || r.on_fault != FaultPolicy::Block {
         r.learned.clear();
         return;
     }
-    let key = |p: &str| normalize_exe_path(p).to_lowercase();
     let names: Vec<&str> = r.processes.iter().filter(|p| p.kind == ProcessKind::Name).map(|p| p.value.as_str()).collect();
-    let paths: Vec<String> = r.processes.iter().filter(|p| p.kind == ProcessKind::Path).map(|p| key(&p.value)).collect();
+    let paths: Vec<String> = r.processes.iter().filter(|p| p.kind == ProcessKind::Path).map(|p| fold_exe_key(&p.value)).collect();
     let mut seen = std::collections::HashSet::new();
     r.learned = std::mem::take(&mut r.learned)
         .into_iter()
         .map(|p| normalize_exe_path(&p))
         .filter(|p| {
-            let k = key(p);
+            let k = fold_exe_key(p);
             is_guard_path_for(&names, p) && !paths.contains(&k) && seen.insert(k)
         })
         .collect();
@@ -202,12 +215,20 @@ mod tests {
             r"c:/a/A.EXE",
             r"C:\B\b.exe",
         );
-        #[cfg(not(windows))]
+        #[cfg(target_os = "macos")]
         let (proc_name, own_p, p_a, p_a_dup, p_b) = (
             "a",
             "/opt/P/a",
             "/opt/A/a",
-            " /opt/a/a ",
+            " /opt/a/A ",
+            "/opt/B/b",
+        );
+        #[cfg(not(any(windows, target_os = "macos")))]
+        let (proc_name, own_p, p_a, p_a_dup, p_b) = (
+            "a",
+            "/opt/P/a",
+            "/opt/A/a",
+            " /opt/A/a ",
             "/opt/B/b",
         );
         let base = ProcessRule {
@@ -243,6 +264,18 @@ mod tests {
         m.process_routing.rules.push(ProcessRule { on_fault: FaultPolicy::Direct, ..base });
         normalize(&mut m);
         assert!(m.process_routing.rules[0].learned.is_empty());
+        #[cfg(not(any(windows, target_os = "macos")))]
+        {
+            // Linux 路径区分大小写：同进程名下不同大小写目录应当保留，不同大小写文件名由 guard_path_problem 剔除。
+            let mut r = ProcessRule {
+                processes: vec![ProcessEntry::name("a")],
+                learned: vec!["/opt/A/a".into(), "/opt/a/a".into(), "/opt/A/A".into()],
+                on_fault: FaultPolicy::Block,
+                ..ProcessRule::default()
+            };
+            prune_learned(&mut r);
+            assert_eq!(r.learned, vec!["/opt/A/a".to_string(), "/opt/a/a".to_string()]);
+        }
     }
 
     #[test]

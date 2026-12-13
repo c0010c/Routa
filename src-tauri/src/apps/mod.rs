@@ -124,11 +124,11 @@ impl ManagedApps {
         let cfg = self.user_config();
         let mut out = Vec::with_capacity(base.apps.len() + cfg.custom_apps.len());
 
+        let guard_supported = crate::procroute::platform::supports_guard();
         for mut app in base.apps {
             app.install = app.effective_install().to_vec();
             app.processes = app.effective_processes().to_vec();
-            #[cfg(not(windows))]
-            {
+            if !guard_supported {
                 app.on_fault = FaultPolicy::Direct;
             }
             if let Some(ov) = cfg.builtin_overrides.get(&app.id) {
@@ -145,9 +145,10 @@ impl ManagedApps {
                 if let Some(ref procs) = ov.processes {
                     merged.processes = procs.clone();
                 }
-                #[cfg(windows)]
-                if let Some(ref fault) = ov.on_fault {
-                    merged.on_fault = fault.clone();
+                if guard_supported {
+                    if let Some(ref fault) = ov.on_fault {
+                        merged.on_fault = fault.clone();
+                    }
                 }
                 out.push(EffectiveApp {
                     catalog: merged,
@@ -177,7 +178,7 @@ impl ManagedApps {
         }
 
         for custom in cfg.custom_apps {
-            let on_fault = if cfg!(windows) {
+            let on_fault = if guard_supported {
                 custom.on_fault.clone()
             } else {
                 FaultPolicy::Direct
@@ -280,7 +281,7 @@ mod tests {
 
     #[cfg(not(windows))]
     #[test]
-    fn unix_effective_apps_normalizes_on_fault_to_direct_and_skips_windows_only() {
+    fn unix_effective_apps_respects_guard_capability_and_skips_windows_only() {
         let td = tempfile::tempdir().unwrap();
         let apps = ManagedApps::new(td.path().join("ai-apps.json"));
         let mut cat = bundled();
@@ -293,6 +294,10 @@ mod tests {
 
         let eff = apps.effective_apps();
         assert!(!eff.iter().any(|e| e.catalog.id == "win-only"));
-        assert!(eff.iter().all(|e| e.catalog.on_fault == FaultPolicy::Direct));
+        if crate::procroute::platform::supports_guard() {
+            assert!(eff.iter().any(|e| e.catalog.on_fault == FaultPolicy::Block));
+        } else {
+            assert!(eff.iter().all(|e| e.catalog.on_fault == FaultPolicy::Direct));
+        }
     }
 }

@@ -14,7 +14,7 @@ if [ "${1:-0}" -eq 0 ]; then
   fi
   if command -v systemctl >/dev/null 2>&1; then
     systemctl disable --now routa-procsvc.service >/dev/null 2>&1 || true
-    rm -f /etc/systemd/system/routa-procsvc.service
+    rm -f /etc/systemd/system/routa-procsvc.service /etc/polkit-1/rules.d/60-routa-procsvc.rules
     systemctl daemon-reload >/dev/null 2>&1 || true
   fi
   rm -rf /usr/local/libexec/routa-procsvc /var/lib/routa-procsvc /run/routa-procsvc

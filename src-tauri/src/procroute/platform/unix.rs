@@ -105,6 +105,39 @@ fn verify_server_uid(peer_uid: Option<u32>, expected_uid: u32) -> Result<(), Com
     Ok(())
 }
 
+#[cfg(target_os = "macos")]
+fn linux_guard_supported() -> bool {
+    false
+}
+
+#[cfg(not(target_os = "macos"))]
+fn kernel_version_at_least(min_major: u32, min_minor: u32) -> bool {
+    let mut uts: libc::utsname = unsafe { std::mem::zeroed() };
+    if unsafe { libc::uname(&mut uts) } != 0 {
+        return false;
+    }
+    let release = unsafe { std::ffi::CStr::from_ptr(uts.release.as_ptr()) }
+        .to_string_lossy();
+    let mut parts = release
+        .split(['.', '-'])
+        .filter_map(|p| p.parse::<u32>().ok());
+    let (Some(major), Some(minor)) = (parts.next(), parts.next()) else {
+        return false;
+    };
+    (major, minor) >= (min_major, min_minor)
+}
+
+#[cfg(not(target_os = "macos"))]
+fn linux_guard_supported() -> bool {
+    static SUPPORTED: OnceLock<bool> = OnceLock::new();
+    *SUPPORTED.get_or_init(|| {
+        kernel_version_at_least(5, 11)
+            && Path::new("/sys/fs/cgroup/cgroup.controllers").exists()
+            && Path::new("/sys/kernel/btf/vmlinux").exists()
+            && Path::new("/sys/fs/bpf").exists()
+    })
+}
+
 pub struct UnixBackend;
 
 #[async_trait]
@@ -113,9 +146,10 @@ impl PlatformBackend for UnixBackend {
         PlatformCapabilities {
             requires_helper_for_tun: true,
             supports_maintenance: true,
-            supports_guard: false,
-            // Unix 拉起系统服务需 pkexec/osascript 交互鉴权，仅在用户主动点击「启动组件」时触发。
-            auto_start_service: false,
+            supports_guard: linux_guard_supported(),
+            // Linux 通过安装时写入的最小权限 Polkit 规则允许 owner_uid 免密 start；
+            // macOS LaunchDaemons 依赖 RunAtLoad + KeepAlive 常驻，不支持普通用户免密 kickstart。
+            auto_start_service: cfg!(target_os = "linux"),
         }
     }
 
@@ -209,9 +243,18 @@ impl PlatformBackend for UnixBackend {
 
     async fn run_maintenance(&self, cmd: MaintenanceCmd) -> Result<(), BackendError> {
         match cmd {
-            MaintenanceCmd::Cleanup => Ok(()),
-            MaintenanceCmd::Install => run_elevated_maintenance(true).await,
-            MaintenanceCmd::Uninstall => run_elevated_maintenance(false).await,
+            MaintenanceCmd::Cleanup => {
+                #[cfg(target_os = "macos")]
+                {
+                    Ok(())
+                }
+                #[cfg(not(target_os = "macos"))]
+                {
+                    run_elevated_maintenance(ElevatedAction::Cleanup).await
+                }
+            }
+            MaintenanceCmd::Install => run_elevated_maintenance(ElevatedAction::Install).await,
+            MaintenanceCmd::Uninstall => run_elevated_maintenance(ElevatedAction::Uninstall).await,
         }
     }
 
@@ -261,6 +304,14 @@ fn start_service_blocking() -> Result<(), String> {
     }
     #[cfg(not(target_os = "macos"))]
     {
+        // 优先尝试非提权启动（由安装时部署的 Polkit 规则仅对 owner_uid 放行 start）；
+        // 失败时再回退到 pkexec 提权路径。
+        let direct = Command::new("systemctl")
+            .args(["--no-ask-password", "start", "routa-procsvc.service"])
+            .output();
+        if matches!(direct, Ok(ref out) if out.status.success()) {
+            return Ok(());
+        }
         let out = Command::new("pkexec")
             .args(["systemctl", "start", "routa-procsvc.service"])
             .output()
@@ -340,22 +391,72 @@ fn locate_bundled_binaries() -> Result<(PathBuf, PathBuf, PathBuf), BackendError
     locate_bundled_binaries_in(exe.as_deref().and_then(Path::parent), dev_manifest_dir())
 }
 
+/// 定位可用于非特权父死子随看门狗的 `routa-procsvc` 二进制（优先随附 sidecar，回退已安装路径）。
+pub(crate) fn locate_procsvc_binary() -> Option<PathBuf> {
+    if let Ok((_, svc, _)) = locate_bundled_binaries() {
+        return Some(svc);
+    }
+    let exe = std::env::current_exe().ok();
+    if let Some(p) = exe.as_deref().and_then(Path::parent).map(|d| d.join("routa-procsvc")) {
+        if p.is_file() {
+            return Some(p);
+        }
+    }
+    if let Some(m) = dev_manifest_dir() {
+        let suffixed = m
+            .join("binaries")
+            .join(format!("routa-procsvc-{}", env!("ROUTA_TARGET_TRIPLE")));
+        if suffixed.is_file() {
+            return Some(suffixed);
+        }
+        for profile in ["debug", "release"] {
+            let p = m.join("target").join(profile).join("routa-procsvc");
+            if p.is_file() {
+                return Some(p);
+            }
+        }
+    }
+    let installed = Path::new(INSTALL_DIR).join("routa-procsvc");
+    installed.is_file().then_some(installed)
+}
+
 #[cfg(target_os = "macos")]
 fn shell_quote(s: &str) -> String {
     format!("'{}'", s.replace('\'', "'\\''"))
 }
 
-async fn run_elevated_maintenance(install: bool) -> Result<(), BackendError> {
-    let (source_dir, bundled_svc) = if install {
-        let (dir, svc, _) = locate_bundled_binaries()?;
-        (Some(dir), svc)
-    } else {
-        let installed = Path::new(INSTALL_DIR).join("routa-procsvc");
-        if installed.is_file() {
-            (None, installed)
-        } else {
-            let (_, svc, _) = locate_bundled_binaries()?;
-            (None, svc)
+#[derive(Clone, Copy)]
+enum ElevatedAction {
+    Install,
+    Uninstall,
+    #[cfg(not(target_os = "macos"))]
+    Cleanup,
+}
+
+async fn run_elevated_maintenance(action: ElevatedAction) -> Result<(), BackendError> {
+    let (source_dir, bundled_svc) = match action {
+        ElevatedAction::Install => {
+            let (dir, svc, _) = locate_bundled_binaries()?;
+            (Some(dir), svc)
+        }
+        ElevatedAction::Uninstall => {
+            let installed = Path::new(INSTALL_DIR).join("routa-procsvc");
+            if installed.is_file() {
+                (None, installed)
+            } else {
+                let (_, svc, _) = locate_bundled_binaries()?;
+                (None, svc)
+            }
+        }
+        #[cfg(not(target_os = "macos"))]
+        ElevatedAction::Cleanup => {
+            let installed = Path::new(INSTALL_DIR).join("routa-procsvc");
+            if installed.is_file() {
+                (None, installed)
+            } else {
+                let (_, svc, _) = locate_bundled_binaries()?;
+                (None, svc)
+            }
         }
     };
 
@@ -372,14 +473,21 @@ async fn run_elevated_maintenance(install: bool) -> Result<(), BackendError> {
 
     let output = tauri::async_runtime::spawn_blocking(move || {
         let mut args: Vec<String> = Vec::new();
-        if install {
-            args.push("--install".into());
-            args.push("--owner-uid".into());
-            args.push(uid);
-            args.push("--source".into());
-            args.push(source_dir.unwrap().to_string_lossy().into_owned());
-        } else {
-            args.push("--uninstall".into());
+        match action {
+            ElevatedAction::Install => {
+                args.push("--install".into());
+                args.push("--owner-uid".into());
+                args.push(uid);
+                args.push("--source".into());
+                args.push(source_dir.unwrap().to_string_lossy().into_owned());
+            }
+            ElevatedAction::Uninstall => {
+                args.push("--uninstall".into());
+            }
+            #[cfg(not(target_os = "macos"))]
+            ElevatedAction::Cleanup => {
+                args.push("--cleanup".into());
+            }
         }
         args.push("--error-file".into());
         args.push(err_path_clone.to_string_lossy().into_owned());
@@ -621,6 +729,7 @@ impl BackendSession for UnixSession {
     async fn cleanup_filters(&mut self) -> Result<Result<(), String>, String> {
         match self.0.call(Request::CleanupFilters).await? {
             Response::Ok => Ok(Ok(())),
+            Response::Applied { errors } => Ok(Err(errors.join("; "))),
             Response::Error(msg) => Ok(Err(msg)),
             _ => Err("unexpected cleanup response".into()),
         }
@@ -638,8 +747,8 @@ mod tests {
             PlatformCapabilities {
                 requires_helper_for_tun: true,
                 supports_maintenance: true,
-                supports_guard: false,
-                auto_start_service: false,
+                supports_guard: linux_guard_supported(),
+                auto_start_service: cfg!(target_os = "linux"),
             }
         );
     }

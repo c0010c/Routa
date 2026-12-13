@@ -386,8 +386,9 @@ pub async fn save_app_config(
     pr_manager: State<'_, Arc<crate::procroute::ProcRouteManager>>,
 ) -> Result<String, BackendError> {
     let _operation = dt.operation.lock().await;
+    let guard_supported = pr_manager.capabilities().supports_guard;
     let mut draft = draft;
-    if draft.target == Some(RuleTarget::Direct) || !cfg!(windows) {
+    if draft.target == Some(RuleTarget::Direct) || !guard_supported {
         draft.on_fault = FaultPolicy::Direct;
     }
     let name = draft.name.trim().to_string();
@@ -446,7 +447,7 @@ pub async fn save_app_config(
     let previous = apps.user_config();
     apps.mutate_user_config(|cfg| {
         if let Some(base) = builtin {
-            let default_on_fault = if cfg!(windows) {
+            let default_on_fault = if guard_supported {
                 base.on_fault.clone()
             } else {
                 FaultPolicy::Direct
@@ -1070,7 +1071,7 @@ mod tests {
             .find(|a| a.id == "cursor")
             .unwrap();
         let default_procs = base.effective_processes().to_vec();
-        let default_fault = if cfg!(windows) {
+        let default_fault = if crate::procroute::platform::supports_guard() {
             base.on_fault.clone()
         } else {
             FaultPolicy::Direct

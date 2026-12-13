@@ -608,6 +608,9 @@ export function SettingsPage() {
   const managed = useMemo(() => listeners.find((l) => l.managed) ?? null, [listeners]);
   const sysAllowLan = managed ? !["127.0.0.1", "::1", "localhost"].includes(managed.listen) : false;
   const processRoutingSupported = desktop?.capabilities?.process_routing ?? true;
+  const tunSupported =
+    desktop?.capabilities?.tun ??
+    (!!procStatus && procStatus.guard_state !== "Unsupported");
   const showTaskbarSection =
     desktop?.capabilities?.taskbar_status ?? (desktop?.platform ?? "windows") === "windows";
   const trayAvailable = desktop?.capabilities?.tray_available ?? true;
@@ -1042,7 +1045,7 @@ export function SettingsPage() {
 
             <SettingsSection title={t("network.coreSection")}>
               {[
-                procStatus && procStatus.guard_state !== "Unsupported" && <SettingsRow key="dns-mode" label={t("network.dnsModeLabel")}
+                tunSupported && <SettingsRow key="dns-mode" label={t("network.dnsModeLabel")}
                   hint={t("network.dnsModeHint")}>
                   <Select aria-label={t("network.dnsModeLabel")} style={{ width: 160 }} disabled={!settings || coreStarting}
                     value={settings?.dns_mode ?? "FakeIp"}

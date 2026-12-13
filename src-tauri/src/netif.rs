@@ -207,203 +207,19 @@ fn aggregate_unix_interfaces(
         .collect()
 }
 
-#[cfg(any(unix, test))]
-fn is_virtual_tunnel_iface(name: &str) -> bool {
-    if routa_procsvc_proto::is_routa_tun_device(name) {
-        return true;
-    }
-    let low = name.to_ascii_lowercase();
-    low.starts_with("tun")
-        || low.starts_with("tap")
-        || low.starts_with("utun")
-        || low.starts_with("wg")
-        || low.starts_with("ppp")
-        || low.starts_with("tailscale")
-        || low.starts_with("zt")
-        || low.starts_with("nebula")
-        || low.starts_with("sing")
-        || low.starts_with("mihomo")
-        || low.starts_with("clash")
-        || low.starts_with("meta")
-}
-
-#[cfg(any(unix, test))]
-fn push_foreign_tunnel_conflict(out: &mut Vec<String>, iface: &str, own_tun_active: bool) {
-    if is_virtual_tunnel_iface(iface)
-        && !(own_tun_active && routa_procsvc_proto::is_routa_tun_device(iface))
-        && !out.iter().any(|x| x == iface)
-    {
-        out.push(iface.to_string());
-    }
-}
-
-#[cfg(any(target_os = "linux", test))]
-fn linux_route_conflicts(
-    ipv4_proc: &str,
-    ipv6_proc: Option<&str>,
-    policy_routes_v4: Option<&str>,
-    policy_routes_v6: Option<&str>,
-    own_tun_active: bool,
-) -> Vec<String> {
-    let mut out = Vec::new();
-
-    // 1. /proc/net/route: 主路由表 IPv4 默认路由 (0.0.0.0/0) 及 OpenVPN 等 /1 拆分路由 (0.0.0.0/1)
-    for line in ipv4_proc.lines().skip(1) {
-        let cols: Vec<&str> = line.split_whitespace().collect();
-        if cols.len() < 8 {
-            continue;
-        }
-        let iface = cols[0];
-        let dest = cols[1];
-        let flags = u32::from_str_radix(cols[3], 16).unwrap_or(0);
-        let mask = cols[7];
-        let is_default_or_half = dest == "00000000"
-            && (mask == "00000000" || mask.eq_ignore_ascii_case("00000080") || mask.eq_ignore_ascii_case("80000000"));
-        if is_default_or_half && (flags & 0x1) != 0 {
-            push_foreign_tunnel_conflict(&mut out, iface, own_tun_active);
-        }
-    }
-
-    // 2. /proc/net/ipv6_route: IPv6 默认路由 (::/0) 与 /1 拆分路由 (::/1, 8000::/1)
-    if let Some(v6) = ipv6_proc {
-        for line in v6.lines() {
-            let cols: Vec<&str> = line.split_whitespace().collect();
-            if cols.len() < 10 {
-                continue;
-            }
-            let dest = cols[0];
-            let prefix_len = u32::from_str_radix(cols[1], 16).unwrap_or(128);
-            let flags = u32::from_str_radix(cols[8], 16).unwrap_or(0);
-            let iface = cols[9];
-            let is_default_or_half = (dest == "00000000000000000000000000000000" && prefix_len <= 1)
-                || (dest.eq_ignore_ascii_case("80000000000000000000000000000000") && prefix_len == 1);
-            // RTF_UP (0x1)，排除 RTF_REJECT (0x200) / lo
-            if is_default_or_half && (flags & 0x1) != 0 && (flags & 0x200) == 0 && iface != "lo" {
-                push_foreign_tunnel_conflict(&mut out, iface, own_tun_active);
-            }
-        }
-    }
-
-    // 3. `ip -4/-6 route show table all`: 覆盖 WireGuard / Tailscale / sing-box / mihomo 策略路由分表
-    for text in [policy_routes_v4, policy_routes_v6].into_iter().flatten() {
-        for line in text.lines() {
-            let cols: Vec<&str> = line.split_whitespace().collect();
-            if cols.is_empty() {
-                continue;
-            }
-            if matches!(
-                cols[0],
-                "unreachable" | "blackhole" | "prohibit" | "throw" | "broadcast" | "local"
-            ) {
-                continue;
-            }
-            let is_global = matches!(
-                cols[0],
-                "default" | "0.0.0.0/0" | "0.0.0.0/1" | "128.0.0.0/1" | "::/0" | "::/1" | "8000::/1"
-            );
-            if !is_global {
-                continue;
-            }
-            if let Some(pos) = cols.iter().position(|&c| c == "dev") {
-                if let Some(&iface) = cols.get(pos + 1) {
-                    push_foreign_tunnel_conflict(&mut out, iface, own_tun_active);
-                }
-            }
-        }
-    }
-
-    out
-}
-
-#[cfg(any(target_os = "macos", test))]
-fn macos_netstat_route_conflicts(output: &str, own_tun_active: bool) -> Vec<String> {
-    let mut out = Vec::new();
-    for line in output.lines() {
-        let cols: Vec<&str> = line.split_whitespace().collect();
-        if cols.len() < 4 {
-            continue;
-        }
-        let is_global = matches!(
-            cols[0],
-            "default"
-                | "0/1"
-                | "0.0.0.0/1"
-                | "128.0/1"
-                | "128.0.0.0/1"
-                | "::/0"
-                | "::/1"
-                | "8000::/1"
-        );
-        if !is_global {
-            continue;
-        }
-        // macOS `netstat -rn` 列固定为: Destination(0) Gateway(1) Flags(2) Netif(3) [Expire(4)]
-        let iface = cols[3];
-        push_foreign_tunnel_conflict(&mut out, iface, own_tun_active);
-    }
-    out
-}
-
 #[cfg(unix)]
 pub struct UnixInterfaces;
 
 #[cfg(unix)]
 impl InterfaceSource for UnixInterfaces {
     fn check_tun_routes(&self, own_tun_active: bool) -> Result<(), BackendError> {
-        #[cfg(target_os = "linux")]
-        {
-            let v4_proc = std::fs::read_to_string("/proc/net/route")
-                .map_err(|e| BackendError::detail(ErrorCode::TunRouteCheckFailed, e.to_string()))?;
-            let v6_proc = std::fs::read_to_string("/proc/net/ipv6_route").ok();
-            let policy_v4 = std::process::Command::new("ip")
-                .args(["-4", "route", "show", "table", "all"])
-                .output()
-                .ok()
-                .filter(|o| o.status.success())
-                .map(|o| String::from_utf8_lossy(&o.stdout).into_owned());
-            let policy_v6 = std::process::Command::new("ip")
-                .args(["-6", "route", "show", "table", "all"])
-                .output()
-                .ok()
-                .filter(|o| o.status.success())
-                .map(|o| String::from_utf8_lossy(&o.stdout).into_owned());
-            let conflicts = linux_route_conflicts(
-                &v4_proc,
-                v6_proc.as_deref(),
-                policy_v4.as_deref(),
-                policy_v6.as_deref(),
-                own_tun_active,
-            );
-            if conflicts.is_empty() {
-                Ok(())
-            } else {
-                Err(BackendError::params(
-                    ErrorCode::TunRouteConflict,
-                    [("adapters", conflicts.join(", "))],
-                ))
-            }
-        }
-        #[cfg(target_os = "macos")]
-        {
-            let output = std::process::Command::new("netstat")
-                .args(["-rn"])
-                .output()
-                .map_err(|e| BackendError::detail(ErrorCode::TunRouteCheckFailed, e.to_string()))?;
-            let text = String::from_utf8_lossy(&output.stdout);
-            let conflicts = macos_netstat_route_conflicts(&text, own_tun_active);
-            if conflicts.is_empty() {
-                Ok(())
-            } else {
-                Err(BackendError::params(
-                    ErrorCode::TunRouteConflict,
-                    [("adapters", conflicts.join(", "))],
-                ))
-            }
-        }
-        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-        {
-            let _ = own_tun_active;
-            Ok(())
+        match routa_procsvc_proto::netroute::default_route_conflicts(own_tun_active) {
+            Ok(conflicts) if conflicts.is_empty() => Ok(()),
+            Ok(conflicts) => Err(BackendError::params(
+                ErrorCode::TunRouteConflict,
+                [("adapters", conflicts.join(", "))],
+            )),
+            Err(detail) => Err(BackendError::detail(ErrorCode::TunRouteCheckFailed, detail)),
         }
     }
 
@@ -538,8 +354,12 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     #[test]
     fn linux_and_macos_route_conflict_detectors_catch_policy_and_split_routes() {
+        use routa_procsvc_proto::netroute::{
+            linux_route_conflicts, macos_netstat_route_conflicts,
+        };
         let proc_v4 = "Iface\tDestination\tGateway\tFlags\tRefCnt\tUse\tMetric\tMask\tMTU\tWindow\tIRTT\n\
                        eth0\t00000000\t0101A8C0\t0003\t0\t0\t100\t00000000\t0\t0\t0\n";
         let policy_v4 = "default dev wg0 table 51820 scope link\n\

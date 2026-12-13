@@ -153,7 +153,7 @@ function ProcessGroupChipPopover({
                 onChangeEntries(
                   entries.filter(
                     (x) =>
-                      !(x.kind === "Name" && fileName(x.value).toLowerCase() === group.key),
+                      !(x.kind === "Name" && foldProcessKey(fileName(x.value)) === group.key),
                   ),
                 );
               }
@@ -162,7 +162,7 @@ function ProcessGroupChipPopover({
             {t("routingForm.allLocations")}
           </Checkbox>
           {candidatePaths.map((cp) => {
-            const active = group.paths.some((x) => x.toLowerCase() === cp.toLowerCase());
+            const active = group.paths.some((x) => sameProcessValue(x, cp));
             return (
               <Checkbox
                 key={cp}
@@ -177,7 +177,7 @@ function ProcessGroupChipPopover({
                     onChangeEntries(
                       entries.filter(
                         (x) =>
-                          !(x.kind === "Path" && x.value.toLowerCase() === cp.toLowerCase()),
+                          !(x.kind === "Path" && sameProcessValue(x.value, cp)),
                       ),
                     );
                   }
@@ -223,7 +223,7 @@ function ProcessGroupChipPopover({
               icon={<IconDelete />}
               onClick={() =>
                 onChangeEntries(
-                  entries.filter((x) => fileName(x.value).toLowerCase() !== group.key),
+                  entries.filter((x) => foldProcessKey(fileName(x.value)) !== group.key),
                 )
               }
             >
@@ -242,7 +242,7 @@ function ProcessGroupChipPopover({
           onClose={(_v, e) => {
             e?.stopPropagation();
             onChangeEntries(
-              entries.filter((x) => fileName(x.value).toLowerCase() !== group.key),
+              entries.filter((x) => foldProcessKey(fileName(x.value)) !== group.key),
             );
           }}
           style={{
@@ -514,7 +514,7 @@ export function ProcessEntriesField({
               group={g}
               entries={entries}
               runningPaths={dedupedRunning
-                .filter((p) => p.name.toLowerCase() === g.name.toLowerCase())
+                .filter((p) => sameProcessValue(p.name, g.name))
                 .map((p) => p.exe_path)}
               onAddEntry={validateAndAdd}
               onChangeEntries={onChange}

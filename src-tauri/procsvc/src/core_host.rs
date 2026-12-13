@@ -3,7 +3,6 @@ mod controller;
 mod directory;
 mod job;
 mod logs;
-#[cfg(windows)]
 use routa_procsvc_proto::netroute;
 
 #[cfg(windows)]
@@ -301,9 +300,8 @@ impl CoreHost {
                     CoreRequest::ApplyConfig { config: value } => {
                         let enable_tun = value["tun"]["enable"].as_bool() == Some(true);
                         let bytes = config::render(value, r.endpoint.port, &r.endpoint.secret)?;
-                        #[cfg(windows)]
                         if enable_tun && !r.tun_active {
-                            netroute::check_default_routes(false)?;
+                            netroute::check_default_routes(true)?;
                         }
                         write_file(&r.dir.join("pending.json"), &bytes)?;
                         Work::Reload(

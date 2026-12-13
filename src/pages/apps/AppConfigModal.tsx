@@ -23,10 +23,10 @@ import {
 import { errorMessage, useModel, useStatus } from "../../api/client";
 import { useProcRouteStatus } from "../../api/procroute";
 import {
+  detectDesktopPlatform,
   entryError,
   entryFromString,
   fileName,
-  isWindowsPlatform,
   ruleLabel,
   ruleNode,
   sameProcessValue,
@@ -83,7 +83,13 @@ export function AppConfigModal({
   const uid = useId();
   const isEdit = Boolean(editingApp);
   const isBuiltinEdit = Boolean(editingApp && editingApp.source !== "custom");
-  const isWin = isWindowsPlatform();
+  const platform = detectDesktopPlatform();
+  const launchPathPlaceholder =
+    platform === "windows"
+      ? "C:\\Program Files\\App\\App.exe"
+      : platform === "macos"
+        ? "/Applications/App.app"
+        : "/usr/bin/app";
 
   const nameRef = useRef<HTMLInputElement>(null);
   const procRef = useRef<HTMLInputElement>(null);
@@ -170,7 +176,10 @@ export function AppConfigModal({
       if (res.data) {
         setLaunchPath(res.data.path);
         if (res.data.icon) setPickedIcon(res.data.icon);
-        const displayBase = fileName(res.data.name || res.data.path).replace(/\.(exe|app)$/i, "");
+        const displayBase = fileName(res.data.name || res.data.path).replace(
+          /\.(exe|app|desktop)$/i,
+          "",
+        );
         if (!name.trim() && displayBase) {
           setName(displayBase);
         }
@@ -488,26 +497,22 @@ export function AppConfigModal({
               <Input
                 id={`${uid}-launch`}
                 name="launch-path"
-                placeholder={
-                  isWin ? "C:\\Program Files\\App\\App.exe" : "/Applications/App.app"
-                }
+                placeholder={launchPathPlaceholder}
                 value={launchPath}
                 showClear
                 onChange={(v) => setLaunchPath(v)}
                 style={{ flex: 1 }}
               />
-              {isWin && (
-                <Button
-                  theme="light"
-                  type="tertiary"
-                  loading={pickingExe}
-                  icon={<IconFolderOpen size="small" />}
-                  onClick={() => void handleBrowseExe()}
-                  style={{ flexShrink: 0 }}
-                >
-                  {t("configModal.browseExe")}
-                </Button>
-              )}
+              <Button
+                theme="light"
+                type="tertiary"
+                loading={pickingExe}
+                icon={<IconFolderOpen size="small" />}
+                onClick={() => void handleBrowseExe()}
+                style={{ flexShrink: 0 }}
+              >
+                {t("configModal.browseExe")}
+              </Button>
             </div>
           </div>
 

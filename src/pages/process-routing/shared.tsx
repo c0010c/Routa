@@ -48,6 +48,7 @@ import {
   useProcRouteStatus,
   useSaveProcessRuleConfirmed,
 } from "../../api/procroute";
+import { useDesktopState } from "../../api/desktop";
 import {
   delayText,
   delayTone,
@@ -519,6 +520,7 @@ export function CoreStoppedBanner() {
 export function RoutingEngineAlerts() {
   const { t } = useTranslation("processRouting");
   const { data: status } = useStatus();
+  const { data: desktop } = useDesktopState();
   const { data: procStatus } = useProcRouteStatus();
   const coreCtrl = useCoreControl();
   const installComp = useProcRouteInstall();
@@ -528,7 +530,9 @@ export function RoutingEngineAlerts() {
   const component = procStatus?.component;
   const coreBad = Boolean(core && core !== "Running");
   const compBad = Boolean(component && component !== "Running");
-  if (procStatus?.guard_state === "Unsupported")
+  const processRoutingSupported =
+    desktop?.capabilities?.process_routing ?? procStatus?.guard_state !== "Unsupported";
+  if (!processRoutingSupported)
     return <InlineAlert type="info" description={t("alerts.unsupportedBanner")} />;
   if (!coreBad && !compBad) {
     return <ProcessRoutingAlerts />;

@@ -371,7 +371,7 @@ pub mod ops {
         .await
     }
 
-    /// Forgets one known location of rule `id` (case-insensitive).
+    /// Forgets one known location of rule `id` (matched via platform [`procroute::learn::exe_key`]).
     pub async fn remove_learned_process_path(
         rt: &Runtime,
         id: ProcessRuleId,
@@ -1077,13 +1077,21 @@ pub(crate) mod tests {
             r"C:\B\A.EXE",
             r"c:/b/a.exe",
         );
-        #[cfg(not(windows))]
+        #[cfg(target_os = "macos")]
+        let (proc_name, proc_name2, p1, p2, p2_remove) = (
+            "a",
+            "A",
+            "/opt/A/a",
+            "/opt/B/a",
+            " /opt/b/a ",
+        );
+        #[cfg(not(any(windows, target_os = "macos")))]
         let (proc_name, proc_name2, p1, p2, p2_remove) = (
             "a",
             "a",
             "/opt/A/a",
             "/opt/B/a",
-            " /opt/b/a ",
+            " /opt/B/a ",
         );
 
         let rule = ProcessRule {
@@ -1099,6 +1107,11 @@ pub(crate) mod tests {
         let learned = |rt: &Runtime| rt.model().process_routing.rules[0].learned.clone();
         assert_eq!(learned(&rt), vec![p1.to_string(), p2.to_string()]);
 
+        #[cfg(not(any(windows, target_os = "macos")))]
+        {
+            ops::remove_learned_process_path(&rt, rule.id.clone(), "/opt/b/a".into()).await.unwrap();
+            assert_eq!(learned(&rt), vec![p1.to_string(), p2.to_string()]);
+        }
         ops::remove_learned_process_path(&rt, rule.id.clone(), p2_remove.into()).await.unwrap();
         assert_eq!(learned(&rt), vec![p1.to_string()]);
     }
