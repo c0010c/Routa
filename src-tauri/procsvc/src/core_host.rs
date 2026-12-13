@@ -301,7 +301,7 @@ impl CoreHost {
                         let enable_tun = value["tun"]["enable"].as_bool() == Some(true);
                         let bytes = config::render(value, r.endpoint.port, &r.endpoint.secret)?;
                         if enable_tun && !r.tun_active {
-                            netroute::check_default_routes(true)?;
+                            netroute::check_default_routes(false)?;
                         }
                         write_file(&r.dir.join("pending.json"), &bytes)?;
                         Work::Reload(

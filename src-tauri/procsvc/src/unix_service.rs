@@ -308,14 +308,15 @@ fn render_systemd_unit(exec_path: &Path) -> String {
         "[Unit]\n\
          Description=Routa Privileged TUN and Process Routing Service\n\
          DefaultDependencies=no\n\
-         After=local-fs.target sys-fs-bpf.mount\n\
+         After=local-fs.target\n\
          RequiresMountsFor={DATA_DIR}\n\
          Before=network-pre.target network.target shutdown.target\n\
          Wants=network-pre.target\n\
          Conflicts=shutdown.target\n\
          \n\
          [Service]\n\
-         Type=simple\n\
+         Type=notify\n\
+         NotifyAccess=main\n\
          ExecStart={} --service\n\
          Restart=always\n\
          RestartSec=2\n\
@@ -326,6 +327,50 @@ fn render_systemd_unit(exec_path: &Path) -> String {
          WantedBy=multi-user.target\n",
         exec_path.display()
     )
+}
+
+#[cfg(not(target_os = "macos"))]
+fn notify_systemd_ready_to(raw_socket: &std::ffi::OsStr) -> io::Result<()> {
+    use std::os::unix::net::{SocketAddr, UnixDatagram};
+
+    let bytes = raw_socket.as_bytes();
+    if bytes.is_empty() {
+        return Ok(());
+    }
+    let addr = if bytes[0] == b'@' {
+        #[cfg(target_os = "linux")]
+        {
+            use std::os::linux::net::SocketAddrExt;
+            SocketAddr::from_abstract_name(&bytes[1..])?
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::Unsupported,
+                "abstract notify socket is only supported on Linux",
+            ));
+        }
+    } else if bytes[0] == b'/' {
+        SocketAddr::from_pathname(Path::new(raw_socket))?
+    } else {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "unsupported NOTIFY_SOCKET address format",
+        ));
+    };
+
+    let sock = UnixDatagram::unbound()?;
+    sock.send_to_addr(b"READY=1\n", &addr)?;
+    Ok(())
+}
+
+#[cfg(not(target_os = "macos"))]
+fn notify_systemd_ready() {
+    if let Some(raw) = std::env::var_os("NOTIFY_SOCKET") {
+        if let Err(e) = notify_systemd_ready_to(&raw) {
+            eprintln!("systemd READY=1 notification failed: {e}");
+        }
+    }
 }
 
 fn install_service(
@@ -1246,6 +1291,11 @@ async fn run_service_loop() -> Result<(), String> {
         let _ = shutdown_tx.send(true);
     });
 
+    // Notify systemd only after socket binding and initial eBPF fallback blocks are active,
+    // ensuring `Before=network-pre.target` genuinely holds network bring-up until protected.
+    #[cfg(not(target_os = "macos"))]
+    notify_systemd_ready();
+
     serve_listener_loop(listener, Arc::clone(&state), shutdown_rx).await;
 
     state.lock().await.core.stop();
@@ -1510,15 +1560,21 @@ mod tests {
         let unit = render_systemd_unit(Path::new("/usr/local/libexec/routa-procsvc/routa-procsvc"));
         for required in [
             "DefaultDependencies=no",
-            "After=local-fs.target sys-fs-bpf.mount",
+            "After=local-fs.target",
             "RequiresMountsFor=/var/lib/routa-procsvc",
             "Before=network-pre.target network.target shutdown.target",
             "Wants=network-pre.target",
             "Conflicts=shutdown.target",
+            "Type=notify",
+            "NotifyAccess=main",
             "Restart=always",
         ] {
             assert!(unit.contains(required), "missing {required} in:\n{unit}");
         }
+        assert!(
+            !unit.contains("sys-fs-bpf.mount"),
+            "bpffs is mounted in-process to avoid early-boot ordering cycles"
+        );
 
         let rule = render_polkit_rule("alice");
         assert!(rule.contains("org.freedesktop.systemd1.manage-units"));
@@ -1526,6 +1582,33 @@ mod tests {
         assert!(rule.contains("action.lookup(\"verb\") == \"start\""));
         assert!(rule.contains("subject.user == \"alice\""));
         assert!(!rule.contains("\"stop\""));
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn systemd_ready_notification_delivers_datagram_to_path_and_abstract_sockets() {
+        use std::os::unix::net::UnixDatagram;
+
+        let dir = tempfile::tempdir().unwrap();
+        let sock_path = dir.path().join("notify.sock");
+        let rx = UnixDatagram::bind(&sock_path).unwrap();
+        notify_systemd_ready_to(sock_path.as_os_str()).unwrap();
+        let mut buf = [0u8; 32];
+        let n = rx.recv(&mut buf).unwrap();
+        assert_eq!(&buf[..n], b"READY=1\n");
+
+        #[cfg(target_os = "linux")]
+        {
+            use std::os::linux::net::SocketAddrExt;
+            use std::os::unix::net::SocketAddr;
+            let name = format!("routa_notify_test_{}", std::process::id());
+            let addr = SocketAddr::from_abstract_name(name.as_bytes()).unwrap();
+            let rx_abs = UnixDatagram::bind_addr(&addr).unwrap();
+            let env_val = OsString::from(format!("@{name}"));
+            notify_systemd_ready_to(&env_val).unwrap();
+            let n = rx_abs.recv(&mut buf).unwrap();
+            assert_eq!(&buf[..n], b"READY=1\n");
+        }
     }
 
     #[test]

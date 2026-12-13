@@ -59,22 +59,27 @@ impl LinuxGuard {
             watched_dirs: HashSet::new(),
         };
 
-        // If a previous run left pinned filters and recorded blocked exes, restore tracking.
+        // Restore any previously recorded persistent blocks across both service crashes
+        // (pinned bpffs intact) and full OS reboots (bpffs empty on startup), refreshing
+        // on-disk `(dev, ino)` entries into `guarded_inodes` immediately.
         let persisted = guard.load_blocks_meta();
-        if !persisted.is_empty() && Path::new(crate::linux_bpf::BPF_PIN_DIR).exists() {
+        if !persisted.is_empty() {
             if let Ok(rt) = open_or_install(guard.layout, guard.lo_ifindex) {
+                let guarded_fd = rt.guarded_inodes.as_raw_fd();
                 guard.bpf = Some(rt);
                 for exe in persisted {
                     if let Ok(inode) = InodeKey::from_path(Path::new(&exe)) {
-                        guard.watch_parent(Path::new(&exe));
-                        guard.entries.insert(
-                            exe_key(&exe),
-                            GuardedEntry {
-                                exe,
-                                inode,
-                                permit: None,
-                            },
-                        );
+                        if map_update(guarded_fd, &inode, &1u32).is_ok() {
+                            guard.watch_parent(Path::new(&exe));
+                            guard.entries.insert(
+                                exe_key(&exe),
+                                GuardedEntry {
+                                    exe,
+                                    inode,
+                                    permit: None,
+                                },
+                            );
+                        }
                     }
                 }
             }
