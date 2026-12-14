@@ -40,7 +40,7 @@ jobs:
       - name: Frontend tests
         run: pnpm test
       - name: Frontend production build
-        run: pnpm build
+        run: node scripts/build-frontend.mjs
 
   windows:
     name: Windows tests and build

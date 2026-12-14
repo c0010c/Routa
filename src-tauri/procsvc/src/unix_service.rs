@@ -1427,10 +1427,13 @@ fn run_watch_parent_eof(child_pid: u32, workdir: Option<&Path>) -> Result<(), (u
 pub fn run() -> ExitCode {
     let raw: Vec<OsString> = std::env::args_os().skip(1).collect();
     if raw.len() == 1 && raw[0] == "--build-info" {
+        // Cross-build verification scans for the contiguous marker before execution.
+        // Keep LLVM from folding the string into separate immediate stores on x86_64.
+        let format = std::hint::black_box("ROUTA_BUILD_INFO_V1");
         println!(
             "{}",
             serde_json::json!({
-                "format": "ROUTA_BUILD_INFO_V1",
+                "format": format,
                 "protocolVersion": PROTO_VERSION
             })
         );
