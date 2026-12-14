@@ -995,10 +995,10 @@ mod tests {
 
     #[test]
     fn parses_portal_file_uri_with_spaces_and_rejects_non_file() {
-        assert_eq!(
-            parse_portal_file_uri("file:///opt/My%20App/cursor"),
-            Some(PathBuf::from("/opt/My App/cursor"))
-        );
+        let path = std::env::temp_dir().join("My App").join("cursor");
+        let uri = url::Url::from_file_path(&path).unwrap();
+        assert!(uri.as_str().contains("My%20App"));
+        assert_eq!(parse_portal_file_uri(uri.as_str()), Some(path));
         assert_eq!(parse_portal_file_uri("https://example.com/a"), None);
     }
 
@@ -1055,8 +1055,8 @@ mod tests {
         assert_eq!(picked.name, "Visual Studio Code");
         assert_eq!(picked.exe_name, "Electron");
         assert_eq!(
-            picked.exe_path,
-            bundle.join("Contents/MacOS/Electron").to_string_lossy()
+            PathBuf::from(picked.exe_path),
+            bundle.join("Contents/MacOS/Electron")
         );
     }
 
