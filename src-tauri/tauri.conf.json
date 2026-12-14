@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "routa",
-  "version": "0.10.0",
+  "version": "0.10.1",
   "identifier": "dev.routa",
   "build": {
     "beforeDevCommand": "pnpm dev",
@@ -28,9 +28,9 @@
     "updater": {
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEMxMjNDM0I3QTk3QzZCREQKUldUZGEzeXB0OE1qd1NOaDN5aWpqWWRIeGk0QXYxcFhWTU1MSWhkZEphRnIzTUV3Y1BTbGt1bXoK",
       "endpoints": [
-        "https://gh-proxy.org/https://github.com/c0010c/Routa/releases/latest/download/latest-proxy.json",
-        "https://ghfast.top/https://github.com/c0010c/Routa/releases/latest/download/latest-proxy.json",
-        "https://github.com/c0010c/Routa/releases/latest/download/latest.json"
+        "https://gh-proxy.org/https://github.com/c0010c/Routa/raw/refs/heads/routa-updates/stable/{{target}}/latest-proxy.json",
+        "https://ghfast.top/https://github.com/c0010c/Routa/raw/refs/heads/routa-updates/stable/{{target}}/latest-proxy.json",
+        "https://raw.githubusercontent.com/c0010c/Routa/refs/heads/routa-updates/stable/{{target}}/latest.json"
       ],
       "windows": { "installMode": "passive" }
     }

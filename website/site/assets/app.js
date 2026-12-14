@@ -1,5 +1,5 @@
-const RELEASE_API = 'https://api.github.com/repos/c0010c/Routa/releases/latest';
-const CACHE_KEY = 'routa_latest_release_v3';
+const RELEASE_API = 'https://raw.githubusercontent.com/c0010c/Routa/refs/heads/routa-updates/stable/downloads.json';
+const CACHE_KEY = 'routa_channels_v1';
 const CACHE_TTL_MS = 15 * 60 * 1000;
 
 const FALLBACK_VERSION = 'v0.10.0';
@@ -31,6 +31,7 @@ const PLATFORM_ICONS = {
 const IS_EN = (document.documentElement.lang || '').toLowerCase().startsWith('en');
 
 let latestRelease = null;
+let selectedPlatform = 'windows';
 let currentEnv = null;
 
 function validReleaseAssetUrl(value) {
@@ -183,7 +184,13 @@ function getPrimarySpec(env) {
   };
 }
 
-function parseRelease(data) {
+const platformKeys = {
+  windows: ['win-standard', 'win-offline'],
+  macos: ['mac-arm64', 'mac-x64'],
+  linux: ['linux-deb', 'linux-rpm'],
+};
+
+function parseRelease(data, keys) {
   if (
     !data ||
     data.draft ||
@@ -196,7 +203,8 @@ function parseRelease(data) {
   }
 
   const assets = {};
-  for (const [key, match] of Object.entries(ASSET_MATCHERS)) {
+  for (const key of keys) {
+    const match = ASSET_MATCHERS[key];
     const found = data.assets.find(
       (a) => typeof a?.name === 'string' && match(a.name) && validReleaseAssetUrl(a.browser_download_url)
     );
@@ -208,7 +216,7 @@ function parseRelease(data) {
     }
   }
 
-  if (!assets['win-standard']) return null;
+  if (keys.some(key => !assets[key])) return null;
 
   const checksum = data.assets.find(
     (a) => a.name === 'SHA256SUMS.txt' && validReleaseAssetUrl(a.browser_download_url)
@@ -218,8 +226,19 @@ function parseRelease(data) {
     version: data.tag_name,
     assets,
     checksumUrl: checksum ? validReleaseAssetUrl(checksum.browser_download_url) : null,
-    fetchedAt: Date.now(),
   };
+}
+
+function parseChannels(data) {
+  const channels = {};
+  const assets = {};
+  for (const [platform, keys] of Object.entries(platformKeys)) {
+    const release = parseRelease(data?.[platform], keys);
+    if (!release?.checksumUrl) return null;
+    channels[platform] = release;
+    Object.assign(assets, release.assets);
+  }
+  return { channels, assets, fetchedAt: Date.now() };
 }
 
 function updatePrimaryDownloadButtons(env, release) {
@@ -286,9 +305,7 @@ function applyRelease(info) {
   if (!info) return;
   latestRelease = info;
 
-  document.querySelectorAll('[data-release-version]').forEach((el) => {
-    el.textContent = info.version;
-  });
+  applyPlatformMetadata();
 
   for (const [key, asset] of Object.entries(info.assets || {})) {
     if (asset?.url) {
@@ -304,15 +321,20 @@ function applyRelease(info) {
     }
   }
 
-  if (info.checksumUrl) {
-    document.querySelectorAll('[data-dl-checksum]').forEach((el) => {
-      el.href = info.checksumUrl;
-    });
-  }
-
   if (currentEnv) {
     updatePrimaryDownloadButtons(currentEnv, info);
   }
+}
+
+function applyPlatformMetadata() {
+  const release = latestRelease?.channels[selectedPlatform];
+  if (!release) return;
+  document.querySelectorAll('[data-release-version]').forEach(el => {
+    el.textContent = release.version;
+  });
+  document.querySelectorAll('[data-dl-checksum]').forEach(el => {
+    el.href = release.checksumUrl;
+  });
 }
 
 function setupPlatformTabs(detectedOs) {
@@ -333,6 +355,8 @@ function setupPlatformTabs(detectedOs) {
 
   function activate(platform, focusTab = false) {
     const valid = tabs.some((t) => t.dataset.platformTab === platform) ? platform : 'windows';
+    selectedPlatform = valid;
+    applyPlatformMetadata();
     tabs.forEach((tab) => {
       const selected = tab.dataset.platformTab === valid;
       tab.setAttribute('aria-selected', String(selected));
@@ -408,11 +432,10 @@ async function refreshReleaseSilently() {
   const timer = setTimeout(() => controller.abort(), 4500);
   try {
     const res = await fetch(RELEASE_API, {
-      headers: { Accept: 'application/vnd.github+json' },
       signal: controller.signal,
     });
     if (!res.ok) return;
-    const parsed = parseRelease(await res.json());
+    const parsed = parseChannels(await res.json());
     if (!parsed) return;
     applyRelease(parsed);
     try {

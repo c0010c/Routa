@@ -71,7 +71,7 @@ jobs:
       - name: Prepare mihomo core and process-routing service
         run: node scripts/prebuild.mjs --target x86_64-pc-windows-msvc --locked
       - name: Build artifact regression tests
-        run: node --test scripts/build-artifacts.test.mjs scripts/updater-manifest.test.mjs
+        run: node --test scripts/build-artifacts.test.mjs scripts/updater-manifest.test.mjs scripts/release-channels.test.mjs
       - name: Rust tests
         run: cargo test --locked --manifest-path src-tauri/Cargo.toml --workspace
       - name: Test the desktop with the managed core
@@ -123,7 +123,7 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
       - name: Build artifact regression tests
-        run: node --test scripts/build-artifacts.test.mjs scripts/updater-manifest.test.mjs
+        run: node --test scripts/build-artifacts.test.mjs scripts/updater-manifest.test.mjs scripts/release-channels.test.mjs
       - name: Prepare mihomo core and process-routing service
         run: node scripts/prebuild.mjs --target x86_64-unknown-linux-gnu --locked
       - name: Build frontend and verify artifacts
@@ -166,7 +166,7 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
       - name: Build artifact regression tests
-        run: node --test scripts/build-artifacts.test.mjs scripts/updater-manifest.test.mjs
+        run: node --test scripts/build-artifacts.test.mjs scripts/updater-manifest.test.mjs scripts/release-channels.test.mjs
       - name: Prepare mihomo cores and process-routing services (arm64 + x64)
         run: |
           node scripts/prebuild.mjs --target aarch64-apple-darwin --locked

@@ -1,8 +1,4 @@
-// Writes the updater manifests (latest.json, latest-proxy.json) next to the release assets.
-// release.yml uploads them to the version's own (draft) release; clients read them through
-// https://github.com/<repo>/releases/latest/download/..., which only resolves to a release
-// once it is published and not a pre-release.
-//
+// Legacy CLI and shared Tauri manifest builders. Release workflows use release-channels.mjs.
 // Usage: node scripts/updater-manifest.mjs <assets-dir> [--require-all]
 // Env:   GITHUB_REPOSITORY, GITHUB_REF_NAME (the tag), RELEASE_NOTES_FILE (optional)
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -11,7 +7,7 @@ import { join, resolve } from "node:path";
 
 // Prefix for latest-proxy.json. The client also rotates through the other mirrors and
 // GitHub itself if this one fails (src-tauri/src/updater/download.rs).
-const MIRROR = "https://gh-proxy.org/";
+export const MIRROR = "https://gh-proxy.org/";
 
 // Exact package-format platform keys (never emit bare `linux-x86_64`, so `.deb` and `.rpm`
 // installations can never download the wrong package format).
@@ -65,12 +61,13 @@ export function buildManifest({ tag, notes, publishedAt, setupUrl, signature }, 
  * Picks all available platform updater assets and their exact `.sig` files.
  * When `requireAll` is true, every entry in `PLATFORM_ASSET_RULES` must be present.
  */
-export function pickPlatformAssets(tag, names, { requireAll = false } = {}) {
+export function pickPlatformAssets(tag, names, { requireAll = false, targets } = {}) {
   const found = {};
   for (const rule of PLATFORM_ASSET_RULES) {
+    if (targets && !targets.includes(rule.key.split("-")[0])) continue;
     const asset = names.find(rule.match);
     if (!asset) {
-      if (requireAll || rule.key === "windows-x86_64-nsis") {
+      if (targets || requireAll || rule.key === "windows-x86_64-nsis") {
         throw new Error(`${tag} 的发布文件中找不到 ${rule.label}`);
       }
       continue;
