@@ -1,0 +1,15 @@
+{
+  "version": "0.10.1",
+  "notes": "Routa 0.10.1 是 Windows、macOS 和 Linux 的全平台过渡版本。安装后，客户端将只检查当前平台可用的更新。各平台可以跳过仅针对其他系统发布的版本。此版本还包含跨平台应用管理、网络检测和 Unix 后台服务的改进。\n",
+  "pub_date": "2026-12-14T06:49:39Z",
+  "platforms": {
+    "darwin-aarch64": {
+      "url": "https://gh-proxy.org/https://github.com/c0010c/Routa/releases/download/v0.10.1/routa_0.10.1_aarch64.app.tar.gz",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUZGEzeXB0OE1qd1EvaHRBWlNIWHlpWitIS1A5VDZJVFlBT3JIQUdSeHY3T1ZnSmFpdWgvRFh4aCt0czE3L2p3VE1VUE1hRG9OTHdQN1lybUxyVi8zaU1PaFhOaXZlQUFJPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3MjI5Nzk1CWZpbGU6cm91dGEuYXBwLnRhci5negl2ZXJzaW9uOjAuMTAuMQpDdFhkWEJJeHhxRlNDWXVXWmpXOUtCTVczVjZIazJkbXZ4K3RQcVFPWUxQaW9CTk1MUkVsanE5Y1RDVFdyK2JoaUJ4aTFyaC9tK2h0UitoZGZlaFRBUT09Cg=="
+    },
+    "darwin-x86_64": {
+      "url": "https://gh-proxy.org/https://github.com/c0010c/Routa/releases/download/v0.10.1/routa_0.10.1_x64.app.tar.gz",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUZGEzeXB0OE1qd1FmOGZxbmUrTmxKZ0hCU3lzOUZWRmhJL1IwUVU1Z05mZldSOUR3b2JESGtlbVFJamdOcmlaNzNSVjJYMWxJeHA2ZU5vR2RkSGRac2kwakQyTEFuN3dBPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3MjMwMTk1CWZpbGU6cm91dGEuYXBwLnRhci5negl2ZXJzaW9uOjAuMTAuMQo0NGE3Z2x0cVJaVDluSG04Mkl2TnByQm1JMWExMlF0R3NIM3EzaWVxaGtFVnFiU2c1SzNpVU9Lakd2NmllRnlJRXA1ako1blhySDVhUStLYSsybEVDZz09Cg=="
+    }
+  }
+}
