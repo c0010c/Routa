@@ -5,22 +5,26 @@ mod job;
 mod logs;
 use routa_procsvc_proto::netroute;
 
+#[cfg(windows)]
 use crate::localfile;
 use controller::{ControllerError, Endpoint};
 use routa_procsvc_proto::{CoreRequest, CoreState, Response};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
+#[cfg(windows)]
+use std::ffi::OsStr;
+#[cfg(windows)]
+use std::os::windows::ffi::OsStrExt;
 use std::{
-    ffi::OsStr,
     fs::{self, File},
     io::{self, Write},
-    os::windows::ffi::OsStrExt,
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
     thread,
     time::Duration,
 };
 
+#[cfg(windows)]
 fn wide(s: &OsStr) -> Vec<u16> {
     s.encode_wide().chain(Some(0)).collect()
 }
@@ -28,7 +32,7 @@ pub(crate) fn verify_binary(p: &Path) -> Result<(), String> {
     let mut hasher = Sha256::new();
     io::copy(&mut File::open(p).map_err(|e| e.to_string())?, &mut hasher)
         .map_err(|e| e.to_string())?;
-    if format!("{:x}", hasher.finalize()) != include_str!("../mihomo.sha256").trim() {
+    if format!("{:x}", hasher.finalize()) != env!("ROUTA_MIHOMO_SHA256").trim() {
         return Err("managed core SHA-256 does not match bundled version".into());
     }
     Ok(())
@@ -145,8 +149,20 @@ impl CoreHost {
             }
             return Ok(Work::Ready(r.endpoint.clone()));
         }
-        let exe = self.install.join("mihomo.exe");
+        let exe = self.install.join(if cfg!(windows) {
+            "mihomo.exe"
+        } else {
+            "routa-mihomo"
+        });
+        #[cfg(windows)]
         let _exe = localfile::hold(&exe, localfile::Expect::File)?;
+        #[cfg(unix)]
+        {
+            let meta = fs::symlink_metadata(&exe).map_err(|e| e.to_string())?;
+            if meta.file_type().is_symlink() || !meta.is_file() {
+                return Err("managed core binary must be a regular file".into());
+            }
+        }
         verify_binary(&exe)?;
         let dir = self.dir()?;
         let mut random = [0u8; 32];

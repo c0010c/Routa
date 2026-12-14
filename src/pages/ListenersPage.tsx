@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { isRtlLocale } from "../i18n";
+import { selectableOutboundInterfaces } from "../lib/processRule";
 import {
   Button,
   Card,
@@ -669,7 +670,7 @@ export function ListenerFormModal({
                       onChange={(v) => setIface(v ? String(v) : null)}
                       optionList={[
                         { value: "", label: t("form.defaultInterface") },
-                        ...(status?.interfaces ?? []).map((n) => ({
+                        ...selectableOutboundInterfaces(status?.interfaces ?? []).map((n) => ({
                           value: n.guid,
                           label: `${n.friendly_name}${n.is_up ? "" : t("form.ifaceDownSuffix")}`,
                         })),

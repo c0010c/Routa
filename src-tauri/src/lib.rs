@@ -56,13 +56,28 @@ fn sidecar_path() -> PathBuf {
     {
         return p;
     }
-    #[cfg(windows)]
+    #[cfg(debug_assertions)]
     {
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("binaries/mihomo-x86_64-pc-windows-msvc.exe")
+        let bin_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("binaries");
+        #[cfg(windows)]
+        {
+            return bin_dir.join(format!("mihomo-{}.exe", env!("ROUTA_TARGET_TRIPLE")));
+        }
+        #[cfg(not(windows))]
+        {
+            let suffixed = bin_dir.join(format!("routa-mihomo-{}", env!("ROUTA_TARGET_TRIPLE")));
+            if suffixed.is_file() {
+                return suffixed;
+            }
+            return bin_dir.join(PROD_NAME);
+        }
     }
-    #[cfg(not(windows))]
+    #[cfg(not(debug_assertions))]
     {
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("binaries/routa-mihomo")
+        std::env::current_exe()
+            .ok()
+            .and_then(|e| e.parent().map(|d| d.join(PROD_NAME)))
+            .unwrap_or_else(|| PathBuf::from(PROD_NAME))
     }
 }
 
@@ -79,13 +94,6 @@ fn create_main_window(app: &tauri::App) -> tauri::Result<()> {
         .expect("main window missing from tauri.conf.json")
         .clone();
     let builder = tauri::WebviewWindowBuilder::from_config(app.handle(), &config)?;
-    #[cfg(target_os = "macos")]
-    let builder = builder
-        .decorations(true)
-        .title_bar_style(tauri::TitleBarStyle::Overlay)
-        .hidden_title(true);
-    #[cfg(target_os = "linux")]
-    let builder = builder.decorations(true);
     builder.build()?;
     Ok(())
 }
@@ -405,14 +413,24 @@ pub fn run() {
                     eprintln!("default proxy initialization: {e}");
                 }
                 apps::commands::sync_rules(&rt, &managed_apps.effective_catalog()).await;
-                #[cfg(windows)]
                 {
                     let sync_rt = rt.clone();
+                    let sync_dt = desktop.clone();
                     let sync_apps = managed_apps.clone();
+                    let sync_handle = handle.clone();
                     apps::fetch::spawn_refresh(managed_apps, move |_catalog| {
-                        let (rt, apps) = (sync_rt.clone(), sync_apps.clone());
+                        let (rt, dt, apps, handle) = (
+                            sync_rt.clone(),
+                            sync_dt.clone(),
+                            sync_apps.clone(),
+                            sync_handle.clone(),
+                        );
                         tauri::async_runtime::spawn(async move {
-                            apps::commands::sync_rules(&rt, &apps.effective_catalog()).await
+                            let _op = dt.operation.lock().await;
+                            apps::commands::sync_rules(&rt, &apps.effective_catalog()).await;
+                            if let Err(e) = handle.emit("apps-changed", ()) {
+                                eprintln!("emit apps-changed failed: {e}");
+                            }
                         });
                     });
                 }

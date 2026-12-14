@@ -10,27 +10,47 @@ fn tailscale_interface(model: &Model, r: &NodeRef) -> Option<Option<InterfaceGui
     }
 }
 
-/// exe 路径规范化：去首尾空白、`/` → `\`。判重时再对结果取 `to_lowercase()`。
+/// exe 路径规范化：Windows 去首尾空白并将 `/` → `\`；Unix 保留 `/`。
 pub fn normalize_exe_path(p: &str) -> String {
-    p.trim().replace('/', "\\")
+    #[cfg(windows)]
+    {
+        p.trim().replace('/', "\\")
+    }
+    #[cfg(not(windows))]
+    {
+        p.trim().to_string()
+    }
+}
+
+/// 进程名或路径的判同键：先做 [`normalize_exe_path`]，Windows 与 macOS（默认 APFS）按不区分大小写折叠，
+/// Linux 区分大小写（与服务端 `exe_key` 及前端 `foldProcessKey` 一致）。
+pub fn fold_exe_key(p: &str) -> String {
+    let norm = normalize_exe_path(p);
+    #[cfg(any(windows, target_os = "macos"))]
+    {
+        norm.to_lowercase()
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    {
+        norm
+    }
 }
 
 /// 修剪规则已知的程序位置：规则停用或 `on_fault≠Block` 时清空；否则只保留文件名对得上
-/// 某个 `Name` 条目、且不是本规则 `Path` 条目的路径，按不区分大小写去重。
+/// 某个 `Name` 条目、且不是本规则 `Path` 条目的路径，按平台大小写规则去重。
 pub fn prune_learned(r: &mut ProcessRule) {
     if !r.user_enabled || r.on_fault != FaultPolicy::Block {
         r.learned.clear();
         return;
     }
-    let key = |p: &str| normalize_exe_path(p).to_lowercase();
     let names: Vec<&str> = r.processes.iter().filter(|p| p.kind == ProcessKind::Name).map(|p| p.value.as_str()).collect();
-    let paths: Vec<String> = r.processes.iter().filter(|p| p.kind == ProcessKind::Path).map(|p| key(&p.value)).collect();
+    let paths: Vec<String> = r.processes.iter().filter(|p| p.kind == ProcessKind::Path).map(|p| fold_exe_key(&p.value)).collect();
     let mut seen = std::collections::HashSet::new();
     r.learned = std::mem::take(&mut r.learned)
         .into_iter()
         .map(|p| normalize_exe_path(&p))
         .filter(|p| {
-            let k = key(p);
+            let k = fold_exe_key(p);
             is_guard_path_for(&names, p) && !paths.contains(&k) && seen.insert(k)
         })
         .collect();
@@ -187,20 +207,44 @@ mod tests {
 
     #[test]
     fn prune_learned_clears_on_direct_disable_and_removed_name() {
+        #[cfg(windows)]
+        let (proc_name, own_p, p_a, p_a_dup, p_b) = (
+            "a.exe",
+            r"C:\P\a.exe",
+            r"C:\A\a.exe",
+            r"c:/a/A.EXE",
+            r"C:\B\b.exe",
+        );
+        #[cfg(target_os = "macos")]
+        let (proc_name, own_p, p_a, p_a_dup, p_b) = (
+            "a",
+            "/opt/P/a",
+            "/opt/A/a",
+            " /opt/a/A ",
+            "/opt/B/b",
+        );
+        #[cfg(not(any(windows, target_os = "macos")))]
+        let (proc_name, own_p, p_a, p_a_dup, p_b) = (
+            "a",
+            "/opt/P/a",
+            "/opt/A/a",
+            " /opt/A/a ",
+            "/opt/B/b",
+        );
         let base = ProcessRule {
-            processes: vec![ProcessEntry::name("a.exe"), ProcessEntry::path(r"C:\P\a.exe")],
+            processes: vec![ProcessEntry::name(proc_name), ProcessEntry::path(own_p)],
             learned: vec![
-                r"C:\A\a.exe".into(),
-                r"c:/a/A.EXE".into(),
-                r"C:\P\a.exe".into(),
-                r"C:\B\b.exe".into(),
+                p_a.into(),
+                p_a_dup.into(),
+                own_p.into(),
+                p_b.into(),
             ],
             on_fault: FaultPolicy::Block,
             ..ProcessRule::default()
         };
         let mut r = base.clone();
         prune_learned(&mut r);
-        assert_eq!(r.learned, vec![r"C:\A\a.exe".to_string()]);
+        assert_eq!(r.learned, vec![p_a.to_string()]);
 
         let mut r = ProcessRule { on_fault: FaultPolicy::Direct, ..base.clone() };
         prune_learned(&mut r);
@@ -211,7 +255,7 @@ mod tests {
         assert!(r.learned.is_empty());
 
         // 去掉进程名条目后，它的位置一并清掉。
-        let mut r = ProcessRule { processes: vec![ProcessEntry::path(r"C:\P\a.exe")], ..base.clone() };
+        let mut r = ProcessRule { processes: vec![ProcessEntry::path(own_p)], ..base.clone() };
         prune_learned(&mut r);
         assert!(r.learned.is_empty());
 
@@ -220,24 +264,54 @@ mod tests {
         m.process_routing.rules.push(ProcessRule { on_fault: FaultPolicy::Direct, ..base });
         normalize(&mut m);
         assert!(m.process_routing.rules[0].learned.is_empty());
+        #[cfg(not(any(windows, target_os = "macos")))]
+        {
+            // Linux 路径区分大小写：同进程名下不同大小写目录应当保留，不同大小写文件名由 guard_path_problem 剔除。
+            let mut r = ProcessRule {
+                processes: vec![ProcessEntry::name("a")],
+                learned: vec!["/opt/A/a".into(), "/opt/a/a".into(), "/opt/A/A".into()],
+                on_fault: FaultPolicy::Block,
+                ..ProcessRule::default()
+            };
+            prune_learned(&mut r);
+            assert_eq!(r.learned, vec!["/opt/A/a".to_string(), "/opt/a/a".to_string()]);
+        }
     }
 
     #[test]
     fn prune_learned_drops_paths_the_service_would_reject() {
-        let mut r = ProcessRule {
-            processes: vec![ProcessEntry::name("a.exe")],
-            learned: vec![
+        #[cfg(windows)]
+        let (proc_name, learned, expected) = (
+            "a.exe",
+            vec![
                 r"\\srv\share\a.exe".into(),
                 r"C:\x,y\a.exe".into(),
                 r"C:\x;y\a.exe".into(),
                 r"\\?\C:\A\a.exe".into(),
                 r"C:\A\a.exe".into(),
             ],
+            r"C:\A\a.exe",
+        );
+        #[cfg(not(windows))]
+        let (proc_name, learned, expected) = (
+            "a",
+            vec![
+                "//srv/share/a".into(),
+                "/opt/x,y/a".into(),
+                "/opt/x;y/a".into(),
+                "rel/a".into(),
+                "/opt/A/a".into(),
+            ],
+            "/opt/A/a",
+        );
+        let mut r = ProcessRule {
+            processes: vec![ProcessEntry::name(proc_name)],
+            learned,
             on_fault: FaultPolicy::Block,
             ..ProcessRule::default()
         };
         prune_learned(&mut r);
-        assert_eq!(r.learned, vec![r"C:\A\a.exe".to_string()]);
+        assert_eq!(r.learned, vec![expected.to_string()]);
     }
 
     #[test]

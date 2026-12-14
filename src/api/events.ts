@@ -29,6 +29,7 @@ export function useRuntimeEvents(): void {
     reg(listen<ProcRouteStatus>("procroute-status", (e) => qc.setQueryData(["procroute"], e.payload)));
     reg(listen<UpdateView>("update-status", (e) => qc.setQueryData(["update"], e.payload)));
     reg(listen("ui-preferences-changed", () => void qc.invalidateQueries({ queryKey: ["desktop"] })));
+    reg(listen("apps-changed", () => void qc.invalidateQueries({ queryKey: ["apps"] })));
     reg(listen<MonitorFocus>("monitor-focus", (e) => setMonitorFocus(e.payload)));
     reg(listen<Flow[]>("procroute-flows", (e) => setFlows(e.payload)));
 

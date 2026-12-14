@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type CSSProperties } from "react";
 import { Button, Divider, Layout, Popover, Spin, Tag, Tooltip, Typography } from "@douyinfe/semi-ui-19";
 import { IconArrowUp } from "@douyinfe/semi-icons";
 import { isTauri } from "@tauri-apps/api/core";
@@ -200,19 +200,22 @@ function TitleBarUpdatePill() {
   );
 }
 
-export function WindowTitleBar() {
-  const { t, i18n } = useTranslation("common");
-  const { data: desktop } = useDesktopState();
-  const { showError } = useApplyResult();
+type ResizeDirection = Parameters<ReturnType<typeof getCurrentWindow>["startResizeDragging"]>[0];
+
+const RESIZE_HANDLES: { direction: ResizeDirection; style: CSSProperties }[] = [
+  { direction: "North", style: { top: 0, left: 8, right: 8, height: 4, cursor: "ns-resize" } },
+  { direction: "South", style: { bottom: 0, left: 8, right: 8, height: 5, cursor: "ns-resize" } },
+  { direction: "West", style: { top: 8, bottom: 8, left: 0, width: 5, cursor: "ew-resize" } },
+  { direction: "East", style: { top: 8, bottom: 8, right: 0, width: 5, cursor: "ew-resize" } },
+  { direction: "NorthWest", style: { top: 0, left: 0, width: 8, height: 8, cursor: "nwse-resize" } },
+  { direction: "NorthEast", style: { top: 0, right: 0, width: 8, height: 8, cursor: "nesw-resize" } },
+  { direction: "SouthWest", style: { bottom: 0, left: 0, width: 8, height: 8, cursor: "nesw-resize" } },
+  { direction: "SouthEast", style: { bottom: 0, right: 0, width: 8, height: 8, cursor: "nwse-resize" } },
+];
+
+export function useWindowFrameState() {
   const [maximized, setMaximized] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
-  const [closeHover, setCloseHover] = useState(false);
-  const closeToTray = desktop?.preferences.close_to_tray ?? true;
-  const platform = desktop?.platform ?? "windows";
-  const mac = platform === "macos";
-  const linux = platform === "linux";
-  const customWindowControls = platform === "windows";
-  const rtl = isRtlLocale(i18n.language);
 
   useEffect(() => {
     if (!isTauri()) return;
@@ -243,6 +246,76 @@ export function WindowTitleBar() {
       void unlistenPromise.then((u) => u());
     };
   }, []);
+
+  return { maximized, fullscreen, setMaximized };
+}
+
+export function WindowResizeHandles({ active }: { active: boolean }) {
+  if (!active || !isTauri()) return null;
+  return (
+    <>
+      {RESIZE_HANDLES.map(({ direction, style }) => (
+        <div
+          key={direction}
+          aria-hidden="true"
+          onMouseDown={(e) => {
+            if (e.button !== 0) return;
+            e.preventDefault();
+            e.stopPropagation();
+            void getCurrentWindow().startResizeDragging(direction).catch(() => {});
+          }}
+          style={{
+            position: "fixed",
+            zIndex: 9999,
+            userSelect: "none",
+            ...style,
+          }}
+        />
+      ))}
+    </>
+  );
+}
+
+export function WindowTitleBar({
+  maximized: controlledMaximized,
+  onMaximizedChange,
+}: {
+  maximized?: boolean;
+  onMaximizedChange?: (next: boolean) => void;
+} = {}) {
+  const { t, i18n } = useTranslation("common");
+  const { data: desktop } = useDesktopState();
+  const { showError } = useApplyResult();
+  const [internalMaximized, setInternalMaximized] = useState(false);
+  const [closeHover, setCloseHover] = useState(false);
+  const maximized = controlledMaximized ?? internalMaximized;
+  const setMaximized = onMaximizedChange ?? setInternalMaximized;
+  const closeToTray = desktop?.preferences.close_to_tray ?? true;
+  const rtl = isRtlLocale(i18n.language);
+
+  useEffect(() => {
+    if (controlledMaximized !== undefined || !isTauri()) return;
+    const win = getCurrentWindow();
+    let disposed = false;
+    const syncMaximized = () => {
+      void win
+        .isMaximized()
+        .then((m) => {
+          if (!disposed) setInternalMaximized(m);
+        })
+        .catch(() => {});
+    };
+    syncMaximized();
+    const unlistenPromise = win
+      .onResized(() => {
+        syncMaximized();
+      })
+      .catch(() => () => {});
+    return () => {
+      disposed = true;
+      void unlistenPromise.then((u) => u());
+    };
+  }, [controlledMaximized]);
 
   const handleMinimize = () => {
     if (!isTauri()) return;
@@ -299,7 +372,7 @@ export function WindowTitleBar() {
 
       <Tooltip
         content={closeToTray ? t("titleBar.closeToTray") : t("titleBar.closeAndExit")}
-        position={rtl ? (mac ? "bottomRight" : "bottomLeft") : mac ? "bottomLeft" : "bottomRight"}
+        position={rtl ? "bottomLeft" : "bottomRight"}
       >
         <span
           style={{ display: "inline-flex", height: "100%" }}
@@ -351,7 +424,7 @@ export function WindowTitleBar() {
           display: "flex",
           alignItems: "center",
           gap: 10,
-          ...(mac ? { paddingLeft: fullscreen ? 12 : 76 } : { paddingInlineStart: 16 }),
+          paddingInlineStart: 16,
           flex: 1,
           minWidth: 0,
           height: "100%",
@@ -361,7 +434,7 @@ export function WindowTitleBar() {
       </div>
 
       <div style={{ display: "flex", alignItems: "center", height: "100%" }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 6, paddingInlineEnd: mac || linux ? 12 : 8 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 6, paddingInlineEnd: 8 }}>
           <TitleBarUpdatePill />
           <Tooltip content={t("titleBar.githubTooltip")} position="bottom">
             <span style={{ display: "inline-flex" }}>
@@ -377,12 +450,8 @@ export function WindowTitleBar() {
           </Tooltip>
         </div>
 
-        {customWindowControls && (
-          <>
-            <Divider layout="vertical" margin={2} style={{ height: 16 }} />
-            {windowControls}
-          </>
-        )}
+        <Divider layout="vertical" margin={2} style={{ height: 16 }} />
+        {windowControls}
       </div>
     </Layout.Header>
   );

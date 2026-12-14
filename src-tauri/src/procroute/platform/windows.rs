@@ -50,6 +50,8 @@ impl PlatformBackend for WindowsBackend {
         PlatformCapabilities {
             requires_helper_for_tun: true,
             supports_maintenance: true,
+            supports_guard: true,
+            auto_start_service: true,
         }
     }
 
@@ -58,7 +60,7 @@ impl PlatformBackend for WindowsBackend {
         Ok(Box::new(PipeSession::new(conn)))
     }
 
-    fn start_service(&self) -> Result<(), String> {
+    async fn start_service(&self) -> Result<(), String> {
         start_service()
     }
 
@@ -588,6 +590,8 @@ mod tests {
             PlatformCapabilities {
                 requires_helper_for_tun: true,
                 supports_maintenance: true,
+                supports_guard: true,
+                auto_start_service: true,
             }
         );
     }

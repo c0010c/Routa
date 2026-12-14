@@ -161,11 +161,16 @@ pub struct CoreProcess {
     pid: u32,
     #[cfg(unix)]
     pid_file: PathBuf,
+    #[cfg(unix)]
+    watchdog: Option<unix_lifecycle::ParentEofWatchdog>,
 }
 
 #[cfg(unix)]
 impl Drop for CoreProcess {
     fn drop(&mut self) {
+        if let Some(mut wd) = self.watchdog.take() {
+            wd.disarm_and_reap();
+        }
         unix_lifecycle::remove_pid_file_if_owned(&self.pid_file, self.pid);
     }
 }
@@ -284,9 +289,106 @@ fn command_string_matches_workdir(cmd: &str, workdir: &Path) -> bool {
 mod unix_lifecycle {
     use super::*;
     use std::io::Write;
+    use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
     use std::time::Instant;
 
     pub const PID_FILE_NAME: &str = "mihomo.pid";
+
+    /// 跨平台（Linux & macOS）轻量非特权「父死子随」管道 EOF 看门狗：
+    /// 主进程持有 `FD_CLOEXEC` 匿名管道写端；主进程崩溃或被 `SIGKILL` 时内核自动关闭写端，
+    /// 看门狗读到 EOF 后立即对目标 `routa-mihomo` 校验并发送 `SIGTERM` -> 超时 `SIGKILL`。
+    /// 避免 Linux `PR_SET_PDEATHSIG` 在 Tokio 异步工作线程回收时误杀，同时原生兼容 macOS。
+    #[derive(Debug)]
+    pub struct ParentEofWatchdog {
+        pub(super) write_fd: Option<OwnedFd>,
+        child: std::process::Child,
+    }
+
+    fn create_cloexec_pipe() -> io::Result<(OwnedFd, OwnedFd)> {
+        let mut fds = [0 as libc::c_int; 2];
+        if unsafe { libc::pipe(fds.as_mut_ptr()) } != 0 {
+            return Err(io::Error::last_os_error());
+        }
+        let read_fd = unsafe { OwnedFd::from_raw_fd(fds[0]) };
+        let write_fd = unsafe { OwnedFd::from_raw_fd(fds[1]) };
+        for fd in [&read_fd, &write_fd] {
+            let flags = unsafe { libc::fcntl(fd.as_raw_fd(), libc::F_GETFD) };
+            if flags < 0
+                || unsafe { libc::fcntl(fd.as_raw_fd(), libc::F_SETFD, flags | libc::FD_CLOEXEC) }
+                    != 0
+            {
+                return Err(io::Error::last_os_error());
+            }
+        }
+        Ok((read_fd, write_fd))
+    }
+
+    impl ParentEofWatchdog {
+        pub fn spawn_with_helper(
+            helper_bin: &Path,
+            child_pid: u32,
+            workdir: Option<&Path>,
+        ) -> io::Result<Self> {
+            let (read_fd, write_fd) = create_cloexec_pipe()?;
+            let mut cmd = std::process::Command::new(helper_bin);
+            cmd.arg("--watch-parent-eof")
+                .arg("--child-pid")
+                .arg(child_pid.to_string());
+            if let Some(dir) = workdir {
+                cmd.arg("--workdir").arg(dir);
+            }
+            cmd.stdin(Stdio::from(read_fd))
+                .stdout(Stdio::null())
+                .stderr(Stdio::null());
+            let child = cmd.spawn()?;
+            Ok(Self {
+                write_fd: Some(write_fd),
+                child,
+            })
+        }
+
+        pub fn spawn(child_pid: u32, workdir: &Path) -> Option<Self> {
+            let helper = crate::procroute::platform::unix::locate_procsvc_binary()?;
+            match Self::spawn_with_helper(&helper, child_pid, Some(workdir)) {
+                Ok(wd) => Some(wd),
+                Err(e) => {
+                    eprintln!("process: failed to spawn parent-eof watchdog: {e}");
+                    None
+                }
+            }
+        }
+
+        /// 正常停机时向管道写入解除标记 `Q` 并关闭写端，随后回收看门狗子进程。
+        pub fn disarm_and_reap(&mut self) {
+            if let Some(fd) = self.write_fd.take() {
+                let byte = [b'Q'];
+                unsafe {
+                    libc::write(fd.as_raw_fd(), byte.as_ptr().cast(), byte.len());
+                }
+                drop(fd);
+            }
+            let deadline = Instant::now() + Duration::from_secs(1);
+            loop {
+                match self.child.try_wait() {
+                    Ok(Some(_)) => return,
+                    Ok(None) if Instant::now() < deadline => {
+                        std::thread::sleep(Duration::from_millis(20));
+                    }
+                    _ => {
+                        let _ = self.child.kill();
+                        let _ = self.child.wait();
+                        return;
+                    }
+                }
+            }
+        }
+    }
+
+    impl Drop for ParentEofWatchdog {
+        fn drop(&mut self) {
+            self.disarm_and_reap();
+        }
+    }
 
     pub fn pid_file_path(workdir: &Path) -> PathBuf {
         workdir.join(PID_FILE_NAME)
@@ -477,10 +579,11 @@ impl CoreProcess {
             .id()
             .ok_or_else(|| io::Error::other("mihomo exited immediately"))?;
         #[cfg(unix)]
-        let pid_file = {
+        let (pid_file, watchdog) = {
             let p = unix_lifecycle::pid_file_path(workdir);
             unix_lifecycle::write_pid_file(&p, pid);
-            p
+            let wd = unix_lifecycle::ParentEofWatchdog::spawn(pid, workdir);
+            (p, wd)
         };
         if let Some(out) = child.stdout.take() {
             pipe_to_log(out, log.clone());
@@ -493,6 +596,8 @@ impl CoreProcess {
             pid,
             #[cfg(unix)]
             pid_file,
+            #[cfg(unix)]
+            watchdog,
         })
     }
 
@@ -505,6 +610,9 @@ impl CoreProcess {
                     .await
                     .is_ok()
                 {
+                    if let Some(mut wd) = self.watchdog.take() {
+                        wd.disarm_and_reap();
+                    }
                     unix_lifecycle::remove_pid_file_if_owned(&self.pid_file, self.pid);
                     return Ok(());
                 }
@@ -520,8 +628,14 @@ impl CoreProcess {
                         "mihomo did not exit within 5s of stop",
                     )),
                 };
+                if let Some(mut wd) = self.watchdog.take() {
+                    wd.disarm_and_reap();
+                }
                 unix_lifecycle::remove_pid_file_if_owned(&self.pid_file, self.pid);
                 return res;
+            }
+            if let Some(mut wd) = self.watchdog.take() {
+                wd.disarm_and_reap();
             }
             unix_lifecycle::remove_pid_file_if_owned(&self.pid_file, self.pid);
             return Ok(());
@@ -869,5 +983,53 @@ mod tests {
         tokio::time::sleep(Duration::from_millis(300)).await;
         let log = std::fs::read_to_string(dir.path().join("mihomo.log")).unwrap();
         assert!(!log.is_empty());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn parent_eof_watchdog_kills_child_on_eof_and_spares_on_disarm() {
+        let Some(helper) = crate::procroute::platform::unix::locate_procsvc_binary() else {
+            eprintln!("skipped: routa-procsvc binary not built yet");
+            return;
+        };
+
+        // 1) Normal disarm: writing 'Q' before closing must exit watchdog without killing child.
+        let mut target_a = std::process::Command::new("sleep")
+            .arg("30")
+            .spawn()
+            .expect("spawn sleep");
+        let mut wd_a =
+            unix_lifecycle::ParentEofWatchdog::spawn_with_helper(&helper, target_a.id(), None)
+                .expect("spawn watchdog");
+        wd_a.disarm_and_reap();
+        std::thread::sleep(Duration::from_millis(100));
+        assert!(
+            target_a.try_wait().unwrap().is_none(),
+            "disarmed watchdog must not kill target"
+        );
+        let _ = target_a.kill();
+        let _ = target_a.wait();
+
+        // 2) Simulated parent SIGKILL: closing write_fd without 'Q' must terminate target promptly.
+        let mut target_b = std::process::Command::new("sleep")
+            .arg("30")
+            .spawn()
+            .expect("spawn sleep");
+        let mut wd_b =
+            unix_lifecycle::ParentEofWatchdog::spawn_with_helper(&helper, target_b.id(), None)
+                .expect("spawn watchdog");
+        // Drop write_fd directly (without writing 'Q') to simulate parent death / SIGKILL.
+        wd_b.write_fd.take();
+        let deadline = std::time::Instant::now() + Duration::from_secs(3);
+        let mut exited = false;
+        while std::time::Instant::now() < deadline {
+            if target_b.try_wait().unwrap().is_some() {
+                exited = true;
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        assert!(exited, "watchdog must terminate child on parent pipe EOF");
+        wd_b.disarm_and_reap();
     }
 }

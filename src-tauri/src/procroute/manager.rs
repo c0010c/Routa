@@ -261,15 +261,18 @@ impl Link {
         let _ = done.send(());
     }
 
-    async fn reconnect_if_due<C, F>(
+    async fn reconnect_if_due<C, F, S, SF>(
         &mut self,
         schedule: &mut ReconnectSchedule,
         paused: bool,
-        connect: C,
-        start: impl FnOnce() -> Result<(), String>,
+        allow_start: bool,
+        mut connect: C,
+        start: S,
     ) where
-        C: FnOnce() -> F,
+        C: FnMut() -> F,
         F: std::future::Future<Output = Result<Box<dyn BackendSession>, ComponentState>>,
+        S: FnOnce() -> SF,
+        SF: std::future::Future<Output = Result<(), String>>,
     {
         if schedule.was_paused && !paused {
             schedule.next = Instant::now();
@@ -280,13 +283,25 @@ impl Link {
             return;
         }
         schedule.next = Instant::now() + RECONNECT;
-        let res = connect().await;
+        let mut res = connect().await;
         match &res {
             Ok(_) => schedule.start_tried = false,
-            Err(ComponentState::Stopped) if !schedule.start_tried => {
+            Err(ComponentState::Stopped) if allow_start && !schedule.start_tried => {
                 schedule.start_tried = true;
-                if let Err(e) = start() {
-                    eprintln!("procroute: {e}");
+                match start().await {
+                    Ok(()) => {
+                        for _ in 0..4 {
+                            res = connect().await;
+                            if !matches!(res, Err(ComponentState::Stopped)) {
+                                break;
+                            }
+                            tokio::time::sleep(Duration::from_millis(250)).await;
+                        }
+                        if res.is_ok() {
+                            schedule.start_tried = false;
+                        }
+                    }
+                    Err(e) => eprintln!("procroute: {e}"),
                 }
             }
             Err(_) => {}
@@ -352,6 +367,8 @@ impl Link {
         let caps = PlatformCapabilities {
             requires_helper_for_tun: true,
             supports_maintenance: true,
+            supports_guard: true,
+            auto_start_service: true,
         };
         self.view_with_context(
             desired,
@@ -446,10 +463,21 @@ impl Link {
             .rules
             .iter()
             .any(|r| r.on_fault == routa_procsvc_proto::FaultPolicy::Block);
-        let guard_state = if !caps.supports_maintenance {
+        let guard_state = if !caps.supports_guard {
             GuardState::Unsupported
         } else if !needs_guard {
             GuardState::Inactive
+        } else if let Some(routa_procsvc_proto::GuardBackendState::Unavailable { reason }) =
+            self.svc.as_ref().map(|s| &s.guard_backend)
+        {
+            GuardState::Degraded {
+                reason: BackendError::detail(ErrorCode::OperationFailed, reason.clone()),
+            }
+        } else if matches!(
+            self.svc.as_ref().map(|s| &s.guard_backend),
+            Some(routa_procsvc_proto::GuardBackendState::Unsupported)
+        ) {
+            GuardState::Unsupported
         } else if desired.rules.iter().any(|r| {
             r.on_fault == routa_procsvc_proto::FaultPolicy::Block
                 && r.kind == routa_procsvc_proto::ProcessKind::Name
@@ -626,7 +654,7 @@ pub struct ProcRouteManager {
 impl ProcRouteManager {
     pub fn new(backend: Arc<dyn PlatformBackend>) -> Self {
         let mut status = ProcRouteStatus::initial();
-        if !backend.capabilities().supports_maintenance {
+        if !backend.capabilities().supports_guard {
             status.guard_state = GuardState::Unsupported;
         }
         Self {
@@ -935,6 +963,7 @@ async fn run(
                 Some(Command::Retry(done)) => {
                     retry_done = Some(done);
                     reconnect.next = Instant::now();
+                    reconnect.start_tried = false;
                     true
                 }
                 Some(Command::Reconnect) => {
@@ -965,9 +994,11 @@ async fn run(
         }
 
         let paused = mgr.operations.paused.load(Ordering::SeqCst);
+        let allow_start = caps.auto_start_service || retry_done.is_some();
         link.reconnect_if_due(
             &mut reconnect,
             paused,
+            allow_start,
             || mgr.backend.connect(),
             || mgr.backend.start_service(),
         )
@@ -1135,6 +1166,7 @@ mod tests {
             if self.status_replies.is_empty() {
                 return Ok(SvcStatus {
                     needs_guard_sync: false,
+                    guard_backend: routa_procsvc_proto::GuardBackendState::Active,
                     core: Default::default(),
                     tun_luid: None,
                     version: PROTO_VERSION,
@@ -1309,18 +1341,54 @@ mod tests {
         };
         let start = || {
             starts.set(starts.get() + 1);
-            Ok(())
+            async { Err("still stopped".to_string()) }
         };
-        link.reconnect_if_due(&mut schedule, false, connect, start).await;
+        link.reconnect_if_due(&mut schedule, false, true, connect, start).await;
         assert_eq!(starts.get(), 1);
         for _ in 0..10 {
             tokio::time::advance(RECONNECT).await;
-            link.reconnect_if_due(&mut schedule, true, connect, start).await;
+            link.reconnect_if_due(&mut schedule, true, true, connect, start).await;
         }
         assert_eq!((connections.get(), starts.get()), (1, 1));
         // 成功、取消或失败都走同一个恢复路径：立即重试连接，并允许再次启动服务。
-        link.reconnect_if_due(&mut schedule, false, connect, start).await;
+        link.reconnect_if_due(&mut schedule, false, true, connect, start).await;
         assert_eq!((connections.get(), starts.get()), (2, 2));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn unix_background_reconnect_skips_auto_start_until_manual_retry() {
+        use std::cell::Cell;
+        let mut link = Link::default();
+        let mut schedule = ReconnectSchedule::default();
+        let running = Cell::new(false);
+        let starts = Cell::new(0);
+        let connect = || {
+            let is_up = running.get();
+            async move {
+                if is_up {
+                    let (session, _) = FakeSession::new(vec![]);
+                    Ok(Box::new(session) as Box<dyn BackendSession>)
+                } else {
+                    Err(ComponentState::Stopped)
+                }
+            }
+        };
+        let start = || {
+            starts.set(starts.get() + 1);
+            running.set(true);
+            async { Ok(()) }
+        };
+        // 后台轮询（allow_start = false）：绝不静默调用 start_service 弹系统密码框。
+        link.reconnect_if_due(&mut schedule, false, false, connect, start).await;
+        assert_eq!(starts.get(), 0);
+        assert!(!link.connected());
+
+        // 用户主动点击「启动组件」（allow_start = true）：启动成功后立即完成重连。
+        schedule.next = Instant::now();
+        schedule.start_tried = false;
+        link.reconnect_if_due(&mut schedule, false, true, connect, start).await;
+        assert_eq!(starts.get(), 1);
+        assert!(link.connected());
     }
 
     #[tokio::test]
@@ -1484,6 +1552,7 @@ mod tests {
         link.syncer.last_sent = Some(desired.clone());
         link.svc = Some(SvcStatus {
             needs_guard_sync: false,
+            guard_backend: routa_procsvc_proto::GuardBackendState::Active,
             core: Default::default(),
             tun_luid: None,
             version: PROTO_VERSION,
@@ -1538,6 +1607,7 @@ mod tests {
         link.bps.insert("r1".into(), (10, 20));
         link.svc = Some(SvcStatus {
             needs_guard_sync: false,
+            guard_backend: routa_procsvc_proto::GuardBackendState::Active,
             core: Default::default(),
             tun_luid: None,
             version: PROTO_VERSION,
@@ -1590,6 +1660,7 @@ mod tests {
         };
         link.svc = Some(SvcStatus {
             needs_guard_sync: false,
+            guard_backend: routa_procsvc_proto::GuardBackendState::Active,
             core: Default::default(),
             tun_luid: None,
             version: PROTO_VERSION,
@@ -1662,5 +1733,45 @@ mod tests {
         assert_eq!(desired(&model, true).rules[0].action, routa_procsvc_proto::Action::Block);
         model.process_routing.rules[0].on_fault = routa_procsvc_proto::FaultPolicy::Direct;
         assert!(desired(&model, true).rules.is_empty());
+    }
+
+    #[test]
+    fn unavailable_guard_backend_marks_guard_state_degraded_never_active() {
+        let desired = state("/usr/bin/curl");
+        let mut link = Link::default();
+        let (session, _) = FakeSession::new(vec![]);
+        link.attach(Ok(Box::new(session)));
+        link.syncer.last_sent = Some(desired.clone());
+        link.syncer.attempted = Some(desired.clone());
+        link.svc = Some(SvcStatus {
+            needs_guard_sync: false,
+            guard_backend: routa_procsvc_proto::GuardBackendState::Unavailable {
+                reason: "eBPF fentry attach failed".into(),
+            },
+            core: Default::default(),
+            tun_luid: None,
+            version: PROTO_VERSION,
+            owner_sid: "uid:1000".into(),
+            last_interruption: None,
+            truncated_flows: false,
+            conflicts: vec![],
+            rules: vec![routa_procsvc_proto::RuleStatus {
+                id: "r1".into(),
+                action: None,
+                reason: Some(routa_procsvc_proto::RuleStatusReason::GuardStateUnconfirmed),
+            }],
+            learned: vec![],
+        });
+
+        let view = link.view(&desired, &HashMap::new());
+        assert_eq!(
+            view.guard_state,
+            GuardState::Degraded {
+                reason: BackendError::detail(
+                    ErrorCode::OperationFailed,
+                    "eBPF fentry attach failed",
+                ),
+            }
+        );
     }
 }

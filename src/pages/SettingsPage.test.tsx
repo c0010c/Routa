@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
-import type { Model, RuntimeStatus } from "../bindings";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
+import type { Model, ProcRouteStatus, RuntimeStatus } from "../bindings";
 import type { DesktopState } from "../api/desktop";
 import { ApplyResultProvider } from "../components/ApplyResultSnackbar";
 
@@ -17,6 +17,7 @@ vi.mock("../bindings", () => ({
 }));
 
 import { commands } from "../bindings";
+import { DiagnosticsPage } from "./DiagnosticsPage";
 import { SettingsPage } from "./SettingsPage";
 
 const MODEL = {
@@ -60,14 +61,17 @@ const DESKTOP = {
   taskbar_status_supported: true,
 } as unknown as DesktopState;
 
-function renderPage() {
+function renderPage(initialEntry = "/settings") {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>
       <ApplyResultProvider>
-        <MemoryRouter>
+        <MemoryRouter initialEntries={[initialEntry]}>
           <div id="routa-portal-root" />
-          <SettingsPage />
+          <Routes>
+            <Route path="/settings" element={<SettingsPage />} />
+            <Route path="/diagnostics" element={<DiagnosticsPage />} />
+          </Routes>
         </MemoryRouter>
       </ApplyResultProvider>
     </QueryClientProvider>,
@@ -109,5 +113,46 @@ describe("SettingsPage system proxy section", () => {
     fireEvent.change(input, { target: { value: "7999" } });
     fireEvent.blur(input);
     await waitFor(() => expect(input).toHaveValue("7881"));
+  });
+
+  it("keeps TUN DNS mode and diagnostics service actions enabled when TUN/process routing are supported even if guard_state is Unsupported", async () => {
+    const unixDesktop: DesktopState = {
+      ...DESKTOP,
+      platform: "linux",
+      capabilities: {
+        process_routing: true,
+        tun: true,
+        taskbar_status: false,
+        tray_available: true,
+        app_translocated: false,
+      },
+    };
+    mockInvoke.mockResolvedValue(structuredClone(unixDesktop));
+    vi.mocked(commands.getStatus).mockResolvedValue({
+      core: "Running",
+      monitor: { targets: [] },
+      effective_listeners: ["sys"],
+      failed_listeners: [],
+      tun_mode: "Off",
+      tun_route_warning: null,
+    } as unknown as RuntimeStatus);
+    vi.mocked(commands.procrouteStatus).mockResolvedValue({
+      component: "Stopped",
+      tun_ready: false,
+      guard_state: "Unsupported",
+      actions: {},
+      interruption: null,
+    } as unknown as ProcRouteStatus);
+
+    const view = renderPage("/settings?tab=network");
+    expect(await screen.findByText("TUN DNS 模式")).toBeInTheDocument();
+    expect(screen.queryByText("清理残留规则")).toBeNull();
+    view.unmount();
+
+    renderPage("/diagnostics");
+    expect(await screen.findByText("未发现冲突")).toBeInTheDocument();
+    // Only the "系统级阻断" (guard) row shows "本平台不支持"; "TUN 路由冲突" no longer does.
+    expect(screen.getAllByText("本平台不支持")).toHaveLength(1);
+    expect(screen.getByRole("button", { name: "启动组件" })).toBeInTheDocument();
   });
 });

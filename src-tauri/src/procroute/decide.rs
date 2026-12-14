@@ -47,10 +47,10 @@ pub fn hosted_rules(
     })
 }
 
-/// 规则 `rule` 中进程 `process` 在服务端的规则 id：`<规则 id>|<进程小写>`。
+/// 规则 `rule` 中进程 `process` 在服务端的规则 id：`<规则 id>|<进程判同键>`。
 /// 按进程而不是序号命名，增删其中一个进程不会牵动其它进程的服务端规则。
 pub fn spec_id(rule: &ProcessRuleId, process: &str) -> String {
-    format!("{}|{}", rule.0, process.to_lowercase())
+    format!("{}|{}", rule.0, crate::model::normalize::fold_exe_key(process))
 }
 
 /// 服务端规则 id 所属的 Routa 规则 id（[`spec_id`] 的逆）。

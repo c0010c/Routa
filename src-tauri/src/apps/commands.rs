@@ -61,16 +61,158 @@ pub struct AppConfigDraft {
     pub keep_enabled: bool,
 }
 
-#[derive(Serialize, Clone, Debug, specta::Type)]
+#[derive(Serialize, Clone, Debug, PartialEq, Eq, specta::Type)]
 pub struct PickedExe {
     pub path: String,
     pub name: String,
+    pub exe_path: String,
+    pub exe_name: String,
     pub icon: Option<String>,
+}
+
+fn extract_xml_plist_string(xml: &str, key: &str) -> Option<String> {
+    let needle = format!("<key>{key}</key>");
+    let rest = xml.get(xml.find(&needle)? + needle.len()..)?;
+    let trimmed = rest.trim_start();
+    let inner = trimmed.strip_prefix("<string>")?;
+    let end = inner.find("</string>")?;
+    let val = inner[..end].trim();
+    (!val.is_empty()).then(|| val.to_string())
+}
+
+fn read_bundle_executable(bundle: &std::path::Path) -> Option<String> {
+    let plist = bundle.join("Contents/Info.plist");
+    if let Ok(text) = std::fs::read_to_string(&plist) {
+        if let Some(exec) = extract_xml_plist_string(&text, "CFBundleExecutable") {
+            return Some(exec);
+        }
+    }
+    #[cfg(target_os = "macos")]
+    if plist.is_file() {
+        if let Ok(out) = std::process::Command::new("/usr/bin/plutil")
+            .args(["-extract", "CFBundleExecutable", "raw", "-o", "-"])
+            .arg(&plist)
+            .output()
+        {
+            if out.status.success() {
+                let val = String::from_utf8_lossy(&out.stdout).trim().to_string();
+                if !val.is_empty() {
+                    return Some(val);
+                }
+            }
+        }
+    }
+    let macos_dir = bundle.join("Contents/MacOS");
+    if let Ok(entries) = std::fs::read_dir(&macos_dir) {
+        let files: Vec<String> = entries
+            .flatten()
+            .filter(|e| e.path().is_file())
+            .filter_map(|e| e.file_name().into_string().ok())
+            .collect();
+        if files.len() == 1 {
+            return files.into_iter().next();
+        }
+    }
+    None
+}
+
+pub(crate) fn resolve_picked_target(
+    p: PathBuf,
+    treat_app_bundle: bool,
+) -> (PickedExe, detect::LaunchTarget) {
+    let path = p.to_string_lossy().into_owned();
+    let is_bundle = treat_app_bundle
+        && p.extension().is_some_and(|e| e.eq_ignore_ascii_case("app"))
+        && p.is_dir();
+    if is_bundle {
+        let stem = p
+            .file_stem()
+            .and_then(|n| n.to_str())
+            .filter(|s| !s.is_empty())
+            .unwrap_or("App")
+            .to_string();
+        let exe_name = read_bundle_executable(&p).unwrap_or_else(|| stem.clone());
+        let exe_path = p
+            .join("Contents/MacOS")
+            .join(&exe_name)
+            .to_string_lossy()
+            .into_owned();
+        let target = detect::LaunchTarget::AppBundle(p);
+        return (
+            PickedExe {
+                path,
+                name: stem,
+                exe_path,
+                exe_name,
+                icon: None,
+            },
+            target,
+        );
+    }
+    #[cfg(target_os = "linux")]
+    if p.extension().is_some_and(|e| e.eq_ignore_ascii_case("desktop")) && p.is_file() {
+        if let Some(info) = detect::parse_desktop_file_at(&p) {
+            let exe_path = info.exec.to_string_lossy().into_owned();
+            let exe_name = info
+                .exec
+                .file_name()
+                .and_then(|n| n.to_str())
+                .filter(|s| !s.is_empty())
+                .unwrap_or(&info.id)
+                .to_string();
+            let name = info.name.unwrap_or_else(|| info.id.clone());
+            let target = detect::LaunchTarget::Desktop {
+                id: info.id,
+                exec: info.exec,
+                icon: info.icon,
+            };
+            return (
+                PickedExe {
+                    path,
+                    name,
+                    exe_path,
+                    exe_name,
+                    icon: None,
+                },
+                target,
+            );
+        }
+    }
+    let exe_name = p
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("")
+        .to_string();
+    let target = detect::LaunchTarget::Exe(p);
+    (
+        PickedExe {
+            exe_path: path.clone(),
+            path,
+            name: exe_name.clone(),
+            exe_name,
+            icon: None,
+        },
+        target,
+    )
 }
 
 fn effective_launch_target(eff: &EffectiveApp) -> Option<detect::LaunchTarget> {
     if let Some(ref lp) = eff.launch_path {
         let p = PathBuf::from(lp.trim());
+        #[cfg(target_os = "macos")]
+        if p.extension().is_some_and(|e| e.eq_ignore_ascii_case("app")) && p.is_dir() {
+            return Some(detect::LaunchTarget::AppBundle(p));
+        }
+        #[cfg(target_os = "linux")]
+        if p.extension().is_some_and(|e| e.eq_ignore_ascii_case("desktop")) && p.is_file() {
+            if let Some(info) = detect::parse_desktop_file_at(&p) {
+                return Some(detect::LaunchTarget::Desktop {
+                    id: info.id,
+                    exec: info.exec,
+                    icon: info.icon,
+                });
+            }
+        }
         return p.is_file().then_some(detect::LaunchTarget::Exe(p));
     }
     if eff.is_custom {
@@ -244,8 +386,9 @@ pub async fn save_app_config(
     pr_manager: State<'_, Arc<crate::procroute::ProcRouteManager>>,
 ) -> Result<String, BackendError> {
     let _operation = dt.operation.lock().await;
+    let guard_supported = pr_manager.capabilities().supports_guard;
     let mut draft = draft;
-    if draft.target == Some(RuleTarget::Direct) || !cfg!(windows) {
+    if draft.target == Some(RuleTarget::Direct) || !guard_supported {
         draft.on_fault = FaultPolicy::Direct;
     }
     let name = draft.name.trim().to_string();
@@ -304,12 +447,18 @@ pub async fn save_app_config(
     let previous = apps.user_config();
     apps.mutate_user_config(|cfg| {
         if let Some(base) = builtin {
+            let default_on_fault = if guard_supported {
+                base.on_fault.clone()
+            } else {
+                FaultPolicy::Direct
+            };
             let entry = cfg.builtin_overrides.entry(app_id.clone()).or_default();
             entry.name = (name != base.name).then(|| name.clone());
             entry.launch_path = launch_path.clone();
-            entry.processes = (processes != base.processes).then(|| processes.clone());
+            entry.processes =
+                (processes.as_slice() != base.effective_processes()).then(|| processes.clone());
             entry.target = draft.target.clone();
-            entry.on_fault = (draft.on_fault != base.on_fault).then(|| draft.on_fault.clone());
+            entry.on_fault = (draft.on_fault != default_on_fault).then(|| draft.on_fault.clone());
             entry.reset_on_change = (!draft.reset_on_change).then_some(false);
             entry.interface = draft.interface.clone().map(Some);
             entry.hidden = false;
@@ -456,10 +605,11 @@ pub async fn reset_builtin_app(
 
 #[tauri::command]
 #[specta::specta]
-pub async fn pick_exe_file() -> Result<Option<PickedExe>, BackendError> {
+pub async fn pick_exe_file(app: AppHandle) -> Result<Option<PickedExe>, BackendError> {
     let lang = crate::i18n::current_lang();
     #[cfg(windows)]
     {
+        let _ = app;
         let esc = |s: &str| s.replace('\'', "''");
         let fp = &crate::i18n::catalog(lang).file_picker;
         let title = esc(&fp.dialog_title);
@@ -484,22 +634,302 @@ if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {{\n\
                 return Ok(None);
             }
             let p = PathBuf::from(&path);
-            let name = p
-                .file_name()
-                .and_then(|n| n.to_str())
-                .unwrap_or("")
-                .to_string();
-            let icon = super::icon::local_icon(&detect::LaunchTarget::Exe(p));
-            Ok(Some(PickedExe { path, name, icon }))
+            let (mut picked, target) = resolve_picked_target(p, false);
+            picked.icon = super::icon::local_icon(&target);
+            Ok(Some(picked))
         })
         .await
         .map_err(|e| BackendError::detail(ErrorCode::PickFileFailed, e.to_string()))?
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
     {
-        let _ = lang;
+        let _ = app;
+        let title = crate::i18n::catalog(lang).file_picker.dialog_title.clone();
+        tauri::async_runtime::spawn_blocking(move || {
+            let selected = pick_unix_executable_dialog(&title)?;
+            let Some(p) = selected else {
+                return Ok(None);
+            };
+            let (mut resolved, target) = resolve_picked_target(p, true);
+            resolved.icon = super::icon::local_icon(&target);
+            Ok(Some(resolved))
+        })
+        .await
+        .map_err(|e| BackendError::detail(ErrorCode::PickFileFailed, e.to_string()))?
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let title = crate::i18n::catalog(lang).file_picker.dialog_title.clone();
+        let selected = pick_linux_executable_dialog(&app, &title).await?;
+        let Some(p) = selected else {
+            return Ok(None);
+        };
+        tauri::async_runtime::spawn_blocking(move || {
+            let (mut resolved, target) = resolve_picked_target(p, false);
+            resolved.icon = super::icon::local_icon(&target);
+            Ok(Some(resolved))
+        })
+        .await
+        .map_err(|e| BackendError::detail(ErrorCode::PickFileFailed, e.to_string()))?
+    }
+    #[cfg(all(unix, not(any(target_os = "macos", target_os = "linux"))))]
+    {
+        let _ = app;
+        let title = crate::i18n::catalog(lang).file_picker.dialog_title.clone();
+        tauri::async_runtime::spawn_blocking(move || {
+            let selected = pick_cli_executable_dialog(&title)?;
+            let Some(p) = selected else {
+                return Ok(None);
+            };
+            let (mut resolved, target) = resolve_picked_target(p, false);
+            resolved.icon = super::icon::local_icon(&target);
+            Ok(Some(resolved))
+        })
+        .await
+        .map_err(|e| BackendError::detail(ErrorCode::PickFileFailed, e.to_string()))?
+    }
+    #[cfg(not(any(windows, unix)))]
+    {
+        let _ = (app, lang);
         Ok(None)
     }
+}
+
+#[cfg(target_os = "macos")]
+fn pick_unix_executable_dialog(title: &str) -> Result<Option<PathBuf>, BackendError> {
+    let escaped = title.replace('\\', "\\\\").replace('"', "\\\"");
+    let script = format!(
+        "POSIX path of (choose file with prompt \"{escaped}\" default location (POSIX file \"/Applications\"))"
+    );
+    let out = std::process::Command::new("/usr/bin/osascript")
+        .args(["-e", &script])
+        .output()
+        .map_err(|e| BackendError::detail(ErrorCode::OpenFilePickerFailed, e.to_string()))?;
+    if !out.status.success() {
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        if stderr.contains("-128") || stderr.to_lowercase().contains("user canceled") {
+            return Ok(None);
+        }
+        return Err(BackendError::detail(
+            ErrorCode::OpenFilePickerFailed,
+            stderr.trim().to_string(),
+        ));
+    }
+    let path = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    Ok((!path.is_empty()).then(|| PathBuf::from(path)))
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn parse_portal_file_uri(uri: &str) -> Option<PathBuf> {
+    let url = url::Url::parse(uri).ok()?;
+    if url.scheme() != "file" {
+        return None;
+    }
+    url.to_file_path().ok()
+}
+
+#[cfg(target_os = "linux")]
+enum PortalPickOutcome {
+    Picked(PathBuf),
+    Cancelled,
+    Unavailable,
+}
+
+#[cfg(target_os = "linux")]
+async fn pick_via_xdg_portal(title: &str) -> PortalPickOutcome {
+    use futures_util::StreamExt;
+    use std::collections::HashMap;
+    use zbus::zvariant::{OwnedObjectPath, OwnedValue, Value};
+
+    let Ok(conn) = zbus::Connection::session().await else {
+        return PortalPickOutcome::Unavailable;
+    };
+    let Some(unique_name) = conn.unique_name() else {
+        return PortalPickOutcome::Unavailable;
+    };
+    let sender = unique_name
+        .as_str()
+        .trim_start_matches(':')
+        .replace('.', "_");
+    let token = format!("routa_{}", uuid::Uuid::new_v4().simple());
+    let expected_path = format!("/org/freedesktop/portal/desktop/request/{sender}/{token}");
+
+    let Ok(rule) = zbus::MatchRule::builder()
+        .msg_type(zbus::message::Type::Signal)
+        .interface("org.freedesktop.portal.Request")
+        .and_then(|b| b.member("Response"))
+        .and_then(|b| b.path(expected_path.as_str()))
+        .map(|b| b.build())
+    else {
+        return PortalPickOutcome::Unavailable;
+    };
+
+    // 先订阅 Response 信号再发起 OpenFile，避免极快响应/取消时的信号竞态。
+    let Ok(mut stream) = zbus::MessageStream::for_match_rule(rule, &conn, Some(4)).await else {
+        return PortalPickOutcome::Unavailable;
+    };
+
+    let mut options: HashMap<&str, Value<'_>> = HashMap::new();
+    options.insert("handle_token", Value::from(token.as_str()));
+    options.insert("modal", Value::from(true));
+    options.insert("multiple", Value::from(false));
+
+    let reply = conn
+        .call_method(
+            Some("org.freedesktop.portal.Desktop"),
+            "/org/freedesktop/portal/desktop",
+            Some("org.freedesktop.portal.FileChooser"),
+            "OpenFile",
+            &("", title, options),
+        )
+        .await;
+
+    let Ok(msg) = reply else {
+        return PortalPickOutcome::Unavailable;
+    };
+    if let Ok(actual_path) = msg.body().deserialize::<OwnedObjectPath>() {
+        if actual_path.as_str() != expected_path {
+            // 极老版本 portal 忽略 handle_token 时，退回 GTK3 避免永久挂起。
+            return PortalPickOutcome::Unavailable;
+        }
+    }
+
+    while let Some(Ok(sig)) = stream.next().await {
+        let Ok((response, results)) = sig
+            .body()
+            .deserialize::<(u32, HashMap<String, OwnedValue>)>()
+        else {
+            continue;
+        };
+        if response == 0 {
+            if let Some(uris_val) = results.get("uris") {
+                if let Ok(uris) = Vec::<String>::try_from(uris_val.clone()) {
+                    if let Some(path) = uris.first().and_then(|u| parse_portal_file_uri(u)) {
+                        return PortalPickOutcome::Picked(path);
+                    }
+                }
+            }
+            return PortalPickOutcome::Cancelled;
+        }
+        // response == 1（用户取消）或 2（对话关闭）不再回退弹窗。
+        return PortalPickOutcome::Cancelled;
+    }
+
+    PortalPickOutcome::Unavailable
+}
+
+#[cfg(target_os = "linux")]
+async fn pick_via_gtk_dialog(app: &AppHandle, title: &str) -> Result<Option<PathBuf>, ()> {
+    use gtk::prelude::*;
+
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    let app_handle = app.clone();
+    let title = title.to_string();
+    let scheduled = app.run_on_main_thread(move || {
+        let parent = app_handle
+            .get_webview_window("main")
+            .and_then(|w| w.gtk_window().ok());
+        let dialog = gtk::FileChooserDialog::with_buttons(
+            Some(&title),
+            parent.as_ref(),
+            gtk::FileChooserAction::Open,
+            &[
+                ("_Cancel", gtk::ResponseType::Cancel),
+                ("_Open", gtk::ResponseType::Accept),
+            ],
+        );
+        dialog.set_select_multiple(false);
+        dialog.set_modal(true);
+        let resp = dialog.run();
+        let selected = (resp == gtk::ResponseType::Accept)
+            .then(|| dialog.filename())
+            .flatten();
+        dialog.close();
+        unsafe {
+            dialog.destroy();
+        }
+        let _ = tx.send(selected);
+    });
+    if scheduled.is_err() {
+        return Err(());
+    }
+    rx.await.map_err(|_| ())
+}
+
+#[cfg(target_os = "linux")]
+async fn pick_linux_executable_dialog(
+    app: &AppHandle,
+    title: &str,
+) -> Result<Option<PathBuf>, BackendError> {
+    match pick_via_xdg_portal(title).await {
+        PortalPickOutcome::Picked(p) => return Ok(Some(p)),
+        PortalPickOutcome::Cancelled => return Ok(None),
+        PortalPickOutcome::Unavailable => {}
+    }
+
+    if let Ok(selected) = pick_via_gtk_dialog(app, title).await {
+        return Ok(selected);
+    }
+
+    let title_owned = title.to_string();
+    tauri::async_runtime::spawn_blocking(move || pick_cli_executable_dialog(&title_owned))
+        .await
+        .map_err(|e| BackendError::detail(ErrorCode::PickFileFailed, e.to_string()))?
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+fn pick_cli_executable_dialog(title: &str) -> Result<Option<PathBuf>, BackendError> {
+    use std::io::ErrorKind;
+    use std::process::Command;
+
+    match Command::new("zenity")
+        .args(["--file-selection", &format!("--title={title}")])
+        .output()
+    {
+        Ok(out) => {
+            if out.status.success() {
+                let p = String::from_utf8_lossy(&out.stdout).trim().to_string();
+                return Ok((!p.is_empty()).then(|| PathBuf::from(p)));
+            }
+            // zenity returns 1 or 5 on user cancel / dialog close
+            if matches!(out.status.code(), Some(1 | 5)) {
+                return Ok(None);
+            }
+            return Err(BackendError::detail(
+                ErrorCode::OpenFilePickerFailed,
+                String::from_utf8_lossy(&out.stderr).trim().to_string(),
+            ));
+        }
+        Err(e) if e.kind() == ErrorKind::NotFound => {}
+        Err(e) => return Err(BackendError::detail(ErrorCode::OpenFilePickerFailed, e.to_string())),
+    }
+
+    let start_dir = std::env::var("HOME").unwrap_or_else(|_| "/usr/bin".into());
+    match Command::new("kdialog")
+        .args(["--getopenfilename", &start_dir, "--title", title])
+        .output()
+    {
+        Ok(out) => {
+            if out.status.success() {
+                let p = String::from_utf8_lossy(&out.stdout).trim().to_string();
+                return Ok((!p.is_empty()).then(|| PathBuf::from(p)));
+            }
+            if out.status.code() == Some(1) {
+                return Ok(None);
+            }
+            return Err(BackendError::detail(
+                ErrorCode::OpenFilePickerFailed,
+                String::from_utf8_lossy(&out.stderr).trim().to_string(),
+            ));
+        }
+        Err(e) if e.kind() == ErrorKind::NotFound => {}
+        Err(e) => return Err(BackendError::detail(ErrorCode::OpenFilePickerFailed, e.to_string())),
+    }
+
+    Err(BackendError::detail(
+        ErrorCode::OpenFilePickerFailed,
+        "neither zenity nor kdialog is installed".to_string(),
+    ))
 }
 
 #[cfg(test)]
@@ -561,5 +991,101 @@ mod tests {
             crate::apps::ManagedApps::new(std::env::temp_dir().join("routa-apps-cmd-missing.json"));
         assert_eq!(find_app(&apps, "chatgpt").unwrap().id, "chatgpt");
         assert!(find_app(&apps, "nope").is_err());
+    }
+
+    #[test]
+    fn parses_portal_file_uri_with_spaces_and_rejects_non_file() {
+        assert_eq!(
+            parse_portal_file_uri("file:///opt/My%20App/cursor"),
+            Some(PathBuf::from("/opt/My App/cursor"))
+        );
+        assert_eq!(parse_portal_file_uri("https://example.com/a"), None);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn resolve_picked_target_unwraps_linux_desktop_entry() {
+        let dir = tempfile::tempdir().unwrap();
+        let bin = dir.path().join("mytool");
+        std::fs::write(&bin, b"#!/bin/sh\n").unwrap();
+        let desktop = dir.path().join("mytool.desktop");
+        std::fs::write(
+            &desktop,
+            format!(
+                "[Desktop Entry]\nType=Application\nName=My Tool\nExec={} %U\nIcon=mytool\n",
+                bin.display()
+            ),
+        )
+        .unwrap();
+
+        let (picked, target) = resolve_picked_target(desktop.clone(), false);
+        assert_eq!(
+            target,
+            detect::LaunchTarget::Desktop {
+                id: "mytool".into(),
+                exec: bin.clone(),
+                icon: Some("mytool".into()),
+            }
+        );
+        assert_eq!(picked.path, desktop.to_string_lossy());
+        assert_eq!(picked.name, "My Tool");
+        assert_eq!(picked.exe_name, "mytool");
+        assert_eq!(picked.exe_path, bin.to_string_lossy());
+    }
+
+    #[test]
+    fn resolve_picked_target_unwraps_macos_app_bundle_executable() {
+        let dir = tempfile::tempdir().unwrap();
+        let bundle = dir.path().join("Visual Studio Code.app");
+        std::fs::create_dir_all(bundle.join("Contents/MacOS")).unwrap();
+        std::fs::write(
+            bundle.join("Contents/Info.plist"),
+            r#"<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+  <key>CFBundleName</key><string>Code</string>
+  <key>CFBundleExecutable</key><string>Electron</string>
+</dict></plist>"#,
+        )
+        .unwrap();
+        std::fs::write(bundle.join("Contents/MacOS/Electron"), b"").unwrap();
+
+        let (picked, target) = resolve_picked_target(bundle.clone(), true);
+        assert_eq!(target, detect::LaunchTarget::AppBundle(bundle.clone()));
+        assert_eq!(picked.path, bundle.to_string_lossy());
+        assert_eq!(picked.name, "Visual Studio Code");
+        assert_eq!(picked.exe_name, "Electron");
+        assert_eq!(
+            picked.exe_path,
+            bundle.join("Contents/MacOS/Electron").to_string_lossy()
+        );
+    }
+
+    #[test]
+    fn builtin_platform_defaults_do_not_pollute_customized_flag() {
+        let dir = tempfile::tempdir().unwrap();
+        let apps = ManagedApps::new(dir.path().join("catalog.json"));
+        let base = apps
+            .catalog()
+            .apps
+            .into_iter()
+            .find(|a| a.id == "cursor")
+            .unwrap();
+        let default_procs = base.effective_processes().to_vec();
+        let default_fault = if crate::procroute::platform::supports_guard() {
+            base.on_fault.clone()
+        } else {
+            FaultPolicy::Direct
+        };
+        apps.mutate_user_config(|cfg| {
+            let entry = cfg.builtin_overrides.entry("cursor".into()).or_default();
+            entry.processes = (default_procs.as_slice() != base.effective_processes())
+                .then(|| default_procs.clone());
+            entry.on_fault = (default_fault != default_fault).then(|| default_fault.clone());
+            entry.target = Some(RuleTarget::Direct);
+            Ok(())
+        })
+        .unwrap();
+        let eff = find_effective_app(&apps, "cursor").unwrap();
+        assert!(!eff.customized, "saving platform-default processes/fault must not mark app customized");
     }
 }

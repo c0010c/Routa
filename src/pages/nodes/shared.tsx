@@ -63,7 +63,7 @@ import {
   validationText,
 } from "../../api/client";
 import { delayText, delayTone, delayToneBgColor, delayToneColor } from "../../lib/format";
-import { isAppRule, ruleNode, ruleLabel } from "../../lib/processRule";
+import { isAppRule, ruleNode, ruleLabel, selectableOutboundInterfaces } from "../../lib/processRule";
 import { subscriptionProblem } from "../../lib/subscriptions";
 import { expandMembers, MANUAL_PREFIX, nodeKey } from "../../lib/refs";
 import { exitCandidates, useTailnetPeers } from "../../lib/tailnet";
@@ -2406,7 +2406,7 @@ export function TailscaleModal({
                       onChange={(v) => setIface(v ? String(v) : null)}
                       optionList={[
                         { value: "", label: t("tsModal.defaultInterface") },
-                        ...interfaces.map((i) => ({
+                        ...selectableOutboundInterfaces(interfaces).map((i) => ({
                           value: i.guid,
                           label: i.friendly_name,
                         })),

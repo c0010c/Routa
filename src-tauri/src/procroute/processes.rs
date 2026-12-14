@@ -1,8 +1,8 @@
 //! 正在运行的进程（新建规则时从中挑选 exe）。
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 use std::collections::HashSet;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 use std::path::Path;
 
 use serde::Serialize;
@@ -39,7 +39,47 @@ pub fn running_processes() -> Vec<RunningProcess> {
     out
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
+pub fn running_processes() -> Vec<RunningProcess> {
+    let mut seen = HashSet::new();
+    let mut out: Vec<RunningProcess> = process_identities()
+        .into_iter()
+        .filter_map(|p| Some((p.pid, p.exe_path?)))
+        .filter(|(_, path)| seen.insert(path.clone()))
+        .map(|(pid, exe_path)| RunningProcess {
+            pid,
+            name: Path::new(&exe_path)
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default(),
+            exe_path,
+        })
+        .collect();
+    out.sort_by_key(|p| (p.name.to_lowercase(), p.exe_path.clone()));
+    out
+}
+
+#[cfg(target_os = "macos")]
+pub fn running_processes() -> Vec<RunningProcess> {
+    let mut seen = HashSet::new();
+    let mut out: Vec<RunningProcess> = process_identities()
+        .into_iter()
+        .filter_map(|p| Some((p.pid, p.exe_path?)))
+        .filter(|(_, path)| seen.insert(path.to_lowercase()))
+        .map(|(pid, exe_path)| RunningProcess {
+            pid,
+            name: Path::new(&exe_path)
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default(),
+            exe_path,
+        })
+        .collect();
+    out.sort_by_key(|p| (p.name.to_lowercase(), p.exe_path.to_lowercase()));
+    out
+}
+
+#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
 pub fn running_processes() -> Vec<RunningProcess> {
     Vec::new()
 }
@@ -53,7 +93,55 @@ pub(crate) fn process_identities() -> Vec<ProcessIdentity> {
     }))
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
+pub(crate) fn process_identities() -> Vec<ProcessIdentity> {
+    let Ok(entries) = std::fs::read_dir("/proc") else {
+        return Vec::new();
+    };
+    entries
+        .flatten()
+        .filter_map(|entry| {
+            let pid: u32 = entry.file_name().to_str()?.parse().ok()?;
+            let exe = std::fs::read_link(entry.path().join("exe")).ok()?;
+            let raw = exe.to_string_lossy();
+            let cleaned = raw.strip_suffix(" (deleted)").unwrap_or(&raw).to_string();
+            if cleaned.is_empty() {
+                return None;
+            }
+            Some(ProcessIdentity {
+                pid,
+                exe_path: Some(cleaned),
+                aumid: None,
+            })
+        })
+        .collect()
+}
+
+#[cfg(target_os = "macos")]
+pub(crate) fn process_identities() -> Vec<ProcessIdentity> {
+    use libproc::libproc::proc_pid::pidpath;
+    use libproc::processes::{pids_by_type, ProcFilter};
+
+    let Ok(pids) = pids_by_type(ProcFilter::All) else {
+        return Vec::new();
+    };
+    pids.into_iter()
+        .filter(|&pid| pid > 0)
+        .filter_map(|pid| {
+            let path = pidpath(pid as i32).ok()?;
+            if path.is_empty() {
+                return None;
+            }
+            Some(ProcessIdentity {
+                pid,
+                exe_path: Some(path),
+                aumid: None,
+            })
+        })
+        .collect()
+}
+
+#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
 pub(crate) fn process_identities() -> Vec<ProcessIdentity> {
     Vec::new()
 }

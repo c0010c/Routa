@@ -1,6 +1,7 @@
 //! 应用规则的纯函数变换：冲突检测、启用、停用、与列表同步。
 
 use super::catalog::{Catalog, CatalogApp};
+use crate::model::normalize::fold_exe_key;
 use crate::model::types::{RuleTarget, ProcessEntry, ProcessKind, ProcessRouting, ProcessRule, ProcessRuleId};
 use crate::model::validate::{process_file_name, process_rule_label};
 use serde::Serialize;
@@ -27,20 +28,21 @@ pub(crate) fn entry_from_str(raw: &str) -> ProcessEntry {
     }
 }
 
-/// 条目是否指向进程名 `process`：进程名直接比，路径比文件名；不区分大小写。
+/// 条目是否指向进程名 `process`：进程名直接比，路径比文件名；按平台大小写规则判同。
 fn entry_matches(e: &ProcessEntry, process: &str) -> bool {
     let name = match e.kind {
         ProcessKind::Name => e.value.as_str(),
         ProcessKind::Path => process_file_name(&e.value),
     };
-    process.eq_ignore_ascii_case(name)
+    fold_exe_key(process) == fold_exe_key(name)
 }
 
 fn entry_conflicts_with(manual: &ProcessEntry, app_entry: &ProcessEntry) -> bool {
     match app_entry.kind {
         ProcessKind::Name => entry_matches(manual, &app_entry.value),
         ProcessKind::Path => {
-            manual.kind == ProcessKind::Path && manual.value.eq_ignore_ascii_case(&app_entry.value)
+            manual.kind == ProcessKind::Path
+                && fold_exe_key(&manual.value) == fold_exe_key(&app_entry.value)
         }
     }
 }
@@ -157,6 +159,8 @@ mod tests {
             on_fault: FaultPolicy::Block,
             install: vec![],
             processes: procs.iter().map(|s| s.to_string()).collect(),
+            macos: None,
+            linux: None,
         }
     }
 
@@ -173,21 +177,35 @@ mod tests {
     }
 
     #[test]
-    fn conflict_matches_name_case_insensitively() {
-        let p = pr(vec![rule("r", vec![ProcessEntry::name("chatgpt.EXE")])]);
+    fn conflict_matches_name_per_platform_case_rules() {
+        #[cfg(any(windows, target_os = "macos"))]
+        let manual_name = "chatgpt.EXE";
+        #[cfg(not(any(windows, target_os = "macos")))]
+        let manual_name = "ChatGPT.exe";
+        let p = pr(vec![rule("r", vec![ProcessEntry::name(manual_name)])]);
         let c = conflicts(&p, &app("chatgpt", &["ChatGPT.exe"]));
         assert_eq!(c.len(), 1);
         assert_eq!(c[0].rule_id, ProcessRuleId("r".into()));
-        assert_eq!(c[0].process, "chatgpt.EXE");
+        assert_eq!(c[0].process, manual_name);
         assert!(c[0].removes_rule);
+
+        #[cfg(not(any(windows, target_os = "macos")))]
+        {
+            let diff_case = pr(vec![rule("r", vec![ProcessEntry::name("chatgpt.EXE")])]);
+            assert!(conflicts(&diff_case, &app("chatgpt", &["ChatGPT.exe"])).is_empty());
+        }
     }
 
     #[test]
     fn conflict_matches_path_file_name() {
-        let p = pr(vec![rule("r", vec![ProcessEntry::path("C:\\X\\chatgpt.EXE"), ProcessEntry::name("a.exe")])]);
+        #[cfg(any(windows, target_os = "macos"))]
+        let manual_path = "C:\\X\\chatgpt.EXE";
+        #[cfg(not(any(windows, target_os = "macos")))]
+        let manual_path = "/opt/x/ChatGPT.exe";
+        let p = pr(vec![rule("r", vec![ProcessEntry::path(manual_path), ProcessEntry::name("a.exe")])]);
         let c = conflicts(&p, &app("chatgpt", &["ChatGPT.exe"]));
         assert_eq!(c.len(), 1);
-        assert_eq!(c[0].process, "C:\\X\\chatgpt.EXE");
+        assert_eq!(c[0].process, manual_path);
         assert!(!c[0].removes_rule);
     }
 
@@ -282,7 +300,7 @@ mod tests {
     }
 
     fn cat(apps: Vec<CatalogApp>) -> Catalog {
-        Catalog { schema_version: 1, apps }
+        Catalog { schema_version: 1, revision: 1, apps }
     }
 
     #[test]
@@ -311,9 +329,15 @@ mod tests {
 
     #[test]
     fn sync_skips_processes_held_by_manual_rules_and_still_removes_gone_apps() {
+        #[cfg(windows)]
+        let (manual_name, helper_path) = ("codex.EXE", "C:\\X\\Helper.exe");
+        #[cfg(target_os = "macos")]
+        let (manual_name, helper_path) = ("codex.EXE", "/opt/x/Helper.exe");
+        #[cfg(not(any(windows, target_os = "macos")))]
+        let (manual_name, helper_path) = ("Codex.exe", "/opt/x/helper.exe");
         let manual = vec![
-            rule("byname", vec![ProcessEntry::name("codex.EXE")]),
-            rule("bypath", vec![ProcessEntry::path("C:\\X\\Helper.exe")]),
+            rule("byname", vec![ProcessEntry::name(manual_name)]),
+            rule("bypath", vec![ProcessEntry::path(helper_path)]),
         ];
         let mut p = pr(manual.clone());
         enable(&mut p, &app("chatgpt", &["ChatGPT.exe"]), RuleTarget::Node(node("n")));

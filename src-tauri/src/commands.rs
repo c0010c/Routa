@@ -371,7 +371,7 @@ pub mod ops {
         .await
     }
 
-    /// Forgets one known location of rule `id` (case-insensitive).
+    /// Forgets one known location of rule `id` (matched via platform [`procroute::learn::exe_key`]).
     pub async fn remove_learned_process_path(
         rt: &Runtime,
         id: ProcessRuleId,
@@ -1069,34 +1069,67 @@ pub(crate) mod tests {
     async fn save_seeds_running_paths_and_remove_learned_forgets_one() {
         let td = tempfile::tempdir().unwrap();
         let rt = runtime(&td);
+        #[cfg(windows)]
+        let (proc_name, proc_name2, p1, p2, p2_remove) = (
+            "a.exe",
+            "A.EXE",
+            r"C:\A\a.exe",
+            r"C:\B\A.EXE",
+            r"c:/b/a.exe",
+        );
+        #[cfg(target_os = "macos")]
+        let (proc_name, proc_name2, p1, p2, p2_remove) = (
+            "a",
+            "A",
+            "/opt/A/a",
+            "/opt/B/a",
+            " /opt/b/a ",
+        );
+        #[cfg(not(any(windows, target_os = "macos")))]
+        let (proc_name, proc_name2, p1, p2, p2_remove) = (
+            "a",
+            "a",
+            "/opt/A/a",
+            "/opt/B/a",
+            " /opt/B/a ",
+        );
 
         let rule = ProcessRule {
-            processes: vec![ProcessEntry::name("a.exe")],
+            processes: vec![ProcessEntry::name(proc_name)],
             on_fault: FaultPolicy::Block,
             ..ProcessRule::default()
         };
         let running = [
-            crate::procroute::processes::RunningProcess { pid: 1, name: "a.exe".into(), exe_path: r"C:\A\a.exe".into() },
-            crate::procroute::processes::RunningProcess { pid: 2, name: "A.EXE".into(), exe_path: r"C:\B\A.EXE".into() },
+            crate::procroute::processes::RunningProcess { pid: 1, name: proc_name.into(), exe_path: p1.into() },
+            crate::procroute::processes::RunningProcess { pid: 2, name: proc_name2.into(), exe_path: p2.into() },
         ];
         ops::save_process_rule_seeded(&rt, rule.clone(), &running).await.unwrap();
         let learned = |rt: &Runtime| rt.model().process_routing.rules[0].learned.clone();
-        assert_eq!(learned(&rt), vec![r"C:\A\a.exe".to_string(), r"C:\B\A.EXE".to_string()]);
+        assert_eq!(learned(&rt), vec![p1.to_string(), p2.to_string()]);
 
-        ops::remove_learned_process_path(&rt, rule.id.clone(), r"c:/b/a.exe".into()).await.unwrap();
-        assert_eq!(learned(&rt), vec![r"C:\A\a.exe".to_string()]);
+        #[cfg(not(any(windows, target_os = "macos")))]
+        {
+            ops::remove_learned_process_path(&rt, rule.id.clone(), "/opt/b/a".into()).await.unwrap();
+            assert_eq!(learned(&rt), vec![p1.to_string(), p2.to_string()]);
+        }
+        ops::remove_learned_process_path(&rt, rule.id.clone(), p2_remove.into()).await.unwrap();
+        assert_eq!(learned(&rt), vec![p1.to_string()]);
     }
 
     #[tokio::test]
     async fn save_keeps_stored_learned_and_ignores_incoming() {
         let td = tempfile::tempdir().unwrap();
         let rt = runtime(&td);
+        #[cfg(windows)]
+        let (proc_name, p_x, p_a, p_old) = ("a.exe", r"C:\X\a.exe", r"C:\A\a.exe", r"C:\Old\a.exe");
+        #[cfg(not(windows))]
+        let (proc_name, p_x, p_a, p_old) = ("a", "/opt/X/a", "/opt/A/a", "/opt/Old/a");
 
         let rule = ProcessRule {
-            processes: vec![ProcessEntry::name("a.exe")],
+            processes: vec![ProcessEntry::name(proc_name)],
             on_fault: FaultPolicy::Block,
             // A new rule starts with nothing recorded, whatever it carries.
-            learned: vec![r"C:\X\a.exe".into()],
+            learned: vec![p_x.into()],
             ..ProcessRule::default()
         };
         ops::save_process_rule_seeded(&rt, rule.clone(), &[]).await.unwrap();
@@ -1104,10 +1137,10 @@ pub(crate) mod tests {
         assert!(learned(&rt).is_empty());
 
         // The service learned a location while a dialog was open on a stale copy.
-        rt.mutate_process_routing(|p| p.rules[0].learned = vec![r"C:\A\a.exe".into()]).await.unwrap();
-        let stale = ProcessRule { reset_on_change: true, learned: vec![r"C:\Old\a.exe".into()], ..rule };
+        rt.mutate_process_routing(|p| p.rules[0].learned = vec![p_a.into()]).await.unwrap();
+        let stale = ProcessRule { reset_on_change: true, learned: vec![p_old.into()], ..rule };
         ops::save_process_rule_seeded(&rt, stale, &[]).await.unwrap();
-        assert_eq!(learned(&rt), vec![r"C:\A\a.exe".to_string()]);
+        assert_eq!(learned(&rt), vec![p_a.to_string()]);
         assert!(rt.model().process_routing.rules[0].reset_on_change);
     }
 

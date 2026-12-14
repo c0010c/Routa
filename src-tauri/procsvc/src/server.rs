@@ -12,8 +12,8 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use routa_procsvc_proto::{
-    decode, decode_len, encode, Action, DesiredState, Interruption, InterruptionReason,
-    ProcessKind, Request, Response, RuleSpec, SvcStatus, PROTO_VERSION,
+    decode, decode_len, encode, DesiredState, GuardBackendState, Interruption, InterruptionReason,
+    Request, Response, RuleSpec, SvcStatus, PROTO_VERSION,
 };
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::windows::named_pipe::{NamedPipeServer, ServerOptions};
@@ -31,8 +31,8 @@ use windows_sys::Win32::System::Threading::{
 use crate::engine::{ConnKiller, Guard};
 use crate::fallback::{fallback, RoutaGone};
 use crate::persist;
-use crate::paths::{matches_process, same_path};
 use crate::reconcile::{exe_key, guard_exes, Reconciler};
+use crate::validate::validate_desired;
 
 /// 检查 Routa 进程是否已退出的间隔。
 const WATCH_INTERVAL: Duration = Duration::from_millis(250);
@@ -184,6 +184,7 @@ impl<G: Guard, K: ConnKiller> Server<G, K> {
             Request::GetStatus => Response::Status(SvcStatus {
                 needs_guard_sync: !self.has_desired && self.core_has_tun()
                     && self.routa.as_ref().is_some_and(|r| r.session == session.id && !r.said_goodbye),
+                guard_backend: GuardBackendState::Active,
                 core: self.core.state(),
                 tun_luid: self.reconciler.guard().tun_luid(),
                 version: PROTO_VERSION,
@@ -389,76 +390,30 @@ fn guarded_keys(rules: &[RuleSpec]) -> HashSet<String> {
     rules.iter().flat_map(guard_exes).map(exe_key).collect()
 }
 
-/// 不能作为规则目标的 exe（spec 4）：服务自身（安装后的路径与正在运行的路径）。
+/// 不能作为规则目标的 exe（spec 4）：服务自身与托管内核（安装后的路径与正在运行的路径）。
 fn own_exes() -> Vec<String> {
     let installed = crate::install::installed_exe().ok();
+    let installed_core = installed
+        .as_deref()
+        .and_then(|p| p.parent())
+        .map(|d| d.join("mihomo.exe"));
     let running = std::env::current_exe().ok();
+    let running_core = running
+        .as_deref()
+        .and_then(|p| p.parent())
+        .map(|d| d.join("mihomo.exe"));
     installed
         .into_iter()
+        .chain(installed_core)
         .chain(running)
+        .chain(running_core)
         .map(|p: PathBuf| exe_key(&p.to_string_lossy()))
         .collect()
 }
 
 /// 服务端对 Apply 的校验（spec 4、6.5、ruling R15）。
 fn validate(state: &DesiredState) -> Result<(), String> {
-    let own = own_exes();
-    let mut ids = HashSet::new();
-    // 守护路径（exe_key）→ 所属规则 id
-    let mut guards: std::collections::HashMap<String, &str> = std::collections::HashMap::new();
-    let mut exes = HashSet::new();
-    for r in &state.rules {
-        if !ids.insert(r.id.as_str()) {
-            return Err(format!("duplicate rule id: {}", r.id));
-        }
-        let exe = &r.exe_path;
-        match r.kind {
-            ProcessKind::Path => {
-                if let Some(reason) = routa_procsvc_proto::exe_path_problem(exe) {
-                    return Err(format!("invalid program path ({reason}): {exe}"));
-                }
-                if !r.guard_paths.is_empty() {
-                    return Err(format!("only name-based rules may carry guard paths: {exe}"));
-                }
-            }
-            ProcessKind::Name => {
-                if let Some(reason) = routa_procsvc_proto::process_name_problem(exe) {
-                    return Err(format!("invalid process name ({reason}): {exe}"));
-                }
-            }
-        }
-        if own.iter().any(|o| matches_process(r.kind, exe, o)) {
-            return Err(format!("cannot target routing service component itself: {exe}"));
-        }
-        // 守护路径交给 WFP 按完整路径阻断：必须是完整路径，不能是服务自身，
-        // 也不能与某条按路径的规则重叠、不能出现在两条规则上（同一个 exe 的阻断 / 放行只能归一条规则管），
-        // 文件名必须就是该规则的进程名。
-        for g in &r.guard_paths {
-            if own.iter().any(|o| same_path(g, o)) {
-                return Err(format!("cannot target routing service component itself: {g}"));
-            }
-            if let Some(reason) = routa_procsvc_proto::guard_path_problem(exe, g) {
-                return Err(format!("invalid guard path ({reason}): {g}"));
-            }
-            if let Some(p) = state
-                .rules
-                .iter()
-                .find(|p| p.kind == ProcessKind::Path && exe_key(&p.exe_path) == exe_key(g))
-            {
-                return Err(format!("guard path overlaps rule {}: {g}", p.id));
-            }
-            if *guards.entry(exe_key(g)).or_insert(r.id.as_str()) != r.id {
-                return Err(format!("duplicate guard path: {g}"));
-            }
-        }
-        if !exes.insert(exe_key(exe)) {
-            return Err(format!("duplicate program path: {exe}"));
-        }
-        if matches!(r.action, Action::Proxy(_) | Action::Direct) {
-            return Err("service only accepts TUN guard or Block rules".into());
-        }
-    }
-    Ok(())
+    validate_desired(state, &own_exes())
 }
 
 /// 进程所在的 Windows 会话 id；进程不存在或无权查询时为 None。

@@ -258,6 +258,7 @@
     "unnamedRule": "未命名規則",
     "multiProcessLabel": "{{first}} 等 {{count}} 個",
     "notFullPath": "不是完整路徑（應以 C:\\ 之類的磁碟機代號開頭）",
+    "notUnixFullPath": "不是完整路徑（應以 / 開頭，且不能是目錄）",
     "notExe": "{{name}} 不是 .exe 程式",
     "alreadyInRule": "已經在這條規則裡",
     "nameConflict": "已在規則「{{rule}}」中依處理程序名稱比對；若要單獨分流某個位置，請勾選其路徑",

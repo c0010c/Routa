@@ -8,6 +8,7 @@ import {
   IconPlay,
 } from "@douyinfe/semi-icons";
 import { formatBackendText, useCoreControl, useStatus } from "../api/client";
+import { useDesktopState } from "../api/desktop";
 import {
   useProcRouteInstall,
   useProcRouteRetry,
@@ -72,7 +73,8 @@ export function ProcessRoutingStatusPill({
   const showTunNotReady = useDelayedFlag(rawTunNotReady, 2000);
   const showCoreStarting = useDelayedFlag(rawCoreStarting, 2000);
 
-  const unsupported = procStatus?.guard_state === "Unsupported";
+  const { data: desktop } = useDesktopState();
+  const unsupported = desktop?.capabilities?.process_routing === false;
 
   if (unsupported) {
     return (

@@ -5,22 +5,25 @@
 //! 一次性命令可另带 `--error-file <路径>`：失败时把原因（中文）也写进这个新文件
 //! （经 UAC 提权运行时调用方看不到 stderr）。
 
-#[cfg(windows)]
 mod core_host;
-#[cfg(windows)]
 mod engine;
-#[cfg(windows)]
 mod fallback;
 #[cfg(windows)]
 mod install;
+#[cfg(target_os = "linux")]
+mod linux_bpf;
+#[cfg(target_os = "linux")]
+mod linux_btf;
+#[cfg(target_os = "linux")]
+mod linux_guard;
+#[cfg(target_os = "linux")]
+mod linux_tcpkill;
 #[cfg(windows)]
 mod localfile;
-#[cfg(windows)]
 mod paths;
-#[cfg(windows)]
 mod persist;
-#[cfg(windows)]
 mod reconcile;
+mod validate;
 #[cfg(windows)]
 mod server;
 #[cfg(windows)]
@@ -29,10 +32,92 @@ mod service;
 mod tcpkill;
 #[cfg(windows)]
 mod wfp;
+#[cfg(unix)]
+mod unix_service;
 
-#[cfg(not(windows))]
+use std::ffi::OsString;
+
+use routa_procsvc_proto::ResolvedLanguage;
+use serde::Deserialize;
+
+/// 取出 `--lang <BCP-47 tag>`（可在任意位置，最多一次），其余参数原样返回。
+pub(crate) fn take_lang(args: Vec<OsString>) -> (Vec<OsString>, ResolvedLanguage) {
+    let mut rest = Vec::with_capacity(args.len());
+    let mut lang = ResolvedLanguage::ZhCn;
+    let mut iter = args.into_iter();
+    while let Some(a) = iter.next() {
+        if a == "--lang" {
+            if let Some(val) = iter.next().and_then(|v| v.into_string().ok()) {
+                if let Some(parsed) = ResolvedLanguage::from_tag(&val) {
+                    lang = parsed;
+                }
+            }
+        } else {
+            rest.push(a);
+        }
+    }
+    (rest, lang)
+}
+
+#[derive(Deserialize)]
+struct ProcsvcLocale {
+    admin_required: String,
+}
+
+/// 返回 14 种界面语言对应的「需要管理员权限」本地化提示。
+pub(crate) fn admin_required_message(lang: ResolvedLanguage) -> String {
+    let raw = match lang {
+        ResolvedLanguage::ZhCn => include_str!("../../locales/zh-CN.json"),
+        ResolvedLanguage::ZhTw => include_str!("../../locales/zh-TW.json"),
+        ResolvedLanguage::EnUs => include_str!("../../locales/en-US.json"),
+        ResolvedLanguage::RuRu => include_str!("../../locales/ru-RU.json"),
+        ResolvedLanguage::FaIr => include_str!("../../locales/fa-IR.json"),
+        ResolvedLanguage::TtRu => include_str!("../../locales/tt-RU.json"),
+        ResolvedLanguage::IdId => include_str!("../../locales/id-ID.json"),
+        ResolvedLanguage::Ar => include_str!("../../locales/ar.json"),
+        ResolvedLanguage::KoKr => include_str!("../../locales/ko-KR.json"),
+        ResolvedLanguage::TrTr => include_str!("../../locales/tr-TR.json"),
+        ResolvedLanguage::DeDe => include_str!("../../locales/de-DE.json"),
+        ResolvedLanguage::EsEs => include_str!("../../locales/es-ES.json"),
+        ResolvedLanguage::JaJp => include_str!("../../locales/ja-JP.json"),
+        ResolvedLanguage::PtBr => include_str!("../../locales/pt-BR.json"),
+    };
+    serde_json::from_str::<ProcsvcLocale>(raw)
+        .map(|c| c.admin_required)
+        .unwrap_or_else(|_| "Administrator privileges required".to_string())
+}
+
+#[cfg(test)]
+mod common_tests {
+    use super::*;
+
+    #[test]
+    fn take_lang_and_admin_required_cover_all_14_locales() {
+        for lang in ResolvedLanguage::ALL {
+            let (rest, parsed) = take_lang(vec![
+                OsString::from("--lang"),
+                OsString::from(lang.as_tag()),
+                OsString::from("--cleanup"),
+            ]);
+            assert_eq!(rest, [OsString::from("--cleanup")]);
+            assert_eq!(parsed, lang);
+            assert!(
+                !admin_required_message(lang).trim().is_empty(),
+                "empty admin_required for {:?}",
+                lang
+            );
+        }
+    }
+}
+
+#[cfg(unix)]
 fn main() -> std::process::ExitCode {
-    eprintln!("routa-procsvc is only supported on Windows");
+    unix_service::run()
+}
+
+#[cfg(not(any(windows, unix)))]
+fn main() -> std::process::ExitCode {
+    eprintln!("routa-procsvc is not supported on this platform");
     std::process::ExitCode::FAILURE
 }
 
@@ -43,7 +128,7 @@ fn main() -> std::process::ExitCode {
 
 #[cfg(windows)]
 mod win_main {
-    use crate::{install, localfile, service};
+    use crate::{admin_required_message, install, localfile, service, take_lang};
     use std::ffi::OsString;
     use std::fs::OpenOptions;
     use std::io::Write;
@@ -52,7 +137,6 @@ mod win_main {
     use std::process::ExitCode;
 
     use routa_procsvc_proto::ResolvedLanguage;
-    use serde::Deserialize;
     use windows_sys::Win32::Storage::FileSystem::FILE_FLAG_OPEN_REPARSE_POINT;
 
 const USAGE: &str = "Usage:
@@ -70,25 +154,6 @@ enum Command {
     Uninstall,
     Cleanup,
     CheckInstall { source: PathBuf, owner_sid: String },
-}
-
-/// 取出 `--lang <BCP-47 tag>`（可在任意位置，最多一次），其余参数原样返回。
-fn take_lang(args: Vec<OsString>) -> (Vec<OsString>, ResolvedLanguage) {
-    let mut rest = Vec::with_capacity(args.len());
-    let mut lang = ResolvedLanguage::ZhCn;
-    let mut iter = args.into_iter();
-    while let Some(a) = iter.next() {
-        if a == "--lang" {
-            if let Some(val) = iter.next().and_then(|v| v.into_string().ok()) {
-                if let Some(parsed) = ResolvedLanguage::from_tag(&val) {
-                    lang = parsed;
-                }
-            }
-        } else {
-            rest.push(a);
-        }
-    }
-    (rest, lang)
 }
 
 /// 取出 `--error-file <路径>`（可在任意位置，最多一次），其余参数原样返回。
@@ -187,33 +252,6 @@ fn parse_args(args: Vec<OsString>) -> Result<Command, String> {
     }
     let source = PathBuf::from(source.ok_or("missing --source")?);
     Ok(Command::Install { owner_sid, source })
-}
-
-#[derive(Deserialize)]
-struct ProcsvcLocale {
-    admin_required: String,
-}
-
-fn admin_required_message(lang: ResolvedLanguage) -> String {
-    let raw = match lang {
-        ResolvedLanguage::ZhCn => include_str!("../../locales/zh-CN.json"),
-        ResolvedLanguage::ZhTw => include_str!("../../locales/zh-TW.json"),
-        ResolvedLanguage::EnUs => include_str!("../../locales/en-US.json"),
-        ResolvedLanguage::RuRu => include_str!("../../locales/ru-RU.json"),
-        ResolvedLanguage::FaIr => include_str!("../../locales/fa-IR.json"),
-        ResolvedLanguage::TtRu => include_str!("../../locales/tt-RU.json"),
-        ResolvedLanguage::IdId => include_str!("../../locales/id-ID.json"),
-        ResolvedLanguage::Ar => include_str!("../../locales/ar.json"),
-        ResolvedLanguage::KoKr => include_str!("../../locales/ko-KR.json"),
-        ResolvedLanguage::TrTr => include_str!("../../locales/tr-TR.json"),
-        ResolvedLanguage::DeDe => include_str!("../../locales/de-DE.json"),
-        ResolvedLanguage::EsEs => include_str!("../../locales/es-ES.json"),
-        ResolvedLanguage::JaJp => include_str!("../../locales/ja-JP.json"),
-        ResolvedLanguage::PtBr => include_str!("../../locales/pt-BR.json"),
-    };
-    serde_json::from_str::<ProcsvcLocale>(raw)
-        .map(|c| c.admin_required)
-        .unwrap_or_else(|_| "Administrator privileges required".to_string())
 }
 
 pub(super) fn run() -> ExitCode {

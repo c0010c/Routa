@@ -365,13 +365,19 @@ pub fn build_menu_view(
     let has_listener = listener.is_some();
     let core_running = matches!(status.core, CoreState::Running);
 
+    let tun_supported = desktop.map(|d| d.capabilities.tun).unwrap_or(cfg!(any(windows, unix)));
+    let has_tun_exit = exit.is_some()
+        || desktop
+            .and_then(|d| d.preferences.exit_id.as_ref())
+            .is_some_and(|id| model.exits.iter().any(|e| &e.id == id));
+
     TrayMenuView {
         lang,
         status_label,
         capture_mode,
         default_port: listener.map(|l| l.port),
         can_system: has_listener,
-        can_tun: cfg!(windows) && (exit.is_some() || desktop.and_then(|d| d.preferences.exit_id.as_ref()).is_some_and(|id| model.exits.iter().any(|e| &e.id == id))),
+        can_tun: tun_supported && has_tun_exit,
         switch_target,
         nodes,
         can_test_delay: core_running && !testable_proxies.is_empty(),
@@ -389,7 +395,8 @@ pub fn rule_label(r: &ProcessRule) -> String {
     let mut programs: Vec<&str> = vec![];
     for p in &r.processes {
         let file = p.value.rsplit(['\\', '/']).next().filter(|f| !f.is_empty()).unwrap_or(&p.value);
-        if !programs.iter().any(|x| x.to_lowercase() == file.to_lowercase()) {
+        let key = crate::model::normalize::fold_exe_key(file);
+        if !programs.iter().any(|x| crate::model::normalize::fold_exe_key(x) == key) {
             programs.push(file);
         }
     }
@@ -569,7 +576,7 @@ fn build_menu(app: &AppHandle, view: &TrayMenuView) -> tauri::Result<Menu<tauri:
         view.capture_mode == Some(CaptureMode::System),
         None::<&str>,
     )?)?;
-    #[cfg(windows)]
+    #[cfg(any(windows, unix))]
     menu.append(&CheckMenuItem::with_id(
         app,
         "capture-tun",
@@ -1047,9 +1054,17 @@ mod tests {
         assert_eq!(rule_label(&r), "游戏");
         r.name = "  ".into();
         assert_eq!(rule_label(&r), "game.exe");
+        #[cfg(any(windows, target_os = "macos"))]
         r.processes.push(ProcessEntry::path(r"C:\x\Game.exe"));
+        #[cfg(not(any(windows, target_os = "macos")))]
+        r.processes.push(ProcessEntry::path("/opt/x/game.exe"));
         r.processes.push(ProcessEntry::name("b.exe"));
         assert_eq!(rule_label(&r), "game.exe 等 2 个");
+        #[cfg(not(any(windows, target_os = "macos")))]
+        {
+            r.processes.push(ProcessEntry::name("Game.exe"));
+            assert_eq!(rule_label(&r), "game.exe 等 3 个");
+        }
         r.processes.clear();
         assert_eq!(rule_label(&r), "未命名规则");
     }
@@ -1058,8 +1073,8 @@ mod tests {
         DesktopState {
             platform: crate::desktop::current_platform(),
             capabilities: crate::desktop::DesktopCapabilities {
-                process_routing: cfg!(windows),
-                tun: cfg!(windows),
+                process_routing: cfg!(any(windows, unix)),
+                tun: cfg!(any(windows, unix)),
                 taskbar_status: false,
                 tray_available: true,
                 app_translocated: false,
@@ -1121,7 +1136,11 @@ mod tests {
         assert_eq!(view.status_label, "运行中 · 香港 HK-01 38ms");
         assert_eq!(view.capture_mode, Some(CaptureMode::System));
         assert_eq!(view.default_port, Some(7881));
-        assert!(view.can_system && view.can_tun == cfg!(windows) && view.can_test_delay);
+        assert!(view.can_system && view.can_tun == cfg!(any(windows, unix)) && view.can_test_delay);
+        let mut no_tun_desktop = desktop.clone();
+        no_tun_desktop.capabilities.tun = false;
+        let no_tun_view = build_menu_view(&model, &s, &pr(), Some(&no_tun_desktop));
+        assert!(!no_tun_view.can_tun);
         assert_eq!(view.switch_target, Some(ExitSwitchTarget::NodeExit(exit.id)));
         assert_eq!(view.nodes.len(), 2);
         assert_eq!(view.nodes[0].label, "香港 HK-01  (38ms)");

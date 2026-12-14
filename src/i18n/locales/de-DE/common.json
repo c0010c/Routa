@@ -258,6 +258,7 @@
     "unnamedRule": "Unbenannte Regel",
     "multiProcessLabel": "{{first}} ({{count}} Apps)",
     "notFullPath": "Kein vollständiger Pfad (muss mit Laufwerksbuchstaben wie C:\\ beginnen)",
+    "notUnixFullPath": "Kein vollständiger Dateipfad (muss mit / beginnen)",
     "notExe": "{{name}} ist keine .exe-Datei",
     "alreadyInRule": "Bereits in dieser Regel",
     "nameConflict": "Wird bereits nach Name in Regel „{{rule}}“ abgeglichen; wählen Sie einen Pfad für separates Routing",

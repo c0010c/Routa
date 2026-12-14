@@ -315,14 +315,17 @@ pub fn render(mut config: Value, port: u16, secret: &str) -> Result<Vec<u8>> {
         let m = object(tun)?;
         keys(
             m,
-            "enable device stack auto-route strict-route auto-detect-interface dns-hijack inet6-address",
+            "enable device stack auto-route strict-route auto-detect-interface dns-hijack inet4-address inet6-address",
         )?;
-        scalars(m, &["dns-hijack", "inet6-address"])?;
+        scalars(m, &["dns-hijack", "inet4-address", "inet6-address"])?;
+        if m.get("inet4-address").is_some_and(|v| *v != json!(["198.18.0.1/30"])) {
+            return Err("invalid RoutaTun IPv4 address".into());
+        }
         if m.get("inet6-address").is_some_and(|v| *v != json!(["fdfe:dcba:9876::1/126"])) {
             return Err("invalid RoutaTun IPv6 address".into());
         }
         if !tun["enable"].is_boolean()
-            || tun["device"] != "RoutaTun"
+            || tun["device"] != crate::TUN_DEVICE_NAME
             || tun["stack"] != "gvisor"
             || tun["strict-route"] != true
             || tun["auto-route"] != true
@@ -376,8 +379,8 @@ mod tests {
     fn accepts_managed_dual_stack_app_routing() {
         let config = json!({
             "mode":"rule","ipv6":true,"find-process-mode":"always",
-            "tun":{"enable":true,"device":"RoutaTun","stack":"gvisor","strict-route":true,
-                   "auto-route":true,"inet6-address":["fdfe:dcba:9876::1/126"]},
+            "tun":{"enable":true,"device":crate::TUN_DEVICE_NAME,"stack":"gvisor","strict-route":true,
+                   "auto-route":true,"inet4-address":["198.18.0.1/30"],"inet6-address":["fdfe:dcba:9876::1/126"]},
             "rules":["IP-CIDR6,fc00::/7,DIRECT,no-resolve","PROCESS-NAME,client.exe,__app_r","MATCH,DIRECT"],
             "proxy-groups":[{"type":"select","name":"__app_r","proxies":["REJECT"]}],
             "dns":{"enhanced-mode":"fake-ip","fake-ip-filter-mode":"rule","fake-ip-filter":["DOMAIN-SUFFIX,local,real-ip","MATCH,fake-ip"]}
@@ -429,7 +432,8 @@ mod tests {
             ),
             ("rules", json!(["RULE-SET,items,DIRECT"])),
             ("tun", json!({"enable":true,"device":"foreign"})),
-            ("tun", json!({"enable":"true","device":"RoutaTun","stack":"gvisor","strict-route":true,"auto-route":true})),
+            ("tun", json!({"enable":true,"device":crate::TUN_DEVICE_NAME,"stack":"gvisor","strict-route":true,"auto-route":true,"inet4-address":["10.0.0.1/30"]})),
+            ("tun", json!({"enable":"true","device":crate::TUN_DEVICE_NAME,"stack":"gvisor","strict-route":true,"auto-route":true})),
         ] {
             let mut root = json!({"mode":"rule","rules":["MATCH,DIRECT"]});
             root[key] = value;

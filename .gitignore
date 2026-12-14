@@ -6,7 +6,10 @@ target/
 dist/
 src-tauri/binaries/*.exe
 src-tauri/binaries/routa-mihomo*
+src-tauri/binaries/routa-procsvc*
 src-tauri/binaries/*.build.json
+src-tauri/binaries/*.fetch.json
+src-tauri/procsvc/mihomo.*.sha256
 spike/bin/
 spike/work/
 src-tauri/gen/

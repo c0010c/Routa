@@ -23,12 +23,13 @@ import {
 import { errorMessage, useModel, useStatus } from "../../api/client";
 import { useProcRouteStatus } from "../../api/procroute";
 import {
+  detectDesktopPlatform,
   entryError,
   entryFromString,
   fileName,
-  isWindowsPlatform,
   ruleLabel,
   ruleNode,
+  sameProcessValue,
 } from "../../lib/processRule";
 import { expandMembers, nodeLabel } from "../../lib/refs";
 import { AppIcon } from "../../components/AppIcons";
@@ -82,7 +83,13 @@ export function AppConfigModal({
   const uid = useId();
   const isEdit = Boolean(editingApp);
   const isBuiltinEdit = Boolean(editingApp && editingApp.source !== "custom");
-  const isWin = isWindowsPlatform();
+  const platform = detectDesktopPlatform();
+  const launchPathPlaceholder =
+    platform === "windows"
+      ? "C:\\Program Files\\App\\App.exe"
+      : platform === "macos"
+        ? "/Applications/App.app"
+        : "/usr/bin/app";
 
   const nameRef = useRef<HTMLInputElement>(null);
   const procRef = useRef<HTMLInputElement>(null);
@@ -169,16 +176,21 @@ export function AppConfigModal({
       if (res.data) {
         setLaunchPath(res.data.path);
         if (res.data.icon) setPickedIcon(res.data.icon);
-        const exeName = fileName(res.data.name || res.data.path);
-        if (!name.trim() && exeName) {
-          setName(exeName.replace(/\.exe$/i, ""));
+        const displayBase = fileName(res.data.name || res.data.path).replace(
+          /\.(exe|app|desktop)$/i,
+          "",
+        );
+        if (!name.trim() && displayBase) {
+          setName(displayBase);
         }
+        const exeName = fileName(res.data.exe_name || res.data.name || res.data.path);
+        const realExePath = res.data.exe_path || res.data.path;
         if (
           exeName &&
           !entries.some(
             (p) =>
-              p.value.toLowerCase() === exeName.toLowerCase() ||
-              p.value.toLowerCase() === res.data!.path.toLowerCase(),
+              sameProcessValue(p.value, exeName) ||
+              sameProcessValue(p.value, realExePath),
           )
         ) {
           setEntries((prev) => [...prev, { kind: "Name", value: exeName }]);
@@ -485,26 +497,22 @@ export function AppConfigModal({
               <Input
                 id={`${uid}-launch`}
                 name="launch-path"
-                placeholder={
-                  isWin ? "C:\\Program Files\\App\\App.exe" : "/Applications/App.app"
-                }
+                placeholder={launchPathPlaceholder}
                 value={launchPath}
                 showClear
                 onChange={(v) => setLaunchPath(v)}
                 style={{ flex: 1 }}
               />
-              {isWin && (
-                <Button
-                  theme="light"
-                  type="tertiary"
-                  loading={pickingExe}
-                  icon={<IconFolderOpen size="small" />}
-                  onClick={() => void handleBrowseExe()}
-                  style={{ flexShrink: 0 }}
-                >
-                  {t("configModal.browseExe")}
-                </Button>
-              )}
+              <Button
+                theme="light"
+                type="tertiary"
+                loading={pickingExe}
+                icon={<IconFolderOpen size="small" />}
+                onClick={() => void handleBrowseExe()}
+                style={{ flexShrink: 0 }}
+              >
+                {t("configModal.browseExe")}
+              </Button>
             </div>
           </div>
 

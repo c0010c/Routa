@@ -258,6 +258,7 @@
     "unnamedRule": "未命名规则",
     "multiProcessLabel": "{{first}} 等 {{count}} 个",
     "notFullPath": "不是完整路径（应以 C:\\ 之类的盘符开头）",
+    "notUnixFullPath": "不是完整路径（应以 / 开头，且不能是目录）",
     "notExe": "{{name}} 不是 .exe 程序",
     "alreadyInRule": "已经在这条规则里",
     "nameConflict": "已在规则「{{rule}}」中按进程名匹配；要单独分流某个位置，请勾选它的路径",

@@ -45,10 +45,12 @@ vi.mock("../bindings", () => ({
     resetBuiltinApp: vi.fn(),
     saveAppConfig: vi.fn(),
     openAppDownload: vi.fn(),
+    pickExeFile: vi.fn(),
   },
 }));
 
 import { commands } from "../bindings";
+import { setDetectedPlatform } from "../lib/processRule";
 import { AppsPage } from "./AppsPage";
 
 const VALID_NODE: NodeRef = { manual_id: "m1" };
@@ -703,5 +705,33 @@ describe("AppsPage Scheme B launch semantics", () => {
     });
 
     await waitFor(() => expect(screen.getAllByText("88 ms")).toHaveLength(2));
+  });
+
+  it("renders the Browse button with Linux placeholder and populates picked app metadata on Linux", async () => {
+    setDetectedPlatform("linux");
+    try {
+      vi.mocked(commands.pickExeFile).mockResolvedValue({
+        status: "ok",
+        data: {
+          path: "/usr/share/applications/cursor.desktop",
+          name: "Cursor.desktop",
+          exe_name: "Cursor",
+          exe_path: "/opt/Cursor/Cursor",
+          icon: "data:image/png;base64,AAA",
+        },
+      });
+      renderAppsPage();
+      fireEvent.click(await screen.findByRole("button", { name: /添加应用/ }));
+      const dialog = await screen.findByRole("dialog");
+      expect(within(dialog).getByPlaceholderText("/usr/bin/app")).toBeInTheDocument();
+      const browseBtn = within(dialog).getByRole("button", { name: /选择程序/ });
+      fireEvent.click(browseBtn);
+      await waitFor(() => expect(commands.pickExeFile).toHaveBeenCalledTimes(1));
+      expect(within(dialog).getByDisplayValue("/usr/share/applications/cursor.desktop")).toBeInTheDocument();
+      expect(within(dialog).getByDisplayValue("Cursor")).toBeInTheDocument();
+      expect(within(dialog).getByText("Cursor")).toBeInTheDocument();
+    } finally {
+      setDetectedPlatform(undefined);
+    }
   });
 });

@@ -1,24 +1,28 @@
-use super::wide;
-use std::{
-    fs::File,
-    io,
-    mem::{size_of, zeroed},
-    os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle},
-    path::Path,
-    ptr::{null, null_mut},
-    sync::Arc,
-};
-use windows_sys::Win32::{
-    Foundation::{HANDLE, WAIT_OBJECT_0},
-    Security::SECURITY_ATTRIBUTES,
-    System::{JobObjects::*, Pipes::CreatePipe, Threading::*},
-};
+#[cfg(windows)]
+mod imp {
+    use super::super::wide;
+    use std::{
+        fs::File,
+        io,
+        mem::{size_of, zeroed},
+        os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle},
+        path::Path,
+        ptr::{null, null_mut},
+        sync::Arc,
+    };
+    use windows_sys::Win32::{
+        Foundation::{HANDLE, WAIT_OBJECT_0},
+        Security::SECURITY_ATTRIBUTES,
+        System::{JobObjects::*, Pipes::CreatePipe, Threading::*},
+    };
 
-pub(super) struct Child {
-    job: OwnedHandle,
-    pub process: Arc<OwnedHandle>,
-    pub pid: u32,
-}
+    pub(crate) type ProcessGuard = OwnedHandle;
+
+    pub(crate) struct Child {
+        job: OwnedHandle,
+        pub process: Arc<ProcessGuard>,
+        pub pid: u32,
+    }
 fn ok(success: i32) -> io::Result<()> {
     if success == 0 {
         Err(io::Error::last_os_error())
@@ -121,11 +125,110 @@ impl Child {
         }
     }
 }
-impl Drop for Child {
-    fn drop(&mut self) {
-        unsafe {
-            TerminateJobObject(self.job.as_raw_handle(), 1);
-            WaitForSingleObject(self.process.as_raw_handle(), 3000);
+    impl Drop for Child {
+        fn drop(&mut self) {
+            unsafe {
+                TerminateJobObject(self.job.as_raw_handle(), 1);
+                WaitForSingleObject(self.process.as_raw_handle(), 3000);
+            }
         }
     }
 }
+
+#[cfg(unix)]
+mod imp {
+    use std::{
+        fs::File,
+        io,
+        os::unix::{
+            io::FromRawFd,
+            process::CommandExt,
+        },
+        path::Path,
+        process::{Command, Stdio},
+        sync::{Arc, Mutex},
+        time::{Duration, Instant},
+    };
+
+    pub(crate) struct ProcessGuard;
+
+    pub(crate) struct Child {
+        child: Mutex<std::process::Child>,
+        pub process: Arc<ProcessGuard>,
+        pub pid: u32,
+    }
+
+    impl Child {
+        pub fn spawn(exe: &Path, dir: &Path) -> io::Result<(Self, File)> {
+            let mut fds = [0 as libc::c_int; 2];
+            if unsafe { libc::pipe(fds.as_mut_ptr()) } != 0 {
+                return Err(io::Error::last_os_error());
+            }
+            let reader = unsafe { File::from_raw_fd(fds[0]) };
+            let writer_out = unsafe { File::from_raw_fd(fds[1]) };
+            let writer_err = writer_out.try_clone()?;
+
+            let mut cmd = Command::new(exe);
+            cmd.args(["-d", ".", "-f", "config.yaml"])
+                .current_dir(dir)
+                .stdin(Stdio::null())
+                .stdout(Stdio::from(writer_out))
+                .stderr(Stdio::from(writer_err));
+
+            unsafe {
+                cmd.pre_exec(|| {
+                    if libc::setpgid(0, 0) != 0 {
+                        return Err(io::Error::last_os_error());
+                    }
+                    #[cfg(target_os = "linux")]
+                    {
+                        let _ = libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL);
+                    }
+                    Ok(())
+                });
+            }
+
+            let child = cmd.spawn()?;
+            let pid = child.id();
+            Ok((
+                Self {
+                    child: Mutex::new(child),
+                    process: Arc::new(ProcessGuard),
+                    pid,
+                },
+                reader,
+            ))
+        }
+
+        pub fn exit_code(&self) -> Option<u32> {
+            let mut guard = self.child.lock().unwrap_or_else(|e| e.into_inner());
+            match guard.try_wait() {
+                Ok(Some(status)) => Some(status.code().unwrap_or(1) as u32),
+                _ => None,
+            }
+        }
+    }
+
+    impl Drop for Child {
+        fn drop(&mut self) {
+            let pgid = -(self.pid as libc::pid_t);
+            unsafe {
+                libc::kill(pgid, libc::SIGTERM);
+            }
+            let deadline = Instant::now() + Duration::from_millis(1500);
+            let mut guard = self.child.lock().unwrap_or_else(|e| e.into_inner());
+            while Instant::now() < deadline {
+                if matches!(guard.try_wait(), Ok(Some(_))) {
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            unsafe {
+                libc::kill(pgid, libc::SIGKILL);
+            }
+            let _ = guard.wait();
+        }
+    }
+}
+
+pub(crate) use imp::{Child, ProcessGuard};

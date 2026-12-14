@@ -258,6 +258,7 @@
     "unnamedRule": "Untitled rule",
     "multiProcessLabel": "{{first}} ({{count}} apps)",
     "notFullPath": "Not a full path (must start with a drive letter such as C:\\)",
+    "notUnixFullPath": "Not a full executable path (must start with / and point to a file)",
     "notExe": "{{name}} is not an .exe executable",
     "alreadyInRule": "Already in this rule",
     "nameConflict": "Already matched by name in rule \"{{rule}}\"; select a specific path to route one location separately",

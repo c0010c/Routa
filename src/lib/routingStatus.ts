@@ -24,6 +24,5 @@ export function guardLabel(guard?: GuardState) {
 
 export function tunLabel(status?: ProcRouteStatus) {
   if (!status) return i18n.t("common:routingStatus.checking");
-  if (status.guard_state === "Unsupported") return i18n.t("common:routingStatus.unsupported");
   return status.tun_ready ? i18n.t("common:routingStatus.tunReady") : i18n.t("common:routingStatus.tunNotReady");
 }

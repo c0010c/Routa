@@ -5,7 +5,18 @@ use routa_procsvc_proto::{Action, FaultPolicy, ProcessKind, RuleSpec, RuleStatus
 use std::collections::{BTreeMap, BTreeSet};
 
 pub fn exe_key(path: &str) -> String {
-    path.trim().replace('/', "\\").to_lowercase()
+    #[cfg(windows)]
+    {
+        path.trim().replace('/', "\\").to_lowercase()
+    }
+    #[cfg(target_os = "macos")]
+    {
+        path.trim().to_lowercase()
+    }
+    #[cfg(all(not(windows), not(target_os = "macos")))]
+    {
+        path.trim().to_string()
+    }
 }
 
 pub fn guard_exes(r: &RuleSpec) -> Vec<&str> {
