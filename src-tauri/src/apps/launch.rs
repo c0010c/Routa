@@ -35,6 +35,9 @@ pub fn launch(t: &LaunchTarget) -> Result<(), BackendError> {
     let arg = match t {
         LaunchTarget::Exe(p) => p.as_os_str().to_os_string(),
         LaunchTarget::Aumid(a) => format!("shell:AppsFolder\\{a}").into(),
+        LaunchTarget::AppBundle(_) | LaunchTarget::Desktop { .. } => {
+            return Err(ErrorCode::UnsupportedOnPlatform.into());
+        }
     };
     std::process::Command::new("explorer.exe")
         .arg(arg)

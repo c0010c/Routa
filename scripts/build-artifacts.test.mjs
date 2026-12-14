@@ -103,7 +103,7 @@ test("prebuild and build-procsvc enforce explicit CI target and propagate env ta
   assert.ok(cross.cargoArgs.includes("--locked"));
   const targetIdx = cross.cargoArgs.indexOf("--target");
   assert.ok(targetIdx >= 0 && cross.cargoArgs[targetIdx + 1] === "x86_64-apple-darwin");
-  assert.ok(cross.builtExe.endsWith("x86_64-apple-darwin/release/routa-procsvc"));
+  assert.ok(cross.builtExe.endsWith(join("x86_64-apple-darwin", "release", "routa-procsvc")));
 
   assert.equal(
     resolveTargetTriple({ TAURI_ENV_TARGET_TRIPLE: "x86_64-apple-darwin" }, "darwin", "arm64"),

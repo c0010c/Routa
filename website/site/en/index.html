@@ -1,0 +1,585 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="light">
+    <meta name="theme-color" content="#ffffff">
+    <title>Routa - Per-App Desktop Proxy &amp; Multi-Port NIC Isolation (Powered by mihomo)</title>
+    <meta name="description" content="Per-app routing. Zero leaks. Open-source cross-platform desktop proxy manager powered by mihomo for Windows, macOS, and Linux—with full-device TUN, isolated multi-port NIC binding, and Windows per-app routing with WFP leak protection.">
+    <link rel="canonical" href="https://www.routa.cn/en/">
+    <link rel="alternate" hreflang="zh-CN" href="https://www.routa.cn/">
+    <link rel="alternate" hreflang="en" href="https://www.routa.cn/en/">
+    <link rel="alternate" hreflang="x-default" href="https://www.routa.cn/">
+    <link rel="icon" type="image/svg+xml" href="../assets/favicon.svg">
+    <meta property="og:type" content="website">
+    <meta property="og:locale" content="en_US">
+    <meta property="og:locale:alternate" content="zh_CN">
+    <meta property="og:site_name" content="Routa">
+    <meta property="og:title" content="Routa - Per-app routing. Zero leaks.">
+    <meta property="og:description" content="Open-source desktop proxy manager for Windows, macOS, and Linux (powered by mihomo). Full-device TUN &amp; multi-port NIC isolation everywhere, plus Windows per-app routing with WFP kill switch.">
+    <meta property="og:url" content="https://www.routa.cn/en/">
+    <meta property="og:image" content="https://www.routa.cn/assets/og-card.png">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:title" content="Routa - Per-app routing. Zero leaks.">
+    <meta name="twitter:description" content="Open-source desktop proxy manager for Windows, macOS, and Linux. Full-device TUN, multi-port NIC isolation, and Windows per-app WFP leak protection.">
+    <meta name="twitter:image" content="https://www.routa.cn/assets/og-card.png">
+    <link rel="stylesheet" href="../assets/styles.css">
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "SoftwareApplication",
+        "name": "Routa",
+        "applicationCategory": "NetworkingApplication",
+        "operatingSystem": "Windows 10, Windows 11, macOS 12+, Linux",
+        "softwareVersion": "0.10.0",
+        "license": "https://github.com/c0010c/Routa/blob/main/LICENSE",
+        "url": "https://www.routa.cn/en/",
+        "downloadUrl": "https://github.com/c0010c/Routa/releases/latest",
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "USD"
+        }
+      }
+    </script>
+  </head>
+  <body>
+    <a class="skip-link" href="#main">Skip to main content</a>
+
+    <header class="site-header">
+      <div class="container header-inner">
+        <a class="brand" href="./index.html" aria-label="Routa Home">
+          <img src="../assets/favicon.svg" width="28" height="28" alt="">
+          <span>Routa</span>
+        </a>
+        <nav class="main-nav" aria-label="Primary navigation">
+          <div class="nav-links">
+            <a href="#features">Features</a>
+            <a href="#scenarios">Use Cases</a>
+            <a href="#faq">FAQ</a>
+            <a href="./vs/clash-verge-rev.html">Compare</a>
+            <a href="https://github.com/c0010c/Routa" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
+          </div>
+          <div class="nav-actions">
+            <div class="lang-switch" aria-label="Language">
+              <a href="../" hreflang="zh-CN">中</a>
+              <a class="is-active" href="./index.html" aria-current="page">EN</a>
+            </div>
+            <a class="btn btn-dark btn-sm" href="#download">Download</a>
+            <button class="menu-toggle" type="button" id="menu-toggle" aria-expanded="false" aria-controls="mobile-drawer" aria-label="Toggle navigation menu">
+              <span></span><span></span><span></span>
+            </button>
+          </div>
+        </nav>
+      </div>
+      <div class="mobile-drawer" id="mobile-drawer">
+        <a href="#features">Features</a>
+        <a href="#scenarios">Use Cases</a>
+        <a href="#faq">FAQ</a>
+        <a href="./vs/clash-verge-rev.html">Compare</a>
+        <a href="https://github.com/c0010c/Routa" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
+      </div>
+    </header>
+
+    <main id="main">
+      <section class="hero">
+        <div class="container">
+          <div class="hero-copy">
+            <div class="eyebrow">
+              <span class="eyebrow-dot" aria-hidden="true"></span>
+              <span>Windows · macOS · Linux · Powered by mihomo</span>
+            </div>
+            <h1>Per-app routing. <span class="accent">Zero leaks.</span></h1>
+            <p class="hero-subtitle">
+              Route only the desktop apps you choose with fail-closed leak protection—plus full-device TUN and isolated multi-port NIC binding across Windows, macOS, and Linux.
+            </p>
+            <div class="hero-actions">
+              <a
+                class="btn btn-primary btn-lg"
+                data-dl-primary
+                data-download-section="#download"
+                href="https://github.com/c0010c/Routa/releases/download/v0.10.0/routa_0.10.0_x64-setup.exe"
+              >
+                <span class="btn-os-icon" data-dl-primary-icon aria-hidden="true"></span>
+                <span data-dl-primary-label>Download Windows Standard</span>
+                <span class="dl-size" data-dl-primary-size></span>
+              </a>
+              <a class="btn btn-secondary btn-lg" href="#download" data-dl-secondary-label>All Platforms &amp; Checksums</a>
+            </div>
+            <p class="hero-meta">14 UI Languages · Open-Source (MIT) · Bring your own nodes</p>
+            <p class="os-notice" data-os-notice hidden>
+              macOS &amp; Linux fully support System Proxy, full-device TUN, and multi-port NIC isolation. Per-app routing &amp; WFP leak protection are currently Windows-only.
+            </p>
+          </div>
+
+          <div class="hero-shot">
+            <div class="shot-switcher">
+              <div class="shot-tabs" role="tablist" aria-label="Interface previews">
+                <button
+                  class="shot-tab is-active"
+                  type="button"
+                  role="tab"
+                  aria-selected="true"
+                  data-shot-tab
+                  data-shot="../assets/apps.webp"
+                  data-alt="Routa Per-App Routing and WFP Leak Protection"
+                  data-caption="Per-App Routing &amp; WFP Leak Protection (Windows)"
+                >Per-App Routing</button>
+                <button
+                  class="shot-tab"
+                  type="button"
+                  role="tab"
+                  aria-selected="false"
+                  data-shot-tab
+                  data-shot="../assets/listeners.webp"
+                  data-alt="Routa Multi-Port Listeners and Physical NIC Isolation"
+                  data-caption="Multi-Port Listeners &amp; Physical NIC Isolation (Win / macOS / Linux)"
+                >Multi-Port Listeners</button>
+                <button
+                  class="shot-tab"
+                  type="button"
+                  role="tab"
+                  aria-selected="false"
+                  data-shot-tab
+                  data-shot="../assets/overview.webp"
+                  data-alt="Routa Dashboard Overview and Live Telemetry"
+                  data-caption="Dashboard Overview: System Proxy / TUN &amp; Live Telemetry"
+                >Dashboard Overview</button>
+              </div>
+            </div>
+            <button
+              class="shot-trigger"
+              type="button"
+              id="hero-shot-trigger"
+              data-caption="Per-App Routing &amp; WFP Leak Protection (Windows)"
+            >
+              <img id="hero-shot-img" src="../assets/apps.webp" alt="Routa Per-App Routing and WFP Leak Protection" width="1280" height="800">
+              <span class="shot-zoom-badge">Click to zoom</span>
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <section id="why" class="section section-alt">
+        <div class="container">
+          <div class="section-header">
+            <p class="kicker">Why Switch to Routa</p>
+            <h2>Clear boundaries for every single connection</h2>
+            <p>Never slow down your whole desktop for two apps, and never silently fall back to direct.</p>
+          </div>
+          <div class="contrast-list">
+            <div class="contrast-row">
+              <div class="contrast-label">Only Selected Apps</div>
+              <div class="contrast-box">
+                <div class="contrast-head"><span class="pill pill-muted">Traditional Global Proxy</span></div>
+                <p>Global or full-device TUN takes over the whole machine, slowing local apps, games, and LAN traffic.</p>
+              </div>
+              <div class="contrast-box is-routa">
+                <div class="contrast-head">
+                  <span class="pill pill-blue">On-Demand App Routing</span>
+                  <span class="pill pill-scope">Windows</span>
+                </div>
+                <p>Auto-starts managed TUN only for selected apps; everything else stays natively direct.</p>
+              </div>
+            </div>
+            <div class="contrast-row">
+              <div class="contrast-label">No Silent Leaks</div>
+              <div class="contrast-box">
+                <div class="contrast-head"><span class="pill pill-muted">Traditional Global Proxy</span></div>
+                <p>When the core crashes or restarts, apps silently fall back to direct and expose your real IP.</p>
+              </div>
+              <div class="contrast-box is-routa">
+                <div class="contrast-head">
+                  <span class="pill pill-blue">WFP OS-Level Block</span>
+                  <span class="pill pill-scope">Windows</span>
+                </div>
+                <p>Pre-launch readiness check plus OS-level WFP blocking even if the proxy core exits.</p>
+              </div>
+            </div>
+            <div class="contrast-row">
+              <div class="contrast-label">Isolated Ports &amp; NICs</div>
+              <div class="contrast-box">
+                <div class="contrast-head"><span class="pill pill-muted">Traditional Global Proxy</span></div>
+                <p>All tools share one port; if a bound NIC drops, traffic quietly falls back to the default gateway.</p>
+              </div>
+              <div class="contrast-box is-routa">
+                <div class="contrast-head">
+                  <span class="pill pill-blue">One Port, One NIC</span>
+                  <span class="pill pill-scope">Win · macOS · Linux</span>
+                </div>
+                <p>Bind each port to its own node and physical NIC—auto-stops on disconnect, auto-recovers when back.</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="features" class="section">
+        <div class="container">
+          <div class="section-header">
+            <p class="kicker">Core Capabilities</p>
+            <h2>Granular to the app. Strict to the NIC.</h2>
+            <p>Complex routing simplified into visual toggles and forms—no brittle YAML override scripts.</p>
+          </div>
+          <div class="feature-stack">
+            <article class="feature-row">
+              <div class="feature-copy">
+                <span class="pill pill-scope">01 · Windows</span>
+                <h3>Toggle-based per-app routing &amp; WFP guard</h3>
+                <p class="feature-lead">Assign dedicated nodes to individual desktop apps—flip a switch to protect, toggle off for native direct.</p>
+                <ul class="feature-points">
+                  <li>Built-in presets for popular AI &amp; dev apps, plus custom executable or process paths.</li>
+                  <li>Starts managed TUN automatically on your first enabled rule and shuts it down when none are active.</li>
+                  <li>Dedicated Windows service enforces WFP kill-switch rules even if the core crashes or restarts.</li>
+                </ul>
+              </div>
+              <button class="shot-trigger" type="button" data-caption="Per-App Routing &amp; WFP Leak Protection (Windows)">
+                <img src="../assets/apps.webp" alt="Routa Per-App Routing interface" width="1280" height="800" loading="lazy">
+                <span class="shot-zoom-badge">Click to zoom</span>
+              </button>
+            </article>
+
+            <article class="feature-row is-reversed">
+              <div class="feature-copy">
+                <span class="pill pill-scope">02 · Windows · macOS · Linux</span>
+                <h3>Multi-port listeners, NIC isolation &amp; full-device TUN</h3>
+                <p class="feature-lead">Consistent across all three platforms: one-click full-device TUN or multiple strictly isolated proxy ports.</p>
+                <ul class="feature-points">
+                  <li>Create Mixed, HTTP, or SOCKS5 listeners with independent nodes, domain/CIDR rules, and auth.</li>
+                  <li>Strict physical NIC binding drops the listener immediately if the interface or outbound fails.</li>
+                  <li>Switch System Proxy / TUN and Rule / Global / Direct from either the dashboard or system tray.</li>
+                </ul>
+              </div>
+              <button class="shot-trigger" type="button" data-caption="Multi-Port Listeners &amp; Physical NIC Isolation (Win / macOS / Linux)">
+                <img src="../assets/listeners.webp" alt="Routa Multi-Port Listeners interface" width="1280" height="800" loading="lazy">
+                <span class="shot-zoom-badge">Click to zoom</span>
+              </button>
+            </article>
+          </div>
+
+          <div class="strip-3">
+            <div class="strip-item">
+              <h3>Subscriptions, Groups &amp; Tailscale</h3>
+              <p>Scheduled YAML &amp; share-link updates, quota display, url-test/fallback groups, and native Tailscale nodes.</p>
+            </div>
+            <div class="strip-item">
+              <h3>Live Observability &amp; Alerts</h3>
+              <p>Real-time throughput charts, active connection tracking, core logs, and consecutive failure alerts.</p>
+            </div>
+            <div class="strip-item">
+              <h3>Bundled Core &amp; 14 Languages</h3>
+              <p>Pinned verified mihomo core, 14 languages (including RTL), native tray quick-switch, Win11 taskbar widget &amp; signed updates.</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="scenarios" class="section section-alt">
+        <div class="container">
+          <div class="section-header">
+            <p class="kicker">Use Cases</p>
+            <h2>From AI desktop apps to multi-NIC work &amp; daily proxy</h2>
+            <p>Three everyday desktop workflows that combine cleanly out of the box.</p>
+          </div>
+          <div class="grid-3">
+            <article class="card">
+              <h3>Dedicated Routes for AI Apps</h3>
+              <p>Bind Claude, Cursor, ChatGPT, and Antigravity to fixed nodes with fail-closed protection while local apps, games, and LAN stay direct.</p>
+              <div class="card-tags">
+                <span class="tag">Windows</span>
+                <span class="tag">Per-App Node</span>
+                <span class="tag">Fail-Closed</span>
+              </div>
+            </article>
+            <article class="card">
+              <h3>Multi-NIC Dev &amp; Office Isolation</h3>
+              <p>Auto-select port for browsers, fixed US port for Claude Code / terminals, wired NIC port for corporate intranet—zero cross-talk.</p>
+              <div class="card-tags">
+                <span class="tag">All Platforms</span>
+                <span class="tag">Claude Code</span>
+                <span class="tag">NIC Isolation</span>
+              </div>
+            </article>
+            <article class="card">
+              <h3>Effortless Everyday Proxy &amp; TUN</h3>
+              <p>Skip hand-editing complex YAML. Import subscriptions and toggle System Proxy / TUN or Rule / Global / Direct from home or tray.</p>
+              <div class="card-tags">
+                <span class="tag">All Platforms</span>
+                <span class="tag">Managed Config</span>
+                <span class="tag">Tray Quick Switch</span>
+              </div>
+            </article>
+          </div>
+
+          <div class="compare-bar">
+            <p>Comparing Clash Verge Rev or other mihomo clients? Read our 7-dimension objective comparison.</p>
+            <a class="btn btn-secondary btn-sm" href="./vs/clash-verge-rev.html">Compare Clients →</a>
+          </div>
+        </div>
+      </section>
+
+      <section id="faq" class="section">
+        <div class="container">
+          <div class="section-header">
+            <p class="kicker">FAQ</p>
+            <h2>Questions you might have before downloading</h2>
+          </div>
+          <div class="faq-list">
+            <details class="faq-item">
+              <summary>Does Routa include built-in proxy nodes? What formats are supported?</summary>
+              <div class="faq-body">
+                No built-in nodes or servers. Routa is a local, MIT-licensed open-source desktop manager—bring your own subscriptions or nodes. Powered by mihomo, it supports Clash/mihomo YAML subscriptions, common share links, manual entry, and Tailscale nodes.
+              </div>
+            </details>
+            <details class="faq-item">
+              <summary>Does per-app routing or TUN require admin privileges? Will exiting break my network?</summary>
+              <div class="faq-body">
+                TUN and Windows WFP leak protection require OS-level network permissions (handled on-demand via a local service on Windows). Disabling them or exiting Routa cleanly restores system proxy and clears firewall rules.
+              </div>
+            </details>
+            <details class="faq-item">
+              <summary>macOS says the developer cannot be verified—how do I open it?</summary>
+              <div class="faq-body">
+                macOS builds currently use ad-hoc signing (not Apple notarized yet). Drag Routa from the <code>.dmg</code> into Applications; if Gatekeeper blocks first launch, click “Open Anyway” under System Settings → Privacy &amp; Security, or see the <a href="https://github.com/c0010c/Routa/blob/main/README.md" target="_blank" rel="noopener noreferrer">install guide ↗</a>.
+              </div>
+            </details>
+            <details class="faq-item">
+              <summary>What are the Linux requirements for System Proxy and TUN?</summary>
+              <div class="faq-body">
+                x86_64 <code>.deb</code> (Ubuntu 22.04+ / Debian 12+) and <code>.rpm</code> (Fedora / Rocky / RHEL) packages require glibc 2.35+ and WebKitGTK 4.1. System proxy supports GNOME and KDE Plasma natively, and TUN activates after granting standard privilege prompts.
+              </div>
+            </details>
+            <details class="faq-item">
+              <summary>How do I choose between Routa and Clash Verge Rev?</summary>
+              <div class="faq-body">
+                Both run on mihomo. Choose Clash Verge Rev if you rely heavily on custom JS/YAML override scripts; choose Routa if you want Windows per-app routing with WFP leak protection, cross-platform multi-port NIC isolation, and clean managed configs. See the <a href="./vs/clash-verge-rev.html">full comparison →</a>.
+              </div>
+            </details>
+          </div>
+        </div>
+      </section>
+
+      <section id="download" class="section section-alt">
+        <div class="container">
+          <div class="section-header">
+            <p class="kicker">Platforms &amp; Download</p>
+            <h2>Transparent platform support. Free to download.</h2>
+            <p>Open-source and auditable, bundled with a pinned verified mihomo core and SHA256 checksums.</p>
+          </div>
+
+          <div class="matrix-wrap">
+            <table class="matrix-table">
+              <thead>
+                <tr>
+                  <th scope="col">Capability</th>
+                  <th scope="col">Windows 10/11</th>
+                  <th scope="col">macOS 12+</th>
+                  <th scope="col">Linux x86_64</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>System Proxy &amp; Full-Device TUN (Rule / Global / Direct, Managed Config)</td>
+                  <td class="yes">✓</td><td class="yes">✓</td><td class="yes">✓</td>
+                </tr>
+                <tr>
+                  <td>Multi-Port Listeners (Mixed / HTTP / SOCKS5) &amp; Strict Physical NIC Isolation</td>
+                  <td class="yes">✓</td><td class="yes">✓</td><td class="yes">✓</td>
+                </tr>
+                <tr>
+                  <td>Subscriptions / Groups / Tailscale · Live Observability &amp; Alerts · 14 Languages</td>
+                  <td class="yes">✓</td><td class="yes">✓</td><td class="yes">✓</td>
+                </tr>
+                <tr>
+                  <td>Per-App &amp; Process Routing · WFP Kill Switch · Win11 Taskbar Widget</td>
+                  <td class="yes">✓</td><td class="no">—</td><td class="no">—</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div class="download-box">
+            <div class="version-pill">
+              <span>Latest Release</span>
+              <span data-release-version>v0.10.0</span>
+            </div>
+            <div>
+              <div class="platform-tabs" role="tablist" aria-label="Select operating system" data-platform-tabs>
+                <button class="platform-tab is-active" type="button" role="tab" aria-selected="true" data-platform-tab="windows">
+                  <span>Windows</span>
+                  <span class="tab-current-tag" hidden>Current OS</span>
+                </button>
+                <button class="platform-tab" type="button" role="tab" aria-selected="false" data-platform-tab="macos">
+                  <span>macOS</span>
+                  <span class="tab-current-tag" hidden>Current OS</span>
+                </button>
+                <button class="platform-tab" type="button" role="tab" aria-selected="false" data-platform-tab="linux">
+                  <span>Linux</span>
+                  <span class="tab-current-tag" hidden>Current OS</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="dl-panel" data-platform-panel="windows">
+              <div class="dl-cards">
+                <div class="dl-card is-primary">
+                  <div>
+                    <div class="dl-card-head">
+                      <h3>Standard Installer</h3>
+                      <span class="pill pill-blue">Recommended</span>
+                    </div>
+                    <p>Lightweight <code>x64-setup.exe</code> for most Windows 10/11 systems with WebView2.</p>
+                  </div>
+                  <a
+                    class="btn btn-primary"
+                    data-dl-asset="win-standard"
+                    href="https://github.com/c0010c/Routa/releases/download/v0.10.0/routa_0.10.0_x64-setup.exe"
+                  >
+                    <span>Download Standard</span>
+                    <span class="dl-size" data-size-asset="win-standard"></span>
+                  </a>
+                </div>
+                <div class="dl-card">
+                  <div>
+                    <div class="dl-card-head">
+                      <h3>Offline Installer</h3>
+                      <span class="pill pill-muted">Bundles WebView2</span>
+                    </div>
+                    <p>Includes full WebView2 runtime for offline or stripped Windows installs.</p>
+                  </div>
+                  <a
+                    class="btn btn-secondary"
+                    data-dl-asset="win-offline"
+                    href="https://github.com/c0010c/Routa/releases/download/v0.10.0/routa_0.10.0_x64-offline-setup.exe"
+                  >
+                    <span>Download Offline</span>
+                    <span class="dl-size" data-size-asset="win-offline"></span>
+                  </a>
+                </div>
+              </div>
+              <p class="platform-hint">Full feature set: per-app routing, WFP leak protection, full-device TUN, multi-port NIC isolation &amp; Win11 taskbar widget.</p>
+            </div>
+
+            <div class="dl-panel" data-platform-panel="macos" hidden>
+              <div class="dl-cards">
+                <div class="dl-card is-primary">
+                  <div>
+                    <div class="dl-card-head">
+                      <h3>Apple Silicon (M1–M4)</h3>
+                      <span class="pill pill-blue">macOS 12+</span>
+                    </div>
+                    <p>For M-series Macs. Drag Routa into Applications from the <code>.dmg</code>; see FAQ if Gatekeeper prompts on first launch.</p>
+                  </div>
+                  <a
+                    class="btn btn-primary"
+                    data-dl-asset="mac-arm64"
+                    href="https://github.com/c0010c/Routa/releases/download/v0.10.0/routa_0.10.0_aarch64.dmg"
+                  >
+                    <span>Download Apple Silicon</span>
+                    <span class="dl-size" data-size-asset="mac-arm64"></span>
+                  </a>
+                </div>
+                <div class="dl-card">
+                  <div>
+                    <div class="dl-card-head">
+                      <h3>Intel (x64)</h3>
+                      <span class="pill pill-muted">macOS 12+</span>
+                    </div>
+                    <p>For Intel Macs. Drag Routa into Applications before launching; supports signed in-app updates.</p>
+                  </div>
+                  <a
+                    class="btn btn-secondary"
+                    data-dl-asset="mac-x64"
+                    href="https://github.com/c0010c/Routa/releases/download/v0.10.0/routa_0.10.0_x64.dmg"
+                  >
+                    <span>Download Intel</span>
+                    <span class="dl-size" data-size-asset="mac-x64"></span>
+                  </a>
+                </div>
+              </div>
+              <p class="platform-hint">Full support for System Proxy, full-device TUN, and multi-port NIC isolation. Per-app routing &amp; WFP are currently Windows-only.</p>
+            </div>
+
+            <div class="dl-panel" data-platform-panel="linux" hidden>
+              <div class="dl-cards">
+                <div class="dl-card is-primary">
+                  <div>
+                    <div class="dl-card-head">
+                      <h3>Debian / Ubuntu (.deb)</h3>
+                      <span class="pill pill-blue">x86_64</span>
+                    </div>
+                    <p>For Ubuntu 22.04+ / Debian 12+ (requires glibc 2.35+ and WebKitGTK 4.1).</p>
+                  </div>
+                  <a
+                    class="btn btn-primary"
+                    data-dl-asset="linux-deb"
+                    href="https://github.com/c0010c/Routa/releases/download/v0.10.0/routa_0.10.0_amd64.deb"
+                  >
+                    <span>Download .deb</span>
+                    <span class="dl-size" data-size-asset="linux-deb"></span>
+                  </a>
+                </div>
+                <div class="dl-card">
+                  <div>
+                    <div class="dl-card-head">
+                      <h3>Fedora / RHEL (.rpm)</h3>
+                      <span class="pill pill-muted">x86_64</span>
+                    </div>
+                    <p>For Fedora / Rocky / RHEL. Supports GNOME &amp; KDE system proxy and TUN.</p>
+                  </div>
+                  <a
+                    class="btn btn-secondary"
+                    data-dl-asset="linux-rpm"
+                    href="https://github.com/c0010c/Routa/releases/download/v0.10.0/routa-0.10.0-1.x86_64.rpm"
+                  >
+                    <span>Download .rpm</span>
+                    <span class="dl-size" data-size-asset="linux-rpm"></span>
+                  </a>
+                </div>
+              </div>
+              <p class="platform-hint">Full support for GNOME / KDE System Proxy, full-device TUN, and multi-port NIC isolation. Per-app routing &amp; WFP are currently Windows-only.</p>
+            </div>
+
+            <div class="trust-links">
+              <a data-dl-checksum href="https://github.com/c0010c/Routa/releases/download/v0.10.0/SHA256SUMS.txt" target="_blank" rel="noopener noreferrer">SHA256 Checksums ↗</a>
+              <a href="https://github.com/c0010c/Routa/releases" target="_blank" rel="noopener noreferrer">Release Notes &amp; Archive ↗</a>
+              <a href="https://github.com/c0010c/Routa/blob/main/README.md#quick-start" target="_blank" rel="noopener noreferrer">Quick Start Guide ↗</a>
+            </div>
+            <p class="download-note">Windows / macOS / Linux · 14 UI Languages · Local open-source proxy manager; bring your own subscriptions or nodes.</p>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="container footer-inner">
+        <div class="footer-brand">
+          <a class="brand" href="./index.html" aria-label="Back to Routa Home">
+            <img src="../assets/favicon.svg" width="24" height="24" alt="">
+            <span>Routa</span>
+          </a>
+          <span>Open-source cross-platform desktop proxy manager powered by mihomo</span>
+        </div>
+        <nav class="footer-nav" aria-label="Footer navigation">
+          <a href="./vs/clash-verge-rev.html">Routa vs Clash Verge Rev</a>
+          <a href="../" hreflang="zh-CN">简体中文</a>
+          <a href="https://github.com/c0010c/Routa" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
+          <a href="https://github.com/c0010c/Routa/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">MIT License ↗</a>
+        </nav>
+      </div>
+    </footer>
+
+    <dialog id="shot-lightbox" class="lightbox" aria-label="Screenshot preview">
+      <div class="lightbox-inner">
+        <button class="lightbox-close" type="button" aria-label="Close preview">×</button>
+        <img src="" alt="">
+        <p class="lightbox-caption"></p>
+      </div>
+    </dialog>
+
+    <script type="module" src="../assets/app.js"></script>
+  </body>
+</html>

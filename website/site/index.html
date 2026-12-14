@@ -1,0 +1,585 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="light">
+    <meta name="theme-color" content="#ffffff">
+    <title>Routa - 按应用分流、多端口网卡隔离的跨平台桌面代理工具（基于 mihomo）</title>
+    <meta name="description" content="按应用分流，绝不裸连。基于 mihomo 的开源跨平台桌面代理管理工具，支持 Windows、macOS 与 Linux：提供三端整机 TUN、多独立代理端口与严格物理网卡隔离，以及 Windows 应用级按需分流与 WFP 系统级防泄漏保护。">
+    <link rel="canonical" href="https://www.routa.cn/">
+    <link rel="alternate" hreflang="zh-CN" href="https://www.routa.cn/">
+    <link rel="alternate" hreflang="en" href="https://www.routa.cn/en/">
+    <link rel="alternate" hreflang="x-default" href="https://www.routa.cn/">
+    <link rel="icon" type="image/svg+xml" href="./assets/favicon.svg">
+    <meta property="og:type" content="website">
+    <meta property="og:locale" content="zh_CN">
+    <meta property="og:locale:alternate" content="en_US">
+    <meta property="og:site_name" content="Routa">
+    <meta property="og:title" content="Routa - 按应用分流，绝不裸连。">
+    <meta property="og:description" content="支持 Windows / macOS / Linux 的开源桌面代理工具（基于 mihomo）。三端支持整机 TUN 与多独立端口严格网卡隔离，Windows 端内置应用级分流与 WFP 故障阻断。">
+    <meta property="og:url" content="https://www.routa.cn/">
+    <meta property="og:image" content="https://www.routa.cn/assets/og-card.png">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:title" content="Routa - 按应用分流，绝不裸连。">
+    <meta name="twitter:description" content="支持 Windows / macOS / Linux 的开源桌面代理工具（基于 mihomo），三端整机 TUN 与多端口严格网卡隔离，Windows 端应用级按需分流与 WFP 防泄漏。">
+    <meta name="twitter:image" content="https://www.routa.cn/assets/og-card.png">
+    <link rel="stylesheet" href="./assets/styles.css">
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "SoftwareApplication",
+        "name": "Routa",
+        "applicationCategory": "NetworkingApplication",
+        "operatingSystem": "Windows 10, Windows 11, macOS 12+, Linux",
+        "softwareVersion": "0.10.0",
+        "license": "https://github.com/c0010c/Routa/blob/main/LICENSE",
+        "url": "https://www.routa.cn/",
+        "downloadUrl": "https://github.com/c0010c/Routa/releases/latest",
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "USD"
+        }
+      }
+    </script>
+  </head>
+  <body>
+    <a class="skip-link" href="#main">跳转到正文</a>
+
+    <header class="site-header">
+      <div class="container header-inner">
+        <a class="brand" href="./index.html" aria-label="Routa 首页">
+          <img src="./assets/favicon.svg" width="28" height="28" alt="">
+          <span>Routa</span>
+        </a>
+        <nav class="main-nav" aria-label="主导航">
+          <div class="nav-links">
+            <a href="#features">核心能力</a>
+            <a href="#scenarios">使用场景</a>
+            <a href="#faq">常见问题</a>
+            <a href="./vs/clash-verge-rev.html">选型对比</a>
+            <a href="https://github.com/c0010c/Routa" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
+          </div>
+          <div class="nav-actions">
+            <div class="lang-switch" aria-label="切换语言">
+              <a class="is-active" href="./index.html" aria-current="page">中</a>
+              <a href="./en/" hreflang="en">EN</a>
+            </div>
+            <a class="btn btn-dark btn-sm" href="#download">下载</a>
+            <button class="menu-toggle" type="button" id="menu-toggle" aria-expanded="false" aria-controls="mobile-drawer" aria-label="展开导航菜单">
+              <span></span><span></span><span></span>
+            </button>
+          </div>
+        </nav>
+      </div>
+      <div class="mobile-drawer" id="mobile-drawer">
+        <a href="#features">核心能力</a>
+        <a href="#scenarios">使用场景</a>
+        <a href="#faq">常见问题</a>
+        <a href="./vs/clash-verge-rev.html">选型对比</a>
+        <a href="https://github.com/c0010c/Routa" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
+      </div>
+    </header>
+
+    <main id="main">
+      <section class="hero">
+        <div class="container">
+          <div class="hero-copy">
+            <div class="eyebrow">
+              <span class="eyebrow-dot" aria-hidden="true"></span>
+              <span>Windows · macOS · Linux · 基于 mihomo</span>
+            </div>
+            <h1>按应用分流，<span class="accent">绝不裸连</span>。</h1>
+            <p class="hero-subtitle">
+              只代理你选中的桌面软件，断线立即拦断不露真实 IP；三端同步支持整机 TUN、多独立端口与严格网卡隔离。
+            </p>
+            <div class="hero-actions">
+              <a
+                class="btn btn-primary btn-lg"
+                data-dl-primary
+                data-download-section="#download"
+                href="https://github.com/c0010c/Routa/releases/download/v0.10.0/routa_0.10.0_x64-setup.exe"
+              >
+                <span class="btn-os-icon" data-dl-primary-icon aria-hidden="true"></span>
+                <span data-dl-primary-label>下载 Windows 标准版</span>
+                <span class="dl-size" data-dl-primary-size></span>
+              </a>
+              <a class="btn btn-secondary btn-lg" href="#download" data-dl-secondary-label>查看全平台与校验文件</a>
+            </div>
+            <p class="hero-meta">14 种界面语言 · MIT 开源免费 · 需自备订阅或节点</p>
+            <p class="os-notice" data-os-notice hidden>
+              macOS / Linux 完整支持系统代理、整机 TUN 与多独立端口网卡隔离；按应用分流与 WFP 系统级防泄漏当前仅限 Windows。
+            </p>
+          </div>
+
+          <div class="hero-shot">
+            <div class="shot-switcher">
+              <div class="shot-tabs" role="tablist" aria-label="界面预览切换">
+                <button
+                  class="shot-tab is-active"
+                  type="button"
+                  role="tab"
+                  aria-selected="true"
+                  data-shot-tab
+                  data-shot="./assets/apps.webp"
+                  data-alt="Routa 应用分流与 WFP 防泄漏界面"
+                  data-caption="应用分流与 WFP 防泄漏守护（Windows）"
+                >应用分流</button>
+                <button
+                  class="shot-tab"
+                  type="button"
+                  role="tab"
+                  aria-selected="false"
+                  data-shot-tab
+                  data-shot="./assets/listeners.webp"
+                  data-alt="Routa 多独立代理端口与物理网卡隔离界面"
+                  data-caption="多独立代理端口与物理网卡隔离（Win / macOS / Linux）"
+                >多独立端口</button>
+                <button
+                  class="shot-tab"
+                  type="button"
+                  role="tab"
+                  aria-selected="false"
+                  data-shot-tab
+                  data-shot="./assets/overview.webp"
+                  data-alt="Routa 首页总览与实时观测界面"
+                  data-caption="首页总览：系统代理 / TUN 一键切换与实时观测"
+                >首页总览</button>
+              </div>
+            </div>
+            <button
+              class="shot-trigger"
+              type="button"
+              id="hero-shot-trigger"
+              data-caption="应用分流与 WFP 防泄漏守护（Windows）"
+            >
+              <img id="hero-shot-img" src="./assets/apps.webp" alt="Routa 应用分流与 WFP 防泄漏界面" width="1280" height="800">
+              <span class="shot-zoom-badge">点击放大</span>
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <section id="why" class="section section-alt">
+        <div class="container">
+          <div class="section-header">
+            <p class="kicker">为什么换掉传统客户端</p>
+            <h2>把每一条流量，都关进清晰边界</h2>
+            <p>不为了两三个软件拖慢整台电脑，也不在断线瞬间悄悄回落直连。</p>
+          </div>
+          <div class="contrast-list">
+            <div class="contrast-row">
+              <div class="contrast-label">只管该管的软件</div>
+              <div class="contrast-box">
+                <div class="contrast-head"><span class="pill pill-muted">传统整机代理</span></div>
+                <p>一开全局或整机 TUN 就接管全机，拖慢国内软件、游戏或打断局域网。</p>
+              </div>
+              <div class="contrast-box is-routa">
+                <div class="contrast-head">
+                  <span class="pill pill-blue">按应用按需接管</span>
+                  <span class="pill pill-scope">Windows</span>
+                </div>
+                <p>开启应用规则才自动拉起 TUN，只接管选中软件，其余程序原生直连。</p>
+              </div>
+            </div>
+            <div class="contrast-row">
+              <div class="contrast-label">断线绝不裸连</div>
+              <div class="contrast-box">
+                <div class="contrast-head"><span class="pill pill-muted">传统整机代理</span></div>
+                <p>内核崩溃、重启或节点失效时，应用容易静默回落直连，暴露真实 IP。</p>
+              </div>
+              <div class="contrast-box is-routa">
+                <div class="contrast-head">
+                  <span class="pill pill-blue">WFP 系统层拦断</span>
+                  <span class="pill pill-scope">Windows</span>
+                </div>
+                <p>启动前先校验通道就绪，内核异常或退出时在系统防火墙层阻断公网直连。</p>
+              </div>
+            </div>
+            <div class="contrast-row">
+              <div class="contrast-label">多端口不串线</div>
+              <div class="contrast-box">
+                <div class="contrast-head"><span class="pill pill-muted">传统整机代理</span></div>
+                <p>所有工具共用单一端口；指定网卡断开时容易悄悄回落到默认网关。</p>
+              </div>
+              <div class="contrast-box is-routa">
+                <div class="contrast-head">
+                  <span class="pill pill-blue">一端口一网卡</span>
+                  <span class="pill pill-scope">Win · macOS · Linux</span>
+                </div>
+                <p>每个端口独立绑定节点与物理网卡，网卡断开立即停用，恢复后自动重连。</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="features" class="section">
+        <div class="container">
+          <div class="section-header">
+            <p class="kicker">核心能力</p>
+            <h2>细到单个应用，稳到物理网卡</h2>
+            <p>所有复杂规则都收进可视化开关与表单，不必手写脆弱的 YAML 覆写脚本。</p>
+          </div>
+          <div class="feature-stack">
+            <article class="feature-row">
+              <div class="feature-copy">
+                <span class="pill pill-scope">01 · Windows</span>
+                <h3>开关式应用分流与 WFP 守护</h3>
+                <p class="feature-lead">逐个为桌面软件指定出口节点，开启即受保护，关闭即恢复直连。</p>
+                <ul class="feature-points">
+                  <li>内置常见 AI 与开发工具预设，同时支持选择任意本地可执行文件或进程路径。</li>
+                  <li>启用第一条规则自动托管 TUN，所有规则关闭后自动停用，零常驻负担。</li>
+                  <li>独立 Windows 服务在 WFP 层拦截公网直连，核心异常重启或退出仍不泄密。</li>
+                </ul>
+              </div>
+              <button class="shot-trigger" type="button" data-caption="应用分流与 WFP 防泄漏守护（Windows）">
+                <img src="./assets/apps.webp" alt="Routa 应用分流界面" width="1280" height="800" loading="lazy">
+                <span class="shot-zoom-badge">点击放大</span>
+              </button>
+            </article>
+
+            <article class="feature-row is-reversed">
+              <div class="feature-copy">
+                <span class="pill pill-scope">02 · Windows · macOS · Linux</span>
+                <h3>多独立代理端口、网卡隔离与整机 TUN</h3>
+                <p class="feature-lead">三端体验一致：既可一键开启整机 TUN，也能并行运行多条严格隔离的代理端口。</p>
+                <ul class="feature-points">
+                  <li>可视化创建 Mixed / HTTP / SOCKS5 监听，各自指定节点、域名/CIDR 规则与认证。</li>
+                  <li>支持严格绑定物理出站网卡，目标网卡掉线或出口不可用时立即停止监听。</li>
+                  <li>首页与系统托盘均可一键切换「系统代理 / TUN」及「规则 / 全局 / 直连」。</li>
+                </ul>
+              </div>
+              <button class="shot-trigger" type="button" data-caption="多独立代理端口与物理网卡隔离（Win / macOS / Linux）">
+                <img src="./assets/listeners.webp" alt="Routa 多独立代理端口界面" width="1280" height="800" loading="lazy">
+                <span class="shot-zoom-badge">点击放大</span>
+              </button>
+            </article>
+          </div>
+
+          <div class="strip-3">
+            <div class="strip-item">
+              <h3>订阅、策略组与 Tailscale</h3>
+              <p>支持 YAML 与常见分享链接定时更新、配额到期展示、自动测速分流，并可直接接入 Tailscale 节点。</p>
+            </div>
+            <div class="strip-item">
+              <h3>实时观测与节点告警</h3>
+              <p>提供实时速率曲线、活动连接追踪、运行日志与节点连续失败系统通知，线路状态一目了然。</p>
+            </div>
+            <div class="strip-item">
+              <h3>内置内核与 14 种语言</h3>
+              <p>内置固定验证版 mihomo 内核、14 种语言（含 RTL）、三端托盘快切、Win11 任务栏状态栏及验签升级。</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="scenarios" class="section section-alt">
+        <div class="container">
+          <div class="section-header">
+            <p class="kicker">高频用法</p>
+            <h2>从 AI 客户端、多网卡开发到日常整机代理</h2>
+            <p>三种常见桌面网络搭配，开箱即可按需组合。</p>
+          </div>
+          <div class="grid-3">
+            <article class="card">
+              <h3>AI 桌面端专线，不干扰本地软件</h3>
+              <p>让 Claude、Cursor、ChatGPT、Antigravity 各自绑定固定节点并开断线阻断；同一台电脑上的微信、游戏和局域网共享继续原生直连。</p>
+              <div class="card-tags">
+                <span class="tag">Windows</span>
+                <span class="tag">应用独立节点</span>
+                <span class="tag">断线阻断</span>
+              </div>
+            </article>
+            <article class="card">
+              <h3>多网卡与多环境开发隔离</h3>
+              <p>浏览器走测速口、Claude Code / 终端走固定美区口、办公内网走有线网卡口、局域网设备走共享口——各行其道、网卡掉线绝不串线。</p>
+              <div class="card-tags">
+                <span class="tag">三端通用</span>
+                <span class="tag">Claude Code</span>
+                <span class="tag">网卡隔离</span>
+              </div>
+            </article>
+            <article class="card">
+              <h3>开箱即用的日常整机代理</h3>
+              <p>免手写复杂 YAML，导入订阅即可在首页或托盘一键切换「系统代理 / TUN」与「规则 / 全局 / 直连」，快捷切出口与一键测速。</p>
+              <div class="card-tags">
+                <span class="tag">三端通用</span>
+                <span class="tag">托管配置</span>
+                <span class="tag">托盘快切</span>
+              </div>
+            </article>
+          </div>
+
+          <div class="compare-bar">
+            <p>正在对比 Clash Verge Rev 等其他 mihomo 客户端？我们整理了 7 个维度的客观选型说明。</p>
+            <a class="btn btn-secondary btn-sm" href="./vs/clash-verge-rev.html">查看选型对比 →</a>
+          </div>
+        </div>
+      </section>
+
+      <section id="faq" class="section">
+        <div class="container">
+          <div class="section-header">
+            <p class="kicker">常见问题</p>
+            <h2>下载前你可能关心的问题</h2>
+          </div>
+          <div class="faq-list">
+            <details class="faq-item">
+              <summary>Routa 是否自带节点或订阅？支持哪些协议与格式？</summary>
+              <div class="faq-body">
+                不自带任何代理节点或线路。Routa 是完全本地运行的 MIT 开源桌面管理工具，需自备订阅或节点；基于 mihomo 内核，支持标准 Clash/mihomo YAML 订阅、常见分享链接、表单录入以及 Tailscale 节点。
+              </div>
+            </details>
+            <details class="faq-item">
+              <summary>开启应用分流或 TUN 需要管理员权限吗？退出后会断网吗？</summary>
+              <div class="faq-body">
+                使用 TUN 或 Windows WFP 断线防泄漏需要系统级网络权限（Windows 端通过本地托管服务按需接管）。正常关闭功能或退出应用时会自动清理系统代理与过滤规则，不会残留导致本机断网。
+              </div>
+            </details>
+            <details class="faq-item">
+              <summary>macOS 首次打开提示“无法验证开发者”怎么处理？</summary>
+              <div class="faq-body">
+                当前 macOS 安装包采用 ad-hoc 签名（暂未经过 Apple 公证）。打开 <code>.dmg</code> 后请先将 Routa 拖入「应用程序」目录；若首次启动被系统拦截，请在「系统设置 → 隐私与安全性」底部点击「仍要打开」，或查看 <a href="https://github.com/c0010c/Routa/blob/main/README.zh-CN.md" target="_blank" rel="noopener noreferrer">安装说明 ↗</a>。
+              </div>
+            </details>
+            <details class="faq-item">
+              <summary>Linux 使用系统代理与 TUN 有什么环境要求？</summary>
+              <div class="faq-body">
+                提供 x86_64 的 <code>.deb</code>（Ubuntu 22.04+ / Debian 12+）与 <code>.rpm</code>（Fedora / Rocky / RHEL）安装包，需 glibc 2.35+ 与 WebKitGTK 4.1。系统代理原生适配 GNOME 与 KDE Plasma，TUN 模式按系统权限提示授权即可启用。
+              </div>
+            </details>
+            <details class="faq-item">
+              <summary>Routa 和 Clash Verge Rev 应该怎么选？</summary>
+              <div class="faq-body">
+                两者均基于 mihomo 内核。如果你需要深度手写 JS/YAML 覆写脚本生态，Clash Verge Rev 非常成熟；如果你更看重 Windows 应用级按需分流与 WFP 断线防泄漏、三端多独立端口物理网卡隔离，以及免折腾的托管配置，Routa 会更顺手。详见 <a href="./vs/clash-verge-rev.html">完整 7 维度对比 →</a>。
+              </div>
+            </details>
+          </div>
+        </div>
+      </section>
+
+      <section id="download" class="section section-alt">
+        <div class="container">
+          <div class="section-header">
+            <p class="kicker">平台能力 &amp; 下载</p>
+            <h2>三端能力一目了然，免费下载 Routa</h2>
+            <p>开源可审计，内置固定验证版 mihomo 内核，提供 SHA256 校验。</p>
+          </div>
+
+          <div class="matrix-wrap">
+            <table class="matrix-table">
+              <thead>
+                <tr>
+                  <th scope="col">能力模块</th>
+                  <th scope="col">Windows 10/11</th>
+                  <th scope="col">macOS 12+</th>
+                  <th scope="col">Linux x86_64</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>系统代理 &amp; 整机 TUN（规则 / 全局 / 直连、托管配置）</td>
+                  <td class="yes">✓</td><td class="yes">✓</td><td class="yes">✓</td>
+                </tr>
+                <tr>
+                  <td>多独立代理端口（Mixed / HTTP / SOCKS5）与严格物理网卡隔离</td>
+                  <td class="yes">✓</td><td class="yes">✓</td><td class="yes">✓</td>
+                </tr>
+                <tr>
+                  <td>订阅 / 策略组 / Tailscale · 实时观测告警 · 14 种语言</td>
+                  <td class="yes">✓</td><td class="yes">✓</td><td class="yes">✓</td>
+                </tr>
+                <tr>
+                  <td>按应用与进程分流 · WFP 系统级断线防泄漏 · Win11 任务栏状态栏</td>
+                  <td class="yes">✓</td><td class="no">—</td><td class="no">—</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div class="download-box">
+            <div class="version-pill">
+              <span>最新版本</span>
+              <span data-release-version>v0.10.0</span>
+            </div>
+            <div>
+              <div class="platform-tabs" role="tablist" aria-label="选择操作系统" data-platform-tabs>
+                <button class="platform-tab is-active" type="button" role="tab" aria-selected="true" data-platform-tab="windows">
+                  <span>Windows</span>
+                  <span class="tab-current-tag" hidden>当前系统</span>
+                </button>
+                <button class="platform-tab" type="button" role="tab" aria-selected="false" data-platform-tab="macos">
+                  <span>macOS</span>
+                  <span class="tab-current-tag" hidden>当前系统</span>
+                </button>
+                <button class="platform-tab" type="button" role="tab" aria-selected="false" data-platform-tab="linux">
+                  <span>Linux</span>
+                  <span class="tab-current-tag" hidden>当前系统</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="dl-panel" data-platform-panel="windows">
+              <div class="dl-cards">
+                <div class="dl-card is-primary">
+                  <div>
+                    <div class="dl-card-head">
+                      <h3>标准安装包</h3>
+                      <span class="pill pill-blue">Win10/11 推荐</span>
+                    </div>
+                    <p>轻量安装程序（<code>x64-setup.exe</code>），适合绝大多数已内置 WebView2 的系统。</p>
+                  </div>
+                  <a
+                    class="btn btn-primary"
+                    data-dl-asset="win-standard"
+                    href="https://github.com/c0010c/Routa/releases/download/v0.10.0/routa_0.10.0_x64-setup.exe"
+                  >
+                    <span>下载标准版</span>
+                    <span class="dl-size" data-size-asset="win-standard"></span>
+                  </a>
+                </div>
+                <div class="dl-card">
+                  <div>
+                    <div class="dl-card-head">
+                      <h3>离线安装包</h3>
+                      <span class="pill pill-muted">内置 WebView2</span>
+                    </div>
+                    <p>包含完整 WebView2 运行时，适合精简版系统或无网首次安装。</p>
+                  </div>
+                  <a
+                    class="btn btn-secondary"
+                    data-dl-asset="win-offline"
+                    href="https://github.com/c0010c/Routa/releases/download/v0.10.0/routa_0.10.0_x64-offline-setup.exe"
+                  >
+                    <span>下载离线版</span>
+                    <span class="dl-size" data-size-asset="win-offline"></span>
+                  </a>
+                </div>
+              </div>
+              <p class="platform-hint">支持全部能力：按应用/进程分流、WFP 防泄漏、整机 TUN、多独立端口与 Win11 任务栏状态栏。</p>
+            </div>
+
+            <div class="dl-panel" data-platform-panel="macos" hidden>
+              <div class="dl-cards">
+                <div class="dl-card is-primary">
+                  <div>
+                    <div class="dl-card-head">
+                      <h3>Apple Silicon (M1–M4)</h3>
+                      <span class="pill pill-blue">macOS 12+</span>
+                    </div>
+                    <p>适用于 M 系列芯片 Mac。打开 <code>.dmg</code> 后请拖入「应用程序」目录，首次若被拦截按 FAQ 指引放行。</p>
+                  </div>
+                  <a
+                    class="btn btn-primary"
+                    data-dl-asset="mac-arm64"
+                    href="https://github.com/c0010c/Routa/releases/download/v0.10.0/routa_0.10.0_aarch64.dmg"
+                  >
+                    <span>下载 Apple Silicon 版</span>
+                    <span class="dl-size" data-size-asset="mac-arm64"></span>
+                  </a>
+                </div>
+                <div class="dl-card">
+                  <div>
+                    <div class="dl-card-head">
+                      <h3>Intel (x64)</h3>
+                      <span class="pill pill-muted">macOS 12+</span>
+                    </div>
+                    <p>适用于 Intel 芯片 Mac。同样请拖入「应用程序」目录后启动，支持应用内校验更新。</p>
+                  </div>
+                  <a
+                    class="btn btn-secondary"
+                    data-dl-asset="mac-x64"
+                    href="https://github.com/c0010c/Routa/releases/download/v0.10.0/routa_0.10.0_x64.dmg"
+                  >
+                    <span>下载 Intel 版</span>
+                    <span class="dl-size" data-size-asset="mac-x64"></span>
+                  </a>
+                </div>
+              </div>
+              <p class="platform-hint">完整支持系统代理、整机 TUN 与多独立端口网卡隔离；按应用分流与 WFP 防泄漏当前仅限 Windows。</p>
+            </div>
+
+            <div class="dl-panel" data-platform-panel="linux" hidden>
+              <div class="dl-cards">
+                <div class="dl-card is-primary">
+                  <div>
+                    <div class="dl-card-head">
+                      <h3>Debian / Ubuntu (.deb)</h3>
+                      <span class="pill pill-blue">x86_64</span>
+                    </div>
+                    <p>适用于 Ubuntu 22.04+、Debian 12+，需 glibc 2.35+ 与 WebKitGTK 4.1。</p>
+                  </div>
+                  <a
+                    class="btn btn-primary"
+                    data-dl-asset="linux-deb"
+                    href="https://github.com/c0010c/Routa/releases/download/v0.10.0/routa_0.10.0_amd64.deb"
+                  >
+                    <span>下载 .deb 安装包</span>
+                    <span class="dl-size" data-size-asset="linux-deb"></span>
+                  </a>
+                </div>
+                <div class="dl-card">
+                  <div>
+                    <div class="dl-card-head">
+                      <h3>Fedora / RHEL (.rpm)</h3>
+                      <span class="pill pill-muted">x86_64</span>
+                    </div>
+                    <p>适用于 Fedora、Rocky / RHEL 系发行版，支持 GNOME / KDE 系统代理与 TUN。</p>
+                  </div>
+                  <a
+                    class="btn btn-secondary"
+                    data-dl-asset="linux-rpm"
+                    href="https://github.com/c0010c/Routa/releases/download/v0.10.0/routa-0.10.0-1.x86_64.rpm"
+                  >
+                    <span>下载 .rpm 安装包</span>
+                    <span class="dl-size" data-size-asset="linux-rpm"></span>
+                  </a>
+                </div>
+              </div>
+              <p class="platform-hint">完整支持 GNOME / KDE 系统代理、整机 TUN 与多独立端口隔离；按应用分流与 WFP 防泄漏当前仅限 Windows。</p>
+            </div>
+
+            <div class="trust-links">
+              <a data-dl-checksum href="https://github.com/c0010c/Routa/releases/download/v0.10.0/SHA256SUMS.txt" target="_blank" rel="noopener noreferrer">SHA256 校验文件 ↗</a>
+              <a href="https://github.com/c0010c/Routa/releases" target="_blank" rel="noopener noreferrer">更新日志与历史版本 ↗</a>
+              <a href="https://github.com/c0010c/Routa/blob/main/README.zh-CN.md#快速开始" target="_blank" rel="noopener noreferrer">快速上手指南 ↗</a>
+            </div>
+            <p class="download-note">支持 Windows / macOS / Linux · 14 种语言 · 仅提供本地代理管理工具，需自备订阅或节点。</p>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="container footer-inner">
+        <div class="footer-brand">
+          <a class="brand" href="./index.html" aria-label="返回 Routa 首页">
+            <img src="./assets/favicon.svg" width="24" height="24" alt="">
+            <span>Routa</span>
+          </a>
+          <span>基于 mihomo 的开源跨平台桌面代理管理工具</span>
+        </div>
+        <nav class="footer-nav" aria-label="页脚导航">
+          <a href="./vs/clash-verge-rev.html">Routa vs Clash Verge Rev</a>
+          <a href="./en/" hreflang="en">English</a>
+          <a href="https://github.com/c0010c/Routa" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
+          <a href="https://github.com/c0010c/Routa/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">MIT 许可证 ↗</a>
+        </nav>
+      </div>
+    </footer>
+
+    <dialog id="shot-lightbox" class="lightbox" aria-label="界面截图预览">
+      <div class="lightbox-inner">
+        <button class="lightbox-close" type="button" aria-label="关闭大图">×</button>
+        <img src="" alt="">
+        <p class="lightbox-caption"></p>
+      </div>
+    </dialog>
+
+    <script type="module" src="./assets/app.js"></script>
+  </body>
+</html>

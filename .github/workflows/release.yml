@@ -3,6 +3,23 @@ name: Release
 on:
   push:
     tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      windows:
+        type: boolean
+        default: true
+        description: Windows
+      macos:
+        type: boolean
+        default: true
+        description: macOS (Intel and Apple Silicon)
+      linux:
+        type: boolean
+        default: true
+        description: Linux (DEB and RPM)
+      notes:
+        type: string
+        description: Optional release notes
 
 permissions:
   contents: read
@@ -15,7 +32,37 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  prepare:
+    runs-on: ubuntu-24.04
+    outputs:
+      tag: ${{ steps.plan.outputs.tag }}
+      targets: ${{ steps.plan.outputs.targets }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+      - run: bash scripts/checkout-channels.sh
+      - id: plan
+        env:
+          WINDOWS: ${{ github.event_name == 'push' || inputs.windows }}
+          MACOS: ${{ github.event_name == 'push' || inputs.macos }}
+          LINUX: ${{ github.event_name == 'push' || inputs.linux }}
+        run: |
+          version=$(jq -r .version package.json)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.-]+)?$ ]]
+          [[ "$(jq -r .version src-tauri/tauri.conf.json)" == "$version" ]]
+          [[ "$(python3 -c 'import tomllib; print(tomllib.load(open("src-tauri/Cargo.toml","rb"))["package"]["version"])')" == "$version" ]]
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then [[ "$GITHUB_REF_NAME" == "v$version" ]]; fi
+          targets=()
+          if [[ "$WINDOWS" == true ]]; then targets+=(windows); fi
+          if [[ "$MACOS" == true ]]; then targets+=(darwin); fi
+          if [[ "$LINUX" == true ]]; then targets+=(linux); fi
+          (( ${#targets[@]} > 0 ))
+          (IFS=,; TAG="v$version" TARGETS="${targets[*]}" node scripts/release-channels.mjs check)
+          echo "tag=v$version" >> "$GITHUB_OUTPUT"
+          (IFS=,; echo "targets=${targets[*]}") >> "$GITHUB_OUTPUT"
+
   build-windows:
+    needs: prepare
+    if: ${{ contains(needs.prepare.outputs.targets, 'windows') }}
     name: Build Windows installers
     runs-on: windows-2022
     timeout-minutes: 60
@@ -26,17 +73,6 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-      - name: Check tag matches app version
-        run: |
-          $tag = $env:GITHUB_REF_NAME
-          $versions = @{
-            'src-tauri/tauri.conf.json' = (Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
-            'package.json' = (Get-Content package.json -Raw | ConvertFrom-Json).version
-            'src-tauri/Cargo.toml' = ((Select-String -Path src-tauri/Cargo.toml -Pattern '^version\s*=\s*"(.+)"' | Select-Object -First 1).Matches[0].Groups[1].Value)
-          }
-          foreach ($file in $versions.Keys) {
-            if ("v$($versions[$file])" -ne $tag) { throw "Tag $tag does not match version $($versions[$file]) in $file" }
-          }
       - uses: pnpm/action-setup@f40ffcd9367d9f12939873eb1018b921a783ffaa # v4
         with:
           version: '10'
@@ -52,7 +88,7 @@ jobs:
       - name: Prepare mihomo core and process-routing service
         run: node scripts/prebuild.mjs --target x86_64-pc-windows-msvc --locked
       - name: Build artifact regression tests
-        run: node --test scripts/build-artifacts.test.mjs scripts/updater-manifest.test.mjs
+        run: node --test scripts/build-artifacts.test.mjs scripts/updater-manifest.test.mjs scripts/release-channels.test.mjs
       - name: Rust tests
         run: cargo test --locked --manifest-path src-tauri/Cargo.toml --workspace
       - name: Build signed NSIS installer
@@ -96,6 +132,8 @@ jobs:
           if-no-files-found: error
 
   build-macos:
+    needs: prepare
+    if: ${{ contains(needs.prepare.outputs.targets, 'darwin') }}
     name: Build macOS installers (arm64 + x64)
     runs-on: macos-15
     timeout-minutes: 60
@@ -152,6 +190,8 @@ jobs:
           if-no-files-found: error
 
   build-linux:
+    needs: prepare
+    if: ${{ contains(needs.prepare.outputs.targets, 'linux') }}
     name: Build Linux installers (.deb + .rpm on glibc 2.35)
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -226,16 +266,21 @@ jobs:
           if-no-files-found: error
 
   publish:
-    name: Create atomic multi-platform draft release
-    needs: [build-windows, build-macos, build-linux]
+    name: Create draft for selected platforms
+    needs: [prepare, build-windows, build-macos, build-linux]
+    if: ${{ !cancelled() && needs.prepare.result == 'success' && !contains(needs.*.result, 'failure') }}
+    env:
+      TAG: ${{ needs.prepare.outputs.tag }}
+      TARGETS: ${{ needs.prepare.outputs.targets }}
+      GH_TOKEN: ${{ github.token }}
+      NOTES: ${{ inputs.notes }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          persist-credentials: false
+      - run: bash scripts/checkout-channels.sh
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: '24'
@@ -250,20 +295,16 @@ jobs:
           mv SHA256SUMS.txt release-assets/SHA256SUMS.txt
           (cd release-assets && sha256sum -c SHA256SUMS.txt)
           cat release-assets/SHA256SUMS.txt
-      - name: Create draft release
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Prepare release notes and legacy manifests
         run: |
-          ARGS=("${GITHUB_REF_NAME}" release-assets/* --repo "${GITHUB_REPOSITORY}" --title "${GITHUB_REF_NAME}" --generate-notes --draft)
-          if [[ "${GITHUB_REF_NAME}" == *-* ]]; then
-            ARGS+=(--prerelease)
+          if [[ -n "$NOTES" ]]; then
+            printf '%s\n' "$NOTES" > release-notes.md
+          else
+            gh api "repos/$GITHUB_REPOSITORY/releases/generate-notes" -f tag_name="$TAG" -f target_commitish="$GITHUB_SHA" --jq .body > release-notes.md
           fi
-          gh release create "${ARGS[@]}"
-      - name: Generate and upload multi-platform updater manifests
-        env:
-          GH_TOKEN: ${{ github.token }}
+          node scripts/release-channels.mjs draft
+      - name: Create draft release
         run: |
-          gh release view "${GITHUB_REF_NAME}" --repo "${GITHUB_REPOSITORY}" --json body --jq .body > release-notes.md
-          RELEASE_NOTES_FILE="$PWD/release-notes.md" node scripts/updater-manifest.mjs release-assets --require-all
-          cat release-assets/latest.json
-          gh release upload "${GITHUB_REF_NAME}" release-assets/latest.json release-assets/latest-proxy.json --repo "${GITHUB_REPOSITORY}"
+          args=("$TAG" release-assets/* --target "$GITHUB_SHA" --title "$TAG" --notes-file release-notes.md --draft)
+          if [[ "$TAG" == *-* ]]; then args+=(--prerelease); fi
+          gh release create "${args[@]}"
