@@ -39,7 +39,7 @@ export function updateChannels({ tag, targets, repo, assets, signatures, notes, 
   const version = tag.slice(1);
   const files = {
     windows: [`routa_${version}_x64-setup.exe`, `routa_${version}_x64-offline-setup.exe`],
-    darwin: [`routa_${version}_aarch64.dmg`, `routa_${version}_x64.dmg`],
+    darwin: [`Routa_${version}_aarch64.dmg`, `Routa_${version}_x64.dmg`],
     linux: [picked["linux-x86_64-deb"]?.asset, picked["linux-x86_64-rpm"]?.asset],
   };
   for (const name of ["SHA256SUMS.txt", ...targets.flatMap(t => files[t])]) {
@@ -49,7 +49,9 @@ export function updateChannels({ tag, targets, repo, assets, signatures, notes, 
   const entries = {};
   for (const [key, { asset, sig, aliases }] of Object.entries(picked)) {
     const signature = read(join(signatures, sig));
-    const matchesVersion = asset.startsWith(`routa_${version}_`) || asset.startsWith(`routa-${version}-`);
+    const prefix = key.startsWith("darwin-") ? `Routa_${version}_` : `routa_${version}_`;
+    const matchesVersion =
+      asset.startsWith(prefix) || (!key.startsWith("darwin-") && asset.startsWith(`routa-${version}-`));
     if (!signature || !matchesVersion) throw new Error(`Invalid asset: ${asset}`);
     entries[key] = { url: base + asset, signature, aliases };
   }

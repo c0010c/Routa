@@ -14,9 +14,10 @@ function fixture(t) {
   t.after(() => rmSync(root, { recursive: true, force: true }));
   function release(version, targets = all) {
     const prefix = `routa_${version}_`;
+    const macPrefix = `Routa_${version}_`;
     const bundles = {
       windows: [prefix + "x64-setup.exe", prefix + "x64-offline-setup.exe"],
-      darwin: ["aarch64", "x64"].flatMap(a => [prefix + a + ".app.tar.gz", prefix + a + ".dmg"]),
+      darwin: ["aarch64", "x64"].flatMap(a => [macPrefix + a + ".app.tar.gz", macPrefix + a + ".dmg"]),
       linux: [prefix + "amd64.deb", `routa-${version}-1.x86_64.rpm`],
     };
     const names = ["SHA256SUMS.txt", ...targets.flatMap(k => bundles[k])];
