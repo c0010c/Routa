@@ -3509,7 +3509,7 @@ dependencies = [
 
 [[package]]
 name = "routa"
-version = "0.10.1"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "async-trait",
