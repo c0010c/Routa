@@ -1,6 +1,6 @@
 import { useId, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { isRtlLocale } from "../i18n";
+import appI18n, { isRtlLocale } from "../i18n";
 import {
   Button,
   Card,
@@ -85,6 +85,79 @@ export function normalizeProcessInput(raw: string): ProcessEntry | null {
   return { kind: "Name", value: v };
 }
 
+/**
+ * 经后端 `resolve_process_input` 展开 `.app` / `.desktop`、纠偏软链并拦截 `#!` 脚本；
+ * 单测未注入该命令时平滑回退到前端 `normalizeProcessInput`。
+ */
+export async function resolveProcessEntries(
+  raw: string,
+  forApp: boolean,
+): Promise<{ ok: true; entries: ProcessEntry[] } | { ok: false; error: string }> {
+  const trimmed = raw.trim();
+  if (!trimmed) return { ok: true, entries: [] };
+  const resolver = (commands as { resolveProcessInput?: typeof commands.resolveProcessInput })
+    .resolveProcessInput;
+  if (typeof resolver === "function") {
+    const res = await resolver(trimmed, forApp);
+    if (res && typeof res === "object" && "status" in res) {
+      if (res.status === "error") {
+        return { ok: false, error: formatError(res.error) };
+      }
+      return { ok: true, entries: res.data };
+    }
+  }
+  const single = normalizeProcessInput(trimmed);
+  return { ok: true, entries: single ? [single] : [] };
+}
+
+export function mergeValidatedEntries(
+  incoming: ProcessEntry[],
+  current: ProcessEntry[],
+  others: ProcessRule[],
+): { next: ProcessEntry[]; added: number; error: string | null } {
+  if (incoming.length === 0) {
+    return { next: current, added: 0, error: null };
+  }
+  const acc = [...current];
+  let added = 0;
+  let firstError: string | null = null;
+  for (const rawEntry of incoming) {
+    let v = rawEntry.value.trim();
+    if (
+      rawEntry.kind === "Name" &&
+      isWindowsPlatform() &&
+      !/\.exe$/i.test(v) &&
+      !/[\\/:]/.test(v)
+    ) {
+      v = `${v}.exe`;
+    }
+    const normalized: ProcessEntry = { kind: rawEntry.kind, value: v };
+    if (
+      incoming.length > 1 &&
+      acc.some(
+        (x) =>
+          x.kind === normalized.kind &&
+          (x.kind === "Path"
+            ? sameProcessValue(x.value, normalized.value)
+            : sameProcessValue(fileName(x.value), fileName(normalized.value))),
+      )
+    ) {
+      continue;
+    }
+    const msg = entryError(normalized, acc, others);
+    if (msg) {
+      if (!firstError) firstError = msg;
+      continue;
+    }
+    acc.push(normalized);
+    added += 1;
+  }
+  if (added === 0 && firstError) {
+    return { next: current, added: 0, error: firstError };
+  }
+  return { next: acc, added, error: null };
+}
+
 function shortenPath(path: string, maxLen = 40): string {
   if (path.length <= maxLen) return path;
   const head = Math.max(10, Math.floor((maxLen - 1) / 2) - 2);
@@ -108,21 +181,55 @@ function ProcessGroupChipPopover({
   const { t, i18n } = useTranslation("common");
   const [offlinePathInput, setOfflinePathInput] = useState("");
   const [localErr, setLocalErr] = useState("");
+  const [addingPath, setAddingPath] = useState(false);
+  const inFlightRef = useRef(false);
 
   const candidatePaths = Array.from(new Set([...group.paths, ...runningPaths]));
 
-  const commitPath = () => {
-    const win = isWindowsPlatform();
-    const p = win
-      ? cleanEntry(offlinePathInput)
-      : offlinePathInput.trim().replace(/^["']|["']$/g, "").trim();
-    if (!p) return;
-    const errMsg = onAddEntry({ kind: "Path", value: p });
-    if (errMsg) {
-      setLocalErr(errMsg);
-    } else {
-      setLocalErr("");
-      setOfflinePathInput("");
+  const commitPath = async () => {
+    if (inFlightRef.current || !offlinePathInput.trim()) return;
+    inFlightRef.current = true;
+    setAddingPath(true);
+    try {
+      const resolved = await resolveProcessEntries(offlinePathInput, false);
+      if (!resolved.ok) {
+        setLocalErr(resolved.error);
+        return;
+      }
+      if (resolved.entries.length === 0) return;
+      if (resolved.entries.every((e) => e.kind !== "Path")) {
+        setLocalErr(
+          appI18n.t(
+            isWindowsPlatform()
+              ? "common:processRule.notFullPath"
+              : "common:processRule.notUnixFullPath",
+          ),
+        );
+        return;
+      }
+      const matching = resolved.entries.filter(
+        (e) => e.kind === "Path" && foldProcessKey(fileName(e.value)) === group.key,
+      );
+      if (matching.length === 0) {
+        setLocalErr(
+          appI18n.t("validation:exePathProblem.GuardFileNameMismatch", {
+            expected: group.name,
+          }),
+        );
+        return;
+      }
+      const errMsg = onAddEntry(matching[0]);
+      if (errMsg) {
+        setLocalErr(errMsg);
+      } else {
+        setLocalErr("");
+        setOfflinePathInput("");
+      }
+    } catch (e) {
+      setLocalErr(formatError(e));
+    } finally {
+      inFlightRef.current = false;
+      setAddingPath(false);
     }
   };
 
@@ -204,9 +311,9 @@ function ProcessGroupChipPopover({
                 setOfflinePathInput(v);
                 setLocalErr("");
               }}
-              onEnterPress={commitPath}
+              onEnterPress={() => void commitPath()}
             />
-            <Button size="small" onClick={commitPath}>
+            <Button size="small" loading={addingPath} onClick={() => void commitPath()}>
               {t("routingForm.addPath")}
             </Button>
           </div>
@@ -279,6 +386,7 @@ export function ProcessEntriesField({
   label,
   entries,
   others,
+  forApp = false,
   inputVal,
   onInputChange,
   inputRef,
@@ -290,6 +398,7 @@ export function ProcessEntriesField({
   label: string;
   entries: ProcessEntry[];
   others: ProcessRule[];
+  forApp?: boolean;
   inputVal: string;
   onInputChange: (v: string) => void;
   inputRef?: React.RefObject<HTMLInputElement | null>;
@@ -303,6 +412,8 @@ export function ProcessEntriesField({
   const { data: runningProcesses = [] } = useRunningProcesses();
   const [err, setErr] = useState("");
   const [pickingFile, setPickingFile] = useState(false);
+  const [addingText, setAddingText] = useState(false);
+  const addingTextRef = useRef(false);
   const groups = useMemo(() => groupsOf(entries), [entries]);
 
   const dedupedRunning = useMemo(() => {
@@ -314,30 +425,45 @@ export function ProcessEntriesField({
     return Array.from(map.values());
   }, [runningProcesses]);
 
-  const validateAndAdd = (e: ProcessEntry): string | null => {
-    let v = e.value.trim();
-    if (e.kind === "Name" && isWindowsPlatform() && !/\.exe$/i.test(v) && !/[\\/:]/.test(v)) {
-      v = `${v}.exe`;
-    }
-    const normalized: ProcessEntry = { kind: e.kind, value: v };
-    const msg = entryError(normalized, entries, others);
-    if (msg) return msg;
+  const validateAndAddBatch = (incoming: ProcessEntry[]): string | null => {
+    const { next, added, error } = mergeValidatedEntries(incoming, entries, others);
+    if (error) return error;
     onClearError?.();
-    onChange([...entries, normalized]);
+    if (added > 0) {
+      onChange(next);
+    }
     return null;
   };
 
-  const addEntry = (e: ProcessEntry): boolean => {
-    const msg = validateAndAdd(e);
+  const validateAndAdd = (e: ProcessEntry): string | null => validateAndAddBatch([e]);
+
+  const addEntries = (incoming: ProcessEntry[]): boolean => {
+    const msg = validateAndAddBatch(incoming);
     setErr(msg ?? "");
     return msg === null;
   };
 
-  const handleAddText = () => {
-    const normalized = normalizeProcessInput(inputVal);
-    if (!normalized) return;
-    if (addEntry(normalized)) {
-      onInputChange("");
+  const addEntry = (e: ProcessEntry): boolean => addEntries([e]);
+
+  const handleAddText = async () => {
+    if (addingTextRef.current) return;
+    addingTextRef.current = true;
+    setAddingText(true);
+    try {
+      const resolved = await resolveProcessEntries(inputVal, forApp);
+      if (!resolved.ok) {
+        setErr(resolved.error);
+        return;
+      }
+      if (resolved.entries.length === 0) return;
+      if (addEntries(resolved.entries)) {
+        onInputChange("");
+      }
+    } catch (e) {
+      setErr(formatError(e));
+    } finally {
+      addingTextRef.current = false;
+      setAddingText(false);
     }
   };
 
@@ -350,10 +476,23 @@ export function ProcessEntriesField({
         setErr(formatError(res.error));
         return;
       }
-      const pickedPath = res.data?.exe_path || res.data?.path;
-      if (pickedPath) {
-        addEntry({ kind: "Path", value: pickedPath });
+      if (!res.data) return;
+      const expanded = forApp ? res.data.app_processes : res.data.rule_processes;
+      if (Array.isArray(expanded) && expanded.length > 0) {
+        addEntries(expanded);
+        return;
       }
+      const pickedPath = res.data.exe_path || res.data.path;
+      if (pickedPath) {
+        if (forApp) {
+          const exeName = fileName(res.data.exe_name || res.data.name || pickedPath);
+          addEntry({ kind: "Name", value: exeName });
+        } else {
+          addEntry({ kind: "Path", value: pickedPath });
+        }
+      }
+    } catch (e) {
+      setErr(formatError(e));
     } finally {
       setPickingFile(false);
     }
@@ -384,14 +523,15 @@ export function ProcessEntriesField({
             setErr("");
             if (hasError) onClearError?.();
           }}
-          onEnterPress={handleAddText}
+          onEnterPress={() => void handleAddText()}
           style={{ flex: 1, minWidth: 0 }}
         />
         <Button
           theme="light"
           type="tertiary"
+          loading={addingText}
           disabled={!inputVal.trim()}
-          onClick={handleAddText}
+          onClick={() => void handleAddText()}
           style={{ flexShrink: 0 }}
         >
           {t("actions.add")}

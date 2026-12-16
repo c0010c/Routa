@@ -20,6 +20,7 @@ import { configureRoutaToast } from "./ApplyResultSnackbar";
 import { useStatus } from "../api/client";
 import { useDesktopState } from "../api/desktop";
 import { clearMonitorFocus, useMonitorFocus } from "../api/monitorFocus";
+import { detectDesktopPlatform, resolveDesktopCapabilities } from "../lib/processRule";
 import pkg from "../../package.json";
 
 type NavLabelKey =
@@ -133,9 +134,10 @@ export function AppShell({ children }: { children: ReactNode }) {
   const navigate = useNavigate();
   const { data: status } = useStatus();
   const { data: desktop } = useDesktopState();
-  const processRoutingSupported = desktop?.capabilities?.process_routing ?? true;
+  const effectiveCaps = resolveDesktopCapabilities(desktop?.capabilities);
+  const processRoutingSupported = effectiveCaps?.process_routing ?? true;
   const { maximized, fullscreen, setMaximized } = useWindowFrameState();
-  const needsCustomWindowFrame = desktop?.platform === "linux" || desktop?.platform === "macos";
+  const needsCustomWindowFrame = detectDesktopPlatform(desktop?.platform) === "linux";
   const showCustomWindowFrame = needsCustomWindowFrame && !maximized && !fullscreen;
   useMonitorFocusNavigation();
 
@@ -203,7 +205,11 @@ export function AppShell({ children }: { children: ReactNode }) {
           overflow: "hidden",
         }}
       >
-        <WindowTitleBar maximized={maximized} onMaximizedChange={setMaximized} />
+        <WindowTitleBar
+          maximized={maximized}
+          fullscreen={fullscreen}
+          onMaximizedChange={setMaximized}
+        />
 
         <div
           id="routa-window-body"

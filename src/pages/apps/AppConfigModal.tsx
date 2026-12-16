@@ -24,9 +24,9 @@ import { errorMessage, useModel, useStatus } from "../../api/client";
 import { useProcRouteStatus } from "../../api/procroute";
 import {
   detectDesktopPlatform,
-  entryError,
   entryFromString,
   fileName,
+  isGuardSupported,
   ruleLabel,
   ruleNode,
   sameProcessValue,
@@ -37,8 +37,9 @@ import { NodePickerModal } from "../../components/NodePickerModal";
 import { InlineAlert, modalFixedProps, PickerTrigger } from "../../components/Primitives";
 import {
   FormFieldLabel,
-  normalizeProcessInput,
+  mergeValidatedEntries,
   ProcessEntriesField,
+  resolveProcessEntries,
   RoutingAdvancedSection,
 } from "../../components/RoutingFormParts";
 
@@ -78,7 +79,7 @@ export function AppConfigModal({
   const { data: model } = useModel();
   const { data: status } = useStatus();
   const { data: procStatus } = useProcRouteStatus();
-  const supportsBlock = !!procStatus && procStatus.guard_state !== "Unsupported";
+  const supportsBlock = isGuardSupported(undefined, procStatus?.guard_state);
 
   const uid = useId();
   const isEdit = Boolean(editingApp);
@@ -131,6 +132,7 @@ export function AppConfigModal({
   const [pickingNode, setPickingNode] = useState(false);
   const [pickingExe, setPickingExe] = useState(false);
   const [saving, setSaving] = useState(false);
+  const submittingRef = useRef(false);
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [errors, setErrors] = useState<FieldErrors>({});
   const [confirmReset, setConfirmReset] = useState(false);
@@ -185,70 +187,91 @@ export function AppConfigModal({
         }
         const exeName = fileName(res.data.exe_name || res.data.name || res.data.path);
         const realExePath = res.data.exe_path || res.data.path;
-        if (
-          exeName &&
-          !entries.some(
-            (p) =>
-              sameProcessValue(p.value, exeName) ||
-              sameProcessValue(p.value, realExePath),
-          )
-        ) {
-          setEntries((prev) => [...prev, { kind: "Name", value: exeName }]);
+        const pickedEntries: ProcessEntry[] =
+          Array.isArray(res.data.app_processes) && res.data.app_processes.length > 0
+            ? res.data.app_processes
+            : exeName
+              ? [{ kind: "Name", value: exeName }]
+              : [];
+        if (pickedEntries.length > 0) {
+          setEntries((prev) => {
+            const next = [...prev];
+            for (const cand of pickedEntries) {
+              const dup = next.some(
+                (p) =>
+                  (p.kind === cand.kind && sameProcessValue(p.value, cand.value)) ||
+                  (cand.kind === "Name" &&
+                    cand.value === exeName &&
+                    sameProcessValue(p.value, realExePath)),
+              );
+              if (!dup) next.push(cand);
+            }
+            return next;
+          });
         }
         setErrors((e) => ({ ...e, name: undefined, processes: undefined, submit: undefined }));
       }
+    } catch (e) {
+      setErrors((prev) => ({ ...prev, submit: errorMessage(e) }));
     } finally {
       setPickingExe(false);
     }
   };
 
   const handleSubmit = async () => {
-    // 提交前自动收口输入框里尚未按回车的进程文本，避免静默丢弃
-    let finalEntries = entries;
-    if (procInput.trim()) {
-      const pending = normalizeProcessInput(procInput);
-      if (pending) {
-        const msg = entryError(pending, entries, otherRules);
-        if (msg) {
-          setErrors({ processes: msg });
+    if (submittingRef.current) return;
+    submittingRef.current = true;
+    setSaving(true);
+    try {
+      // 提交前自动收口输入框里尚未按回车的进程文本（含 .app 展开与脚本校验），避免静默丢弃
+      let finalEntries = entries;
+      if (procInput.trim()) {
+        const resolved = await resolveProcessEntries(procInput, true);
+        if (!resolved.ok) {
+          setErrors({ processes: resolved.error });
           procRef.current?.focus();
           return;
         }
-        finalEntries = [...entries, pending];
-        setEntries(finalEntries);
-        setProcInput("");
+        if (resolved.entries.length > 0) {
+          const merged = mergeValidatedEntries(resolved.entries, entries, otherRules);
+          if (merged.error) {
+            setErrors({ processes: merged.error });
+            procRef.current?.focus();
+            return;
+          }
+          finalEntries = merged.next;
+          setEntries(finalEntries);
+          setProcInput("");
+        }
       }
-    }
 
-    const nextErrors: FieldErrors = {};
-    if (!name.trim()) nextErrors.name = t("configModal.nameRequired");
-    if (finalEntries.length === 0) nextErrors.processes = t("configModal.processesRequired");
+      const nextErrors: FieldErrors = {};
+      if (!name.trim()) nextErrors.name = t("configModal.nameRequired");
+      if (finalEntries.length === 0) nextErrors.processes = t("configModal.processesRequired");
 
-    if (nextErrors.name || nextErrors.processes) {
-      setErrors(nextErrors);
-      const focusTarget = nextErrors.name ? nameRef.current : procRef.current;
-      focusTarget?.scrollIntoView({ behavior: "smooth", block: "center" });
-      focusTarget?.focus();
-      return;
-    }
+      if (nextErrors.name || nextErrors.processes) {
+        setErrors(nextErrors);
+        const focusTarget = nextErrors.name ? nameRef.current : procRef.current;
+        focusTarget?.scrollIntoView({ behavior: "smooth", block: "center" });
+        focusTarget?.focus();
+        return;
+      }
 
-    const convertedRuleId = !isEdit && sourceRuleId ? sourceRuleId : null;
-    const draft: AppConfigDraft = {
-      id: editingApp?.id ?? null,
-      name: name.trim(),
-      launch_path: launchPath.trim() || null,
-      processes: finalEntries.map((e) => e.value),
-      on_fault: !supportsBlock ? "Direct" : onFault,
-      target,
-      keep_enabled: Boolean(target && enableNow),
-      reset_on_change: resetOnChange,
-      interface: iface || null,
-      from_rule_id: convertedRuleId,
-    };
+      const convertedRuleId = !isEdit && sourceRuleId ? sourceRuleId : null;
+      const draft: AppConfigDraft = {
+        id: editingApp?.id ?? null,
+        name: name.trim(),
+        launch_path: launchPath.trim() || null,
+        processes: finalEntries.map((e) => e.value),
+        on_fault: !supportsBlock ? "Direct" : onFault,
+        target,
+        keep_enabled: Boolean(target && enableNow),
+        reset_on_change: resetOnChange,
+        interface: iface || null,
+        from_rule_id: convertedRuleId,
+      };
 
-    setSaving(true);
-    setErrors({});
-    try {
+      setErrors({});
       const res = await commands.saveAppConfig(draft);
       if (res.status === "error") {
         setErrors({ submit: errorMessage(res.error) });
@@ -291,6 +314,7 @@ export function AppConfigModal({
     } catch (e) {
       setErrors({ submit: errorMessage(e) });
     } finally {
+      submittingRef.current = false;
       setSaving(false);
     }
   };
@@ -316,6 +340,8 @@ export function AppConfigModal({
       });
       setConfirmReset(false);
       onCancel();
+    } catch (e) {
+      setErrors((prev) => ({ ...prev, submit: errorMessage(e) }));
     } finally {
       setSaving(false);
     }
@@ -519,6 +545,7 @@ export function AppConfigModal({
           {/* 3. 关联进程（与进程分流共用同一套支持路径的进程选择器） */}
           <div style={{ flexShrink: 0 }}>
             <ProcessEntriesField
+              forApp
               label={t("configModal.processesLabel")}
               entries={entries}
               others={otherRules}

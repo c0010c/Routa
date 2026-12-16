@@ -1,4 +1,4 @@
-//! Windows network adapter enumeration.
+//! Cross-platform network adapter enumeration & offline upstream detection.
 
 use std::net::{Ipv4Addr, Ipv6Addr};
 use std::sync::Mutex;
@@ -178,7 +178,137 @@ fn is_filtered_unix_interface(name: &str, is_macos: bool) -> bool {
 }
 
 #[cfg(any(unix, test))]
+fn format_unix_interface_labels(bsd_name: &str, display_hint: Option<&str>) -> (String, String) {
+    if routa_procsvc_proto::is_routa_tun_device(bsd_name) {
+        return (bsd_name.to_string(), String::new());
+    }
+    if let Some(disp) = display_hint
+        .map(str::trim)
+        .filter(|s| !s.is_empty() && *s != bsd_name)
+    {
+        let suffix = format!("({bsd_name})");
+        let friendly = if disp.ends_with(&suffix) {
+            disp.to_string()
+        } else {
+            format!("{disp} ({bsd_name})")
+        };
+        return (friendly, disp.to_string());
+    }
+    (bsd_name.to_string(), String::new())
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn classify_linux_interface_kind_from_sysfs(
+    sys_net_root: &std::path::Path,
+    name: &str,
+) -> Option<&'static str> {
+    if name.is_empty()
+        || name.contains('/')
+        || name == "."
+        || name == ".."
+        || routa_procsvc_proto::is_routa_tun_device(name)
+    {
+        return None;
+    }
+    let iface_dir = sys_net_root.join(name);
+    if !iface_dir.is_dir() {
+        return None;
+    }
+    if iface_dir.join("wireless").exists() || iface_dir.join("phy80211").exists() {
+        return Some("Wi-Fi");
+    }
+    if let Ok(uevent) = std::fs::read_to_string(iface_dir.join("uevent")) {
+        for line in uevent.lines() {
+            if let Some(devtype) = line.trim().strip_prefix("DEVTYPE=") {
+                match devtype.trim() {
+                    "wlan" => return Some("Wi-Fi"),
+                    "wwan" => return Some("WWAN"),
+                    "wireguard" => return Some("WireGuard"),
+                    "vlan" => return Some("VLAN"),
+                    "bond" => return Some("Bond"),
+                    "bridge" => return Some("Bridge"),
+                    _ => {}
+                }
+            }
+        }
+    }
+    if name.starts_with("tailscale") {
+        return Some("Tailscale");
+    }
+    if name.starts_with("wg") {
+        return Some("WireGuard");
+    }
+    if iface_dir.join("tun_flags").exists() {
+        return Some("TUN/TAP");
+    }
+    if let Ok(arp_type_raw) = std::fs::read_to_string(iface_dir.join("type")) {
+        if let Ok(arp_type) = arp_type_raw.trim().parse::<u32>() {
+            match arp_type {
+                1 if iface_dir.join("device").exists() => return Some("Ethernet"),
+                512 => return Some("PPP"),
+                65534 => return Some("Tunnel"),
+                _ => {}
+            }
+        }
+    }
+    if iface_dir.join("device").exists() {
+        return Some("Ethernet");
+    }
+    None
+}
+
+#[cfg(target_os = "macos")]
+fn query_macos_interface_display_names() -> std::collections::BTreeMap<String, String> {
+    use core_foundation::base::TCFType;
+    use core_foundation::string::CFString;
+    use core_foundation_sys::array::{CFArrayGetCount, CFArrayGetValueAtIndex};
+    use core_foundation_sys::base::CFRelease;
+    use system_configuration_sys::network_configuration::{
+        SCNetworkInterfaceCopyAll, SCNetworkInterfaceGetBSDName,
+        SCNetworkInterfaceGetLocalizedDisplayName, SCNetworkInterfaceRef,
+    };
+
+    let mut out = std::collections::BTreeMap::new();
+    unsafe {
+        let arr = SCNetworkInterfaceCopyAll();
+        if arr.is_null() {
+            return out;
+        }
+        let count = CFArrayGetCount(arr);
+        for idx in 0..count {
+            let item = CFArrayGetValueAtIndex(arr, idx) as SCNetworkInterfaceRef;
+            if item.is_null() {
+                continue;
+            }
+            let bsd_ref = SCNetworkInterfaceGetBSDName(item);
+            let disp_ref = SCNetworkInterfaceGetLocalizedDisplayName(item);
+            if bsd_ref.is_null() || disp_ref.is_null() {
+                continue;
+            }
+            let bsd = CFString::wrap_under_get_rule(bsd_ref).to_string();
+            let disp = CFString::wrap_under_get_rule(disp_ref).to_string();
+            let bsd_trimmed = bsd.trim();
+            let disp_trimmed = disp.trim();
+            if !bsd_trimmed.is_empty() && !disp_trimmed.is_empty() {
+                out.insert(bsd_trimmed.to_string(), disp_trimmed.to_string());
+            }
+        }
+        CFRelease(arr.cast());
+    }
+    out
+}
+
+#[cfg(any(unix, test))]
 fn aggregate_unix_interfaces(entries: Vec<RawUnixIfEntry>, is_macos: bool) -> Vec<NetInterface> {
+    aggregate_unix_interfaces_with_labels(entries, is_macos, &|_| None)
+}
+
+#[cfg(any(unix, test))]
+fn aggregate_unix_interfaces_with_labels(
+    entries: Vec<RawUnixIfEntry>,
+    is_macos: bool,
+    label_lookup: &dyn Fn(&str) -> Option<String>,
+) -> Vec<NetInterface> {
     use std::collections::BTreeMap;
     use std::net::IpAddr;
 
@@ -225,14 +355,19 @@ fn aggregate_unix_interfaces(entries: Vec<RawUnixIfEntry>, is_macos: bool) -> Ve
                 slot.is_physical
             }
         })
-        .map(|(name, slot)| NetInterface {
-            guid: InterfaceGuid(name.clone()),
-            friendly_name: name.clone(),
-            description: String::new(),
-            is_up: slot.is_up,
-            ipv4: slot.ipv4,
-            ipv6: slot.ipv6,
-            mihomo_name: name,
+        .map(|(name, slot)| {
+            let hint = label_lookup(&name);
+            let (friendly_name, description) =
+                format_unix_interface_labels(&name, hint.as_deref());
+            NetInterface {
+                guid: InterfaceGuid(name.clone()),
+                friendly_name,
+                description,
+                is_up: slot.is_up,
+                ipv4: slot.ipv4,
+                ipv6: slot.ipv6,
+                mihomo_name: name,
+            }
         })
         .collect()
 }
@@ -303,7 +438,7 @@ fn collect_raw_unix_ifaddrs() -> Vec<RawUnixIfEntry> {
     out
 }
 
-#[cfg(any(unix, test))]
+#[cfg(any(target_os = "linux", test))]
 fn interpret_linux_nm_connectivity(
     nm_state: u32,
     nm_connectivity: u32,
@@ -327,7 +462,7 @@ fn interpret_linux_nm_connectivity(
     }
 }
 
-#[cfg(any(unix, test))]
+#[cfg(any(target_os = "linux", test))]
 fn linux_systemd_networkd_is_offline(state_file: &str) -> bool {
     for line in state_file.lines() {
         let trimmed = line.trim();
@@ -345,7 +480,7 @@ fn linux_systemd_networkd_is_offline(state_file: &str) -> bool {
     false
 }
 
-#[cfg(any(unix, test))]
+#[cfg(any(target_os = "linux", test))]
 fn linux_has_usable_upstream_route(
     v4_proc: &str,
     v6_proc: Option<&str>,
@@ -429,54 +564,99 @@ fn linux_has_usable_upstream_route(
     false
 }
 
-#[cfg(any(unix, test))]
-fn macos_has_usable_upstream_route(
-    netstat_output: &str,
+/// Evaluates macOS `SCDynamicStore` `State:/Network/Global/{IPv4,IPv6}` `PrimaryInterface`
+/// against currently usable non-`utun1989` interfaces (P0-6).
+///
+/// Architectural invariant:
+/// - **NEVER** returns `Some(true)`: macOS `configd` does not perform active WAN probes (e.g., fiber
+///   cut behind a live Wi-Fi router still has `PrimaryInterface = "en0"`), so returning `None` lets
+///   `monitor::judge` correlate multi-node failures automatically.
+/// - Returns `Some(false)` ONLY when there is no usable physical/VPN upstream primary interface.
+/// - Returns `None` if `configd` momentarily reports Routa's own `utun1989` while `usable_ifaces` is
+///   non-empty, preventing TUN self-loop false offline verdicts.
+#[cfg(any(target_os = "macos", test))]
+fn evaluate_macos_primary_interfaces(
+    primary_v4: Option<&str>,
+    primary_v6: Option<&str>,
     usable_ifaces: &std::collections::BTreeSet<String>,
-) -> bool {
-    use std::collections::BTreeMap;
-
-    let mut is_v6 = false;
-    let mut masks: BTreeMap<(&str, bool), u8> = BTreeMap::new();
-    for line in netstat_output.lines() {
-        let trimmed = line.trim();
-        if trimmed.eq_ignore_ascii_case("Internet:") {
-            is_v6 = false;
-            continue;
-        }
-        if trimmed.eq_ignore_ascii_case("Internet6:") {
-            is_v6 = true;
-            continue;
-        }
-        let cols: Vec<&str> = trimmed.split_whitespace().collect();
-        if cols.len() < 4 {
-            continue;
-        }
-        let flags = cols[2];
-        let iface = cols[3];
-        if !usable_ifaces.contains(iface)
-            || !flags.contains('U')
-            || flags.contains('R')
-            || flags.contains('B')
-        {
-            continue;
-        }
-        let fam_v6 = is_v6 || cols[0].contains(':') || cols[1].contains(':');
-        let bit = match cols[0] {
-            "default" | "0.0.0.0/0" | "::/0" => 3,
-            "0/1" | "0.0.0.0/1" | "::/1" => 1,
-            "128.0/1" | "128.0.0.0/1" | "8000::/1" => 2,
-            _ => 0,
-        };
-        if bit != 0 {
-            let entry = masks.entry((iface, fam_v6)).or_insert(0);
-            *entry |= bit;
-            if *entry == 3 {
-                return true;
-            }
-        }
+) -> Option<bool> {
+    if usable_ifaces.is_empty() {
+        return Some(false);
     }
-    false
+    let v4 = primary_v4.map(str::trim).filter(|s| !s.is_empty());
+    let v6 = primary_v6.map(str::trim).filter(|s| !s.is_empty());
+
+    if v4.is_some_and(|iface| usable_ifaces.contains(iface))
+        || v6.is_some_and(|iface| usable_ifaces.contains(iface))
+    {
+        return None;
+    }
+    if v4.is_some_and(routa_procsvc_proto::is_routa_tun_device)
+        || v6.is_some_and(routa_procsvc_proto::is_routa_tun_device)
+    {
+        return None;
+    }
+    Some(false)
+}
+
+#[cfg(target_os = "macos")]
+fn query_macos_primary_interfaces() -> Option<(Option<String>, Option<String>)> {
+    use core_foundation::base::{CFType, TCFType};
+    use core_foundation::dictionary::CFDictionary;
+    use core_foundation::string::CFString;
+    use core_foundation_sys::base::{kCFAllocatorDefault, CFRelease};
+    use core_foundation_sys::dictionary::{CFDictionaryGetValue, CFDictionaryRef};
+    use core_foundation_sys::string::CFStringRef;
+    use system_configuration_sys::dynamic_store::{SCDynamicStoreCopyValue, SCDynamicStoreCreate};
+
+    unsafe {
+        let store_name = CFString::from_static_string("Routa.NetIfPrimaryProbe");
+        let store = SCDynamicStoreCreate(
+            kCFAllocatorDefault,
+            store_name.as_concrete_TypeRef(),
+            None,
+            std::ptr::null_mut(),
+        );
+        if store.is_null() {
+            return None;
+        }
+
+        let primary_if_key = CFString::from_static_string("PrimaryInterface");
+        let read_primary = |global_key: &'static str| -> Option<String> {
+            let cf_key = CFString::from_static_string(global_key);
+            let val = SCDynamicStoreCopyValue(store, cf_key.as_concrete_TypeRef());
+            if val.is_null() {
+                return None;
+            }
+            let out = {
+                let ty = CFType::wrap_under_get_rule(val);
+                if ty.type_of() == CFDictionary::<CFString, CFType>::type_id() {
+                    let raw = CFDictionaryGetValue(
+                        val as CFDictionaryRef,
+                        primary_if_key.as_concrete_TypeRef().cast(),
+                    );
+                    if !raw.is_null()
+                        && CFType::wrap_under_get_rule(raw).type_of() == CFString::type_id()
+                    {
+                        let s = CFString::wrap_under_get_rule(raw as CFStringRef).to_string();
+                        let trimmed = s.trim();
+                        (!trimmed.is_empty()).then(|| trimmed.to_string())
+                    } else {
+                        None
+                    }
+                } else {
+                    None
+                }
+            };
+            CFRelease(val);
+            out
+        };
+
+        let v4 = read_primary("State:/Network/Global/IPv4");
+        let v6 = read_primary("State:/Network/Global/IPv6");
+        CFRelease(store.cast());
+        Some((v4, v6))
+    }
 }
 
 #[cfg(target_os = "linux")]
@@ -582,15 +762,14 @@ impl InterfaceSource for UnixInterfaces {
         #[cfg(target_os = "macos")]
         {
             let _ = own_tun_up;
-            if let Ok(output) = std::process::Command::new("netstat").args(["-rn"]).output() {
-                if output.status.success() {
-                    let text = String::from_utf8_lossy(&output.stdout);
-                    if !macos_has_usable_upstream_route(&text, &usable_ifaces) {
-                        return Some(false);
-                    }
-                }
-            }
-            None
+            let Some((primary_v4, primary_v6)) = query_macos_primary_interfaces() else {
+                return None;
+            };
+            evaluate_macos_primary_interfaces(
+                primary_v4.as_deref(),
+                primary_v6.as_deref(),
+                &usable_ifaces,
+            )
         }
 
         #[cfg(not(any(target_os = "linux", target_os = "macos")))]
@@ -601,7 +780,25 @@ impl InterfaceSource for UnixInterfaces {
     }
 
     fn list(&self) -> Vec<NetInterface> {
-        aggregate_unix_interfaces(collect_raw_unix_ifaddrs(), cfg!(target_os = "macos"))
+        let raw = collect_raw_unix_ifaddrs();
+        #[cfg(target_os = "macos")]
+        {
+            let labels = query_macos_interface_display_names();
+            return aggregate_unix_interfaces_with_labels(raw, true, &|name| {
+                labels.get(name).cloned()
+            });
+        }
+        #[cfg(target_os = "linux")]
+        {
+            let sys_net = std::path::Path::new("/sys/class/net");
+            return aggregate_unix_interfaces_with_labels(raw, false, &|name| {
+                classify_linux_interface_kind_from_sysfs(sys_net, name).map(str::to_owned)
+            });
+        }
+        #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+        {
+            aggregate_unix_interfaces(raw, false)
+        }
     }
 }
 
@@ -781,17 +978,130 @@ eth0\t00000000\t0101A8C0\t0003\t0\t0\t100\t00000000\t0\t0\t0
         assert!(linux_has_usable_upstream_route(v4_proc, None, &usable_eth));
         assert!(!linux_has_usable_upstream_route(v4_proc, None, &only_ts));
 
-        let mac_netstat = "\
-Internet:
-Destination        Gateway            Flags               Netif Expire
-default            192.168.1.1        UGScg                 en0
-0/1                198.18.0.1         UGSc             utun1989
-128.0/1            198.18.0.1         UGSc             utun1989
-";
         let usable_en0: std::collections::BTreeSet<String> = ["en0".to_string()].into();
         let only_utun4: std::collections::BTreeSet<String> = ["utun4".to_string()].into();
-        assert!(macos_has_usable_upstream_route(mac_netstat, &usable_en0));
-        assert!(!macos_has_usable_upstream_route(mac_netstat, &only_utun4));
+        let empty_usable: std::collections::BTreeSet<String> = Default::default();
+
+        // Physical PrimaryInterface online -> None (NEVER Some(true)!)
+        assert_eq!(
+            evaluate_macos_primary_interfaces(Some("en0"), None, &usable_en0),
+            None
+        );
+        assert_eq!(
+            evaluate_macos_primary_interfaces(None, Some("en0"), &usable_en0),
+            None
+        );
+        // No PrimaryInterface (LAN-only static IP without default gateway) -> Some(false)
+        assert_eq!(
+            evaluate_macos_primary_interfaces(None, None, &usable_en0),
+            Some(false)
+        );
+        // PrimaryInterface points to non-usable interface (e.g. link-local 169.254.x.x en0) -> Some(false)
+        assert_eq!(
+            evaluate_macos_primary_interfaces(Some("en0"), None, &only_utun4),
+            Some(false)
+        );
+        // Routa's own utun1989 momentarily reported as PrimaryInterface while en0 is usable -> None (no TUN self-loop false offline!)
+        assert_eq!(
+            evaluate_macos_primary_interfaces(Some("utun1989"), None, &usable_en0),
+            None
+        );
+        // Routa's own utun1989 reported while NO physical interface is usable -> Some(false)
+        assert_eq!(
+            evaluate_macos_primary_interfaces(Some("utun1989"), None, &empty_usable),
+            Some(false)
+        );
+    }
+
+    #[test]
+    fn unix_friendly_interface_labels_preserve_guid_and_mihomo_name_while_enriching_display() {
+        use std::net::IpAddr;
+
+        // 1. Label formatter & macOS-style localized display names
+        let labels: std::collections::BTreeMap<&str, &str> =
+            [("en0", "Wi-Fi"), ("en7", "USB 10/100/1000 LAN")].into();
+        let mac_nics = aggregate_unix_interfaces_with_labels(
+            vec![
+                raw_entry("en0", Some(IpAddr::V4(Ipv4Addr::new(192, 168, 1, 20))), false, true, false),
+                raw_entry("en7", Some(IpAddr::V4(Ipv4Addr::new(10, 0, 0, 9))), false, true, false),
+                raw_entry("utun1989", Some(IpAddr::V4(Ipv4Addr::new(198, 18, 0, 1))), false, true, false),
+            ],
+            true,
+            &|name| labels.get(name).map(|s| (*s).to_string()),
+        );
+        let en0 = mac_nics.iter().find(|n| n.mihomo_name == "en0").unwrap();
+        assert_eq!(en0.guid, InterfaceGuid("en0".into()));
+        assert_eq!(en0.mihomo_name, "en0");
+        assert_eq!(en0.friendly_name, "Wi-Fi (en0)");
+        assert_eq!(en0.description, "Wi-Fi");
+
+        let en7 = mac_nics.iter().find(|n| n.mihomo_name == "en7").unwrap();
+        assert_eq!(en7.friendly_name, "USB 10/100/1000 LAN (en7)");
+        assert_eq!(en7.description, "USB 10/100/1000 LAN");
+
+        let own_tun = mac_nics.iter().find(|n| n.mihomo_name == "utun1989").unwrap();
+        assert_eq!(own_tun.friendly_name, "utun1989");
+        assert!(own_tun.is_own_tun());
+
+        // 2. Linux sysfs interface classification
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+
+        std::fs::create_dir_all(root.join("wlp3s0/wireless")).unwrap();
+        assert_eq!(
+            classify_linux_interface_kind_from_sysfs(root, "wlp3s0"),
+            Some("Wi-Fi")
+        );
+
+        std::fs::create_dir_all(root.join("enp2s0/device")).unwrap();
+        std::fs::write(root.join("enp2s0/type"), "1\n").unwrap();
+        assert_eq!(
+            classify_linux_interface_kind_from_sysfs(root, "enp2s0"),
+            Some("Ethernet")
+        );
+
+        std::fs::create_dir_all(root.join("wg-corp")).unwrap();
+        std::fs::write(root.join("wg-corp/uevent"), "INTERFACE=wg-corp\nDEVTYPE=wireguard\n").unwrap();
+        assert_eq!(
+            classify_linux_interface_kind_from_sysfs(root, "wg-corp"),
+            Some("WireGuard")
+        );
+
+        std::fs::create_dir_all(root.join("tailscale0")).unwrap();
+        std::fs::write(root.join("tailscale0/tun_flags"), "0x1\n").unwrap();
+        assert_eq!(
+            classify_linux_interface_kind_from_sysfs(root, "tailscale0"),
+            Some("Tailscale")
+        );
+
+        std::fs::create_dir_all(root.join("tun0")).unwrap();
+        std::fs::write(root.join("tun0/tun_flags"), "0x1\n").unwrap();
+        assert_eq!(
+            classify_linux_interface_kind_from_sysfs(root, "tun0"),
+            Some("TUN/TAP")
+        );
+
+        std::fs::create_dir_all(root.join("RoutaTun")).unwrap();
+        assert_eq!(
+            classify_linux_interface_kind_from_sysfs(root, "RoutaTun"),
+            None
+        );
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn macos_live_scnetworkinterface_and_scdynamicstore_probes_run_in_process_and_never_return_true() {
+        let labels = query_macos_interface_display_names();
+        assert!(
+            !labels.is_empty(),
+            "SCNetworkInterfaceCopyAll should report hardware interfaces on macOS"
+        );
+        let _ = query_macos_primary_interfaces();
+        assert_ne!(
+            UnixInterfaces.internet_access(),
+            Some(true),
+            "macOS internet_access() must never short-circuit multi-node correlation with Some(true)"
+        );
     }
 
     #[cfg(unix)]

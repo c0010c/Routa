@@ -40,6 +40,7 @@
   },
   "file_picker": {
     "dialog_title": "Select Application (.exe)",
+    "unix_dialog_title": "Select Application",
     "exe_filter": "Executable (*.exe)|*.exe|All files (*.*)|*.*"
   },
   "notifications": {
@@ -64,7 +65,7 @@
       "merged_list_sep": ", ",
       "merged_etc_suffix": ", etc.",
       "network_offline_title": "Network may be offline",
-      "network_offline_os_body": "Windows reports no internet connection; node status updates paused.",
+      "network_offline_os_body": "The system reports no internet connection; node status updates paused.",
       "network_offline_probes_body": "{count} monitored nodes failed simultaneously; check your network.",
       "network_restored_title": "Network restored",
       "network_restored_os_body": "Internet connection restored.",

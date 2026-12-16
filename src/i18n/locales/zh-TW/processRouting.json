@@ -2,7 +2,8 @@
   "title": "處理程序分流",
   "subtitle": {
     "empty": "依程式或安裝路徑單獨指定出口節點與故障保護策略",
-    "summary": "{{total}} 條規則 · {{live}} 條代理生效 · {{block}} 條阻斷保護 · {{flows}} 個活動連線"
+    "summary": "{{total}} 條規則 · {{live}} 條代理生效 · {{block}} 條阻斷保護 · {{flows}} 個活動連線",
+    "summaryNoGuard": "{{total}} 條規則 · {{live}} 條代理生效 · {{flows}} 個活動連線"
   },
   "actions": {
     "testAll": "全部測速",
@@ -126,7 +127,7 @@
     "errorDesc": "服務元件異常：{{message}}",
     "ownedLabel": "服務元件被佔用",
     "ownedTitle": "服務元件被其他使用者佔用",
-    "ownedDesc": "服務元件被其他 Windows 使用者佔用，請在該使用者帳戶下解除安裝元件後重試。",
+    "ownedDesc": "服務組件被本機其他系統帳戶佔用，請在該帳戶下解除安裝組件後重試。",
     "coreStartingLabel": "核心啟動中…",
     "coreCrashedLabel": "核心異常結束",
     "coreStoppedLabel": "核心未執行",

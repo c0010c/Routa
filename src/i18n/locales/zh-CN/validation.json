@@ -1,4 +1,4 @@
-﻿{
+{
   "portConflict": "端口 {{port}} 已被「{{target}}」占用",
   "controllerPort": "控制端口",
   "duplicateName": "名称「{{name}}」已存在",
@@ -41,9 +41,11 @@
     "NotExe": "必须是 .exe 文件",
     "ProcessNameEmpty": "进程名不能为空",
     "ProcessNameContainsPath": "按进程名匹配时只填写进程名，如 app.exe",
+    "ProcessNameContainsPathUnix": "按进程名匹配时只填写进程名（如 curl），不能包含路径分隔符",
     "ProcessNameInvalidChars": "进程名不能包含 , ; * ? \"",
     "ControlChars": "进程名或路径不能包含控制字符",
     "ForbiddenSelfOrCore": "不能对 Routa 自身或 mihomo 内核做进程分流",
+    "ScriptNotSupported": "不支持脚本文件（#!），请在对应工具中配置本地代理端口",
     "GuardFileNameMismatch": "文件名与进程名 {{expected}} 不符"
   },
   "intervalField": {

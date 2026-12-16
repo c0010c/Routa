@@ -1,7 +1,7 @@
 //! Fail-closed apply pipeline: write config, hot-reload, verify listeners,
 //! cut stale connections. Safety rule: better disconnected than leaking.
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -9,6 +9,7 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 
 use super::api::{ApiError, MihomoApi};
+use super::managed::CoreChannel;
 use super::ports::PortOwners;
 use crate::config_gen::{empty_config, EffectivePlan, Generated};
 use crate::model::{ListenerId, ProcessEntry};
@@ -78,6 +79,7 @@ const PORT_POLL_MAX: u32 = 10; // 2 s
 pub struct Applier {
     api: Arc<dyn MihomoApi>,
     ports: Arc<dyn PortOwners>,
+    service: Option<Arc<dyn CoreChannel>>,
     config_path: PathBuf,
     last_plan: Option<EffectivePlan>,
     /// Last config mihomo accepted (what it currently holds in memory).
@@ -107,10 +109,30 @@ impl Applier {
         Self {
             api,
             ports,
+            service: None,
             config_path,
             last_plan: None,
             last_yaml: None,
         }
+    }
+
+    pub fn with_service(mut self, service: Option<Arc<dyn CoreChannel>>) -> Self {
+        self.service = service;
+        self
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_service(&mut self, service: Option<Arc<dyn CoreChannel>>) {
+        self.service = service;
+    }
+
+    async fn listening_owners(&self, ports: &[u16]) -> (HashMap<u16, u32>, bool) {
+        if let Some(ch) = &self.service {
+            if let Ok(owners) = ch.listening_owners(ports).await {
+                return (owners, true);
+            }
+        }
+        (self.ports.listening_owners(ports), false)
     }
 
     /// Ids of the listeners in the config mihomo currently holds.
@@ -185,7 +207,7 @@ impl Applier {
         }
         let mut attempt = 0;
         loop {
-            let owners = self.ports.listening_owners(&ports);
+            let (owners, _) = self.listening_owners(&ports).await;
             let bad: Vec<FailedListener> = plan
                 .listeners
                 .iter()
@@ -212,12 +234,27 @@ impl Applier {
         }
         let mut attempt = 0;
         loop {
-            let owners = self.ports.listening_owners(ports);
-            let held: Vec<u16> = ports
-                .iter()
-                .copied()
-                .filter(|p| owners.get(p) == Some(&core_pid))
-                .collect();
+            let held: Vec<u16> = if let Some(ch) = &self.service {
+                match ch.listening_owners(ports).await {
+                    Ok(owners) => ports
+                        .iter()
+                        .copied()
+                        .filter(|p| owners.get(p) == Some(&core_pid))
+                        .collect(),
+                    Err(_) => {
+                        // Privileged service RPC transiently failed while verifying release of a
+                        // root-owned core: fail closed rather than misreading unprivileged fallback.
+                        ports.to_vec()
+                    }
+                }
+            } else {
+                let owners = self.ports.listening_owners_immediate(ports);
+                ports
+                    .iter()
+                    .copied()
+                    .filter(|p| owners.get(p) == Some(&core_pid))
+                    .collect()
+            };
             if held.is_empty() || attempt >= PORT_POLL_MAX {
                 return held;
             }
@@ -1080,5 +1117,82 @@ mod tests {
             .await;
         assert!(matches!(out, ApplyOutcome::FailedKeptPrevious { .. }), "{out:?}");
         assert_eq!(a.effective_listeners(), vec![ListenerId("id-a".into())]);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn managed_service_port_owners_override_local_sentinel_zero() {
+        struct PrivilegedChannel(HashMap<u16, u32>);
+        #[async_trait::async_trait]
+        impl CoreChannel for PrivilegedChannel {
+            async fn core(
+                &self,
+                _: u64,
+                _: routa_procsvc_proto::CoreRequest,
+            ) -> Result<routa_procsvc_proto::Response, String> {
+                unreachable!()
+            }
+            async fn listening_owners(&self, ports: &[u16]) -> Result<HashMap<u16, u32>, String> {
+                Ok(ports
+                    .iter()
+                    .filter_map(|p| self.0.get(p).map(|pid| (*p, *pid)))
+                    .collect())
+            }
+        }
+
+        // Simulate macOS/Linux user-mode PortOwners reporting sentinel PID 0 for root sockets.
+        let local_sentinel = Arc::new(FakePortOwners(Mutex::new(HashMap::from([
+            (7001, 0),
+            (7002, 0),
+        ]))));
+        let svc: Arc<dyn CoreChannel> = Arc::new(PrivilegedChannel(HashMap::from([
+            (7001, PID),
+            (7002, 99_999), // occupied by an external root daemon
+        ])));
+
+        let (mut a, _api, _d, _p) = setup(FakeApi::new(), local_sentinel);
+        a.set_service(Some(svc));
+
+        let ok = a
+            .apply(
+                generated("A", plan(vec![pl("a", "E1", 1, 7001)])),
+                9097,
+                "s",
+                PID,
+                async || {},
+            )
+            .await;
+        assert_eq!(
+            ok,
+            ApplyOutcome::Reloaded {
+                cut: 0,
+                uncut: 0,
+                failed_listeners: vec![],
+            }
+        );
+
+        let partial = a
+            .apply(
+                generated(
+                    "AB",
+                    plan(vec![pl("a", "E1", 1, 7001), pl("b", "E1", 2, 7002)]),
+                ),
+                9097,
+                "s",
+                PID,
+                async || {},
+            )
+            .await;
+        assert_eq!(
+            partial,
+            ApplyOutcome::Reloaded {
+                cut: 0,
+                uncut: 0,
+                failed_listeners: vec![FailedListener {
+                    id: ListenerId("id-b".into()),
+                    name: "b".into(),
+                    port: 7002,
+                }],
+            }
+        );
     }
 }

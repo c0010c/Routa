@@ -175,7 +175,7 @@ jobs:
       - name: Collect macOS release assets
         run: |
           VERSION=$(node -p "require('./src-tauri/tauri.conf.json').version")
-          NAME=$(node -p "require('./src-tauri/tauri.conf.json').productName")
+          NAME=$(node -p "require('./src-tauri/tauri.macos.conf.json').productName || require('./src-tauri/tauri.conf.json').productName")
           mkdir -p release-assets
           cp "src-tauri/target/aarch64-apple-darwin/release/bundle/dmg/"*.dmg release-assets/
           cp "src-tauri/target/x86_64-apple-darwin/release/bundle/dmg/"*.dmg release-assets/

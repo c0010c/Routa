@@ -2,6 +2,8 @@ import { render, screen, within } from "@testing-library/react";
 import { invoke } from "@tauri-apps/api/core";
 import type { DesktopState } from "./api/desktop";
 import pkg from "../package.json";
+import { syncResolvedLanguage } from "./i18n";
+import { setDetectedGuardSupport, setDetectedPlatform } from "./lib/processRule";
 import App from "./App";
 
 vi.mock("./api/events", () => ({ useRuntimeEvents: () => {} }));
@@ -22,6 +24,7 @@ const desktop: DesktopState = {
   capabilities: {
     process_routing: true,
     tun: true,
+    guard: true,
     taskbar_status: true,
     tray_available: true,
     app_translocated: false,
@@ -90,4 +93,29 @@ describe("App", () => {
     expect(selected).toEqual(["首页"]);
   });
 
+  it("hides Windows window buttons and keeps physical 78px traffic-light paddingLeft on macOS even in RTL Arabic", async () => {
+    try {
+      vi.mocked(invoke).mockResolvedValue({
+        ...structuredClone(desktop),
+        platform: "macos",
+        resolved_language: "Ar",
+        capabilities: {
+          ...desktop.capabilities,
+          guard: false,
+          taskbar_status: false,
+        },
+      });
+      render(<App />);
+      const header = await screen.findByRole("banner");
+      await vi.waitFor(() => {
+        expect(header).toHaveStyle({ paddingLeft: "78px" });
+      });
+      expect(screen.queryByLabelText("إغلاق")).toBeNull();
+      expect(screen.queryByLabelText("关闭窗口")).toBeNull();
+    } finally {
+      await syncResolvedLanguage("ZhCn");
+      setDetectedPlatform(undefined);
+      setDetectedGuardSupport(undefined);
+    }
+  });
 });

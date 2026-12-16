@@ -40,6 +40,11 @@ import {
   summarizeMonitorTargets,
 } from "../lib/monitor";
 import { expandMembers, nodeKey } from "../lib/refs";
+import {
+  detectDesktopPlatform,
+  isGuardSupported,
+  resolveDesktopCapabilities,
+} from "../lib/processRule";
 import { ConfirmDeleteModal } from "../components/ConfirmModal";
 import { InfoButton, InlineAlert, PageFrame } from "../components/Primitives";
 import { ListenerRulesModal } from "../components/ListenerRoutingEditor";
@@ -481,9 +486,18 @@ export function UpdateSection() {
   const { t } = useTranslation("settings");
   const qc = useQueryClient();
   const { data: update } = useUpdate();
+  const { data: desktop } = useDesktopState();
   const { showError } = useApplyResult();
   const [checking, setChecking] = useState(false);
   const [installing, setInstalling] = useState(false);
+
+  const platform = detectDesktopPlatform(desktop?.platform);
+  const updateInfoKey =
+    platform === "macos"
+      ? "update.infoContentMacos"
+      : platform === "linux"
+        ? "update.infoContentLinux"
+        : "update.infoContent";
 
   const appVersion = update?.current_version ?? pkg.version;
   const st = update?.state;
@@ -516,7 +530,7 @@ export function UpdateSection() {
       action={
         <InfoButton
           label={t("update.infoLabel")}
-          content={t("update.infoContent")}
+          content={t(updateInfoKey)}
         />
       }
     >
@@ -607,14 +621,21 @@ export function SettingsPage() {
   const listeners = useMemo(() => (model?.listeners ?? []), [model]);
   const managed = useMemo(() => listeners.find((l) => l.managed) ?? null, [listeners]);
   const sysAllowLan = managed ? !["127.0.0.1", "::1", "localhost"].includes(managed.listen) : false;
-  const processRoutingSupported = desktop?.capabilities?.process_routing ?? true;
+  const effectiveCaps = resolveDesktopCapabilities(desktop?.capabilities);
+  const currentPlatform = detectDesktopPlatform(desktop?.platform);
+  const processRoutingSupported = effectiveCaps?.process_routing ?? true;
+  const guardSupported = isGuardSupported(
+    effectiveCaps?.guard,
+    procStatus?.guard_state,
+  );
   const tunSupported =
-    desktop?.capabilities?.tun ??
-    (!!procStatus && procStatus.guard_state !== "Unsupported");
+    effectiveCaps?.tun ??
+    (!procStatus || procStatus.guard_state !== "Unsupported");
   const showTaskbarSection =
-    desktop?.capabilities?.taskbar_status ?? (desktop?.platform ?? "windows") === "windows";
-  const trayAvailable = desktop?.capabilities?.tray_available ?? true;
-  const appTranslocated = desktop?.capabilities?.app_translocated ?? false;
+    effectiveCaps?.taskbar_status ?? currentPlatform === "windows";
+  const trayAvailable = effectiveCaps?.tray_available ?? true;
+  const showMenubarSection = currentPlatform === "macos" && trayAvailable;
+  const appTranslocated = effectiveCaps?.app_translocated ?? false;
   const activeListeners = useMemo(
     () => listeners.filter((l) => l.user_enabled),
     [listeners],
@@ -897,6 +918,24 @@ export function SettingsPage() {
               ]}
             </SettingsSection>
 
+            {showMenubarSection && (
+              <SettingsSection title={t("general.menubarSection")}>
+                {[
+                  <SettingsRow
+                    key="menubar-speed"
+                    label={t("general.menubarSpeedLabel")}
+                    hint={t("general.menubarSpeedHint")}
+                  >
+                    <Switch
+                      aria-label={t("general.menubarSpeedLabel")}
+                      checked={prefs?.menubar_speed ?? false}
+                      onChange={(v) => void savePrefsPatch({ menubar_speed: v })}
+                    />
+                  </SettingsRow>,
+                ]}
+              </SettingsSection>
+            )}
+
             {showTaskbarSection && (
             <SettingsSection title={t("general.taskbarSection")}>
               {[
@@ -1125,17 +1164,19 @@ export function SettingsPage() {
           <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
             <SettingsSection title={t("procroute.promptsSection")}>
               {[
-                <SettingsRow
-                  key="exit-prompt"
-                  label={t("procroute.exitPromptLabel")}
-                  hint={t("procroute.exitPromptHint")}
-                >
-                  <Switch
-                    aria-label={t("procroute.exitPromptLabel")}
-                    checked={model?.process_routing.exit_prompt ?? true}
-                    onChange={(v) => setExitPrompt.mutate(v)}
-                  />
-                </SettingsRow>,
+                guardSupported && (
+                  <SettingsRow
+                    key="exit-prompt"
+                    label={t("procroute.exitPromptLabel")}
+                    hint={t("procroute.exitPromptHint")}
+                  >
+                    <Switch
+                      aria-label={t("procroute.exitPromptLabel")}
+                      checked={model?.process_routing.exit_prompt ?? true}
+                      onChange={(v) => setExitPrompt.mutate(v)}
+                    />
+                  </SettingsRow>
+                ),
                 <SettingsRow
                   key="ai-reset"
                   label={t("procroute.appResetPromptLabel")}
@@ -1154,8 +1195,8 @@ export function SettingsPage() {
               {[
                 <SettingsRow key="service" label={t("procroute.serviceStatusLabel")}>{serviceLabel(procStatus?.component)}</SettingsRow>,
                 <SettingsRow key="tun" label={t("procroute.tunLabel")}>{tunLabel(procStatus)}</SettingsRow>,
-                <SettingsRow key="guard" label={t("procroute.guardLabel")}>{guardLabel(procStatus?.guard_state)}</SettingsRow>,
-                procStatus && procStatus.guard_state !== "Unsupported" && <SettingsRow
+                guardSupported && <SettingsRow key="guard" label={t("procroute.guardLabel")}>{guardLabel(procStatus?.guard_state)}</SettingsRow>,
+                guardSupported && <SettingsRow
                   key="cleanup"
                   label={t("procroute.cleanupLabel")}
                   description={t("procroute.cleanupDesc")}
@@ -1169,7 +1210,7 @@ export function SettingsPage() {
                     {t("procroute.cleanupBtn")}
                   </Button>
                 </SettingsRow>,
-                procStatus && processRoutingSupported && <SettingsRow
+                processRoutingSupported && <SettingsRow
                   key="uninstall"
                   label={t("procroute.uninstallLabel")}
                   description={t("procroute.uninstallDesc")}
@@ -1178,7 +1219,7 @@ export function SettingsPage() {
                     type="danger"
                     theme="light"
                     loading={uninstallComp.isPending}
-                    disabled={procStatus?.component === "NotInstalled"}
+                    disabled={!procStatus || procStatus.component === "NotInstalled"}
                     onClick={() => setConfirmAction("uninstall")}
                   >
                     {t("procroute.uninstallBtn")}

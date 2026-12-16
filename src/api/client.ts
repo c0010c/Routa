@@ -13,6 +13,7 @@ import {
 } from "../bindings";
 import { useApplyResult } from "../components/ApplyResultSnackbar";
 import i18n from "../i18n";
+import { detectDesktopPlatform } from "../lib/processRule";
 import { fieldErrors, formatExePathProblem } from "../lib/validation";
 import { getTraffic, getTrafficHistory, subscribeTraffic, type TrafficHistory } from "./trafficStore";
 
@@ -87,7 +88,12 @@ export function formatBackendError(err: BackendErrorLike): string {
       k: string,
       opts?: Record<string, unknown>,
     ) => string;
+    const defaultParams =
+      err.code === "TunWaitingAdapter"
+        ? { adapter: detectDesktopPlatform() === "macos" ? "utun1989" : "RoutaTun" }
+        : {};
     const text = tDynamic(key, {
+      ...defaultParams,
       ...causeParams,
       ...(err.params ?? {}),
       detail: nestedDetail,

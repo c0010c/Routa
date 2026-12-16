@@ -6,6 +6,7 @@ pub mod detect;
 pub mod fetch;
 pub mod icon;
 pub mod launch;
+pub mod platform;
 pub mod rules;
 
 use std::collections::HashMap;
@@ -124,6 +125,9 @@ impl ManagedApps {
         let cfg = self.user_config();
         let mut out = Vec::with_capacity(base.apps.len() + cfg.custom_apps.len());
 
+        #[cfg(unix)]
+        let unix_home = std::env::var("HOME").ok();
+
         let guard_supported = crate::procroute::platform::supports_guard();
         for mut app in base.apps {
             app.install = app.effective_install().to_vec();
@@ -144,6 +148,13 @@ impl ManagedApps {
                 }
                 if let Some(ref procs) = ov.processes {
                     merged.processes = procs.clone();
+                } else {
+                    #[cfg(unix)]
+                    append_unix_versioned_bin_targets(
+                        &merged.install,
+                        unix_home.as_deref(),
+                        &mut merged.processes,
+                    );
                 }
                 if guard_supported {
                     if let Some(ref fault) = ov.on_fault {
@@ -164,6 +175,12 @@ impl ManagedApps {
                 if app.install.is_empty() && app.processes.is_empty() {
                     continue;
                 }
+                #[cfg(unix)]
+                append_unix_versioned_bin_targets(
+                    &app.install,
+                    unix_home.as_deref(),
+                    &mut app.processes,
+                );
                 out.push(EffectiveApp {
                     catalog: app,
                     is_custom: false,
@@ -215,6 +232,56 @@ impl ManagedApps {
             schema_version: base.schema_version,
             revision: base.revision,
             apps: self.effective_apps().into_iter().map(|e| e.catalog).collect(),
+        }
+    }
+}
+
+/// Returns the full default effective process list for a builtin catalog app, including any
+/// Unix versioned-symlink `InstallSource::Bin` target paths automatically merged by `effective_apps`.
+pub(crate) fn default_effective_processes_for(base: &CatalogApp) -> Vec<String> {
+    let mut procs = base.effective_processes().to_vec();
+    #[cfg(unix)]
+    {
+        let unix_home = std::env::var("HOME").ok();
+        append_unix_versioned_bin_targets(
+            base.effective_install(),
+            unix_home.as_deref(),
+            &mut procs,
+        );
+    }
+    procs
+}
+
+/// On Unix, native CLI installers like Claude Code create a symlink whose target basename is a
+/// bare version string (`~/.local/bin/claude -> ~/.local/share/claude/versions/2.1.85`), causing
+/// XNU/Linux kernels to report `"2.1.85"` rather than `"claude"`. Automatically merges any
+/// non-script versioned `InstallSource::Bin` target path into the app's effective processes.
+#[cfg(unix)]
+fn append_unix_versioned_bin_targets(
+    install: &[catalog::InstallSource],
+    home: Option<&str>,
+    processes: &mut Vec<String>,
+) {
+    use crate::model::{normalize::fold_exe_key, types::ProcessKind, validate::process_entry_problem};
+
+    for src in install {
+        let catalog::InstallSource::Bin { path } = src else {
+            continue;
+        };
+        let Some(expanded) = platform::expand_tilde_with(path, home) else {
+            continue;
+        };
+        if !expanded.exists() || platform::is_shebang_script(&expanded) {
+            continue;
+        }
+        let (app_entry, _, _) = platform::normalize_unix_binary_entries(&expanded, true);
+        if app_entry.kind == ProcessKind::Path
+            && process_entry_problem(ProcessKind::Path, &app_entry.value).is_none()
+        {
+            let folded = fold_exe_key(&app_entry.value);
+            if !processes.iter().any(|existing| fold_exe_key(existing) == folded) {
+                processes.push(app_entry.value);
+            }
         }
     }
 }

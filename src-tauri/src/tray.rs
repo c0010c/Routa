@@ -6,7 +6,9 @@ use std::time::{Duration, Instant};
 
 use tauri::image::Image;
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
-use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::tray::TrayIconBuilder;
+#[cfg(not(target_os = "macos"))]
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::core::apply::ApplyOutcome;
@@ -30,10 +32,20 @@ const DISABLE_CONFIRM_WAIT: Duration = Duration::from_secs(3);
 const POLL: Duration = Duration::from_secs(2);
 
 // 32 px: Windows scales the tray image down at 100% / 150% DPI and shows it
-// as is at 200%; macOS uses it at 16 pt @2x. Sources: designs/routa-icon-final/png/tray-*-32.png.
+// as is at 200%; macOS uses 32 px Alpha template masks at 16 pt @2x.
+#[cfg(any(not(target_os = "macos"), test))]
 const ICON_OFF: &[u8] = include_bytes!("../icons/tray/tray-off.png");
+#[cfg(any(not(target_os = "macos"), test))]
 const ICON_SYSTEM: &[u8] = include_bytes!("../icons/tray/tray-system.png");
+#[cfg(any(not(target_os = "macos"), test))]
 const ICON_TUN: &[u8] = include_bytes!("../icons/tray/tray-tun.png");
+
+#[cfg(any(target_os = "macos", test))]
+const ICON_MACOS_OFF: &[u8] = include_bytes!("../icons/tray/tray-macos-off.png");
+#[cfg(any(target_os = "macos", test))]
+const ICON_MACOS_SYSTEM: &[u8] = include_bytes!("../icons/tray/tray-macos-system.png");
+#[cfg(any(target_os = "macos", test))]
+const ICON_MACOS_TUN: &[u8] = include_bytes!("../icons/tray/tray-macos-tun.png");
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TrayIconState {
@@ -108,20 +120,179 @@ pub fn tray_state(s: &RuntimeStatus, pr: &ProcRouteStatus) -> TrayState {
 }
 
 fn icon_for(state: TrayIconState) -> tauri::Result<Image<'static>> {
-    Image::from_bytes(match state {
-        TrayIconState::Off => ICON_OFF,
-        TrayIconState::System => ICON_SYSTEM,
-        TrayIconState::Tun => ICON_TUN,
-    })
+    #[cfg(target_os = "macos")]
+    {
+        return Image::from_bytes(match state {
+            TrayIconState::Off => ICON_MACOS_OFF,
+            TrayIconState::System => ICON_MACOS_SYSTEM,
+            TrayIconState::Tun => ICON_MACOS_TUN,
+        });
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        Image::from_bytes(match state {
+            TrayIconState::Off => ICON_OFF,
+            TrayIconState::System => ICON_SYSTEM,
+            TrayIconState::Tun => ICON_TUN,
+        })
+    }
+}
+
+/// Formats a single directional throughput value into an invariant 9-character
+/// SF Pro fixed-width slot (`[figure][figure].[figure] [K|M|G|T]B/s`), padding single-digit
+/// integer parts with Figure Space `\u{2007}` so adjacent macOS menu bar icons never jitter.
+pub fn format_menubar_rate_slot(bps: u64) -> String {
+    let kb = bps as f64 / 1024.0;
+    let kb_tenths = (kb * 10.0).round();
+    let (mut tenths, unit) = if kb_tenths < 1000.0 {
+        (kb_tenths as u64, "KB/s")
+    } else {
+        let mb = kb / 1024.0;
+        let mb_tenths = (mb * 10.0).round();
+        if mb_tenths < 1000.0 {
+            (mb_tenths.max(1.0) as u64, "MB/s")
+        } else {
+            let gb = mb / 1024.0;
+            let gb_tenths = (gb * 10.0).round();
+            if gb_tenths < 1000.0 {
+                (gb_tenths.max(1.0) as u64, "GB/s")
+            } else {
+                let tb = gb / 1024.0;
+                let tb_tenths = (tb * 10.0).round().clamp(1.0, 999.0);
+                (tb_tenths as u64, "TB/s")
+            }
+        }
+    };
+    if bps > 0 && tenths == 0 {
+        tenths = 1;
+    }
+    let whole = tenths / 10;
+    let frac = tenths % 10;
+    if whole < 10 {
+        format!("\u{2007}{whole}.{frac} {unit}")
+    } else {
+        format!("{whole}.{frac} {unit}")
+    }
+}
+
+pub fn format_menubar_speed(up_bps: u64, down_bps: u64) -> String {
+    format!(
+        "↓{} ↑{}",
+        format_menubar_rate_slot(down_bps),
+        format_menubar_rate_slot(up_bps)
+    )
+}
+
+#[cfg(target_os = "macos")]
+static SHOWN_TITLE: Mutex<Option<String>> = Mutex::new(None);
+#[cfg(target_os = "macos")]
+static LAST_RATE: Mutex<(u64, u64)> = Mutex::new((0, 0));
+#[cfg(target_os = "macos")]
+static WINDOW_VISIBILITY_SEQ: std::sync::atomic::AtomicU64 =
+    std::sync::atomic::AtomicU64::new(0);
+
+/// Applies `[NSFont monospacedDigitSystemFontOfSize:size weight:NSFontWeightRegular]` to the
+/// underlying `NSStatusBarButton` on the AppKit main thread so proportional SF Pro digits never
+/// cause 14pt horizontal menu bar jitter as live throughput changes every second.
+#[cfg(target_os = "macos")]
+fn ensure_macos_monospaced_status_font(tray: &tauri::tray::TrayIcon) {
+    let _ = tray.with_inner_tray_icon(|inner| {
+        let Some(status_item) = inner.ns_status_item() else {
+            return;
+        };
+        objc2::rc::autoreleasepool(|_| unsafe {
+            let button: *mut objc2::runtime::AnyObject =
+                objc2::msg_send![&*status_item, button];
+            if button.is_null() {
+                return;
+            }
+            let cur_font: *mut objc2::runtime::AnyObject = objc2::msg_send![button, font];
+            let pt_size: f64 = if !cur_font.is_null() {
+                objc2::msg_send![cur_font, pointSize]
+            } else {
+                0.0
+            };
+            let mono_font: *mut objc2::runtime::AnyObject = objc2::msg_send![
+                objc2::class!(NSFont),
+                monospacedDigitSystemFontOfSize: pt_size,
+                weight: 0.0_f64
+            ];
+            if !mono_font.is_null() {
+                let _: () = objc2::msg_send![button, setFont: mono_font];
+            }
+        });
+    });
+}
+
+#[cfg(target_os = "macos")]
+fn apply_menubar_title(app: &AppHandle, desired: &str) {
+    let Some(tray) = app.tray_by_id(TRAY_ID) else {
+        return;
+    };
+    let mut shown = SHOWN_TITLE.lock().unwrap_or_else(|e| e.into_inner());
+    if shown.as_deref() == Some(desired) {
+        return;
+    }
+    let was_empty = shown.as_deref().unwrap_or("").is_empty();
+    if was_empty && !desired.is_empty() {
+        ensure_macos_monospaced_status_font(&tray);
+    }
+    if let Err(e) = tray.set_title(Some(desired)) {
+        eprintln!("set tray title failed: {e}");
+        return;
+    }
+    *shown = Some(desired.to_string());
+}
+
+/// Updates cached throughput and refreshes the macOS menu bar speed title if enabled & running.
+pub fn update_menubar_traffic(app: &AppHandle, up_bps: u64, down_bps: u64) {
+    #[cfg(target_os = "macos")]
+    {
+        *LAST_RATE.lock().unwrap_or_else(|e| e.into_inner()) = (up_bps, down_bps);
+        sync_menubar_speed(app);
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (app, up_bps, down_bps);
+    }
+}
+
+/// Synchronizes the macOS menu bar title with `UiPreferences.menubar_speed` and `CoreState::Running`.
+/// Immediately calls `set_title(Some(""))` when disabled or when the core is not running.
+pub fn sync_menubar_speed(app: &AppHandle) {
+    #[cfg(target_os = "macos")]
+    {
+        let enabled = app
+            .try_state::<Arc<Desktop>>()
+            .is_some_and(|dt| dt.menubar_speed());
+        let running = app
+            .try_state::<Arc<Runtime>>()
+            .is_some_and(|rt| matches!(rt.status().core, CoreState::Running));
+        if !enabled || !running {
+            if !running {
+                *LAST_RATE.lock().unwrap_or_else(|e| e.into_inner()) = (0, 0);
+            }
+            apply_menubar_title(app, "");
+            return;
+        }
+        let (up, down) = *LAST_RATE.lock().unwrap_or_else(|e| e.into_inner());
+        let title = format_menubar_speed(up, down);
+        apply_menubar_title(app, &title);
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = app;
+    }
 }
 
 /// Icon currently shown, so unchanged polls do not touch the tray.
 static SHOWN: Mutex<Option<TrayIconState>> = Mutex::new(None);
 
-/// Recomputes the tray icon and menu from the runtime / procroute / desktop state; no-op when nothing changed or the tray is not built yet.
+/// Recomputes the tray icon, menu, and macOS menu bar speed from runtime / procroute / desktop state.
 pub fn refresh(app: &AppHandle) {
     refresh_menu(app);
     refresh_icon(app);
+    sync_menubar_speed(app);
 }
 
 fn current_icon_state(app: &AppHandle) -> TrayIconState {
@@ -140,7 +311,11 @@ fn refresh_icon(app: &AppHandle) {
         return;
     }
     match icon_for(state).and_then(|icon| tray.set_icon(Some(icon))) {
-        Ok(()) => *shown = Some(state),
+        Ok(()) => {
+            #[cfg(target_os = "macos")]
+            let _ = tray.set_icon_as_template(true);
+            *shown = Some(state);
+        }
         Err(e) => eprintln!("set tray icon failed: {e}"),
     }
 }
@@ -522,7 +697,11 @@ pub(crate) fn request_quit(app: &AppHandle) {
     let now = Instant::now();
     let mut last = LAST_PROMPT.lock().unwrap_or_else(|e| e.into_inner());
     match app.try_state::<Arc<Runtime>>().map(|rt| rt.model()) {
-        Some(m) if exit_needs_confirm(&m) && !quit_without_prompt(*last, now) => {
+        Some(m)
+            if crate::procroute::platform::supports_guard()
+                && exit_needs_confirm(&m)
+                && !quit_without_prompt(*last, now) =>
+        {
             show_main_window(app);
             match app.emit("confirm-exit", blocking_rule_names(&m)) {
                 Ok(()) => *last = Some(now),
@@ -738,10 +917,61 @@ fn report_error(app: &AppHandle, message: BackendError) {
 }
 
 pub fn show_main_window(app: &AppHandle) {
+    #[cfg(target_os = "macos")]
+    {
+        WINDOW_VISIBILITY_SEQ.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let _ = app.set_activation_policy(tauri::ActivationPolicy::Regular);
+    }
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.show();
         let _ = w.unminimize();
         let _ = w.set_focus();
+    }
+}
+
+/// Hides the main window to the system tray. On macOS, exits native fullscreen first
+/// before hiding and switching to `ActivationPolicy::Accessory` so AppKit never leaves
+/// an empty black fullscreen Space behind while removing the Dock icon cleanly.
+pub fn hide_main_window_to_tray(window: &tauri::Window) {
+    #[cfg(target_os = "macos")]
+    {
+        use std::sync::atomic::Ordering;
+        let seq = WINDOW_VISIBILITY_SEQ.fetch_add(1, Ordering::SeqCst) + 1;
+        if window.is_fullscreen().unwrap_or(false) {
+            let _ = window.set_fullscreen(false);
+            let win = window.clone();
+            let app = window.app_handle().clone();
+            tauri::async_runtime::spawn(async move {
+                // Native macOS Space exit animation takes ~1.0s (longer on external displays
+                // or under load). Poll up to 2.5s (50 * 50ms), aborting immediately if the user
+                // re-opened the window via Tray / Dock / Spotlight meanwhile.
+                for _ in 0..50 {
+                    tokio::time::sleep(Duration::from_millis(50)).await;
+                    if WINDOW_VISIBILITY_SEQ.load(Ordering::SeqCst) != seq {
+                        return;
+                    }
+                    if !win.is_fullscreen().unwrap_or(false) {
+                        break;
+                    }
+                }
+                if WINDOW_VISIBILITY_SEQ.load(Ordering::SeqCst) != seq {
+                    return;
+                }
+                if !win.is_fullscreen().unwrap_or(false) {
+                    let _ = win.hide();
+                    let _ = app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+                }
+            });
+            return;
+        }
+        let _ = window.hide();
+        let _ = window
+            .app_handle()
+            .set_activation_policy(tauri::ActivationPolicy::Accessory);
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = window.hide();
     }
 }
 
@@ -773,35 +1003,40 @@ pub fn is_supported_on_linux() -> bool {
 /// absent (e.g. minimal `dbus-broker` installations).
 #[cfg(target_os = "linux")]
 pub fn has_status_notifier_watcher() -> bool {
-    match std::process::Command::new("dbus-send")
-        .args([
-            "--session",
-            "--print-reply",
-            "--dest=org.freedesktop.DBus",
-            "/org/freedesktop/DBus",
-            "org.freedesktop.DBus.NameHasOwner",
-            "string:org.kde.StatusNotifierWatcher",
-        ])
-        .output()
-    {
-        Ok(out) => out.status.success() && String::from_utf8_lossy(&out.stdout).contains("boolean true"),
-        Err(_) => std::process::Command::new("gdbus")
+    static CACHED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *CACHED.get_or_init(|| {
+        match std::process::Command::new("dbus-send")
             .args([
-                "call",
                 "--session",
-                "--dest",
-                "org.freedesktop.DBus",
-                "--object-path",
+                "--print-reply",
+                "--dest=org.freedesktop.DBus",
                 "/org/freedesktop/DBus",
-                "--method",
                 "org.freedesktop.DBus.NameHasOwner",
-                "org.kde.StatusNotifierWatcher",
+                "string:org.kde.StatusNotifierWatcher",
             ])
             .output()
-            .is_ok_and(|out| {
-                out.status.success() && String::from_utf8_lossy(&out.stdout).contains("true")
-            }),
-    }
+        {
+            Ok(out) => {
+                out.status.success() && String::from_utf8_lossy(&out.stdout).contains("boolean true")
+            }
+            Err(_) => std::process::Command::new("gdbus")
+                .args([
+                    "call",
+                    "--session",
+                    "--dest",
+                    "org.freedesktop.DBus",
+                    "--object-path",
+                    "/org/freedesktop/DBus",
+                    "--method",
+                    "org.freedesktop.DBus.NameHasOwner",
+                    "org.kde.StatusNotifierWatcher",
+                ])
+                .output()
+                .is_ok_and(|out| {
+                    out.status.success() && String::from_utf8_lossy(&out.stdout).contains("true")
+                }),
+        }
+    })
 }
 
 pub fn setup(app: &AppHandle) -> tauri::Result<()> {
@@ -851,9 +1086,14 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
             }
         });
     }
-    builder.build(app)?;
+    let tray = builder.build(app)?;
+    #[cfg(target_os = "macos")]
+    ensure_macos_monospaced_status_font(&tray);
+    #[cfg(not(target_os = "macos"))]
+    let _ = &tray;
     *SHOWN.lock().unwrap_or_else(|e| e.into_inner()) = Some(initial_icon);
     *SHOWN_MENU.lock().unwrap_or_else(|e| e.into_inner()) = Some(view);
+    sync_menubar_speed(app);
 
     // Runtime status changes refresh immediately (see lib.rs); this catches
     // procroute & desktop capture state changes.
@@ -1075,6 +1315,7 @@ mod tests {
             capabilities: crate::desktop::DesktopCapabilities {
                 process_routing: cfg!(any(windows, unix)),
                 tun: cfg!(any(windows, unix)),
+                guard: crate::procroute::platform::supports_guard(),
                 taskbar_status: false,
                 tray_available: true,
                 app_translocated: false,
@@ -1221,10 +1462,47 @@ mod tests {
     }
 
     #[test]
-    fn icons_decode() {
-        for state in [TrayIconState::Off, TrayIconState::System, TrayIconState::Tun] {
-            let img = icon_for(state).unwrap();
+    fn icons_decode_and_macos_template_icons_have_transparent_corners() {
+        for bytes in [
+            ICON_OFF,
+            ICON_SYSTEM,
+            ICON_TUN,
+            ICON_MACOS_OFF,
+            ICON_MACOS_SYSTEM,
+            ICON_MACOS_TUN,
+        ] {
+            let img = Image::from_bytes(bytes).unwrap();
             assert_eq!((img.width(), img.height()), (32, 32));
+        }
+        for mac_bytes in [ICON_MACOS_OFF, ICON_MACOS_SYSTEM, ICON_MACOS_TUN] {
+            let img = Image::from_bytes(mac_bytes).unwrap();
+            assert_eq!(img.rgba()[3], 0, "macOS template icon corners must be transparent");
+        }
+    }
+
+    #[test]
+    fn menubar_speed_uses_figure_spaces_and_invariant_slot_width() {
+        let samples = [
+            0u64,
+            15,
+            512,
+            9 * 1024 + 800,
+            99 * 1024 + 900,
+            102_399,
+            102_400,
+            1536 * 1024,
+            88 * 1024 * 1024,
+            2 * 1024 * 1024 * 1024,
+        ];
+        let baseline_chars = format_menubar_speed(0, 0).chars().count();
+        assert!(format_menubar_speed(0, 0).contains('\u{2007}'));
+        for &rate in &samples {
+            let formatted = format_menubar_speed(rate, rate / 2);
+            assert_eq!(
+                formatted.chars().count(),
+                baseline_chars,
+                "menubar speed width changed for {rate}: {formatted:?}"
+            );
         }
     }
 

@@ -40,6 +40,7 @@
   },
   "file_picker": {
     "dialog_title": "アプリケーションを選択 (.exe)",
+    "unix_dialog_title": "アプリケーションを選択",
     "exe_filter": "実行ファイル (*.exe)|*.exe|すべてのファイル (*.*)|*.*"
   },
   "notifications": {
@@ -64,7 +65,7 @@
       "merged_list_sep": "、",
       "merged_etc_suffix": " など",
       "network_offline_title": "ネットワークがオフラインの可能性があります",
-      "network_offline_os_body": "Windows がインターネット未接続を報告しているため、ノード状態の更新を一時停止しました。",
+      "network_offline_os_body": "システムがインターネット未接続を報告しているため、ノード状態の更新を一時停止しました。",
       "network_offline_probes_body": "監視中のノード {count} 件が同時に失敗しました。ネットワークを確認してください。",
       "network_restored_title": "ネットワーク復旧",
       "network_restored_os_body": "インターネット接続が回復しました。",

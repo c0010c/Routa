@@ -22,6 +22,7 @@ mod linux_tcpkill;
 mod localfile;
 mod paths;
 mod persist;
+mod ports;
 mod reconcile;
 mod validate;
 #[cfg(windows)]

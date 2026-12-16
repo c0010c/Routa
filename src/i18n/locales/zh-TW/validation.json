@@ -41,9 +41,11 @@
     "NotExe": "必須是 .exe 檔案",
     "ProcessNameEmpty": "處理程序名稱不能為空",
     "ProcessNameContainsPath": "依處理程序名稱比對時只填寫處理程序名稱，如 app.exe",
+    "ProcessNameContainsPathUnix": "依處理程序名稱比對時只填寫名稱（如 curl），不可包含路徑分隔符號",
     "ProcessNameInvalidChars": "處理程序名稱不能包含 , ; * ? \"",
     "ControlChars": "處理程序名稱或路徑不能包含控制字元",
     "ForbiddenSelfOrCore": "不能對 Routa 本身或 mihomo 核心進行處理程序分流",
+    "ScriptNotSupported": "不支援指令碼檔案（#!），請在對應工具中設定本機代理連接埠",
     "GuardFileNameMismatch": "檔案名稱與處理程序名稱 {{expected}} 不符"
   },
   "intervalField": {

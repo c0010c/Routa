@@ -41,9 +41,11 @@
     "NotExe": "Debe ser un archivo .exe",
     "ProcessNameEmpty": "El nombre del proceso no puede estar vacío",
     "ProcessNameContainsPath": "Al coincidir por nombre, escribe solo el nombre del proceso, p. ej. app.exe",
+    "ProcessNameContainsPathUnix": "Al coincidir por nombre, escribe solo el nombre del proceso, p. ej. curl",
     "ProcessNameInvalidChars": "El nombre del proceso no puede contener , ; * ? \"",
     "ControlChars": "El nombre del proceso o la ruta no pueden contener caracteres de control",
     "ForbiddenSelfOrCore": "No se puede enrutar Routa ni el núcleo mihomo",
+    "ScriptNotSupported": "Los archivos de script (#!) no se pueden identificar por proceso; configura un puerto proxy local en esa herramienta",
     "GuardFileNameMismatch": "El nombre del archivo no coincide con el proceso {{expected}}"
   },
   "intervalField": {

@@ -40,6 +40,7 @@
   },
   "file_picker": {
     "dialog_title": "選擇應用程式 (.exe)",
+    "unix_dialog_title": "選擇應用程式",
     "exe_filter": "可執行檔 (*.exe)|*.exe|所有檔案 (*.*)|*.*"
   },
   "notifications": {
@@ -64,7 +65,7 @@
       "merged_list_sep": "、",
       "merged_etc_suffix": "等",
       "network_offline_title": "網路可能無法使用",
-      "network_offline_os_body": "Windows 顯示本機未連線至網際網路，節點狀態暫不更新。",
+      "network_offline_os_body": "系統顯示本機未連線至網際網路，節點狀態暫不更新。",
       "network_offline_probes_body": "{count} 個監測節點同時探測失敗，請檢查本機網路。",
       "network_restored_title": "網路已恢復",
       "network_restored_os_body": "本機已重新連上網際網路。",

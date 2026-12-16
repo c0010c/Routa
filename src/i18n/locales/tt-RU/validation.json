@@ -41,9 +41,11 @@
     "NotExe": ".exe файлы булырга тиеш",
     "ProcessNameEmpty": "Процесс исеме буш була алмый",
     "ProcessNameContainsPath": "Исем буенча сайлаганда бары процесс исемен генә языгыз, мәсәлән app.exe",
+    "ProcessNameContainsPathUnix": "Исем буенча сайлаганда бары процесс исемен генә языгыз, мәсәлән curl",
     "ProcessNameInvalidChars": "Процесс исемендә , ; * ? \" була алмый",
     "ControlChars": "Процесс исемендә яки юлында идарә символлары була алмый",
     "ForbiddenSelfOrCore": "Routa-ның үзен яки mihomo төшен маршрутизацияләп булмый",
+    "ScriptNotSupported": "Скрипт файллары (#!) процесс буенча танылмый; әлеге коралда җирле прокси портын көйләгез",
     "GuardFileNameMismatch": "Файл исеме {{expected}} процесс исеменә туры килми"
   },
   "intervalField": {

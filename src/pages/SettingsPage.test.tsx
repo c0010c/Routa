@@ -122,6 +122,7 @@ describe("SettingsPage system proxy section", () => {
       capabilities: {
         process_routing: true,
         tun: true,
+        guard: false,
         taskbar_status: false,
         tray_available: true,
         app_translocated: false,
@@ -154,5 +155,50 @@ describe("SettingsPage system proxy section", () => {
     // Only the "系统级阻断" (guard) row shows "本平台不支持"; "TUN 路由冲突" no longer does.
     expect(screen.getAllByText("本平台不支持")).toHaveLength(1);
     expect(screen.getByRole("button", { name: "启动组件" })).toBeInTheDocument();
+  });
+
+  it("renders macOS menu bar live speed toggle and crops guard-only procroute rows when guard is unsupported", async () => {
+    const macDesktop: DesktopState = {
+      ...DESKTOP,
+      platform: "macos",
+      capabilities: {
+        process_routing: true,
+        tun: true,
+        guard: false,
+        taskbar_status: false,
+        tray_available: true,
+        app_translocated: false,
+      },
+      preferences: {
+        ...DESKTOP.preferences,
+        menubar_speed: false,
+      },
+    };
+    mockInvoke.mockImplementation(async (cmd: string, args?: unknown) => {
+      if (cmd === "save_ui_preferences") {
+        return (args as { input: DesktopState["preferences"] }).input;
+      }
+      return structuredClone(macDesktop);
+    });
+
+    const generalView = renderPage("/settings?tab=general");
+    const speedSwitch = await screen.findByLabelText("菜单栏实时网速");
+    expect(screen.queryByText("任务栏状态栏")).toBeNull();
+    fireEvent.click(speedSwitch);
+    await waitFor(() =>
+      expect(mockInvoke).toHaveBeenCalledWith(
+        "save_ui_preferences",
+        expect.objectContaining({
+          input: expect.objectContaining({ menubar_speed: true }),
+        }),
+      ),
+    );
+    generalView.unmount();
+
+    renderPage("/settings?tab=procroute");
+    expect(await screen.findByLabelText("应用断开连接前提示")).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByLabelText("退出时提示")).toBeNull());
+    expect(screen.queryByText("系统级阻断")).toBeNull();
+    expect(screen.queryByText("清理残留阻断规则")).toBeNull();
   });
 });

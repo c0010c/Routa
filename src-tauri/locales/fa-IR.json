@@ -40,6 +40,7 @@
   },
   "file_picker": {
     "dialog_title": "انتخاب برنامه (.exe)",
+    "unix_dialog_title": "انتخاب برنامه",
     "exe_filter": "فایل اجرایی (*.exe)|*.exe|همه فایل‌ها (*.*)|*.*"
   },
   "notifications": {
@@ -64,7 +65,7 @@
       "merged_list_sep": "، ",
       "merged_etc_suffix": " و غیره",
       "network_offline_title": "شبکه ممکن است قطع باشد",
-      "network_offline_os_body": "Windows عدم اتصال به اینترنت را گزارش می‌دهد؛ به‌روزرسانی وضعیت گره‌ها متوقف شد.",
+      "network_offline_os_body": "سیستم عدم اتصال به اینترنت را گزارش می‌دهد؛ به‌روزرسانی وضعیت گره‌ها موقتاً متوقف شد.",
       "network_offline_probes_body": "{count} گره پایش‌شده همزمان ناموفق بودند؛ شبکه را بررسی کنید.",
       "network_restored_title": "شبکه بازیابی شد",
       "network_restored_os_body": "اتصال به اینترنت برقرار شد.",

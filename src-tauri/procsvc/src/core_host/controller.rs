@@ -1,6 +1,4 @@
 use super::job::ProcessGuard;
-#[cfg(windows)]
-use crate::tcpkill::tcp_rows;
 use http_body_util::{BodyExt, Full};
 use hyper::{body::Bytes, client::conn::http1, Method, Request};
 use hyper_util::rt::TokioIo;
@@ -67,19 +65,13 @@ impl Endpoint {
         let io = TcpStream::connect((std::net::Ipv4Addr::LOCALHOST, self.port))
             .await
             .map_err(|_| "failed to connect to managed core")?;
-        #[cfg(windows)]
         {
-            let local = io.local_addr().map_err(|_| "failed to determine controller socket")?.port();
-            let loopback = u32::from_ne_bytes([127, 0, 0, 1]);
-            // 核对已建立连接的服务端四元组。仅检查监听端口不能避免重绑端口的竞态。
-            if !tcp_rows()?.iter().any(|r| {
-                r.dwOwningPid == self.pid
-                    && r.dwLocalAddr == loopback
-                    && r.dwRemoteAddr == loopback
-                    && u16::from_be(r.dwLocalPort as u16) == self.port
-                    && u16::from_be(r.dwRemotePort as u16) == local
-                    && r.dwState == 5
-            }) {
+            let local = io
+                .local_addr()
+                .map_err(|_| "failed to determine controller socket")?
+                .port();
+            // 核对已建立连接的服务端四元组归属托管内核，避免端口重绑或同机抢注劫持。
+            if !crate::ports::owns_established_loopback(self.pid, self.port, local)? {
                 return Err("controller connection does not belong to managed core".into());
             }
         }

@@ -2,7 +2,8 @@
   "title": "プロセス振り分け",
   "subtitle": {
     "empty": "プロセスやインストールパスごとに出口ノードと障害保護ポリシーを指定",
-    "summary": "{{total}} 件のルール · {{live}} 件有効 · {{block}} 件ブロック保護 · {{flows}} 件の接続"
+    "summary": "{{total}} 件のルール · {{live}} 件有効 · {{block}} 件ブロック保護 · {{flows}} 件の接続",
+    "summaryNoGuard": "{{total}} 件のルール · {{live}} 件有効 · {{flows}} 件の接続"
   },
   "actions": {
     "testAll": "一括測定",
@@ -126,7 +127,7 @@
     "errorDesc": "サービスコンポーネントエラー: {{message}}",
     "ownedLabel": "コンポーネント使用中",
     "ownedTitle": "他ユーザーがサービスを使用中",
-    "ownedDesc": "サービスコンポーネントが他の Windows ユーザーによって使用されています。該当アカウントでアンインストールしてから再試行してください。",
+    "ownedDesc": "サービスコンポーネントは他のシステムユーザーに所有されています。該当アカウントでアンインストールしてから再試行してください。",
     "coreStartingLabel": "コア起動中…",
     "coreCrashedLabel": "コア異常終了",
     "coreStoppedLabel": "コア停止中",

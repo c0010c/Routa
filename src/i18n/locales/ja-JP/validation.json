@@ -41,9 +41,11 @@
     "NotExe": ".exe ファイルである必要があります",
     "ProcessNameEmpty": "プロセス名を入力してください",
     "ProcessNameContainsPath": "プロセス名で一致させる場合は app.exe のように名前のみを入力してください",
+    "ProcessNameContainsPathUnix": "プロセス名で一致させる場合は curl のように名前のみを入力してください",
     "ProcessNameInvalidChars": "プロセス名に , ; * ? \" は使用できません",
     "ControlChars": "プロセス名またはパスに制御文字を含めることはできません",
     "ForbiddenSelfOrCore": "Routa 本体や mihomo コアをプロセス振り分けの対象にすることはできません",
+    "ScriptNotSupported": "スクリプトファイル（#!）はプロセス一致に非対応です。対象ツール側でローカルプロキシポートを設定してください",
     "GuardFileNameMismatch": "ファイル名がプロセス名 {{expected}} と一致しません"
   },
   "intervalField": {

@@ -2,7 +2,8 @@
   "title": "프로세스 라우팅",
   "subtitle": {
     "empty": "프로세스나 설치 경로별로 출구 노드와 장애 보호 정책을 지정하세요",
-    "summary": "규칙 {{total}}개 · 프록시 활성 {{live}}개 · 차단 보호 {{block}}개 · 활성 연결 {{flows}}개"
+    "summary": "규칙 {{total}}개 · 프록시 활성 {{live}}개 · 차단 보호 {{block}}개 · 활성 연결 {{flows}}개",
+    "summaryNoGuard": "규칙 {{total}}개 · 프록시 활성 {{live}}개 · 활성 연결 {{flows}}개"
   },
   "actions": {
     "testAll": "전체 측정",
@@ -126,7 +127,7 @@
     "errorDesc": "서비스 구성 요소 오류: {{message}}",
     "ownedLabel": "서비스 사용 중",
     "ownedTitle": "다른 사용자가 서비스 사용 중",
-    "ownedDesc": "서비스 구성 요소를 다른 Windows 사용자가 사용 중입니다. 해당 계정에서 제거한 후 다시 시도하세요.",
+    "ownedDesc": "서비스 구성 요소가 다른 시스템 사용자에게 속해 있습니다. 해당 계정에서 제거한 후 다시 시도하세요.",
     "coreStartingLabel": "코어 시작 중…",
     "coreCrashedLabel": "코어 비정상 종료",
     "coreStoppedLabel": "코어 중지됨",

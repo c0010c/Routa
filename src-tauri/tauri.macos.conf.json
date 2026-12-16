@@ -1,4 +1,5 @@
 {
+  "productName": "Routa",
   "bundle": {
     "targets": ["dmg", "app"],
     "externalBin": ["binaries/routa-mihomo", "binaries/routa-procsvc"],

@@ -13,6 +13,7 @@ import {
   useProcRouteStatus,
 } from "../api/procroute";
 import { serviceLabel, tunLabel, guardLabel } from "../lib/routingStatus";
+import { resolveDesktopCapabilities } from "../lib/processRule";
 import { resolveDefaultListenerId } from "../lib/overviewModel";
 import { getLastNonDiagRoute } from "../components/AppShell";
 import { CoreActionGroup } from "../components/OverviewShared";
@@ -55,10 +56,11 @@ export function DiagnosticsPage() {
 
   const core = status?.core;
   const component = procStatus?.component;
+  const effectiveCaps = resolveDesktopCapabilities(desktop?.capabilities);
   const tunSupported =
-    desktop?.capabilities?.tun ?? procStatus?.guard_state !== "Unsupported";
+    effectiveCaps?.tun ?? procStatus?.guard_state !== "Unsupported";
   const processRoutingSupported =
-    desktop?.capabilities?.process_routing ?? procStatus?.guard_state !== "Unsupported";
+    effectiveCaps?.process_routing ?? procStatus?.guard_state !== "Unsupported";
   const connectionMode = desktop?.connection ?? null;
   const listeners = useMemo(() => (model?.listeners ?? []), [model]);
   const effectiveIds = useMemo(

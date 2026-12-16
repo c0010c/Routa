@@ -41,9 +41,11 @@
     "NotExe": "Deve ser um arquivo .exe",
     "ProcessNameEmpty": "O nome do processo não pode ficar vazio",
     "ProcessNameContainsPath": "Ao corresponder por nome, informe apenas o nome do processo, ex.: app.exe",
+    "ProcessNameContainsPathUnix": "Ao corresponder por nome, informe apenas o nome do processo, ex.: curl",
     "ProcessNameInvalidChars": "O nome do processo não pode conter , ; * ? \"",
     "ControlChars": "O nome do processo ou caminho não pode conter caracteres de controle",
     "ForbiddenSelfOrCore": "Não é possível rotear o próprio Routa ou o núcleo mihomo",
+    "ScriptNotSupported": "Arquivos de script (#!) não podem ser filtrados por processo; configure uma porta de proxy local nessa ferramenta",
     "GuardFileNameMismatch": "O nome do arquivo não corresponde ao processo {{expected}}"
   },
   "intervalField": {

@@ -8,6 +8,7 @@ import type {
   ValidationError,
 } from "../bindings";
 import i18n from "../i18n";
+import { isWindowsPlatform } from "./processRule";
 
 export interface FieldErrors {
   name?: string;
@@ -35,6 +36,14 @@ export function formatExePathProblem(reason: ExePathProblem): string {
     return i18n.t("validation:exePathProblem.GuardFileNameMismatch", {
       expected: reason.GuardFileNameMismatch.expected,
     });
+  }
+  if (!isWindowsPlatform()) {
+    if (reason === "ProcessNameContainsPath") {
+      return i18n.t("validation:exePathProblem.ProcessNameContainsPathUnix");
+    }
+    if (reason === "NotAbsoluteLocalPath") {
+      return i18n.t("common:processRule.notUnixFullPath");
+    }
   }
   return i18n.t(`validation:exePathProblem.${reason}`);
 }

@@ -2,7 +2,8 @@
   "title": "Perutean Proses",
   "subtitle": {
     "empty": "Tetapkan node keluar dan kebijakan blokir saat gagal per proses atau jalur instalasi",
-    "summary": "{{total}} aturan · {{live}} aktif · {{block}} blokir gagal · {{flows}} aliran aktif"
+    "summary": "{{total}} aturan · {{live}} aktif · {{block}} blokir gagal · {{flows}} aliran aktif",
+    "summaryNoGuard": "{{total}} aturan · {{live}} aktif · {{flows}} aliran aktif"
   },
   "actions": {
     "testAll": "Uji Semua",
@@ -126,7 +127,7 @@
     "errorDesc": "Kesalahan komponen layanan: {{message}}",
     "ownedLabel": "Layanan Digunakan",
     "ownedTitle": "Layanan Dimiliki Pengguna Lain",
-    "ownedDesc": "Komponen layanan dimiliki pengguna Windows lain. Copot pemasangannya di akun tersebut lalu coba lagi.",
+    "ownedDesc": "Komponen layanan dimiliki oleh pengguna sistem lain. Copot dari akun tersebut lalu coba lagi.",
     "coreStartingLabel": "Inti Memulai…",
     "coreCrashedLabel": "Inti Bermasalah",
     "coreStoppedLabel": "Inti Berhenti",

@@ -787,10 +787,49 @@ impl Inner {
         res
     }
 
+    async fn resolve_listening_owners(
+        &self,
+        service: Option<&Arc<dyn CoreChannel>>,
+        ports: &[u16],
+    ) -> (HashMap<u16, u32>, bool) {
+        if let Some(ch) = service {
+            if let Ok(owners) = ch.listening_owners(ports).await {
+                return (owners, true);
+            }
+        }
+        (self.ports.listening_owners_immediate(ports), false)
+    }
+
+    pub(super) async fn port_owned_by(
+        &self,
+        port: u16,
+        pid: u32,
+        service: Option<&Arc<dyn CoreChannel>>,
+    ) -> bool {
+        if let Some(ch) = service {
+            match ch.listening_owners(&[port]).await {
+                Ok(owners) => return owners.get(&port) == Some(&pid),
+                Err(_) => return false,
+            }
+        }
+        self.ports.listening_owners(&[port]).get(&port) == Some(&pid)
+    }
+
     async fn launch_core(self: &Arc<Self>, eng: &mut Engine) -> Result<(), BackendError> {
         if let Some((port, pid)) = eng.retiring_controller {
             let deadline = Instant::now() + READY_TIMEOUT;
-            while self.ports.listening_owners(&[port]).get(&port) == Some(&pid) {
+            loop {
+                let current_service = self.service.lock().unwrap().clone();
+                let (owners, from_service) = self
+                    .resolve_listening_owners(current_service.as_ref(), &[port])
+                    .await;
+                let still_held = match owners.get(&port) {
+                    Some(&owner) => owner == pid || (!from_service && owner == 0),
+                    None => false,
+                };
+                if !still_held {
+                    break;
+                }
                 if Instant::now() >= deadline {
                     return Err(ErrorCode::CoreWaitingPortRelease.into());
                 }
@@ -819,7 +858,17 @@ impl Inner {
         // app's mihomo without a secret): wait until our child holds the port.
         let deadline = Instant::now() + READY_TIMEOUT;
         loop {
-            match self.ports.listening_owners(&[port]).get(&port) {
+            let owners = match &service {
+                Some(channel) => match channel.listening_owners(&[port]).await {
+                    Ok(map) => map,
+                    Err(e) => {
+                        let _ = started.handle.stop().await;
+                        return Err(BackendError::detail(ErrorCode::CoreStartFailed, e));
+                    }
+                },
+                None => self.ports.listening_owners(&[port]),
+            };
+            match owners.get(&port) {
                 Some(&owner) if owner != pid => {
                     let _ = started.handle.stop().await;
                     let err = BackendError::params(
@@ -867,11 +916,11 @@ impl Inner {
         }
         eng.core = Some(CoreRun {
             controller_port: port,
-            service,
+            service: service.clone(),
             handle,
             secret,
             pid,
-            applier: Applier::new(api, self.ports.clone(), config),
+            applier: Applier::new(api, self.ports.clone(), config).with_service(service),
             started: Instant::now(),
             log_stream,
         });
@@ -1056,27 +1105,39 @@ impl Inner {
                 reason: ErrorCode::ShuttingDown.into(),
             });
         }
-        let (sub, port) = {
+        let (sub, candidate) = {
             let mut eng = self.engine.lock().await;
             let sub = eng.model.subscriptions.iter().find(|s| &s.id == id)?.clone();
-            let core_pid = eng.core.as_ref().map(|c| c.pid);
+            let core_info = eng.core.as_ref().map(|c| (c.pid, c.service.clone()));
             let Engine { model, alloc, .. } = &mut *eng;
             let fetch = fetch_listener_ports(model, alloc);
             let st = self.status.lock().unwrap();
-            let port = sub.fallback_exit.as_ref().and_then(|exit| {
-                if sub.fallback_listener.as_ref().is_some_and(|id| !st.effective_listeners.contains(id)) { return None; }
+            let candidate = sub.fallback_exit.as_ref().and_then(|exit| {
+                if sub
+                    .fallback_listener
+                    .as_ref()
+                    .is_some_and(|id| !st.effective_listeners.contains(id))
+                {
+                    return None;
+                }
                 let ok = st.health.exits.get(exit).is_some_and(|h| h.status == ExitStatus::Ok);
-                let pid = core_pid.filter(|_| ok)?;
+                let (pid, svc) = core_info.filter(|_| ok)?;
                 let port = fetch.iter().find(|(e, _)| e == exit).map(|(_, p)| *p)?;
+                Some((port, pid, svc))
+            });
+            (sub, candidate)
+        };
+        let port = match candidate {
+            Some((port, pid, svc)) => {
                 // The URL carries the subscription token: only hand it to a
                 // port our own mihomo listens on.
-                let owned = self.ports.listening_owners(&[port]).get(&port) == Some(&pid);
+                let owned = self.port_owned_by(port, pid, svc.as_ref()).await;
                 if !owned {
                     eprintln!("runtime: fetch port {port} is not held by mihomo; skipping the fallback");
                 }
                 owned.then_some(port)
-            });
-            (sub, port)
+            }
+            None => None,
         };
 
         let downloaded = download_subscription(&sub, port).await;
@@ -1137,9 +1198,7 @@ impl Inner {
         }
     }
 
-    fn refresh_tun_routes(&self) -> Result<(), BackendError> {
-        let active = self.status.lock().unwrap().tun_mode != TunMode::Off;
-        let result = self.nics.check_tun_routes(active);
+    fn apply_tun_route_check_result(&self, active: bool, result: &Result<(), BackendError>) {
         let warning = result.as_ref().err();
         let mut status = self.status.lock().unwrap();
         if (status.tun_mode != TunMode::Off) == active && status.tun_route_warning.as_ref() != warning {
@@ -1147,6 +1206,22 @@ impl Inner {
             drop(status);
             self.emit_status();
         }
+    }
+
+    fn refresh_tun_routes(&self) -> Result<(), BackendError> {
+        let active = self.status.lock().unwrap().tun_mode != TunMode::Off;
+        let result = self.nics.check_tun_routes(active);
+        self.apply_tun_route_check_result(active, &result);
+        result
+    }
+
+    async fn refresh_tun_routes_async(self: &Arc<Self>) -> Result<(), BackendError> {
+        let active = self.status.lock().unwrap().tun_mode != TunMode::Off;
+        let nics = Arc::clone(&self.nics);
+        let result = tokio::task::spawn_blocking(move || nics.check_tun_routes(active))
+            .await
+            .map_err(|e| BackendError::detail(ErrorCode::TunRouteCheckFailed, e.to_string()))?;
+        self.apply_tun_route_check_result(active, &result);
         result
     }
 
@@ -1285,7 +1360,15 @@ impl Runtime {
         events: mpsc::Sender<RuntimeEvent>,
     ) -> Self {
         let mut errors = Vec::new();
-        let (model, persist_model) = load_or_quarantine(store.load_model(), &store.state_path(), &mut errors);
+        let (mut model, persist_model) =
+            load_or_quarantine(store.load_model(), &store.state_path(), &mut errors);
+        let before_norm = model.clone();
+        normalize(&mut model);
+        if persist_model && model != before_norm && validate(&model).is_ok() {
+            if let Err(e) = store.save_model(&model) {
+                eprintln!("runtime: failed to persist normalized model on startup: {e}");
+            }
+        }
         let (totals, persist_totals): (TrafficTotals, bool) =
             load_or_quarantine(store.load_totals(), &store.traffic_path(), &mut errors);
         let interfaces = nics.list();

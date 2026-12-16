@@ -40,6 +40,7 @@
   },
   "file_picker": {
     "dialog_title": "애플리케이션 선택 (.exe)",
+    "unix_dialog_title": "애플리케이션 선택",
     "exe_filter": "실행 파일 (*.exe)|*.exe|모든 파일 (*.*)|*.*"
   },
   "notifications": {
@@ -64,7 +65,7 @@
       "merged_list_sep": ", ",
       "merged_etc_suffix": " 등",
       "network_offline_title": "네트워크가 오프라인일 수 있음",
-      "network_offline_os_body": "Windows에서 인터넷 연결 없음이 보고되어 노드 상태 업데이트가 일시 중지되었습니다.",
+      "network_offline_os_body": "시스템에서 인터넷 연결 없음을 보고하여 노드 상태 업데이트를 일시 중지했습니다.",
       "network_offline_probes_body": "모니터링 중인 노드 {count}개가 동시에 실패했습니다. 네트워크를 확인하세요.",
       "network_restored_title": "네트워크 복구됨",
       "network_restored_os_body": "인터넷 연결이 복구되었습니다.",

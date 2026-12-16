@@ -79,6 +79,8 @@ struct OwnerMeta {
     service_sha256: String,
     #[serde(default)]
     core_sha256: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    app_path: Option<String>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -245,6 +247,312 @@ fn read_owner_meta() -> Option<OwnerMeta> {
     serde_json::from_slice(&bytes).ok()
 }
 
+fn write_owner_meta_atomic(meta: &OwnerMeta) -> Result<(), String> {
+    let meta_bytes = serde_json::to_vec_pretty(meta).map_err(|e| e.to_string())?;
+    let meta_path = owner_meta_path();
+    let meta_tmp = meta_path.with_extension("tmp");
+    fs::write(&meta_tmp, &meta_bytes).map_err(|e| e.to_string())?;
+    fs::set_permissions(&meta_tmp, fs::Permissions::from_mode(0o644))
+        .map_err(|e| e.to_string())?;
+    fs::rename(&meta_tmp, &meta_path).map_err(|e| e.to_string())
+}
+
+fn is_transient_or_trash_component(comp: &str) -> bool {
+    comp.eq_ignore_ascii_case(".Trash")
+        || comp.eq_ignore_ascii_case(".Trashes")
+        || comp.eq_ignore_ascii_case("AppTranslocation")
+}
+
+/// Extracts the outermost `*.app` bundle root from an executable or `--source` directory path,
+/// rejecting relative paths, Trash directories, and Gatekeeper AppTranslocation mounts.
+fn extract_macos_app_bundle_root(path: &Path) -> Option<PathBuf> {
+    if !path.is_absolute() {
+        return None;
+    }
+    for comp in path.components() {
+        if let std::path::Component::Normal(os) = comp {
+            if let Some(s) = os.to_str() {
+                if is_transient_or_trash_component(s) {
+                    return None;
+                }
+            }
+        }
+    }
+    let mut outermost: Option<&Path> = None;
+    for anc in path.ancestors() {
+        if anc
+            .extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|e| e.eq_ignore_ascii_case("app"))
+        {
+            outermost = Some(anc);
+        }
+    }
+    let bundle = outermost?;
+    bundle
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .map(|_| bundle.to_path_buf())
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn is_routa_macos_main_executable_path(exe_path: &str) -> bool {
+    let trimmed = exe_path.trim_end_matches('/');
+    trimmed
+        .to_ascii_lowercase()
+        .ends_with(".app/contents/macos/routa")
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn standard_app_bundle_exists(system_apps_dir: &Path, owner_home_dir: Option<&Path>) -> bool {
+    // Fail-safe: if owner home directory cannot be resolved, do not declare standard paths absent.
+    let Some(home) = owner_home_dir else {
+        return true;
+    };
+    let user_apps = home.join("Applications");
+    for dir in [system_apps_dir, user_apps.as_path()] {
+        for name in ["Routa.app", "routa.app"] {
+            if dir.join(name).exists() {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+#[cfg(any(target_os = "macos", test))]
+const SELF_CLEANUP_REQUIRED_TICKS: u32 = 5;
+
+#[cfg(any(target_os = "macos", test))]
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct SelfCleanupSnapshot {
+    is_idle: bool,
+    owner_uid: u32,
+    registered_app_path: Option<PathBuf>,
+    console_uid: Option<u32>,
+    parent_mounted: bool,
+    original_app_exists: bool,
+    standard_location_app_exists: bool,
+    owner_routa_process_running: bool,
+}
+
+#[cfg(any(target_os = "macos", test))]
+impl SelfCleanupSnapshot {
+    fn all_gates_passed(&self) -> bool {
+        if !self.is_idle || self.owner_uid == 0 || self.registered_app_path.is_none() {
+            return false;
+        }
+        // Gate 1 (Session & Volume): owner is actively logged into GUI console & parent dir is mounted.
+        if self.console_uid != Some(self.owner_uid) || !self.parent_mounted {
+            return false;
+        }
+        // Gate 2 (Multi-path Absence & Process Table): original path gone, neither /Applications
+        // nor ~/Applications has {Routa,routa}.app, and no live */Contents/MacOS/routa process runs.
+        !self.original_app_exists
+            && !self.standard_location_app_exists
+            && !self.owner_routa_process_running
+    }
+}
+
+#[cfg(any(target_os = "macos", test))]
+#[derive(Debug, Default)]
+struct SelfCleanupTracker {
+    consecutive_ticks: u32,
+}
+
+#[cfg(any(target_os = "macos", test))]
+impl SelfCleanupTracker {
+    #[cfg(target_os = "macos")]
+    fn reset(&mut self) {
+        self.consecutive_ticks = 0;
+    }
+
+    fn observe(&mut self, snap: &SelfCleanupSnapshot) -> bool {
+        if snap.all_gates_passed() {
+            self.consecutive_ticks = self.consecutive_ticks.saturating_add(1);
+            self.consecutive_ticks >= SELF_CLEANUP_REQUIRED_TICKS
+        } else {
+            self.consecutive_ticks = 0;
+            false
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn console_owner_uid() -> Option<u32> {
+    fs::metadata("/dev/console").ok().map(|m| m.uid())
+}
+
+#[cfg(target_os = "macos")]
+fn resolve_user_home_dir(uid: u32) -> Option<PathBuf> {
+    let mut buf_len = unsafe { libc::sysconf(libc::_SC_GETPW_R_SIZE_MAX) };
+    if buf_len <= 0 {
+        buf_len = 4096;
+    }
+    let mut buf = vec![0u8; buf_len as usize];
+    loop {
+        let mut pwd = unsafe { std::mem::zeroed::<libc::passwd>() };
+        let mut result: *mut libc::passwd = std::ptr::null_mut();
+        let rc = unsafe {
+            libc::getpwuid_r(
+                uid as libc::uid_t,
+                &mut pwd,
+                buf.as_mut_ptr().cast(),
+                buf.len(),
+                &mut result,
+            )
+        };
+        if rc == 0 {
+            if result.is_null() || pwd.pw_dir.is_null() {
+                return None;
+            }
+            let raw = unsafe { CStr::from_ptr(pwd.pw_dir) }.to_str().ok()?.trim();
+            return (!raw.is_empty()).then(|| PathBuf::from(raw));
+        }
+        if rc == libc::ERANGE && buf.len() < 1024 * 1024 {
+            buf.resize(buf.len() * 2, 0);
+            continue;
+        }
+        return None;
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn owner_has_running_routa_process(owner_uid: u32) -> bool {
+    use libproc::libproc::proc_pid::pidpath;
+    use libproc::processes::{pids_by_type, ProcFilter};
+
+    let Ok(euid_pids) = pids_by_type(ProcFilter::ByUID { uid: owner_uid }) else {
+        // Fail-safe: if kernel PID enumeration fails, assume running to prevent false uninstall.
+        return true;
+    };
+    let ruid_pids = pids_by_type(ProcFilter::ByRealUID { ruid: owner_uid }).unwrap_or_default();
+
+    let mut seen = HashSet::with_capacity(euid_pids.len() + ruid_pids.len());
+    for pid in euid_pids.into_iter().chain(ruid_pids) {
+        if pid == 0 || !seen.insert(pid) {
+            continue;
+        }
+        if let Ok(path) = pidpath(pid as i32) {
+            if is_routa_macos_main_executable_path(&path) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+#[cfg(target_os = "macos")]
+fn probe_macos_self_cleanup(
+    is_idle: bool,
+    owner_uid: u32,
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    registered_app_path: Option<PathBuf>,
+) -> SelfCleanupSnapshot {
+    let console_uid = console_owner_uid();
+    let parent_mounted = registered_app_path
+        .as_ref()
+        .and_then(|p| p.parent())
+        .is_some_and(|parent| parent.is_dir());
+    let original_app_exists = registered_app_path
+        .as_ref()
+        .is_some_and(|p| p.exists());
+    let owner_home = resolve_user_home_dir(owner_uid);
+    let standard_location_app_exists =
+        standard_app_bundle_exists(Path::new("/Applications"), owner_home.as_deref());
+    let owner_routa_process_running = if is_idle && registered_app_path.is_some() && owner_uid != 0
+    {
+        owner_has_running_routa_process(owner_uid)
+    } else {
+        false
+    };
+
+    SelfCleanupSnapshot {
+        is_idle,
+        owner_uid,
+        registered_app_path,
+        console_uid,
+        parent_mounted,
+        original_app_exists,
+        standard_location_app_exists,
+        owner_routa_process_running,
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn maybe_register_client_app_path(st: &mut SessionState, routa_pid: u32) {
+    use libproc::libproc::bsd_info::BSDInfo;
+    use libproc::libproc::proc_pid::{pidinfo, pidpath};
+
+    if routa_pid == 0 || st.owner_uid == 0 {
+        return;
+    }
+    let Ok(info) = pidinfo::<BSDInfo>(routa_pid as i32, 0) else {
+        return;
+    };
+    if info.pbi_uid != st.owner_uid && info.pbi_ruid != st.owner_uid {
+        return;
+    }
+    let Ok(exe_path) = pidpath(routa_pid as i32) else {
+        return;
+    };
+    if !is_routa_macos_main_executable_path(&exe_path) {
+        return;
+    }
+    let Some(bundle_root) = extract_macos_app_bundle_root(Path::new(&exe_path)) else {
+        return;
+    };
+    if st.registered_app_path.as_ref() == Some(&bundle_root) {
+        return;
+    }
+    st.registered_app_path = Some(bundle_root.clone());
+    if let Some(mut meta) = read_owner_meta() {
+        if meta.owner_uid == st.owner_uid {
+            let next_str = bundle_root.to_string_lossy().into_owned();
+            if meta.app_path.as_deref() != Some(next_str.as_str()) {
+                meta.app_path = Some(next_str);
+                let _ = write_owner_meta_atomic(&meta);
+            }
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+async fn self_uninstall_and_exit(state: &Arc<Mutex<SessionState>>) -> ! {
+    use std::os::unix::process::CommandExt;
+    use std::process::Stdio;
+
+    // 1. Stop managed core first.
+    state.lock().await.core.stop();
+
+    // 2. Delete LaunchDaemon plist BEFORE launchctl bootout so KeepAlive=true never respawns a zombie.
+    let _ = fs::remove_file(LAUNCHD_PLIST);
+
+    // 3. Remove socket, install dir, and data dir.
+    let _ = fs::remove_file(UNIX_SOCKET_PATH);
+    if let Some(parent) = Path::new(UNIX_SOCKET_PATH).parent() {
+        let _ = fs::remove_dir(parent);
+    }
+    let _ = fs::remove_dir_all(INSTALL_DIR);
+    let _ = fs::remove_dir_all(DATA_DIR);
+
+    // 4. Detach into a fresh session to unregister the launchd job, then exit(0).
+    let target = format!("system/{UNIX_SERVICE_ID}");
+    let mut cmd = StdCommand::new("/bin/launchctl");
+    cmd.args(["bootout", &target])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    unsafe {
+        cmd.pre_exec(|| {
+            let _ = libc::setsid();
+            Ok(())
+        });
+    }
+    let _ = cmd.spawn();
+    std::process::exit(0);
+}
+
 fn resolve_source_binaries(source: &Path) -> Result<(PathBuf, PathBuf), (u8, String)> {
     let self_exe = std::env::current_exe().map_err(|e| (3, e.to_string()))?;
     let svc_prod = source.join("routa-procsvc");
@@ -395,18 +703,27 @@ fn install_service(
     let service_sha256 = sha256_file(&dst_svc).map_err(|e| (3, e))?;
     let core_sha256 = sha256_file(&dst_core).map_err(|e| (3, e))?;
 
+    let app_path = if cfg!(target_os = "macos") {
+        extract_macos_app_bundle_root(source)
+            .map(|p| p.to_string_lossy().into_owned())
+            .or_else(|| {
+                read_owner_meta()
+                    .filter(|m| m.owner_uid == owner_uid)
+                    .and_then(|m| m.app_path)
+                    .filter(|p| Path::new(p).exists())
+            })
+    } else {
+        None
+    };
+
     let meta = OwnerMeta {
         owner_uid,
         proto_version: PROTO_VERSION,
         service_sha256,
         core_sha256,
+        app_path,
     };
-    let meta_bytes = serde_json::to_vec_pretty(&meta).map_err(|e| (3, e.to_string()))?;
-    let meta_tmp = owner_meta_path().with_extension("tmp");
-    fs::write(&meta_tmp, &meta_bytes).map_err(|e| (3, e.to_string()))?;
-    fs::set_permissions(&meta_tmp, fs::Permissions::from_mode(0o644))
-        .map_err(|e| (3, e.to_string()))?;
-    fs::rename(&meta_tmp, owner_meta_path()).map_err(|e| (3, e.to_string()))?;
+    write_owner_meta_atomic(&meta).map_err(|e| (3, e))?;
 
     #[cfg(target_os = "macos")]
     {
@@ -425,10 +742,7 @@ fn install_service(
   <key>RunAtLoad</key>
   <true/>
   <key>KeepAlive</key>
-  <dict>
-    <key>SuccessfulExit</key>
-    <false/>
-  </dict>
+  <true/>
 </dict>
 </plist>
 "#,
@@ -568,6 +882,7 @@ impl UnixGuard {
 
 impl Guard for UnixGuard {
     fn ensure_block(&mut self, exe: &str) -> Result<(), String> {
+        let _ = exe;
         match self {
             #[cfg(target_os = "linux")]
             Self::Linux(g) => g.ensure_block(exe),
@@ -581,6 +896,7 @@ impl Guard for UnixGuard {
     }
 
     fn remove_block(&mut self, exe: &str) -> Result<(), String> {
+        let _ = exe;
         match self {
             #[cfg(target_os = "linux")]
             Self::Linux(g) => g.remove_block(exe),
@@ -604,6 +920,7 @@ impl Guard for UnixGuard {
     }
 
     fn permit_tun(&mut self, exe: &str, luid: u64) -> Result<(), String> {
+        let _ = (exe, luid);
         match self {
             #[cfg(target_os = "linux")]
             Self::Linux(g) => g.permit_tun(exe, luid),
@@ -614,6 +931,7 @@ impl Guard for UnixGuard {
     }
 
     fn revoke(&mut self, exe: &str) -> Result<(), String> {
+        let _ = exe;
         match self {
             #[cfg(target_os = "linux")]
             Self::Linux(g) => g.revoke(exe),
@@ -656,6 +974,7 @@ enum UnixConnKiller {
 
 impl ConnKiller for UnixConnKiller {
     fn reset_ipv4_tcp(&mut self, exe: &str, path_rule_exes: &[String]) -> Result<u32, String> {
+        let _ = (exe, path_rule_exes);
         match self {
             #[cfg(target_os = "linux")]
             Self::Linux(k) => k.reset_ipv4_tcp(exe, path_rule_exes),
@@ -702,6 +1021,8 @@ fn applied(errors: Vec<String>) -> Response {
 struct SessionState {
     core: CoreHost,
     owner_uid: u32,
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    registered_app_path: Option<PathBuf>,
     guard_backend: GuardBackendState,
     reconciler: Reconciler<UnixGuard, UnixConnKiller>,
     state_path: PathBuf,
@@ -752,6 +1073,7 @@ impl SessionState {
         let mut st = Self {
             core: CoreHost::new(install_dir),
             owner_uid,
+            registered_app_path: None,
             guard_backend,
             reconciler: Reconciler::new(guard, killer),
             state_path,
@@ -907,7 +1229,7 @@ fn now_unix() -> i64 {
         .unwrap_or(0)
 }
 
-fn pid_alive(pid: u32) -> bool {
+pub(crate) fn pid_alive(pid: u32) -> bool {
     if pid == 0 {
         return false;
     }
@@ -1018,11 +1340,31 @@ async fn reject_short_lived_client(mut stream: UnixStream, msg: &'static str) {
     let _ = stream.shutdown().await;
 }
 
+const HELLO_TIMEOUT: Duration = Duration::from_secs(5);
+
 async fn handle_client(
+    stream: UnixStream,
+    state: Arc<Mutex<SessionState>>,
+    cancel: watch::Receiver<bool>,
+) {
+    handle_client_with_timeout(stream, state, cancel, HELLO_TIMEOUT).await;
+}
+
+async fn handle_client_with_timeout(
     mut stream: UnixStream,
     state: Arc<Mutex<SessionState>>,
     mut cancel: watch::Receiver<bool>,
+    unattached_timeout: Duration,
 ) {
+    let peer_pid = stream
+        .peer_cred()
+        .ok()
+        .and_then(|c| c.pid())
+        .and_then(|p| u32::try_from(p).ok())
+        .filter(|&p| p > 0);
+    let unattached_deadline = tokio::time::Instant::now() + unattached_timeout;
+    let mut hello_ok = false;
+    let mut hello_rejected = false;
     let mut attached_pid: Option<u32> = None;
     let mut said_goodbye = false;
     let mut service_stopping = false;
@@ -1040,7 +1382,16 @@ async fn handle_client(
                 service_stopping = true;
                 break;
             }
-            res = read_request(&mut stream) => match res {
+            res = async {
+                if attached_pid.is_none() {
+                    match tokio::time::timeout_at(unattached_deadline, read_request(&mut stream)).await {
+                        Ok(r) => r,
+                        Err(_) => Ok(None),
+                    }
+                } else {
+                    read_request(&mut stream).await
+                }
+            } => match res {
                 Ok(Some(req)) => req,
                 Ok(None) | Err(_) => break,
             },
@@ -1059,6 +1410,8 @@ async fn handle_client(
         let resp = match req {
             Request::Hello { version } => {
                 let accepted = version == PROTO_VERSION;
+                hello_ok = accepted;
+                hello_rejected = !accepted;
                 let reply = Response::Hello {
                     version: PROTO_VERSION,
                     accepted,
@@ -1069,19 +1422,50 @@ async fn handle_client(
                 }
                 continue;
             }
+            _ if !hello_ok => Response::Error(
+                if hello_rejected {
+                    "protocol version mismatch"
+                } else {
+                    "first message in session must be Hello"
+                }
+                .into(),
+            ),
             Request::Attach { routa_pid } => {
-                attached_pid = Some(routa_pid);
-                Response::Ok
+                if peer_pid != Some(routa_pid) || !pid_alive(routa_pid) {
+                    Response::Error("management PID does not match socket client".into())
+                } else {
+                    attached_pid = Some(routa_pid);
+                    #[cfg(target_os = "macos")]
+                    {
+                        let mut st = state.lock().await;
+                        maybe_register_client_app_path(&mut st, routa_pid);
+                    }
+                    Response::Ok
+                }
             }
             Request::Apply(desired) => {
-                attached_pid = Some(desired.routa_pid);
-                let mut st = state.lock().await;
-                st.apply_desired(desired, false)
+                let routa_pid = desired.routa_pid;
+                if peer_pid != Some(routa_pid) || !pid_alive(routa_pid) {
+                    Response::Error("management PID does not match socket client".into())
+                } else {
+                    attached_pid = Some(routa_pid);
+                    let mut st = state.lock().await;
+                    #[cfg(target_os = "macos")]
+                    maybe_register_client_app_path(&mut st, routa_pid);
+                    st.apply_desired(desired, false)
+                }
             }
             Request::RetryApply(desired) => {
-                attached_pid = Some(desired.routa_pid);
-                let mut st = state.lock().await;
-                st.apply_desired(desired, true)
+                let routa_pid = desired.routa_pid;
+                if peer_pid != Some(routa_pid) || !pid_alive(routa_pid) {
+                    Response::Error("management PID does not match socket client".into())
+                } else {
+                    attached_pid = Some(routa_pid);
+                    let mut st = state.lock().await;
+                    #[cfg(target_os = "macos")]
+                    maybe_register_client_app_path(&mut st, routa_pid);
+                    st.apply_desired(desired, true)
+                }
             }
             Request::GetStatus => {
                 let mut st = state.lock().await;
@@ -1091,6 +1475,7 @@ async fn handle_client(
                 let mut st = state.lock().await;
                 st.cleanup_stale_filters()
             }
+            Request::ListeningOwners { ports } => crate::ports::listening_owners_response(&ports),
             Request::Goodbye => {
                 said_goodbye = true;
                 let mut st = state.lock().await;
@@ -1100,18 +1485,32 @@ async fn handle_client(
                 break;
             }
             Request::Core(op) => {
-                let prepared = {
-                    let mut st = state.lock().await;
-                    st.core.prepare(op)
-                };
-                match prepared {
-                    Ok(Prepared::Immediate(resp)) => resp,
-                    Ok(Prepared::Network(work)) => {
-                        let result = work.execute().await;
+                if attached_pid.is_none() || said_goodbye {
+                    Response::Error(
+                        "complete Hello handshake and Attach current management process first"
+                            .into(),
+                    )
+                } else {
+                    let prepared = {
                         let mut st = state.lock().await;
-                        st.core.finish(work, result)
+                        st.core.prepare(op)
+                    };
+                    match prepared {
+                        Ok(Prepared::Immediate(resp)) => resp,
+                        Ok(Prepared::Network(work)) => {
+                            let result = tokio::select! {
+                                biased;
+                                _ = cancel.changed() => {
+                                    service_stopping = true;
+                                    break;
+                                }
+                                result = work.execute() => result,
+                            };
+                            let mut st = state.lock().await;
+                            st.core.finish(work, result)
+                        }
+                        Err(msg) => Response::Error(msg),
                     }
-                    Err(msg) => Response::Error(msg),
                 }
             }
         };
@@ -1192,6 +1591,17 @@ async fn serve_listener_loop(
     let mut active_client: Option<(watch::Sender<bool>, tokio::task::JoinHandle<()>)> = None;
     let mut idle_tick = tokio::time::interval(Duration::from_secs(1));
     idle_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    #[cfg(target_os = "macos")]
+    let mut self_cleanup_tick = {
+        let mut iv = tokio::time::interval_at(
+            Instant::now() + Duration::from_secs(60),
+            Duration::from_secs(60),
+        );
+        iv.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        iv
+    };
+    #[cfg(target_os = "macos")]
+    let mut self_cleanup_tracker = SelfCleanupTracker::default();
 
     loop {
         if active_client.as_ref().is_some_and(|(_, h)| h.is_finished()) {
@@ -1210,6 +1620,31 @@ async fn serve_listener_loop(
                 let mut st = state.lock().await;
                 st.core.refresh();
                 st.sync_guard_runtime();
+            }
+            _ = async {
+                #[cfg(target_os = "macos")]
+                {
+                    self_cleanup_tick.tick().await;
+                }
+                #[cfg(not(target_os = "macos"))]
+                {
+                    std::future::pending::<()>().await;
+                }
+            } => {
+                #[cfg(target_os = "macos")]
+                {
+                    let client_busy = active_client.as_ref().is_some_and(|(_, h)| !h.is_finished());
+                    let (is_idle, owner_uid, app_path) = {
+                        let mut st = state.lock().await;
+                        st.core.refresh();
+                        let core_running = st.core.state().pid.is_some();
+                        (!client_busy && !core_running, st.owner_uid, st.registered_app_path.clone())
+                    };
+                    let snap = probe_macos_self_cleanup(is_idle, owner_uid, app_path);
+                    if self_cleanup_tracker.observe(&snap) {
+                        self_uninstall_and_exit(&state).await;
+                    }
+                }
             }
             _ = async {
                 match active_client.as_mut() {
@@ -1240,6 +1675,8 @@ async fn serve_listener_loop(
                     if let Some((_, finished)) = active_client.take() {
                         let _ = finished.await;
                     }
+                    #[cfg(target_os = "macos")]
+                    self_cleanup_tracker.reset();
                     let (cancel_tx, cancel_rx) = watch::channel(false);
                     let st = Arc::clone(&state);
                     let handle = tokio::spawn(async move {
@@ -1262,18 +1699,24 @@ async fn serve_listener_loop(
 }
 
 async fn run_service_loop() -> Result<(), String> {
-    let owner_uid = read_owner_meta().map(|m| m.owner_uid).unwrap_or(0);
+    let owner_meta = read_owner_meta();
+    let owner_uid = owner_meta.as_ref().map(|m| m.owner_uid).unwrap_or(0);
+    let initial_app_path = owner_meta
+        .and_then(|m| m.app_path)
+        .and_then(|raw| extract_macos_app_bundle_root(Path::new(&raw)));
     let sock_path = Path::new(UNIX_SOCKET_PATH);
     let listener = bind_owner_only_socket(sock_path, owner_uid)?;
 
     let data_dir = PathBuf::from(DATA_DIR);
     let _ = fs::create_dir_all(&data_dir);
-    let state = Arc::new(Mutex::new(SessionState::new(
+    let mut initial_state = SessionState::new(
         PathBuf::from(INSTALL_DIR),
         data_dir.clone(),
         owner_uid,
         true,
-    )));
+    );
+    initial_state.registered_app_path = initial_app_path;
+    let state = Arc::new(Mutex::new(initial_state));
 
     let mut sigterm =
         tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
@@ -1305,7 +1748,7 @@ async fn run_service_loop() -> Result<(), String> {
 }
 
 #[cfg(target_os = "linux")]
-fn child_matches_workdir(pid: u32, workdir: &Path) -> bool {
+pub(crate) fn child_matches_workdir(pid: u32, workdir: &Path) -> bool {
     let Ok(bytes) = fs::read(format!("/proc/{pid}/cmdline")) else {
         return false;
     };
@@ -1324,7 +1767,7 @@ fn child_matches_workdir(pid: u32, workdir: &Path) -> bool {
 }
 
 #[cfg(target_os = "macos")]
-fn child_matches_workdir(pid: u32, workdir: &Path) -> bool {
+pub(crate) fn child_matches_workdir(pid: u32, workdir: &Path) -> bool {
     let Ok(out) = StdCommand::new("/bin/ps")
         .args(["-p", &pid.to_string(), "-o", "command="])
         .output()
@@ -1345,7 +1788,7 @@ fn child_matches_workdir(pid: u32, workdir: &Path) -> bool {
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-fn child_matches_workdir(_pid: u32, _workdir: &Path) -> bool {
+pub(crate) fn child_matches_workdir(_pid: u32, _workdir: &Path) -> bool {
     true
 }
 
@@ -1406,6 +1849,7 @@ fn run_watch_parent_eof(child_pid: u32, workdir: Option<&Path>) -> Result<(), (u
     }
     let target = child_pid as libc::pid_t;
     unsafe {
+        libc::kill(-target, libc::SIGTERM);
         libc::kill(target, libc::SIGTERM);
     }
     let term_deadline = std::time::Instant::now() + Duration::from_secs(2);
@@ -1414,11 +1858,20 @@ fn run_watch_parent_eof(child_pid: u32, workdir: Option<&Path>) -> Result<(), (u
     }
     if pid_alive(child_pid) {
         unsafe {
+            libc::kill(-target, libc::SIGKILL);
             libc::kill(target, libc::SIGKILL);
         }
         let kill_deadline = std::time::Instant::now() + Duration::from_secs(1);
         while pid_alive(child_pid) && std::time::Instant::now() < kill_deadline {
             std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+    if let Some(dir) = workdir {
+        let pid_path = dir.join("mihomo.pid");
+        if let Ok(text) = fs::read_to_string(&pid_path) {
+            if text.trim().parse::<u32>().ok() == Some(child_pid) {
+                let _ = fs::remove_file(&pid_path);
+            }
         }
     }
     Ok(())
@@ -1683,6 +2136,7 @@ mod tests {
         let mut st = SessionState {
             core: CoreHost::new(dir.path().to_path_buf()),
             owner_uid: 1000,
+            registered_app_path: None,
             guard_backend: GuardBackendState::Active,
             reconciler: Reconciler::new(UnixGuard::Fake(fake), UnixConnKiller::Noop),
             state_path: dir.path().join(persist::STATE_FILE),
@@ -1739,5 +2193,285 @@ mod tests {
         assert_eq!(st.cleanup_stale_filters(), Response::Ok);
         assert!(st.reconciler.guard().blocked_exes().unwrap().is_empty());
         assert!(!st.state_path.exists());
+    }
+
+    #[tokio::test]
+    async fn handle_client_enforces_hello_gate_listening_owners_and_unattached_timeout() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = Arc::new(Mutex::new(SessionState::new(
+            dir.path().to_path_buf(),
+            dir.path().to_path_buf(),
+            unsafe { libc::geteuid() },
+            true,
+        )));
+        let (_cancel_tx, cancel_rx) = watch::channel(false);
+
+        // 1) Half-open connection sending nothing times out and releases the session task.
+        let (mut c1, s1) = UnixStream::pair().unwrap();
+        let h1 = tokio::spawn(handle_client_with_timeout(
+            s1,
+            Arc::clone(&state),
+            cancel_rx.clone(),
+            Duration::from_millis(80),
+        ));
+        tokio::time::timeout(Duration::from_secs(1), h1)
+            .await
+            .expect("half-open session must time out")
+            .unwrap();
+        let mut eof_buf = [0u8; 1];
+        assert_eq!(
+            tokio::io::AsyncReadExt::read(&mut c1, &mut eof_buf)
+                .await
+                .unwrap(),
+            0
+        );
+
+        // 2) Non-Hello first frame is rejected; Hello + ListeningOwners works, then idle unattached times out.
+        let (mut c2, s2) = UnixStream::pair().unwrap();
+        let h2 = tokio::spawn(handle_client_with_timeout(
+            s2,
+            Arc::clone(&state),
+            cancel_rx.clone(),
+            Duration::from_millis(120),
+        ));
+        tokio::io::AsyncWriteExt::write_all(&mut c2, &encode(&Request::GetStatus).unwrap())
+            .await
+            .unwrap();
+        let resp = read_test_response(&mut c2).await;
+        assert!(
+            matches!(resp, Response::Error(ref m) if m.contains("Hello")),
+            "expected Hello gate error, got {resp:?}"
+        );
+
+        let tcp = std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let port = tcp.local_addr().unwrap().port();
+        tokio::io::AsyncWriteExt::write_all(
+            &mut c2,
+            &encode(&Request::Hello {
+                version: PROTO_VERSION,
+            })
+            .unwrap(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            read_test_response(&mut c2).await,
+            Response::Hello {
+                version: PROTO_VERSION,
+                accepted: true,
+            }
+        );
+
+        tokio::io::AsyncWriteExt::write_all(
+            &mut c2,
+            &encode(&Request::ListeningOwners { ports: vec![port] }).unwrap(),
+        )
+        .await
+        .unwrap();
+        match read_test_response(&mut c2).await {
+            Response::ListeningOwners(map) => {
+                assert_eq!(map.get(&port), Some(&std::process::id()));
+            }
+            other => panic!("unexpected response: {other:?}"),
+        }
+
+        // Without Attach, staying idle past unattached_timeout disconnects automatically.
+        tokio::time::timeout(Duration::from_secs(1), h2)
+            .await
+            .expect("idle unattached session must time out")
+            .unwrap();
+
+        // 3) Once Attached, idle session remains alive beyond unattached_timeout.
+        let (mut c3, s3) = UnixStream::pair().unwrap();
+        let (stop_tx, stop_rx) = watch::channel(false);
+        let h3 = tokio::spawn(handle_client_with_timeout(
+            s3,
+            Arc::clone(&state),
+            stop_rx,
+            Duration::from_millis(80),
+        ));
+        tokio::io::AsyncWriteExt::write_all(
+            &mut c3,
+            &encode(&Request::Hello {
+                version: PROTO_VERSION,
+            })
+            .unwrap(),
+        )
+        .await
+        .unwrap();
+        let _ = read_test_response(&mut c3).await;
+
+        // Unattached Request::Core and spoofed routa_pid must both be rejected.
+        tokio::io::AsyncWriteExt::write_all(
+            &mut c3,
+            &encode(&Request::Core(routa_procsvc_proto::CoreRequest::State)).unwrap(),
+        )
+        .await
+        .unwrap();
+        assert!(matches!(read_test_response(&mut c3).await, Response::Error(_)));
+
+        tokio::io::AsyncWriteExt::write_all(
+            &mut c3,
+            &encode(&Request::Attach {
+                routa_pid: std::process::id().wrapping_add(100_000),
+            })
+            .unwrap(),
+        )
+        .await
+        .unwrap();
+        assert!(matches!(read_test_response(&mut c3).await, Response::Error(_)));
+
+        tokio::io::AsyncWriteExt::write_all(
+            &mut c3,
+            &encode(&Request::Attach {
+                routa_pid: std::process::id(),
+            })
+            .unwrap(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(read_test_response(&mut c3).await, Response::Ok);
+
+        tokio::time::sleep(Duration::from_millis(220)).await;
+        assert!(!h3.is_finished(), "attached live session must not time out");
+        let _ = stop_tx.send(true);
+        let _ = h3.await;
+    }
+
+    async fn read_test_response(stream: &mut UnixStream) -> Response {
+        use tokio::io::AsyncReadExt;
+        let mut hdr = [0u8; 4];
+        stream.read_exact(&mut hdr).await.unwrap();
+        let len = decode_len(hdr).unwrap();
+        let mut body = vec![0u8; len];
+        stream.read_exact(&mut body).await.unwrap();
+        decode(&body).unwrap()
+    }
+
+    #[test]
+    fn extract_macos_app_bundle_root_picks_outermost_bundle_and_rejects_trash_or_translocation() {
+        assert_eq!(
+            extract_macos_app_bundle_root(Path::new(
+                "/Applications/Routa.app/Contents/MacOS/routa"
+            )),
+            Some(PathBuf::from("/Applications/Routa.app"))
+        );
+        assert_eq!(
+            extract_macos_app_bundle_root(Path::new("/Applications/Routa.app/Contents/MacOS")),
+            Some(PathBuf::from("/Applications/Routa.app"))
+        );
+        // Nested helper .app inside Routa.app must resolve to the outermost Routa.app bundle
+        assert_eq!(
+            extract_macos_app_bundle_root(Path::new(
+                "/Users/alice/Downloads/Routa.app/Contents/Frameworks/Helper.app/Contents/MacOS/Helper"
+            )),
+            Some(PathBuf::from("/Users/alice/Downloads/Routa.app"))
+        );
+        // Trash, Trashes, AppTranslocation, dev binaries, and relative paths must be rejected
+        assert_eq!(
+            extract_macos_app_bundle_root(Path::new(
+                "/Users/alice/.Trash/Routa.app/Contents/MacOS/routa"
+            )),
+            None
+        );
+        assert_eq!(
+            extract_macos_app_bundle_root(Path::new(
+                "/Volumes/Ext/.Trashes/501/Routa.app/Contents/MacOS/routa"
+            )),
+            None
+        );
+        assert_eq!(
+            extract_macos_app_bundle_root(Path::new(
+                "/private/var/folders/xx/AppTranslocation/UUID/d/Routa.app/Contents/MacOS/routa"
+            )),
+            None
+        );
+        assert_eq!(
+            extract_macos_app_bundle_root(Path::new(
+                "/Users/alice/Documents/Routa/src-tauri/target/debug/routa"
+            )),
+            None
+        );
+        assert_eq!(
+            extract_macos_app_bundle_root(Path::new("Routa.app/Contents/MacOS/routa")),
+            None
+        );
+
+        assert!(is_routa_macos_main_executable_path(
+            "/Applications/Routa.app/Contents/MacOS/routa"
+        ));
+        assert!(is_routa_macos_main_executable_path(
+            "/Users/alice/Downloads/routa.app/Contents/MacOS/routa"
+        ));
+        assert!(!is_routa_macos_main_executable_path(
+            "/Library/Application Support/Routa/service/routa-procsvc"
+        ));
+        assert!(!is_routa_macos_main_executable_path(
+            "/Library/Application Support/Routa/service/routa-mihomo"
+        ));
+    }
+
+    #[test]
+    fn macos_trash_self_cleanup_watchdog_enforces_triple_gates_and_five_consecutive_ticks() {
+        let dir = tempfile::tempdir().unwrap();
+        let sys_apps = dir.path().join("Applications");
+        let home = dir.path().join("home_alice");
+        fs::create_dir_all(&sys_apps).unwrap();
+        fs::create_dir_all(home.join("Applications")).unwrap();
+
+        // Fail-safe when owner home cannot be resolved
+        assert!(standard_app_bundle_exists(&sys_apps, None));
+        assert!(!standard_app_bundle_exists(&sys_apps, Some(&home)));
+
+        // Relocated to ~/Applications/Routa.app or /Applications/routa.app -> detected as present
+        fs::create_dir_all(home.join("Applications/Routa.app")).unwrap();
+        assert!(standard_app_bundle_exists(&sys_apps, Some(&home)));
+        fs::remove_dir_all(home.join("Applications/Routa.app")).unwrap();
+        fs::create_dir_all(sys_apps.join("routa.app")).unwrap();
+        assert!(standard_app_bundle_exists(&sys_apps, Some(&home)));
+        fs::remove_dir_all(sys_apps.join("routa.app")).unwrap();
+        assert!(!standard_app_bundle_exists(&sys_apps, Some(&home)));
+
+        let ready = SelfCleanupSnapshot {
+            is_idle: true,
+            owner_uid: 501,
+            registered_app_path: Some(PathBuf::from("/Applications/Routa.app")),
+            console_uid: Some(501),
+            parent_mounted: true,
+            original_app_exists: false,
+            standard_location_app_exists: false,
+            owner_routa_process_running: false,
+        };
+        assert!(ready.all_gates_passed());
+
+        // Every single gate failure must block self-cleanup
+        assert!(!SelfCleanupSnapshot { is_idle: false, ..ready.clone() }.all_gates_passed());
+        assert!(!SelfCleanupSnapshot { owner_uid: 0, console_uid: Some(0), ..ready.clone() }.all_gates_passed());
+        assert!(!SelfCleanupSnapshot { registered_app_path: None, ..ready.clone() }.all_gates_passed());
+        assert!(!SelfCleanupSnapshot { console_uid: Some(502), ..ready.clone() }.all_gates_passed());
+        assert!(!SelfCleanupSnapshot { console_uid: None, ..ready.clone() }.all_gates_passed());
+        assert!(!SelfCleanupSnapshot { parent_mounted: false, ..ready.clone() }.all_gates_passed());
+        assert!(!SelfCleanupSnapshot { original_app_exists: true, ..ready.clone() }.all_gates_passed());
+        assert!(!SelfCleanupSnapshot { standard_location_app_exists: true, ..ready.clone() }.all_gates_passed());
+        assert!(!SelfCleanupSnapshot { owner_routa_process_running: true, ..ready.clone() }.all_gates_passed());
+
+        // 4 ticks pass -> DMG replacement / app moved to /Applications on tick 5 -> resets to 0!
+        let mut tracker = SelfCleanupTracker::default();
+        for _ in 0..4 {
+            assert!(!tracker.observe(&ready));
+        }
+        assert_eq!(tracker.consecutive_ticks, 4);
+        assert!(!tracker.observe(&SelfCleanupSnapshot {
+            standard_location_app_exists: true,
+            ..ready.clone()
+        }));
+        assert_eq!(tracker.consecutive_ticks, 0);
+
+        // Must pass 5 consecutive ticks again after reset before triggering uninstall
+        for expected_count in 1..5 {
+            assert!(!tracker.observe(&ready));
+            assert_eq!(tracker.consecutive_ticks, expected_count);
+        }
+        assert!(tracker.observe(&ready));
     }
 }

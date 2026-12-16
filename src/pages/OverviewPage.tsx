@@ -42,6 +42,7 @@ import {
   useTrafficHistory,
 } from "../api/client";
 import { desktopApi, useDesktopMutation, useDesktopState } from "../api/desktop";
+import { resolveDesktopCapabilities } from "../lib/processRule";
 import { useApps, useDisableApp, useEnableApp } from "../api/apps";
 import {
   useProcRouteInstall,
@@ -169,8 +170,9 @@ export function OverviewPage() {
     [model, status, defaultListenerId, defaultExitId, t],
   );
 
-  const processRoutingSupported = desktop?.capabilities?.process_routing ?? true;
-  const tunSupported = desktop?.capabilities?.tun ?? procroute?.guard_state !== "Unsupported";
+  const effectiveCaps = resolveDesktopCapabilities(desktop?.capabilities);
+  const processRoutingSupported = effectiveCaps?.process_routing ?? true;
+  const tunSupported = effectiveCaps?.tun ?? procroute?.guard_state !== "Unsupported";
   const connectionMode = desktop?.connection ?? null;
   const requestedMode = desktop?.requested ?? null;
   const hero = getHeroStateMeta(status?.core, connectionMode);

@@ -93,7 +93,17 @@ fn create_main_window(app: &tauri::App) -> tauri::Result<()> {
         .find(|w| w.label == "main")
         .expect("main window missing from tauri.conf.json")
         .clone();
-    let builder = tauri::WebviewWindowBuilder::from_config(app.handle(), &config)?;
+    #[allow(unused_mut)]
+    let mut builder = tauri::WebviewWindowBuilder::from_config(app.handle(), &config)?
+        .initialization_script(desktop::bootstrap_init_script());
+    #[cfg(target_os = "macos")]
+    {
+        builder = builder
+            .decorations(true)
+            .title_bar_style(tauri::TitleBarStyle::Overlay)
+            .hidden_title(true)
+            .traffic_light_position(tauri::LogicalPosition::new(14.0, 20.0));
+    }
     builder.build()?;
     Ok(())
 }
@@ -130,8 +140,14 @@ fn build_runtime(
                     tray::refresh(&handle);
                     handle.emit("runtime-status", s)
                 }
-                RuntimeEvent::Traffic(t) => handle.emit("traffic", t),
-                RuntimeEvent::TrafficSnapshot(t) => handle.emit("traffic-snapshot", t),
+                RuntimeEvent::Traffic(t) => {
+                    tray::update_menubar_traffic(&handle, t.total_rate.up, t.total_rate.down);
+                    handle.emit("traffic", t)
+                }
+                RuntimeEvent::TrafficSnapshot(t) => {
+                    tray::update_menubar_traffic(&handle, t.total_rate.up, t.total_rate.down);
+                    handle.emit("traffic-snapshot", t)
+                }
                 RuntimeEvent::Notify(n) => {
                     notify::show(&handle, n);
                     Ok(())
@@ -160,8 +176,35 @@ impl ExitGate {
     }
 }
 
-/// Entries registered by older versions lack `--autostart`; enabling again
-/// rewrites them with it. Only for installed builds, so a dev build never points
+/// Detects and removes legacy lowercase `~/Library/LaunchAgents/routa.plist` before
+/// `tauri_plugin_autostart` writes uppercase `Routa.plist`.
+///
+/// Must delete `routa.plist` *before* `autostart.enable()`: on default case-insensitive APFS,
+/// `routa.plist` and `Routa.plist` share the same directory entry, so deleting `routa.plist`
+/// *after* `enable()` would remove the newly written `Routa.plist`.
+#[cfg(any(target_os = "macos", test))]
+fn cleanup_legacy_lowercase_launch_agent(
+    agents_dir: &std::path::Path,
+    bootout: impl FnOnce(&std::path::Path),
+) -> bool {
+    let Ok(entries) = std::fs::read_dir(agents_dir) else {
+        return false;
+    };
+    let legacy_path = entries
+        .flatten()
+        .find(|e| e.file_name().to_str() == Some("routa.plist"))
+        .map(|e| e.path());
+    let Some(path) = legacy_path else {
+        return false;
+    };
+    bootout(&path);
+    let _ = std::fs::remove_file(&path);
+    true
+}
+
+/// Entries registered by older versions lack `--autostart` (or use legacy lowercase
+/// `~/Library/LaunchAgents/routa.plist` pointing at `routa.app`); enabling again
+/// rewrites them cleanly. Only for installed builds, so a dev build never points
 /// the user's autostart entry at itself.
 fn reregister_autostart(app: &tauri::AppHandle) {
     use tauri_plugin_autostart::ManagerExt;
@@ -169,7 +212,22 @@ fn reregister_autostart(app: &tauri::AppHandle) {
         return;
     }
     let autostart = app.autolaunch();
-    if autostart.is_enabled().unwrap_or(false) {
+    #[allow(unused_mut)]
+    let mut should_enable = autostart.is_enabled().unwrap_or(false);
+    #[cfg(target_os = "macos")]
+    if let Ok(home) = std::env::var("HOME") {
+        let agents_dir = PathBuf::from(home).join("Library/LaunchAgents");
+        let migrated = cleanup_legacy_lowercase_launch_agent(&agents_dir, |plist_path| {
+            let uid = unsafe { libc::geteuid() };
+            let domain = format!("gui/{uid}");
+            let _ = std::process::Command::new("/bin/launchctl")
+                .args(["bootout", &domain])
+                .arg(plist_path)
+                .output();
+        });
+        should_enable |= migrated;
+    }
+    if should_enable {
         if let Err(e) = autostart.enable() {
             eprintln!("autostart: re-register failed: {e}");
         }
@@ -257,6 +315,7 @@ fn specta_builder() -> Builder<tauri::Wry> {
             apps::commands::restore_hidden_app,
             apps::commands::reset_builtin_app,
             apps::commands::pick_exe_file,
+            apps::commands::resolve_process_input,
             updater::update_status,
             updater::update_check,
             updater::update_install,
@@ -308,11 +367,7 @@ pub fn run() {
 
     let tauri_builder = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-            if let Some(w) = app.get_webview_window("main") {
-                let _ = w.show();
-                let _ = w.unminimize();
-                let _ = w.set_focus();
-            }
+            tray::show_main_window(app);
         }))
         .plugin(tauri_plugin_autostart::init(
             tauri_plugin_autostart::MacosLauncher::LaunchAgent,
@@ -342,7 +397,7 @@ pub fn run() {
                 let dt = desktop.clone();
                 let prev = std::panic::take_hook();
                 std::panic::set_hook(Box::new(move |info| {
-                    dt.release_system_proxy();
+                    dt.release_system_proxy_on_panic();
                     prev(info);
                 }));
             }
@@ -464,7 +519,7 @@ pub fn run() {
                     .is_none_or(|d| d.close_to_tray())
                 {
                     api.prevent_close();
-                    let _ = window.hide();
+                    tray::hide_main_window_to_tray(window);
                 } else {
                     api.prevent_close();
                     tray::request_quit(window.app_handle());
@@ -568,12 +623,45 @@ pub fn run() {
             updater::run_pending_relaunch();
         }
         #[cfg(target_os = "macos")]
-        RunEvent::Reopen {
-            has_visible_windows: false,
-            ..
-        } => {
+        RunEvent::Reopen { .. } => {
             tray::show_main_window(app);
         }
         _ => {}
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cleanup_legacy_lowercase_launch_agent_removes_before_uppercase_write() {
+        let dir = tempfile::tempdir().unwrap();
+        let legacy = dir.path().join("routa.plist");
+        std::fs::write(&legacy, b"<plist>old</plist>").unwrap();
+
+        let mut booted_out = None;
+        let found = cleanup_legacy_lowercase_launch_agent(dir.path(), |p| {
+            booted_out = Some(p.to_path_buf());
+        });
+        assert!(found);
+        assert_eq!(booted_out, Some(legacy));
+        assert!(!dir.path().join("routa.plist").exists());
+
+        // Subsequent write of uppercase `Routa.plist` preserves exact uppercase entry
+        // even on default case-insensitive APFS, and a second pass does not touch `Routa.plist`!
+        let upper = dir.path().join("Routa.plist");
+        std::fs::write(&upper, b"<plist>new</plist>").unwrap();
+        let found_again = cleanup_legacy_lowercase_launch_agent(dir.path(), |_| {
+            panic!("uppercase Routa.plist must not be treated as legacy lowercase routa.plist");
+        });
+        assert!(!found_again);
+        assert!(upper.is_file());
+        let names: Vec<String> = std::fs::read_dir(dir.path())
+            .unwrap()
+            .flatten()
+            .filter_map(|e| e.file_name().into_string().ok())
+            .collect();
+        assert_eq!(names, vec!["Routa.plist".to_string()]);
+    }
 }

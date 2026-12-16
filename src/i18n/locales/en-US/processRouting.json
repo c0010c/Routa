@@ -2,7 +2,8 @@
   "title": "Process Routing",
   "subtitle": {
     "empty": "Assign exit nodes and fail-close policies per process or install path",
-    "summary": "{{total}} rules · {{live}} active · {{block}} fail-close · {{flows}} active flows"
+    "summary": "{{total}} rules · {{live}} active · {{block}} fail-close · {{flows}} active flows",
+    "summaryNoGuard": "{{total}} rules · {{live}} active · {{flows}} active flows"
   },
   "actions": {
     "testAll": "Test All",
@@ -126,7 +127,7 @@
     "errorDesc": "Service component error: {{message}}",
     "ownedLabel": "Service In Use",
     "ownedTitle": "Service Owned by Another User",
-    "ownedDesc": "The service component is owned by another Windows user. Uninstall it under that account and retry.",
+    "ownedDesc": "The service component is owned by another system user. Uninstall it under that account and retry.",
     "coreStartingLabel": "Core Starting…",
     "coreCrashedLabel": "Core Crashed",
     "coreStoppedLabel": "Core Stopped",

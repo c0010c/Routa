@@ -46,6 +46,7 @@ vi.mock("../bindings", () => ({
     saveAppConfig: vi.fn(),
     openAppDownload: vi.fn(),
     pickExeFile: vi.fn(),
+    resolveProcessInput: vi.fn(),
   },
 }));
 
@@ -83,6 +84,7 @@ const BASE_DESKTOP: DesktopState = {
   capabilities: {
     process_routing: true,
     tun: true,
+    guard: true,
     taskbar_status: true,
     tray_available: true,
     app_translocated: false,
@@ -718,6 +720,8 @@ describe("AppsPage Scheme B launch semantics", () => {
           exe_name: "Cursor",
           exe_path: "/opt/Cursor/Cursor",
           icon: "data:image/png;base64,AAA",
+          app_processes: [{ kind: "Name", value: "Cursor" }],
+          rule_processes: [{ kind: "Path", value: "/opt/Cursor/Cursor" }],
         },
       });
       renderAppsPage();
@@ -730,6 +734,60 @@ describe("AppsPage Scheme B launch semantics", () => {
       expect(within(dialog).getByDisplayValue("/usr/share/applications/cursor.desktop")).toBeInTheDocument();
       expect(within(dialog).getByDisplayValue("Cursor")).toBeInTheDocument();
       expect(within(dialog).getByText("Cursor")).toBeInTheDocument();
+    } finally {
+      setDetectedPlatform(undefined);
+    }
+  });
+
+  it("populates all expanded macOS .app helper processes and surfaces shebang script errors", async () => {
+    setDetectedPlatform("macos");
+    try {
+      vi.mocked(commands.pickExeFile).mockResolvedValueOnce({
+        status: "ok",
+        data: {
+          path: "/Applications/ChatGPT.app",
+          name: "ChatGPT",
+          exe_name: "ChatGPT",
+          exe_path: "/Applications/ChatGPT.app/Contents/MacOS/ChatGPT",
+          icon: null,
+          app_processes: [
+            { kind: "Name", value: "ChatGPT" },
+            { kind: "Name", value: "ChatGPT Helper (Renderer)" },
+          ],
+          rule_processes: [
+            { kind: "Path", value: "/Applications/ChatGPT.app/Contents/MacOS/ChatGPT" },
+            {
+              kind: "Path",
+              value:
+                "/Applications/ChatGPT.app/Contents/Frameworks/ChatGPT Helper (Renderer).app/Contents/MacOS/ChatGPT Helper (Renderer)",
+            },
+          ],
+        },
+      });
+      renderAppsPage();
+      fireEvent.click(await screen.findByRole("button", { name: /添加应用/ }));
+      const dialog = await screen.findByRole("dialog");
+      expect(within(dialog).getByPlaceholderText("/Applications/App.app")).toBeInTheDocument();
+      fireEvent.click(within(dialog).getByRole("button", { name: /选择程序/ }));
+      await waitFor(() => expect(commands.pickExeFile).toHaveBeenCalledTimes(1));
+      expect(within(dialog).getByText("ChatGPT")).toBeInTheDocument();
+      expect(within(dialog).getByText("ChatGPT Helper (Renderer)")).toBeInTheDocument();
+
+      vi.mocked(commands.pickExeFile).mockResolvedValueOnce({
+        status: "error",
+        error: {
+          code: "AppInvalidProcess",
+          params: { process: "/opt/homebrew/bin/gemini" },
+          detail: null,
+          validation: [],
+          exe_problem: "ScriptNotSupported",
+          causes: [],
+        },
+      });
+      fireEvent.click(within(dialog).getByRole("button", { name: /选择程序/ }));
+      await waitFor(() =>
+        expect(within(dialog).getByRole("alert")).toHaveTextContent("不支持脚本文件（#!）"),
+      );
     } finally {
       setDetectedPlatform(undefined);
     }

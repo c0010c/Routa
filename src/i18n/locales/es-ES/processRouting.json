@@ -2,7 +2,8 @@
   "title": "Enrutamiento por proceso",
   "subtitle": {
     "empty": "Asigna nodos de salida y políticas de bloqueo ante fallos por proceso o ruta",
-    "summary": "{{total}} reglas · {{live}} activas · {{block}} con bloqueo · {{flows}} conexiones activas"
+    "summary": "{{total}} reglas · {{live}} activas · {{block}} con bloqueo · {{flows}} conexiones activas",
+    "summaryNoGuard": "{{total}} reglas · {{live}} activas · {{flows}} conexiones activas"
   },
   "actions": {
     "testAll": "Probar todo",
@@ -126,7 +127,7 @@
     "errorDesc": "Error del componente de servicio: {{message}}",
     "ownedLabel": "Servicio en uso",
     "ownedTitle": "Servicio ocupado por otro usuario",
-    "ownedDesc": "El componente de servicio pertenece a otro usuario de Windows. Desinstálalo desde esa cuenta e inténtalo de nuevo.",
+    "ownedDesc": "El componente de servicio pertenece a otro usuario del sistema. Desinstálelo desde esa cuenta y vuelva a intentarlo.",
     "coreStartingLabel": "Núcleo iniciándose…",
     "coreCrashedLabel": "Fallo del núcleo",
     "coreStoppedLabel": "Núcleo detenido",

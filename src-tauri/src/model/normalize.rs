@@ -62,12 +62,158 @@ pub fn is_guard_path_for<S: AsRef<str>>(names: &[S], path: &str) -> bool {
     names.iter().any(|n| routa_procsvc_proto::guard_path_problem(n.as_ref(), path).is_none())
 }
 
+#[cfg(any(target_os = "macos", all(test, unix)))]
+fn migrate_legacy_macos_app_bundle_entries(pr: &mut ProcessRouting) {
+    use crate::model::validate::{process_entry_problem, process_file_name};
+    use std::collections::HashSet;
+    use std::path::Path;
+
+    let is_legacy_bundle = |p: &ProcessEntry| {
+        p.kind == ProcessKind::Path
+            && crate::apps::platform::macos::is_app_bundle_path_str(&p.value)
+    };
+
+    if !pr.rules.iter().any(|r| r.processes.iter().any(is_legacy_bundle)) {
+        return;
+    }
+
+    let mut claimed: HashSet<(ProcessKind, String)> = pr
+        .rules
+        .iter()
+        .flat_map(|r| r.processes.iter())
+        .filter(|p| !is_legacy_bundle(p))
+        .map(|p| (p.kind, fold_exe_key(&p.value)))
+        .collect();
+
+    let manual_path_names: HashSet<String> = pr
+        .rules
+        .iter()
+        .filter(|r| r.app_id.is_none())
+        .flat_map(|r| r.processes.iter())
+        .filter(|p| !is_legacy_bundle(p) && p.kind == ProcessKind::Path)
+        .map(|p| fold_exe_key(process_file_name(&p.value)))
+        .collect();
+
+    let mut emptied_by_migration: HashSet<ProcessRuleId> = HashSet::new();
+
+    for r in pr.rules.iter_mut().filter(|r| r.app_id.is_some()) {
+        if !r.processes.iter().any(is_legacy_bundle) {
+            continue;
+        }
+        let mut next = Vec::with_capacity(r.processes.len());
+        let mut own_seen = HashSet::new();
+        let mut fallback_names = Vec::new();
+        for p in r.processes.drain(..) {
+            if is_legacy_bundle(&p) {
+                let clean = crate::apps::platform::trim_unix_trailing_slash(&p.value);
+                let expanded = crate::apps::platform::macos::expand_app_bundle(Path::new(clean));
+                if !expanded.rejected_only_scripts && !expanded.main_exe_name.is_empty() {
+                    fallback_names.push(expanded.main_exe_name.clone());
+                }
+                for cand in expanded.app_processes {
+                    if process_entry_problem(cand.kind, &cand.value).is_some() {
+                        continue;
+                    }
+                    let folded = fold_exe_key(&cand.value);
+                    if cand.kind == ProcessKind::Name && manual_path_names.contains(&folded) {
+                        continue;
+                    }
+                    let key = (cand.kind, folded);
+                    if !claimed.contains(&key) && own_seen.insert(key.clone()) {
+                        claimed.insert(key);
+                        next.push(cand);
+                    }
+                }
+            } else {
+                let key = (p.kind, fold_exe_key(&p.value));
+                if own_seen.insert(key) {
+                    next.push(p);
+                }
+            }
+        }
+        if next.is_empty() {
+            for fb in fallback_names {
+                let cand = ProcessEntry::name(fb);
+                if process_entry_problem(cand.kind, &cand.value).is_none() {
+                    let folded = fold_exe_key(&cand.value);
+                    if manual_path_names.contains(&folded) {
+                        continue;
+                    }
+                    let key = (cand.kind, folded);
+                    if !claimed.contains(&key) {
+                        claimed.insert(key);
+                        next.push(cand);
+                        break;
+                    }
+                }
+            }
+        }
+        if next.is_empty() {
+            emptied_by_migration.insert(r.id.clone());
+        }
+        r.processes = next;
+    }
+
+    let app_names: HashSet<String> = pr
+        .rules
+        .iter()
+        .filter(|r| r.app_id.is_some())
+        .flat_map(|r| r.processes.iter())
+        .filter(|e| e.kind == ProcessKind::Name)
+        .map(|e| fold_exe_key(&e.value))
+        .collect();
+
+    for r in pr.rules.iter_mut().filter(|r| r.app_id.is_none()) {
+        if !r.processes.iter().any(is_legacy_bundle) {
+            continue;
+        }
+        let mut next = Vec::with_capacity(r.processes.len());
+        let mut own_seen = HashSet::new();
+        for p in r.processes.drain(..) {
+            if is_legacy_bundle(&p) {
+                let clean = crate::apps::platform::trim_unix_trailing_slash(&p.value);
+                let expanded = crate::apps::platform::macos::expand_app_bundle(Path::new(clean));
+                for cand in expanded.rule_processes {
+                    if process_entry_problem(cand.kind, &cand.value).is_some() {
+                        continue;
+                    }
+                    if cand.kind == ProcessKind::Path
+                        && app_names.contains(&fold_exe_key(process_file_name(&cand.value)))
+                    {
+                        continue;
+                    }
+                    let key = (cand.kind, fold_exe_key(&cand.value));
+                    if !claimed.contains(&key) && own_seen.insert(key.clone()) {
+                        claimed.insert(key);
+                        next.push(cand);
+                    }
+                }
+            } else {
+                let key = (p.kind, fold_exe_key(&p.value));
+                if own_seen.insert(key) {
+                    next.push(p);
+                }
+            }
+        }
+        if next.is_empty() {
+            emptied_by_migration.insert(r.id.clone());
+        }
+        r.processes = next;
+    }
+
+    if !emptied_by_migration.is_empty() {
+        pr.rules.retain(|r| !emptied_by_migration.contains(&r.id));
+    }
+}
+
 pub fn normalize(model: &mut Model) {
     for sub in &mut model.subscriptions {
         if let Some(id) = &sub.fallback_listener {
             sub.fallback_exit = model.listeners.iter().find(|l| &l.id == id).and_then(|l| l.exit.clone());
         }
     }
+    #[cfg(target_os = "macos")]
+    migrate_legacy_macos_app_bundle_entries(&mut model.process_routing);
     for r in &mut model.process_routing.rules {
         for p in &mut r.processes {
             p.value = normalize_exe_path(&p.value);
@@ -336,5 +482,85 @@ mod tests {
         normalize(&mut m);
         assert_eq!(got(&m, 0), None);
         assert_eq!(got(&m, 1), None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn migrates_legacy_macos_app_bundle_paths_without_leaving_bundle_dirs() {
+        let dir = tempfile::tempdir().unwrap();
+        let bundle = dir.path().join("Cursor.app");
+        std::fs::create_dir_all(bundle.join("Contents").join("MacOS")).unwrap();
+        std::fs::write(
+            bundle.join("Contents").join("Info.plist"),
+            r#"<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+  <key>CFBundleIdentifier</key><string>com.todesktop.cursor</string>
+  <key>CFBundleExecutable</key><string>Cursor</string>
+</dict></plist>"#,
+        )
+        .unwrap();
+        std::fs::write(
+            bundle.join("Contents").join("MacOS").join("Cursor"),
+            [0xCF, 0xFA, 0xED, 0xFE],
+        )
+        .unwrap();
+
+        let script_bundle = dir.path().join("ScriptOnly.app");
+        std::fs::create_dir_all(script_bundle.join("Contents").join("MacOS")).unwrap();
+        std::fs::write(
+            script_bundle.join("Contents").join("MacOS").join("ScriptOnly"),
+            b"#!/bin/sh\nexit 0\n",
+        )
+        .unwrap();
+
+        let mut pr = ProcessRouting {
+            rules: vec![
+                ProcessRule {
+                    id: ProcessRuleId("manual-1".into()),
+                    processes: vec![ProcessEntry::path(format!("{}/", bundle.display()))],
+                    ..Default::default()
+                },
+                ProcessRule {
+                    id: ProcessRuleId("offline-2".into()),
+                    processes: vec![ProcessEntry::path("/Applications/UninstalledFoo.app")],
+                    ..Default::default()
+                },
+                ProcessRule {
+                    id: ProcessRuleId("app-claimed".into()),
+                    app_id: Some("bar".into()),
+                    name: "Bar".into(),
+                    processes: vec![ProcessEntry::name("Bar")],
+                    ..Default::default()
+                },
+                ProcessRule {
+                    id: ProcessRuleId("manual-colliding-and-script".into()),
+                    processes: vec![
+                        ProcessEntry::path("/Applications/Bar.app"),
+                        ProcessEntry::path(script_bundle.to_string_lossy()),
+                    ],
+                    ..Default::default()
+                },
+            ],
+            ..Default::default()
+        };
+        migrate_legacy_macos_app_bundle_entries(&mut pr);
+        assert_eq!(pr.rules.len(), 3);
+        assert_eq!(
+            pr.rules[0].processes,
+            vec![ProcessEntry::path(
+                bundle
+                    .join("Contents")
+                    .join("MacOS")
+                    .join("Cursor")
+                    .to_string_lossy()
+            )]
+        );
+        assert_eq!(
+            pr.rules[1].processes,
+            vec![ProcessEntry::path(
+                "/Applications/UninstalledFoo.app/Contents/MacOS/UninstalledFoo"
+            )]
+        );
+        assert_eq!(pr.rules[2].id, ProcessRuleId("app-claimed".into()));
     }
 }

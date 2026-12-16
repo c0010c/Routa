@@ -148,16 +148,28 @@ struct Harness {
 impl Harness {
     // Mark the existing fake handle and fake controller as the session's hosted instance.
     async fn attach_test_host(&self) {
-        struct TestChannel;
+        struct TestChannel(Arc<FakePortOwners>);
         #[async_trait]
         impl CoreChannel for TestChannel {
             async fn core(&self, _: u64, op: routa_procsvc_proto::CoreRequest) -> Result<routa_procsvc_proto::Response, String> {
                 assert!(matches!(op, routa_procsvc_proto::CoreRequest::Start { .. }));
                 Ok(routa_procsvc_proto::Response::CoreState(routa_procsvc_proto::CoreState { pid: Some(PID), last_exit: None }))
             }
+
+            async fn listening_owners(
+                &self,
+                ports: &[u16],
+            ) -> Result<HashMap<u16, u32>, String> {
+                Ok(self.0.listening_owners(ports))
+            }
         }
-        let channel: Arc<dyn CoreChannel> = Arc::new(TestChannel);
-        self.rt.inner.engine.lock().await.core.as_mut().unwrap().service = Some(channel.clone());
+        let channel: Arc<dyn CoreChannel> = Arc::new(TestChannel(self.ports.clone()));
+        {
+            let mut eng = self.rt.inner.engine.lock().await;
+            let core = eng.core.as_mut().unwrap();
+            core.service = Some(channel.clone());
+            core.applier.set_service(Some(channel.clone()));
+        }
         let managed = ManagedCore::start(channel.clone(), self.rt.model().settings.controller_port).await.unwrap();
         self.rt.inner.live.lock().unwrap().managed = Some(managed);
         self.rt.set_core_channel(Some(channel));
@@ -2645,4 +2657,111 @@ async fn switching_between_user_and_auto_tun_uses_one_host_and_needs_only_an_exi
     h.rt.mutate_process_routing(|p| p.rules.clear()).await.unwrap();
     assert_eq!(h.rt.status().tun_mode, TunMode::Off);
     assert_eq!(h.launcher.count(), starts);
+}
+
+#[tokio::test(start_paused = true)]
+async fn managed_core_starts_cleanly_when_local_port_owners_reports_sentinel_zero() {
+    use routa_procsvc_proto::{CoreRequest as Op, CoreState as SvcCoreState, Response};
+    use serde_json::{json, Value};
+
+    const ROOT_CORE_PID: u32 = 77_777;
+
+    struct HostedMock {
+        owners: Mutex<HashMap<u16, u32>>,
+    }
+
+    #[async_trait]
+    impl CoreChannel for HostedMock {
+        async fn core(&self, _: u64, op: Op) -> Result<Response, String> {
+            match op {
+                Op::Start { controller_port } => {
+                    self.owners
+                        .lock()
+                        .unwrap()
+                        .insert(controller_port, ROOT_CORE_PID);
+                    Ok(Response::CoreState(SvcCoreState {
+                        pid: Some(ROOT_CORE_PID),
+                        last_exit: None,
+                    }))
+                }
+                Op::State | Op::ApplyConfig { .. } => Ok(Response::CoreState(SvcCoreState {
+                    pid: Some(ROOT_CORE_PID),
+                    last_exit: None,
+                })),
+                Op::Stop => {
+                    self.owners.lock().unwrap().clear();
+                    Ok(Response::CoreState(SvcCoreState {
+                        pid: None,
+                        last_exit: Some(0),
+                    }))
+                }
+                Op::Version => Ok(Response::CoreData(json!("v1.19.33"))),
+                Op::Traffic => Ok(Response::CoreData(json!({ "up": 0, "down": 0 }))),
+                Op::Logs { after } => Ok(Response::CoreData(
+                    json!({ "cursor": after, "lines": Vec::<String>::new() }),
+                )),
+                Op::Connections => Ok(Response::CoreData(json!({
+                    "uploadTotal": 0,
+                    "downloadTotal": 0,
+                    "connections": []
+                }))),
+                Op::CloseAllConnections | Op::CloseConnection { .. } | Op::Select { .. } => {
+                    Ok(Response::CoreData(Value::Null))
+                }
+                Op::Selected { .. } => Ok(Response::CoreData(Value::Null)),
+                Op::BeginDelay { .. } => Ok(Response::CoreData(json!(1u64))),
+                Op::PollDelay { .. } | Op::Delay { .. } => Ok(Response::CoreData(json!(20u32))),
+            }
+        }
+
+        async fn listening_owners(&self, ports: &[u16]) -> Result<HashMap<u16, u32>, String> {
+            let table = self.owners.lock().unwrap();
+            Ok(ports
+                .iter()
+                .filter_map(|p| table.get(p).map(|pid| (*p, *pid)))
+                .collect())
+        }
+    }
+
+    let model = model_with_node();
+    let ctrl_port = model.settings.controller_port;
+    let listener_port = model.listeners[0].port;
+    let h = harness(&model);
+
+    // Local user-mode PortOwners can only see sentinel PID 0 for root sockets on macOS/Linux.
+    *h.ports.0.lock().unwrap() = HashMap::from([(ctrl_port, 0), (listener_port, 0)]);
+
+    let hosted = Arc::new(HostedMock {
+        owners: Mutex::new(HashMap::from([(listener_port, ROOT_CORE_PID)])),
+    });
+    let channel: Arc<dyn CoreChannel> = hosted.clone();
+    h.rt.set_core_channel(Some(channel.clone()));
+
+    h.rt.restart_core().await;
+    assert_eq!(h.rt.status().core, CoreState::Running);
+    assert!(h.rt.status().startup_error.is_none());
+    assert_eq!(h.rt.status().effective_listeners.len(), 1);
+    assert!(
+        h.rt.inner
+            .port_owned_by(listener_port, ROOT_CORE_PID, Some(&channel))
+            .await
+    );
+
+    // Simulate retiring_controller fallback when switching back to local mode (service == None):
+    // while sentinel 0 remains on ctrl_port, launch_core must wait for release before proceeding.
+    h.rt.set_core_channel(None);
+    {
+        let mut eng = h.rt.inner.engine.lock().await;
+        eng.core = None;
+        eng.retiring_controller = Some((ctrl_port, ROOT_CORE_PID));
+    }
+    let local_ports = h.ports.clone();
+    tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(120)).await;
+        local_ports.0.lock().unwrap().insert(ctrl_port, PID);
+        local_ports.0.lock().unwrap().insert(listener_port, PID);
+    });
+    h.rt.restart_core().await;
+    assert_eq!(h.rt.status().core, CoreState::Running);
+    h.rt.shutdown().await;
 }

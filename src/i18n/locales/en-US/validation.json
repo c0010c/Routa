@@ -1,4 +1,4 @@
-﻿{
+{
   "portConflict": "Port {{port}} is already used by \"{{target}}\"",
   "controllerPort": "Controller port",
   "duplicateName": "Name \"{{name}}\" already exists",
@@ -41,9 +41,11 @@
     "NotExe": "Must be an .exe file",
     "ProcessNameEmpty": "Process name cannot be empty",
     "ProcessNameContainsPath": "Enter only the process name when matching by name, e.g. app.exe",
+    "ProcessNameContainsPathUnix": "Enter only the process name when matching by name, e.g. curl",
     "ProcessNameInvalidChars": "Process name cannot contain , ; * ? \"",
     "ControlChars": "Process name or path cannot contain control characters",
     "ForbiddenSelfOrCore": "Cannot route Routa itself or the mihomo core",
+    "ScriptNotSupported": "Script files (#!) cannot be matched by process; configure a local proxy port in that tool instead",
     "GuardFileNameMismatch": "File name does not match process name {{expected}}"
   },
   "intervalField": {
