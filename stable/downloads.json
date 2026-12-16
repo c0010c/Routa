@@ -20,44 +20,44 @@
     ]
   },
   "macos": {
-    "tag_name": "v0.10.1",
+    "tag_name": "v1.0.0",
     "assets": [
       {
-        "name": "routa_0.10.1_aarch64.dmg",
-        "size": 30559528,
-        "browser_download_url": "https://github.com/c0010c/Routa/releases/download/v0.10.1/routa_0.10.1_aarch64.dmg"
+        "name": "Routa_1.0.0_aarch64.dmg",
+        "size": 30747891,
+        "browser_download_url": "https://github.com/c0010c/Routa/releases/download/v1.0.0/Routa_1.0.0_aarch64.dmg"
       },
       {
-        "name": "routa_0.10.1_x64.dmg",
-        "size": 32980249,
-        "browser_download_url": "https://github.com/c0010c/Routa/releases/download/v0.10.1/routa_0.10.1_x64.dmg"
+        "name": "Routa_1.0.0_x64.dmg",
+        "size": 33206296,
+        "browser_download_url": "https://github.com/c0010c/Routa/releases/download/v1.0.0/Routa_1.0.0_x64.dmg"
       },
       {
         "name": "SHA256SUMS.txt",
-        "size": 1231,
-        "browser_download_url": "https://github.com/c0010c/Routa/releases/download/v0.10.1/SHA256SUMS.txt"
+        "size": 930,
+        "browser_download_url": "https://github.com/c0010c/Routa/releases/download/v1.0.0/SHA256SUMS.txt"
       }
     ]
   },
   "linux": {
-    "tag_name": "v0.10.1",
+    "tag_name": "v1.0.0",
     "assets": [
       {
-        "name": "routa-0.10.1-1.x86_64.rpm",
-        "size": 36277020,
-        "browser_download_url": "https://github.com/c0010c/Routa/releases/download/v0.10.1/routa-0.10.1-1.x86_64.rpm"
+        "name": "routa-1.0.0-1.x86_64.rpm",
+        "size": 36362486,
+        "browser_download_url": "https://github.com/c0010c/Routa/releases/download/v1.0.0/routa-1.0.0-1.x86_64.rpm"
       },
       {
-        "name": "routa_0.10.1_amd64.deb",
-        "size": 36271524,
-        "browser_download_url": "https://github.com/c0010c/Routa/releases/download/v0.10.1/routa_0.10.1_amd64.deb"
+        "name": "routa_1.0.0_amd64.deb",
+        "size": 36356878,
+        "browser_download_url": "https://github.com/c0010c/Routa/releases/download/v1.0.0/routa_1.0.0_amd64.deb"
       },
       {
         "name": "SHA256SUMS.txt",
-        "size": 1231,
-        "browser_download_url": "https://github.com/c0010c/Routa/releases/download/v0.10.1/SHA256SUMS.txt"
+        "size": 930,
+        "browser_download_url": "https://github.com/c0010c/Routa/releases/download/v1.0.0/SHA256SUMS.txt"
       }
     ]
   },
-  "latest": "v0.10.1"
+  "latest": "v1.0.0"
 }

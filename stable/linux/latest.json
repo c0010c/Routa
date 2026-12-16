@@ -1,15 +1,15 @@
 {
-  "version": "0.10.1",
-  "notes": "Routa 0.10.1 是 Windows、macOS 和 Linux 的全平台过渡版本。安装后，客户端将只检查当前平台可用的更新。各平台可以跳过仅针对其他系统发布的版本。此版本还包含跨平台应用管理、网络检测和 Unix 后台服务的改进。\n",
-  "pub_date": "2026-12-14T06:49:39Z",
+  "version": "1.0.0",
+  "notes": "**Full Changelog**: https://github.com/c0010c/Routa/compare/v0.10.1...v1.0.0\n",
+  "pub_date": "2026-12-16T06:48:20Z",
   "platforms": {
     "linux-x86_64-deb": {
-      "url": "https://github.com/c0010c/Routa/releases/download/v0.10.1/routa_0.10.1_amd64.deb",
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUZGEzeXB0OE1qd2NEcHBGS2FveFFtbWE0bWpObEpEQlYzUU9lNTR0OERmVjlPRlcrcy91S3pnaUkrTXFrL3ZmUVVnNDl6QklYVEJsVmJ6cnVxRWpmZFpWWE5OOFN5ZGdZPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3MjI5NjA0CWZpbGU6cm91dGFfMC4xMC4xX2FtZDY0LmRlYgl2ZXJzaW9uOjAuMTAuMQoydWNLUEJjRjlFVCs3Z29BZkdBdTYrTjVra3pxMjIxQnMyMXZkZzNHSmpjZVdMeGs2S0tKb2dKelNsVHRTdllCZmJ6OUw1VWFNZm91eVZwTFJWTjZCQT09Cg=="
+      "url": "https://github.com/c0010c/Routa/releases/download/v1.0.0/routa_1.0.0_amd64.deb",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUZGEzeXB0OE1qd1d3NFVBTkZDbUdQQnhkTkJ6dTVpYjAxbHo2bkR3Smtjc1k2WGVIUnYwUVNJeXdncnc0azVDdnE2eTF3UUlKdkF0dkJoVVBBdXZCYjF6cUZ1aFc0YVFNPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3NDAzNTIwCWZpbGU6cm91dGFfMS4wLjBfYW1kNjQuZGViCXZlcnNpb246MS4wLjAKdEVWTlNJaUdRZnI5NGppTEx0bWRaRlBBMllEMHY5cEcrL2dTUjhHNU44VVFRSXo3Z0c2YkdUczlRLzlNb3ZHWFlTdFhnM1Z0akQyZk1Fdkhuc2R1QVE9PQo="
     },
     "linux-x86_64-rpm": {
-      "url": "https://github.com/c0010c/Routa/releases/download/v0.10.1/routa-0.10.1-1.x86_64.rpm",
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUZGEzeXB0OE1qd1F3SHpIRlZhOXlBN1l3WU00NG9mb2M4RFZYVUNJSys2Q3Y1Vm1aNVFzZVF1T1F4WmNYUlNkaWZQSitkU1VOYndORVVFOTJJTkpYcy82ZkJVL2lOQ3dNPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3MjI5NjA0CWZpbGU6cm91dGEtMC4xMC4xLTEueDg2XzY0LnJwbQl2ZXJzaW9uOjAuMTAuMQo2VmJTdjFZYTNuNTlNNTVjajhNalZQL0pkM3c4K1VvdGlQa2tGSGhvbkI4dDNKUU8zWWxlbGFETGpTYW8zZWxDTGpIbWxnTUYrbDFpZVRBL3owUFdDZz09Cg=="
+      "url": "https://github.com/c0010c/Routa/releases/download/v1.0.0/routa-1.0.0-1.x86_64.rpm",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUZGEzeXB0OE1qd2I5dUYxdlhKTWhseXpSMjRsMTVnSjUraU9BZFViUDRPT0hSbU54bjUwS2gzQyt2a3hQLzBsZm15ZFN2TFVUTWdaaytHcEpWQmlNcldWenJQTFErYVFFPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3NDAzNTIwCWZpbGU6cm91dGEtMS4wLjAtMS54ODZfNjQucnBtCXZlcnNpb246MS4wLjAKZlpFVE5LaThHYXRaNjU1L3VIU1ViMXBhd1dJYTBzRFZZSExOV0JXeFpMVEtaeHY2Wk9ycGdvY3ZxdEg4N3hRQlRiUzZqUG5hNmx4cWpaMDliZWo1Q2c9PQo="
     }
   }
 }
