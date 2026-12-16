@@ -27,10 +27,10 @@ import {
 } from "@douyinfe/semi-icons";
 import type { ProcessRule } from "../../bindings";
 import { errorMessage, useStatus, useTestDelays } from "../../api/client";
-import { desktopApi, useDesktopMutation } from "../../api/desktop";
-import { useRemoveLearnedPath } from "../../api/procroute";
+import { desktopApi, useDesktopMutation, useDesktopState } from "../../api/desktop";
+import { useProcRouteStatus, useRemoveLearnedPath } from "../../api/procroute";
 import { formatRate } from "../../lib/format";
-import { chipLabel } from "../../lib/processRule";
+import { chipLabel, isGuardSupported } from "../../lib/processRule";
 import { ActionMenu, PageFrame, PickerTrigger } from "../../components/Primitives";
 import { useApplyResult } from "../../components/ApplyResultSnackbar";
 import {
@@ -210,14 +210,16 @@ function OverflowProcessesPopover({
  */
 function SingleLineProcessChips({
   vm,
+  guardSupported,
   onRemoveLearnedPath,
 }: {
   vm: ProcessRuleVM;
+  guardSupported: boolean;
   onRemoveLearnedPath: (ruleId: string, path: string) => void;
 }) {
   const { t } = useTranslation("processRouting");
   const { rule, groups } = vm;
-  const hasLearned = rule.on_fault === "Block" && rule.learned.length > 0;
+  const hasLearned = guardSupported && rule.on_fault === "Block" && rule.learned.length > 0;
   const containerRef = useRef<HTMLDivElement | null>(null);
   const measureRef = useRef<HTMLDivElement | null>(null);
   const [visibleCount, setVisibleCount] = useState<number>(groups.length);
@@ -401,6 +403,12 @@ export function SchemePipeline({
 }: SchemeCallbacks) {
   const { t } = useTranslation("processRouting");
   const { data: status } = useStatus();
+  const { data: desktop } = useDesktopState();
+  const { data: procStatus } = useProcRouteStatus();
+  const guardSupported = isGuardSupported(
+    desktop?.capabilities?.guard,
+    procStatus?.guard_state,
+  );
   const testDelays = useTestDelays();
   const removeLearnedPath = useRemoveLearnedPath();
   const desktopMut = useDesktopMutation((fn: () => Promise<unknown>) => fn());
@@ -465,12 +473,18 @@ export function SchemePipeline({
   const subtitle =
     stats.totalCount === 0
       ? t("subtitle.empty")
-      : t("subtitle.summary", {
-          total: stats.totalCount,
-          live: stats.liveCount,
-          block: stats.blockCount,
-          flows: stats.totalFlows,
-        });
+      : guardSupported
+        ? t("subtitle.summary", {
+            total: stats.totalCount,
+            live: stats.liveCount,
+            block: stats.blockCount,
+            flows: stats.totalFlows,
+          })
+        : t("subtitle.summaryNoGuard", {
+            total: stats.totalCount,
+            live: stats.liveCount,
+            flows: stats.totalFlows,
+          });
 
   const renderCard = (vm: ProcessRuleVM) => {
     const { rule } = vm;
@@ -599,7 +613,7 @@ export function SchemePipeline({
               {vm.label}
             </Typography.Text>
             <GuardStatusBadge vm={vm} showDot={false} />
-            {rule.on_fault === "Block" && (
+            {guardSupported && rule.on_fault === "Block" && (
               <Tag size="small" shape="circle" color="indigo" style={{ flexShrink: 0 }}>
                 <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
                   <ShieldIcon size={12} />
@@ -664,6 +678,7 @@ export function SchemePipeline({
         >
           <SingleLineProcessChips
             vm={vm}
+            guardSupported={guardSupported}
             onRemoveLearnedPath={(id, lp) => {
               void removeLearnedPath
                 .mutateAsync(id, lp)
@@ -862,9 +877,11 @@ export function SchemePipeline({
               <Radio value="enabled">
                 <span className="tabular-nums">{t("toolbar.tabEnabled", { count: counts.enabled })}</span>
               </Radio>
-              <Radio value="block">
-                <span className="tabular-nums">{t("toolbar.tabBlock", { count: counts.block })}</span>
-              </Radio>
+              {guardSupported && (
+                <Radio value="block">
+                  <span className="tabular-nums">{t("toolbar.tabBlock", { count: counts.block })}</span>
+                </Radio>
+              )}
               <Radio value="disabled">
                 <span className="tabular-nums">{t("toolbar.tabDisabled", { count: counts.disabled })}</span>
               </Radio>

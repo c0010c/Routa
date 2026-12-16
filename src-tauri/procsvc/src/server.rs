@@ -202,6 +202,7 @@ impl<G: Guard, K: ConnKiller> Server<G, K> {
                     Err(e) => Response::Error(e),
                 }
             }
+            Request::ListeningOwners { ports } => crate::ports::listening_owners_response(&ports),
         }
     }
 

@@ -1,19 +1,29 @@
 //! 应用页的命令：列表视图、冲突预览、按应用测延迟、启动、打开下载页、用户自定义/覆盖层管理，以及规则与列表同步。
 
+use std::collections::HashSet;
+#[cfg(not(windows))]
+use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use routa_procsvc_proto::FaultPolicy;
+use routa_procsvc_proto::{ExePathProblem, FaultPolicy};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager, State};
 
 use super::catalog::{Catalog, CatalogApp};
 use super::launch::LaunchOutcome;
+#[cfg(not(windows))]
+use super::platform::is_shebang_script;
+use super::platform::{expand_tilde_with, trim_unix_trailing_slash};
 use super::rules::{self, AppConflict};
 use super::{detect, BuiltinAppOverride, CustomAppEntry, EffectiveApp, ManagedApps};
 use crate::desktop::Desktop;
 use crate::error::{BackendError, ErrorCode};
-use crate::model::{InterfaceGuid, Model, NodeRef, ProcessRuleId, RuleTarget};
+#[cfg(not(windows))]
+use crate::model::ProcessKind;
+use crate::model::{
+    InterfaceGuid, Model, NodeRef, ProcessEntry, ProcessRuleId, RuleTarget,
+};
 use crate::runtime::Runtime;
 
 type Apps<'a> = State<'a, Arc<ManagedApps>>;
@@ -68,93 +78,72 @@ pub struct PickedExe {
     pub exe_path: String,
     pub exe_name: String,
     pub icon: Option<String>,
-}
-
-fn extract_xml_plist_string(xml: &str, key: &str) -> Option<String> {
-    let needle = format!("<key>{key}</key>");
-    let rest = xml.get(xml.find(&needle)? + needle.len()..)?;
-    let trimmed = rest.trim_start();
-    let inner = trimmed.strip_prefix("<string>")?;
-    let end = inner.find("</string>")?;
-    let val = inner[..end].trim();
-    (!val.is_empty()).then(|| val.to_string())
-}
-
-fn read_bundle_executable(bundle: &std::path::Path) -> Option<String> {
-    let plist = bundle.join("Contents/Info.plist");
-    if let Ok(text) = std::fs::read_to_string(&plist) {
-        if let Some(exec) = extract_xml_plist_string(&text, "CFBundleExecutable") {
-            return Some(exec);
-        }
-    }
-    #[cfg(target_os = "macos")]
-    if plist.is_file() {
-        if let Ok(out) = std::process::Command::new("/usr/bin/plutil")
-            .args(["-extract", "CFBundleExecutable", "raw", "-o", "-"])
-            .arg(&plist)
-            .output()
-        {
-            if out.status.success() {
-                let val = String::from_utf8_lossy(&out.stdout).trim().to_string();
-                if !val.is_empty() {
-                    return Some(val);
-                }
-            }
-        }
-    }
-    let macos_dir = bundle.join("Contents/MacOS");
-    if let Ok(entries) = std::fs::read_dir(&macos_dir) {
-        let files: Vec<String> = entries
-            .flatten()
-            .filter(|e| e.path().is_file())
-            .filter_map(|e| e.file_name().into_string().ok())
-            .collect();
-        if files.len() == 1 {
-            return files.into_iter().next();
-        }
-    }
-    None
+    pub app_processes: Vec<ProcessEntry>,
+    pub rule_processes: Vec<ProcessEntry>,
 }
 
 pub(crate) fn resolve_picked_target(
     p: PathBuf,
     treat_app_bundle: bool,
-) -> (PickedExe, detect::LaunchTarget) {
-    let path = p.to_string_lossy().into_owned();
-    let is_bundle = treat_app_bundle
-        && p.extension().is_some_and(|e| e.eq_ignore_ascii_case("app"))
-        && p.is_dir();
-    if is_bundle {
-        let stem = p
-            .file_stem()
-            .and_then(|n| n.to_str())
-            .filter(|s| !s.is_empty())
-            .unwrap_or("App")
-            .to_string();
-        let exe_name = read_bundle_executable(&p).unwrap_or_else(|| stem.clone());
-        let exe_path = p
-            .join("Contents/MacOS")
-            .join(&exe_name)
-            .to_string_lossy()
-            .into_owned();
-        let target = detect::LaunchTarget::AppBundle(p);
-        return (
-            PickedExe {
-                path,
-                name: stem,
-                exe_path,
-                exe_name,
-                icon: None,
-            },
-            target,
-        );
+) -> Result<(PickedExe, detect::LaunchTarget), BackendError> {
+    let raw_str = p.to_string_lossy().into_owned();
+    let clean_path_str = if cfg!(windows) {
+        raw_str.clone()
+    } else {
+        trim_unix_trailing_slash(&raw_str).to_string()
+    };
+    let clean_p = PathBuf::from(&clean_path_str);
+
+    #[cfg(any(target_os = "macos", all(test, unix)))]
+    {
+        let is_bundle = treat_app_bundle
+            && clean_p
+                .extension()
+                .is_some_and(|e| e.eq_ignore_ascii_case("app"))
+            && clean_p.is_dir();
+        if is_bundle {
+            let expanded = super::platform::macos::expand_app_bundle(&clean_p);
+            if expanded.rejected_only_scripts {
+                return Err(BackendError::invalid_app_process(
+                    clean_path_str,
+                    ExePathProblem::ScriptNotSupported,
+                ));
+            }
+            let target = detect::LaunchTarget::AppBundle(expanded.bundle_path.clone());
+            return Ok((
+                PickedExe {
+                    path: expanded.bundle_path.to_string_lossy().into_owned(),
+                    name: expanded.display_name,
+                    exe_path: expanded.main_exe_path.to_string_lossy().into_owned(),
+                    exe_name: expanded.main_exe_name,
+                    icon: None,
+                    app_processes: expanded.app_processes,
+                    rule_processes: expanded.rule_processes,
+                },
+                target,
+            ));
+        }
     }
+    #[cfg(not(any(target_os = "macos", all(test, unix))))]
+    let _ = treat_app_bundle;
+
     #[cfg(target_os = "linux")]
-    if p.extension().is_some_and(|e| e.eq_ignore_ascii_case("desktop")) && p.is_file() {
-        if let Some(info) = detect::parse_desktop_file_at(&p) {
-            let exe_path = info.exec.to_string_lossy().into_owned();
-            let exe_name = info
-                .exec
+    if clean_p
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("desktop"))
+        && clean_p.is_file()
+    {
+        if let Some(info) = super::platform::linux::parse_desktop_file_at(&clean_p) {
+            if is_shebang_script(&info.exec) {
+                return Err(BackendError::invalid_app_process(
+                    info.exec.to_string_lossy().into_owned(),
+                    ExePathProblem::ScriptNotSupported,
+                ));
+            }
+            let (app_entry, rule_entry, resolved_exec) =
+                super::platform::normalize_unix_binary_entries(&info.exec, true);
+            let exe_path = resolved_exec.to_string_lossy().into_owned();
+            let exe_name = resolved_exec
                 .file_name()
                 .and_then(|n| n.to_str())
                 .filter(|s| !s.is_empty())
@@ -165,51 +154,258 @@ pub(crate) fn resolve_picked_target(
                 id: info.id,
                 exec: info.exec,
                 icon: info.icon,
+                terminal: info.terminal,
             };
-            return (
+            return Ok((
                 PickedExe {
-                    path,
+                    path: clean_path_str,
                     name,
                     exe_path,
                     exe_name,
                     icon: None,
+                    app_processes: vec![app_entry],
+                    rule_processes: vec![rule_entry],
                 },
                 target,
-            );
+            ));
         }
     }
-    let exe_name = p
-        .file_name()
-        .and_then(|n| n.to_str())
-        .unwrap_or("")
-        .to_string();
-    let target = detect::LaunchTarget::Exe(p);
-    (
-        PickedExe {
-            exe_path: path.clone(),
-            path,
-            name: exe_name.clone(),
-            exe_name,
-            icon: None,
-        },
-        target,
-    )
+
+    #[cfg(not(windows))]
+    {
+        if is_shebang_script(&clean_p) {
+            return Err(BackendError::invalid_app_process(
+                clean_path_str,
+                ExePathProblem::ScriptNotSupported,
+            ));
+        }
+        let (app_entry, rule_entry, resolved) =
+            super::platform::normalize_unix_binary_entries(&clean_p, true);
+        let display_name = clean_p
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("")
+            .to_string();
+        let exe_name = match &app_entry {
+            ProcessEntry {
+                kind: ProcessKind::Name,
+                value,
+            } => value.clone(),
+            _ => display_name.clone(),
+        };
+        let exe_path = resolved.to_string_lossy().into_owned();
+        let target = detect::LaunchTarget::Exe(clean_p);
+        Ok((
+            PickedExe {
+                path: clean_path_str,
+                name: display_name,
+                exe_path,
+                exe_name,
+                icon: None,
+                app_processes: vec![app_entry],
+                rule_processes: vec![rule_entry],
+            },
+            target,
+        ))
+    }
+
+    #[cfg(windows)]
+    {
+        let exe_name = clean_p
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("")
+            .to_string();
+        let app_processes = if exe_name.is_empty() {
+            vec![]
+        } else {
+            vec![ProcessEntry::name(&exe_name)]
+        };
+        let rule_processes = vec![ProcessEntry::path(&clean_path_str)];
+        let target = detect::LaunchTarget::Exe(clean_p);
+        Ok((
+            PickedExe {
+                exe_path: clean_path_str.clone(),
+                path: clean_path_str,
+                name: exe_name.clone(),
+                exe_name,
+                icon: None,
+                app_processes,
+                rule_processes,
+            },
+            target,
+        ))
+    }
+}
+
+pub(crate) fn resolve_process_input_sync(
+    raw: &str,
+    for_app: bool,
+) -> Result<Vec<ProcessEntry>, BackendError> {
+    let trimmed = raw.trim();
+    let unquoted = trimmed
+        .strip_prefix('"')
+        .and_then(|s| s.strip_suffix('"'))
+        .or_else(|| trimmed.strip_prefix('\'').and_then(|s| s.strip_suffix('\'')))
+        .unwrap_or(trimmed)
+        .trim();
+    if unquoted.is_empty() {
+        return Ok(Vec::new());
+    }
+    if unquoted.chars().any(char::is_control) {
+        return Err(BackendError::invalid_app_process(
+            unquoted.to_string(),
+            ExePathProblem::ControlChars,
+        ));
+    }
+
+    #[cfg(windows)]
+    {
+        let _ = for_app;
+        let clean = unquoted.replace('/', "\\");
+        let entry = if clean.contains(['\\', '/', ':']) {
+            ProcessEntry::path(clean)
+        } else if clean.to_ascii_lowercase().ends_with(".exe") {
+            ProcessEntry::name(clean)
+        } else {
+            ProcessEntry::name(format!("{clean}.exe"))
+        };
+        if let Some(reason) =
+            crate::model::validate::process_entry_problem(entry.kind, &entry.value)
+        {
+            return Err(BackendError::invalid_app_process(entry.value, reason));
+        }
+        Ok(vec![entry])
+    }
+
+    #[cfg(not(windows))]
+    {
+        let home = std::env::var("HOME").ok();
+        let expanded_str = if unquoted.starts_with("~/") {
+            expand_tilde_with(unquoted, home.as_deref())
+                .map(|p| p.to_string_lossy().into_owned())
+                .unwrap_or_else(|| unquoted.to_string())
+        } else {
+            unquoted.to_string()
+        };
+
+        if expanded_str.contains(['/', '\\', ':']) {
+            #[cfg(target_os = "macos")]
+            if super::platform::macos::is_app_bundle_path_str(&expanded_str) {
+                let clean_bundle = trim_unix_trailing_slash(&expanded_str);
+                if let Some(reason) =
+                    crate::model::validate::process_entry_problem(ProcessKind::Path, clean_bundle)
+                {
+                    return Err(BackendError::invalid_app_process(
+                        clean_bundle.to_string(),
+                        reason,
+                    ));
+                }
+                let expanded = super::platform::macos::expand_app_bundle(Path::new(clean_bundle));
+                if expanded.rejected_only_scripts {
+                    return Err(BackendError::invalid_app_process(
+                        clean_bundle.to_string(),
+                        ExePathProblem::ScriptNotSupported,
+                    ));
+                }
+                return Ok(if for_app {
+                    expanded.app_processes
+                } else {
+                    expanded.rule_processes
+                });
+            }
+
+            #[cfg(target_os = "linux")]
+            if Path::new(&expanded_str)
+                .extension()
+                .is_some_and(|e| e.eq_ignore_ascii_case("desktop"))
+                && Path::new(&expanded_str).is_file()
+            {
+                if let Some(info) =
+                    super::platform::linux::parse_desktop_file_at(Path::new(&expanded_str))
+                {
+                    if is_shebang_script(&info.exec) {
+                        return Err(BackendError::invalid_app_process(
+                            info.exec.to_string_lossy().into_owned(),
+                            ExePathProblem::ScriptNotSupported,
+                        ));
+                    }
+                    let (app_e, rule_e, _) =
+                        super::platform::normalize_unix_binary_entries(&info.exec, true);
+                    return Ok(vec![if for_app { app_e } else { rule_e }]);
+                }
+            }
+
+            if let Some(reason) =
+                crate::model::validate::process_entry_problem(ProcessKind::Path, &expanded_str)
+            {
+                return Err(BackendError::invalid_app_process(expanded_str, reason));
+            }
+            let path = Path::new(&expanded_str);
+            if is_shebang_script(path) {
+                return Err(BackendError::invalid_app_process(
+                    expanded_str,
+                    ExePathProblem::ScriptNotSupported,
+                ));
+            }
+            let (app_e, rule_e, _) = super::platform::normalize_unix_binary_entries(path, false);
+            let chosen = if for_app { app_e } else { rule_e };
+            if let Some(reason) =
+                crate::model::validate::process_entry_problem(chosen.kind, &chosen.value)
+            {
+                return Err(BackendError::invalid_app_process(chosen.value, reason));
+            }
+            Ok(vec![chosen])
+        } else {
+            if let Some(reason) =
+                crate::model::validate::process_entry_problem(ProcessKind::Name, &expanded_str)
+            {
+                return Err(BackendError::invalid_app_process(expanded_str, reason));
+            }
+            Ok(vec![ProcessEntry::name(expanded_str)])
+        }
+    }
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn resolve_process_input(
+    raw: String,
+    for_app: bool,
+) -> Result<Vec<ProcessEntry>, BackendError> {
+    tauri::async_runtime::spawn_blocking(move || resolve_process_input_sync(&raw, for_app))
+        .await
+        .map_err(|e| BackendError::detail(ErrorCode::OperationFailed, e.to_string()))?
 }
 
 fn effective_launch_target(eff: &EffectiveApp) -> Option<detect::LaunchTarget> {
     if let Some(ref lp) = eff.launch_path {
-        let p = PathBuf::from(lp.trim());
+        let trimmed = if cfg!(windows) {
+            lp.trim()
+        } else {
+            trim_unix_trailing_slash(lp)
+        };
+        let home = std::env::var("HOME").ok();
+        let p = if !cfg!(windows) && trimmed.starts_with("~/") {
+            expand_tilde_with(trimmed, home.as_deref())?
+        } else {
+            PathBuf::from(trimmed)
+        };
         #[cfg(target_os = "macos")]
         if p.extension().is_some_and(|e| e.eq_ignore_ascii_case("app")) && p.is_dir() {
             return Some(detect::LaunchTarget::AppBundle(p));
         }
         #[cfg(target_os = "linux")]
-        if p.extension().is_some_and(|e| e.eq_ignore_ascii_case("desktop")) && p.is_file() {
-            if let Some(info) = detect::parse_desktop_file_at(&p) {
+        if p.extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("desktop"))
+            && p.is_file()
+        {
+            if let Some(info) = super::platform::linux::parse_desktop_file_at(&p) {
                 return Some(detect::LaunchTarget::Desktop {
                     id: info.id,
                     exec: info.exec,
                     icon: info.icon,
+                    terminal: info.terminal,
                 });
             }
         }
@@ -244,7 +440,9 @@ pub(crate) fn build_effective_views(
             let route = rule.map(|r| &r.target).unwrap_or(&eff.target).clone();
             let on_fault = match &route {
                 Some(RuleTarget::Direct) => FaultPolicy::Direct,
-                _ => rule.map(|r| r.on_fault.clone()).unwrap_or_else(|| a.on_fault.clone()),
+                _ => rule
+                    .map(|r| r.on_fault.clone())
+                    .unwrap_or_else(|| a.on_fault.clone()),
             };
             AppView {
                 id: a.id.clone(),
@@ -255,14 +453,21 @@ pub(crate) fn build_effective_views(
                 running: target.as_ref().is_some_and(&running),
                 rule_id: rule.map(|r| r.id.clone()),
                 enabled,
-                node: match &route { Some(RuleTarget::Node(node)) => Some(node.clone()), _ => None },
+                node: match &route {
+                    Some(RuleTarget::Node(node)) => Some(node.clone()),
+                    _ => None,
+                },
                 target: route,
                 held: if enabled {
                     rules::conflicts(&model.process_routing, a)
                 } else {
                     vec![]
                 },
-                source: if eff.is_custom { "custom".into() } else { "builtin".into() },
+                source: if eff.is_custom {
+                    "custom".into()
+                } else {
+                    "builtin".into()
+                },
                 hidden: eff.hidden,
                 customized: eff.customized,
                 can_launch,
@@ -270,7 +475,9 @@ pub(crate) fn build_effective_views(
                 processes: a.processes.clone(),
                 on_fault,
                 reset_on_change: rule.map(|r| r.reset_on_change).unwrap_or(eff.reset_on_change),
-                interface: rule.and_then(|r| r.interface.clone()).or_else(|| eff.interface.clone()),
+                interface: rule
+                    .and_then(|r| r.interface.clone())
+                    .or_else(|| eff.interface.clone()),
             }
         })
         .collect()
@@ -312,8 +519,16 @@ pub async fn sync_rules(rt: &Runtime, catalog: &Catalog) {
 #[tauri::command]
 #[specta::specta]
 pub async fn apps_list(app: AppHandle) -> Vec<AppView> {
-    let effective = app.state::<Arc<ManagedApps>>().effective_apps();
-    let model = app.state::<Arc<Runtime>>().model();
+    let apps_state = app.state::<Arc<ManagedApps>>();
+    let rt_state = app.state::<Arc<Runtime>>();
+    let effective = apps_state.effective_apps();
+    let effective_cat = Catalog {
+        schema_version: 1,
+        revision: 0,
+        apps: effective.iter().map(|e| e.catalog.clone()).collect(),
+    };
+    sync_rules(&rt_state, &effective_cat).await;
+    let model = rt_state.model();
     tauri::async_runtime::spawn_blocking(move || {
         let procs = crate::procroute::processes::process_identities();
         build_effective_views(
@@ -351,6 +566,7 @@ pub async fn launch_app(
     pr: State<'_, Arc<crate::procroute::ProcRouteManager>>,
     app_id: String,
 ) -> Result<LaunchOutcome, BackendError> {
+    sync_rules(&rt, &apps.effective_catalog()).await;
     let eff = find_effective_app(&apps, &app_id)?;
     let target = tauri::async_runtime::spawn_blocking(move || effective_launch_target(&eff))
         .await
@@ -395,29 +611,52 @@ pub async fn save_app_config(
     if name.is_empty() {
         return Err(ErrorCode::AppNameEmpty.into());
     }
-    let processes: Vec<String> = draft
+    let raw_processes: Vec<String> = draft
         .processes
         .into_iter()
         .map(|p| p.trim().to_string())
         .filter(|p| !p.is_empty())
         .collect();
+    if raw_processes.is_empty() {
+        return Err(ErrorCode::AppProcessesEmpty.into());
+    }
+    let mut seen_keys = HashSet::new();
+    let mut processes: Vec<String> = Vec::new();
+    for raw_proc in &raw_processes {
+        let resolved = resolve_process_input_sync(raw_proc, true)?;
+        for entry in resolved {
+            if let Some(reason) =
+                crate::model::validate::process_entry_problem(entry.kind, &entry.value)
+            {
+                return Err(BackendError::invalid_app_process(entry.value, reason));
+            }
+            let key = (
+                entry.kind,
+                crate::model::normalize::fold_exe_key(&entry.value),
+            );
+            if seen_keys.insert(key) {
+                processes.push(entry.value);
+            }
+        }
+    }
     if processes.is_empty() {
         return Err(ErrorCode::AppProcessesEmpty.into());
     }
-    for process in &processes {
-        let entry = rules::entry_from_str(process);
-        if let Some(reason) = crate::model::validate::process_entry_problem(entry.kind, &entry.value) {
-            return Err(BackendError::invalid_app_process(process.clone(), reason));
-        }
-    }
     let model = rt.model();
     if let Some(source) = &draft.from_rule_id {
-        if !model.process_routing.rules.iter().any(|r| &r.id == source && r.app_id.is_none()) {
+        if !model
+            .process_routing
+            .rules
+            .iter()
+            .any(|r| &r.id == source && r.app_id.is_none())
+        {
             return Err(ErrorCode::AppSourceRuleChanged.into());
         }
     }
     if let Some(RuleTarget::Node(target)) = &draft.target {
-        if let Some(crate::model::Resolved::Tailscale { node, opts }) = crate::model::resolve(&model, target) {
+        if let Some(crate::model::Resolved::Tailscale { node, opts }) =
+            crate::model::resolve(&model, target)
+        {
             if !opts.permits_rule_interface(draft.interface.as_ref()) {
                 return Err(BackendError::params(
                     ErrorCode::AppTailscaleInterfaceMismatch,
@@ -428,7 +667,13 @@ pub async fn save_app_config(
     }
     let launch_path = draft
         .launch_path
-        .map(|s| s.trim().to_string())
+        .map(|s| {
+            if cfg!(windows) {
+                s.trim().to_string()
+            } else {
+                trim_unix_trailing_slash(&s).to_string()
+            }
+        })
         .filter(|s| !s.is_empty());
 
     let catalog = apps.catalog();
@@ -455,8 +700,8 @@ pub async fn save_app_config(
             let entry = cfg.builtin_overrides.entry(app_id.clone()).or_default();
             entry.name = (name != base.name).then(|| name.clone());
             entry.launch_path = launch_path.clone();
-            entry.processes =
-                (processes.as_slice() != base.effective_processes()).then(|| processes.clone());
+            let default_processes = super::default_effective_processes_for(base);
+            entry.processes = (processes != default_processes).then(|| processes.clone());
             entry.target = draft.target.clone();
             entry.on_fault = (draft.on_fault != default_on_fault).then(|| draft.on_fault.clone());
             entry.reset_on_change = (!draft.reset_on_change).then_some(false);
@@ -493,29 +738,43 @@ pub async fn save_app_config(
     let target_id = app_id.clone();
 
     let edited = apps.user_config();
-    let result = crate::desktop::apply_confirmed(&rt, &pr_manager, |pr| {
-        if let Some(ref src_id) = from_rule_id {
-            if let Some(pos) = pr.rules.iter().position(|r| &r.id == src_id && r.app_id.is_none()) {
-                let mut moved = pr.rules.remove(pos);
-                moved.user_enabled &= draft.keep_enabled;
-                moved.app_id = Some(target_id.clone());
-                moved.name = name.clone();
-                moved.processes = processes.iter().map(|s| rules::entry_from_str(s)).collect();
-                moved.target = draft.target.clone();
-                moved.on_fault = on_fault.clone();
-                moved.reset_on_change = reset_on_change;
-                moved.interface = interface.clone();
-                pr.rules.push(moved);
+    let result = crate::desktop::apply_confirmed(
+        &rt,
+        &pr_manager,
+        |pr| {
+            if let Some(ref src_id) = from_rule_id {
+                if let Some(pos) = pr
+                    .rules
+                    .iter()
+                    .position(|r| &r.id == src_id && r.app_id.is_none())
+                {
+                    let mut moved = pr.rules.remove(pos);
+                    moved.user_enabled &= draft.keep_enabled;
+                    moved.app_id = Some(target_id.clone());
+                    moved.name = name.clone();
+                    moved.processes = processes.iter().map(|s| rules::entry_from_str(s)).collect();
+                    moved.target = draft.target.clone();
+                    moved.on_fault = on_fault.clone();
+                    moved.reset_on_change = reset_on_change;
+                    moved.interface = interface.clone();
+                    pr.rules.push(moved);
+                }
+            } else if let Some(rule) = pr
+                .rules
+                .iter_mut()
+                .find(|r| r.app_id.as_deref() == Some(target_id.as_str()))
+            {
+                rule.name = name.clone();
+                rule.target = draft.target.clone();
+                rule.on_fault = on_fault.clone();
+                rule.reset_on_change = reset_on_change;
+                rule.interface = interface.clone();
             }
-        } else if let Some(rule) = pr.rules.iter_mut().find(|r| r.app_id.as_deref() == Some(target_id.as_str())) {
-            rule.name = name.clone();
-            rule.target = draft.target.clone();
-            rule.on_fault = on_fault.clone();
-            rule.reset_on_change = reset_on_change;
-            rule.interface = interface.clone();
-        }
-        rules::sync_with_catalog(pr, &effective_cat);
-    }, ErrorCode::AppConfigUnconfirmedReverted).await;
+            rules::sync_with_catalog(pr, &effective_cat);
+        },
+        ErrorCode::AppConfigUnconfirmedReverted,
+    )
+    .await;
     if let Err(error) = result {
         apps.mutate_user_config(|cfg| {
             if is_builtin {
@@ -525,7 +784,9 @@ pub async fn save_app_config(
                         cfg.builtin_overrides.insert(app_id.clone(), old.clone());
                     }
                 }
-            } else if cfg.custom_apps.iter().find(|a| a.id == app_id) == edited.custom_apps.iter().find(|a| a.id == app_id) {
+            } else if cfg.custom_apps.iter().find(|a| a.id == app_id)
+                == edited.custom_apps.iter().find(|a| a.id == app_id)
+            {
                 cfg.custom_apps.retain(|a| a.id != app_id);
                 if let Some(old) = previous.custom_apps.iter().find(|a| a.id == app_id) {
                     cfg.custom_apps.push(old.clone());
@@ -549,7 +810,10 @@ pub async fn delete_or_hide_app(
     let is_builtin = apps.catalog().apps.iter().any(|a| a.id == app_id);
     apps.mutate_user_config(|cfg| {
         if is_builtin {
-            cfg.builtin_overrides.entry(app_id.clone()).or_default().hidden = true;
+            cfg.builtin_overrides
+                .entry(app_id.clone())
+                .or_default()
+                .hidden = true;
         } else {
             cfg.custom_apps.retain(|c| c.id != app_id);
         }
@@ -560,7 +824,8 @@ pub async fn delete_or_hide_app(
         if is_builtin {
             rules::disable(pr, &app_id);
         } else {
-            pr.rules.retain(|r| r.app_id.as_deref() != Some(app_id.as_str()));
+            pr.rules
+                .retain(|r| r.app_id.as_deref() != Some(app_id.as_str()));
         }
     })
     .await
@@ -593,7 +858,13 @@ pub async fn reset_builtin_app(
     apps.mutate_user_config(|cfg| {
         if let Some(old) = cfg.builtin_overrides.remove(&app_id) {
             if old.target.is_some() {
-                cfg.builtin_overrides.insert(app_id.clone(), BuiltinAppOverride { target: old.target, ..Default::default() });
+                cfg.builtin_overrides.insert(
+                    app_id.clone(),
+                    BuiltinAppOverride {
+                        target: old.target,
+                        ..Default::default()
+                    },
+                );
             }
         }
         Ok(())
@@ -610,31 +881,14 @@ pub async fn pick_exe_file(app: AppHandle) -> Result<Option<PickedExe>, BackendE
     #[cfg(windows)]
     {
         let _ = app;
-        let esc = |s: &str| s.replace('\'', "''");
         let fp = &crate::i18n::catalog(lang).file_picker;
-        let title = esc(&fp.dialog_title);
-        let filter = esc(&fp.exe_filter);
+        let title = fp.dialog_title.clone();
+        let filter = fp.exe_filter.clone();
         tauri::async_runtime::spawn_blocking(move || {
-            let ps = format!(
-                "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8\n\
-Add-Type -AssemblyName System.Windows.Forms\n\
-$d = New-Object System.Windows.Forms.OpenFileDialog\n\
-$d.Filter = '{filter}'\n\
-$d.Title = '{title}'\n\
-if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {{\n\
-    Write-Output $d.FileName\n\
-}}\n"
-            );
-            let output = std::process::Command::new("powershell")
-                .args(["-NoProfile", "-STA", "-Command", &ps])
-                .output()
-                .map_err(|e| BackendError::detail(ErrorCode::OpenFilePickerFailed, e.to_string()))?;
-            let path = String::from_utf8_lossy(&output.stdout).trim().to_string();
-            if path.is_empty() {
+            let Some(p) = super::platform::windows::pick_executable_dialog(&title, &filter)? else {
                 return Ok(None);
-            }
-            let p = PathBuf::from(&path);
-            let (mut picked, target) = resolve_picked_target(p, false);
+            };
+            let (mut picked, target) = resolve_picked_target(p, false)?;
             picked.icon = super::icon::local_icon(&target);
             Ok(Some(picked))
         })
@@ -644,13 +898,12 @@ if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {{\n\
     #[cfg(target_os = "macos")]
     {
         let _ = app;
-        let title = crate::i18n::catalog(lang).file_picker.dialog_title.clone();
+        let title = crate::i18n::catalog(lang).file_picker.unix_dialog_title.clone();
         tauri::async_runtime::spawn_blocking(move || {
-            let selected = pick_unix_executable_dialog(&title)?;
-            let Some(p) = selected else {
+            let Some(p) = super::platform::macos::pick_executable_dialog(&title)? else {
                 return Ok(None);
             };
-            let (mut resolved, target) = resolve_picked_target(p, true);
+            let (mut resolved, target) = resolve_picked_target(p, true)?;
             resolved.icon = super::icon::local_icon(&target);
             Ok(Some(resolved))
         })
@@ -659,282 +912,31 @@ if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {{\n\
     }
     #[cfg(target_os = "linux")]
     {
-        let title = crate::i18n::catalog(lang).file_picker.dialog_title.clone();
-        let selected = pick_linux_executable_dialog(&app, &title).await?;
+        let title = crate::i18n::catalog(lang).file_picker.unix_dialog_title.clone();
+        let selected = super::platform::linux::pick_executable_dialog(&app, &title).await?;
         let Some(p) = selected else {
             return Ok(None);
         };
         tauri::async_runtime::spawn_blocking(move || {
-            let (mut resolved, target) = resolve_picked_target(p, false);
+            let (mut resolved, target) = resolve_picked_target(p, false)?;
             resolved.icon = super::icon::local_icon(&target);
             Ok(Some(resolved))
         })
         .await
         .map_err(|e| BackendError::detail(ErrorCode::PickFileFailed, e.to_string()))?
     }
-    #[cfg(all(unix, not(any(target_os = "macos", target_os = "linux"))))]
-    {
-        let _ = app;
-        let title = crate::i18n::catalog(lang).file_picker.dialog_title.clone();
-        tauri::async_runtime::spawn_blocking(move || {
-            let selected = pick_cli_executable_dialog(&title)?;
-            let Some(p) = selected else {
-                return Ok(None);
-            };
-            let (mut resolved, target) = resolve_picked_target(p, false);
-            resolved.icon = super::icon::local_icon(&target);
-            Ok(Some(resolved))
-        })
-        .await
-        .map_err(|e| BackendError::detail(ErrorCode::PickFileFailed, e.to_string()))?
-    }
-    #[cfg(not(any(windows, unix)))]
+    #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
     {
         let _ = (app, lang);
         Ok(None)
     }
 }
 
-#[cfg(target_os = "macos")]
-fn pick_unix_executable_dialog(title: &str) -> Result<Option<PathBuf>, BackendError> {
-    let escaped = title.replace('\\', "\\\\").replace('"', "\\\"");
-    let script = format!(
-        "POSIX path of (choose file with prompt \"{escaped}\" default location (POSIX file \"/Applications\"))"
-    );
-    let out = std::process::Command::new("/usr/bin/osascript")
-        .args(["-e", &script])
-        .output()
-        .map_err(|e| BackendError::detail(ErrorCode::OpenFilePickerFailed, e.to_string()))?;
-    if !out.status.success() {
-        let stderr = String::from_utf8_lossy(&out.stderr);
-        if stderr.contains("-128") || stderr.to_lowercase().contains("user canceled") {
-            return Ok(None);
-        }
-        return Err(BackendError::detail(
-            ErrorCode::OpenFilePickerFailed,
-            stderr.trim().to_string(),
-        ));
-    }
-    let path = String::from_utf8_lossy(&out.stdout).trim().to_string();
-    Ok((!path.is_empty()).then(|| PathBuf::from(path)))
-}
-
-#[cfg(any(target_os = "linux", test))]
-fn parse_portal_file_uri(uri: &str) -> Option<PathBuf> {
-    let url = url::Url::parse(uri).ok()?;
-    if url.scheme() != "file" {
-        return None;
-    }
-    url.to_file_path().ok()
-}
-
-#[cfg(target_os = "linux")]
-enum PortalPickOutcome {
-    Picked(PathBuf),
-    Cancelled,
-    Unavailable,
-}
-
-#[cfg(target_os = "linux")]
-async fn pick_via_xdg_portal(title: &str) -> PortalPickOutcome {
-    use futures_util::StreamExt;
-    use std::collections::HashMap;
-    use zbus::zvariant::{OwnedObjectPath, OwnedValue, Value};
-
-    let Ok(conn) = zbus::Connection::session().await else {
-        return PortalPickOutcome::Unavailable;
-    };
-    let Some(unique_name) = conn.unique_name() else {
-        return PortalPickOutcome::Unavailable;
-    };
-    let sender = unique_name
-        .as_str()
-        .trim_start_matches(':')
-        .replace('.', "_");
-    let token = format!("routa_{}", uuid::Uuid::new_v4().simple());
-    let expected_path = format!("/org/freedesktop/portal/desktop/request/{sender}/{token}");
-
-    let Ok(rule) = zbus::MatchRule::builder()
-        .msg_type(zbus::message::Type::Signal)
-        .interface("org.freedesktop.portal.Request")
-        .and_then(|b| b.member("Response"))
-        .and_then(|b| b.path(expected_path.as_str()))
-        .map(|b| b.build())
-    else {
-        return PortalPickOutcome::Unavailable;
-    };
-
-    // 先订阅 Response 信号再发起 OpenFile，避免极快响应/取消时的信号竞态。
-    let Ok(mut stream) = zbus::MessageStream::for_match_rule(rule, &conn, Some(4)).await else {
-        return PortalPickOutcome::Unavailable;
-    };
-
-    let mut options: HashMap<&str, Value<'_>> = HashMap::new();
-    options.insert("handle_token", Value::from(token.as_str()));
-    options.insert("modal", Value::from(true));
-    options.insert("multiple", Value::from(false));
-
-    let reply = conn
-        .call_method(
-            Some("org.freedesktop.portal.Desktop"),
-            "/org/freedesktop/portal/desktop",
-            Some("org.freedesktop.portal.FileChooser"),
-            "OpenFile",
-            &("", title, options),
-        )
-        .await;
-
-    let Ok(msg) = reply else {
-        return PortalPickOutcome::Unavailable;
-    };
-    if let Ok(actual_path) = msg.body().deserialize::<OwnedObjectPath>() {
-        if actual_path.as_str() != expected_path {
-            // 极老版本 portal 忽略 handle_token 时，退回 GTK3 避免永久挂起。
-            return PortalPickOutcome::Unavailable;
-        }
-    }
-
-    while let Some(Ok(sig)) = stream.next().await {
-        let Ok((response, results)) = sig
-            .body()
-            .deserialize::<(u32, HashMap<String, OwnedValue>)>()
-        else {
-            continue;
-        };
-        if response == 0 {
-            if let Some(uris_val) = results.get("uris") {
-                if let Ok(uris) = Vec::<String>::try_from(uris_val.clone()) {
-                    if let Some(path) = uris.first().and_then(|u| parse_portal_file_uri(u)) {
-                        return PortalPickOutcome::Picked(path);
-                    }
-                }
-            }
-            return PortalPickOutcome::Cancelled;
-        }
-        // response == 1（用户取消）或 2（对话关闭）不再回退弹窗。
-        return PortalPickOutcome::Cancelled;
-    }
-
-    PortalPickOutcome::Unavailable
-}
-
-#[cfg(target_os = "linux")]
-async fn pick_via_gtk_dialog(app: &AppHandle, title: &str) -> Result<Option<PathBuf>, ()> {
-    use gtk::prelude::*;
-
-    let (tx, rx) = tokio::sync::oneshot::channel();
-    let app_handle = app.clone();
-    let title = title.to_string();
-    let scheduled = app.run_on_main_thread(move || {
-        let parent = app_handle
-            .get_webview_window("main")
-            .and_then(|w| w.gtk_window().ok());
-        let dialog = gtk::FileChooserDialog::with_buttons(
-            Some(&title),
-            parent.as_ref(),
-            gtk::FileChooserAction::Open,
-            &[
-                ("_Cancel", gtk::ResponseType::Cancel),
-                ("_Open", gtk::ResponseType::Accept),
-            ],
-        );
-        dialog.set_select_multiple(false);
-        dialog.set_modal(true);
-        let resp = dialog.run();
-        let selected = (resp == gtk::ResponseType::Accept)
-            .then(|| dialog.filename())
-            .flatten();
-        dialog.close();
-        unsafe {
-            dialog.destroy();
-        }
-        let _ = tx.send(selected);
-    });
-    if scheduled.is_err() {
-        return Err(());
-    }
-    rx.await.map_err(|_| ())
-}
-
-#[cfg(target_os = "linux")]
-async fn pick_linux_executable_dialog(
-    app: &AppHandle,
-    title: &str,
-) -> Result<Option<PathBuf>, BackendError> {
-    match pick_via_xdg_portal(title).await {
-        PortalPickOutcome::Picked(p) => return Ok(Some(p)),
-        PortalPickOutcome::Cancelled => return Ok(None),
-        PortalPickOutcome::Unavailable => {}
-    }
-
-    if let Ok(selected) = pick_via_gtk_dialog(app, title).await {
-        return Ok(selected);
-    }
-
-    let title_owned = title.to_string();
-    tauri::async_runtime::spawn_blocking(move || pick_cli_executable_dialog(&title_owned))
-        .await
-        .map_err(|e| BackendError::detail(ErrorCode::PickFileFailed, e.to_string()))?
-}
-
-#[cfg(all(unix, not(target_os = "macos")))]
-fn pick_cli_executable_dialog(title: &str) -> Result<Option<PathBuf>, BackendError> {
-    use std::io::ErrorKind;
-    use std::process::Command;
-
-    match Command::new("zenity")
-        .args(["--file-selection", &format!("--title={title}")])
-        .output()
-    {
-        Ok(out) => {
-            if out.status.success() {
-                let p = String::from_utf8_lossy(&out.stdout).trim().to_string();
-                return Ok((!p.is_empty()).then(|| PathBuf::from(p)));
-            }
-            // zenity returns 1 or 5 on user cancel / dialog close
-            if matches!(out.status.code(), Some(1 | 5)) {
-                return Ok(None);
-            }
-            return Err(BackendError::detail(
-                ErrorCode::OpenFilePickerFailed,
-                String::from_utf8_lossy(&out.stderr).trim().to_string(),
-            ));
-        }
-        Err(e) if e.kind() == ErrorKind::NotFound => {}
-        Err(e) => return Err(BackendError::detail(ErrorCode::OpenFilePickerFailed, e.to_string())),
-    }
-
-    let start_dir = std::env::var("HOME").unwrap_or_else(|_| "/usr/bin".into());
-    match Command::new("kdialog")
-        .args(["--getopenfilename", &start_dir, "--title", title])
-        .output()
-    {
-        Ok(out) => {
-            if out.status.success() {
-                let p = String::from_utf8_lossy(&out.stdout).trim().to_string();
-                return Ok((!p.is_empty()).then(|| PathBuf::from(p)));
-            }
-            if out.status.code() == Some(1) {
-                return Ok(None);
-            }
-            return Err(BackendError::detail(
-                ErrorCode::OpenFilePickerFailed,
-                String::from_utf8_lossy(&out.stderr).trim().to_string(),
-            ));
-        }
-        Err(e) if e.kind() == ErrorKind::NotFound => {}
-        Err(e) => return Err(BackendError::detail(ErrorCode::OpenFilePickerFailed, e.to_string())),
-    }
-
-    Err(BackendError::detail(
-        ErrorCode::OpenFilePickerFailed,
-        "neither zenity nor kdialog is installed".to_string(),
-    ))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
+    use crate::apps::platform::linux::parse_portal_file_uri;
 
     #[cfg(windows)]
     #[test]
@@ -948,9 +950,14 @@ mod tests {
         let procs = crate::procroute::processes::process_identities();
         let view = |app: &EffectiveApp| {
             build_effective_views(
-                std::slice::from_ref(app), &Model::default(), effective_launch_target,
-                |target| target.matching_pids(&procs).next().is_some(), |_| None,
-            ).pop().unwrap()
+                std::slice::from_ref(app),
+                &Model::default(),
+                effective_launch_target,
+                |target| target.matching_pids(&procs).next().is_some(),
+                |_| None,
+            )
+            .pop()
+            .unwrap()
         };
 
         app.catalog.processes = vec![process_name.clone()];
@@ -975,11 +982,18 @@ mod tests {
         let cache = dir.path().join("catalog.json");
         let apps = ManagedApps::new(cache.clone());
         apps.mutate_user_config(|cfg| {
-            cfg.builtin_overrides.entry("cursor".into()).or_default().target = Some(RuleTarget::Direct);
+            cfg.builtin_overrides
+                .entry("cursor".into())
+                .or_default()
+                .target = Some(RuleTarget::Direct);
             Ok(())
-        }).unwrap();
+        })
+        .unwrap();
         let app = find_effective_app(&ManagedApps::new(cache), "cursor").unwrap();
-        let view = build_effective_views(&[app], &Model::default(), |_| None, |_| false, |_| None).pop().unwrap();
+        let view =
+            build_effective_views(&[app], &Model::default(), |_| None, |_| false, |_| None)
+                .pop()
+                .unwrap();
         assert_eq!(view.target, Some(RuleTarget::Direct));
         assert_eq!(view.on_fault, FaultPolicy::Direct);
         assert!(view.node.is_none() && view.rule_id.is_none() && !view.enabled);
@@ -987,12 +1001,14 @@ mod tests {
 
     #[test]
     fn find_app_rejects_unknown_ids() {
-        let apps =
-            crate::apps::ManagedApps::new(std::env::temp_dir().join("routa-apps-cmd-missing.json"));
+        let apps = crate::apps::ManagedApps::new(
+            std::env::temp_dir().join("routa-apps-cmd-missing.json"),
+        );
         assert_eq!(find_app(&apps, "chatgpt").unwrap().id, "chatgpt");
         assert!(find_app(&apps, "nope").is_err());
     }
 
+    #[cfg(unix)]
     #[test]
     fn parses_portal_file_uri_with_spaces_and_rejects_non_file() {
         assert_eq!(
@@ -1007,7 +1023,7 @@ mod tests {
     fn resolve_picked_target_unwraps_linux_desktop_entry() {
         let dir = tempfile::tempdir().unwrap();
         let bin = dir.path().join("mytool");
-        std::fs::write(&bin, b"#!/bin/sh\n").unwrap();
+        std::fs::write(&bin, b"\x7fELF\x02\x01\x01\x00").unwrap();
         let desktop = dir.path().join("mytool.desktop");
         std::fs::write(
             &desktop,
@@ -1018,23 +1034,30 @@ mod tests {
         )
         .unwrap();
 
-        let (picked, target) = resolve_picked_target(desktop.clone(), false);
+        let (picked, target) = resolve_picked_target(desktop.clone(), false).unwrap();
         assert_eq!(
             target,
             detect::LaunchTarget::Desktop {
                 id: "mytool".into(),
                 exec: bin.clone(),
                 icon: Some("mytool".into()),
+                terminal: false,
             }
         );
         assert_eq!(picked.path, desktop.to_string_lossy());
         assert_eq!(picked.name, "My Tool");
         assert_eq!(picked.exe_name, "mytool");
         assert_eq!(picked.exe_path, bin.to_string_lossy());
+        assert_eq!(picked.app_processes, vec![ProcessEntry::name("mytool")]);
+        assert_eq!(
+            picked.rule_processes,
+            vec![ProcessEntry::path(bin.to_string_lossy())]
+        );
     }
 
+    #[cfg(unix)]
     #[test]
-    fn resolve_picked_target_unwraps_macos_app_bundle_executable() {
+    fn resolve_picked_target_unwraps_macos_app_bundle_and_helpers() {
         let dir = tempfile::tempdir().unwrap();
         let bundle = dir.path().join("Visual Studio Code.app");
         std::fs::create_dir_all(bundle.join("Contents/MacOS")).unwrap();
@@ -1042,6 +1065,7 @@ mod tests {
             bundle.join("Contents/Info.plist"),
             r#"<?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>
+  <key>CFBundleIdentifier</key><string>com.microsoft.VSCode</string>
   <key>CFBundleName</key><string>Code</string>
   <key>CFBundleExecutable</key><string>Electron</string>
 </dict></plist>"#,
@@ -1049,7 +1073,20 @@ mod tests {
         .unwrap();
         std::fs::write(bundle.join("Contents/MacOS/Electron"), b"").unwrap();
 
-        let (picked, target) = resolve_picked_target(bundle.clone(), true);
+        let helper = bundle.join("Contents/Frameworks/Code Helper (Renderer).app");
+        std::fs::create_dir_all(helper.join("Contents/MacOS")).unwrap();
+        std::fs::write(
+            helper.join("Contents/Info.plist"),
+            r#"<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+  <key>CFBundleIdentifier</key><string>com.microsoft.VSCode.helper</string>
+  <key>CFBundleExecutable</key><string>Code Helper (Renderer)</string>
+</dict></plist>"#,
+        )
+        .unwrap();
+        std::fs::write(helper.join("Contents/MacOS/Code Helper (Renderer)"), b"").unwrap();
+
+        let (picked, target) = resolve_picked_target(bundle.clone(), true).unwrap();
         assert_eq!(target, detect::LaunchTarget::AppBundle(bundle.clone()));
         assert_eq!(picked.path, bundle.to_string_lossy());
         assert_eq!(picked.name, "Visual Studio Code");
@@ -1058,6 +1095,40 @@ mod tests {
             picked.exe_path,
             bundle.join("Contents/MacOS/Electron").to_string_lossy()
         );
+        assert_eq!(
+            picked.app_processes,
+            vec![
+                ProcessEntry::name("Electron"),
+                ProcessEntry::name("Code Helper (Renderer)"),
+            ]
+        );
+        assert_eq!(
+            picked.rule_processes,
+            vec![
+                ProcessEntry::path(bundle.join("Contents/MacOS/Electron").to_string_lossy()),
+                ProcessEntry::path(
+                    helper
+                        .join("Contents/MacOS/Code Helper (Renderer)")
+                        .to_string_lossy()
+                ),
+            ]
+        );
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn resolve_picked_target_and_resolve_process_input_reject_shebang_scripts() {
+        let dir = tempfile::tempdir().unwrap();
+        let script = dir.path().join("gemini");
+        std::fs::write(&script, b"#!/usr/bin/env node\nconsole.log('hi');\n").unwrap();
+
+        let err = resolve_picked_target(script.clone(), true).unwrap_err();
+        assert_eq!(err.code, ErrorCode::AppInvalidProcess);
+        assert_eq!(err.exe_problem, Some(ExePathProblem::ScriptNotSupported));
+
+        let err2 = resolve_process_input_sync(&script.to_string_lossy(), true).unwrap_err();
+        assert_eq!(err2.code, ErrorCode::AppInvalidProcess);
+        assert_eq!(err2.exe_problem, Some(ExePathProblem::ScriptNotSupported));
     }
 
     #[test]
@@ -1086,6 +1157,9 @@ mod tests {
         })
         .unwrap();
         let eff = find_effective_app(&apps, "cursor").unwrap();
-        assert!(!eff.customized, "saving platform-default processes/fault must not mark app customized");
+        assert!(
+            !eff.customized,
+            "saving platform-default processes/fault must not mark app customized"
+        );
     }
 }

@@ -2,7 +2,8 @@
   "title": "进程分流",
   "subtitle": {
     "empty": "按程序或安装路径单独指定出口节点与故障保护策略",
-    "summary": "{{total}} 条规则 · {{live}} 条代理生效 · {{block}} 条阻断保护 · {{flows}} 个活跃连接"
+    "summary": "{{total}} 条规则 · {{live}} 条代理生效 · {{block}} 条阻断保护 · {{flows}} 个活跃连接",
+    "summaryNoGuard": "{{total}} 条规则 · {{live}} 条代理生效 · {{flows}} 个活跃连接"
   },
   "actions": {
     "testAll": "全部测速",
@@ -126,7 +127,7 @@
     "errorDesc": "服务组件异常：{{message}}",
     "ownedLabel": "服务组件被占用",
     "ownedTitle": "服务组件被其他用户占用",
-    "ownedDesc": "服务组件被其他 Windows 用户占用，请在该用户下卸载组件后重试。",
+    "ownedDesc": "服务组件被本机其他系统账户占用，请在该账户下卸载组件后重试。",
     "coreStartingLabel": "内核启动中…",
     "coreCrashedLabel": "内核异常退出",
     "coreStoppedLabel": "内核未运行",

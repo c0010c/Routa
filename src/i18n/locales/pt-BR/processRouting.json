@@ -2,7 +2,8 @@
   "title": "Roteamento por Processo",
   "subtitle": {
     "empty": "Atribua nós de saída e políticas contra falhas por processo ou caminho de instalação",
-    "summary": "{{total}} regras · {{live}} ativas · {{block}} com bloqueio · {{flows}} fluxos ativos"
+    "summary": "{{total}} regras · {{live}} ativas · {{block}} com bloqueio · {{flows}} fluxos ativos",
+    "summaryNoGuard": "{{total}} regras · {{live}} ativas · {{flows}} fluxos ativos"
   },
   "actions": {
     "testAll": "Testar tudo",
@@ -126,7 +127,7 @@
     "errorDesc": "Erro no componente de serviço: {{message}}",
     "ownedLabel": "Serviço em uso",
     "ownedTitle": "Serviço pertencente a outro usuário",
-    "ownedDesc": "O componente de serviço pertence a outro usuário do Windows. Desinstale-o nessa conta e tente novamente.",
+    "ownedDesc": "O componente de serviço pertence a outro usuário do sistema. Desinstale-o nessa conta e tente novamente.",
     "coreStartingLabel": "Núcleo iniciando…",
     "coreCrashedLabel": "Falha no núcleo",
     "coreStoppedLabel": "Núcleo parado",

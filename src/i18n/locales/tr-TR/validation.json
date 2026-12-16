@@ -41,9 +41,11 @@
     "NotExe": "Bir .exe dosyası olmalıdır",
     "ProcessNameEmpty": "İşlem adı boş olamaz",
     "ProcessNameContainsPath": "Ada göre eşleştirirken yalnızca işlem adını girin, ör. app.exe",
+    "ProcessNameContainsPathUnix": "Ada göre eşleştirirken yalnızca işlem adını girin, ör. curl",
     "ProcessNameInvalidChars": "İşlem adı , ; * ? \" içeremez",
     "ControlChars": "İşlem adı veya yolu denetim karakterleri içeremez",
     "ForbiddenSelfOrCore": "Routa'nın kendisi veya mihomo çekirdeği yönlendirilemez",
+    "ScriptNotSupported": "Betik dosyaları (#!) işleme göre eşleştirilemez; lütfen ilgili araçta yerel proxy bağlantı noktasını yapılandırın",
     "GuardFileNameMismatch": "Dosya adı {{expected}} işlem adıyla eşleşmiyor"
   },
   "intervalField": {

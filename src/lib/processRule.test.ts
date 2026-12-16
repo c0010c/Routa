@@ -5,11 +5,14 @@ import {
   chipLabel,
   cleanEntry,
   defaultKind,
+  detectDesktopPlatform,
   entryError,
   groupsOf,
+  isGuardSupported,
   learningNames,
   newlyLearning,
   pathOwners,
+  resolveDesktopCapabilities,
   ruleLabel,
   skippedOf,
 } from "./processRule";
@@ -147,5 +150,29 @@ describe("blockingRules", () => {
     const c = rule({ on_fault: "Direct" });
     expect(blockingRules([a, b, c])).toEqual([a]);
     expect(blockingRules([b, c])).toEqual([]);
+  });
+});
+
+describe("window.__ROUTA_DESKTOP_BOOTSTRAP__", () => {
+  it("synchronously resolves first-frame platform and capabilities before desktop_state returns", () => {
+    const prev = window.__ROUTA_DESKTOP_BOOTSTRAP__;
+    try {
+      window.__ROUTA_DESKTOP_BOOTSTRAP__ = {
+        platform: "macos",
+        capabilities: {
+          process_routing: true,
+          tun: true,
+          guard: false,
+          taskbar_status: false,
+          tray_available: true,
+          app_translocated: true,
+        },
+      };
+      expect(detectDesktopPlatform()).toBe("macos");
+      expect(isGuardSupported()).toBe(false);
+      expect(resolveDesktopCapabilities()?.app_translocated).toBe(true);
+    } finally {
+      window.__ROUTA_DESKTOP_BOOTSTRAP__ = prev;
+    }
   });
 });

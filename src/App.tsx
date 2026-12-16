@@ -9,7 +9,7 @@ import { ApplyResultProvider } from "./components/ApplyResultSnackbar";
 import { AppShell } from "./components/AppShell";
 import { ExitConfirmDialog } from "./components/ExitConfirmDialog";
 import { getSemiLocale, isRtlLocale, syncResolvedLanguage } from "./i18n";
-import { setDetectedPlatform } from "./lib/processRule";
+import { setDetectedGuardSupport, setDetectedPlatform } from "./lib/processRule";
 import { AppsPage } from "./pages/AppsPage";
 import { ConnectionsPage } from "./pages/ConnectionsPage";
 import { DiagnosticsPage } from "./pages/DiagnosticsPage";
@@ -28,10 +28,13 @@ function Events() {
     if (desktop?.platform) {
       setDetectedPlatform(desktop.platform);
     }
+    if (typeof desktop?.capabilities?.guard === "boolean") {
+      setDetectedGuardSupport(desktop.capabilities.guard);
+    }
     if (desktop?.resolved_language) {
       void syncResolvedLanguage(desktop.resolved_language);
     }
-  }, [desktop?.platform, desktop?.resolved_language]);
+  }, [desktop?.platform, desktop?.capabilities?.guard, desktop?.resolved_language]);
   return null;
 }
 

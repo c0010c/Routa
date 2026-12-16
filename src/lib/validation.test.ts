@@ -1,3 +1,4 @@
+import { setDetectedPlatform } from "./processRule";
 import { fieldErrors } from "./validation";
 
 describe("fieldErrors", () => {
@@ -58,6 +59,19 @@ describe("fieldErrors", () => {
       "出口「E」与 Tailscale「ts」的网卡不一致",
     ]);
     expect(fieldErrors([{ InvalidProxy: { name: "a", reason: "MissingType" } }]).form).toEqual(["节点「a」：缺少 type"]);
+  });
+
+  it("formats NotAbsoluteLocalPath with Unix copy on macOS/Linux", () => {
+    setDetectedPlatform("macos");
+    try {
+      const r = fieldErrors([
+        { InvalidExePath: { exe_path: "usr/bin/curl", reason: "NotAbsoluteLocalPath" } },
+      ]);
+      expect(r.form[0]).toContain("/");
+      expect(r.form[0]).not.toContain("C:\\");
+    } finally {
+      setDetectedPlatform(undefined);
+    }
   });
 
   it("returns an empty form list when there are no errors", () => {

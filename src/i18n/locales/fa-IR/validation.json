@@ -41,9 +41,11 @@
     "NotExe": "باید یک فایل .exe باشد",
     "ProcessNameEmpty": "نام فرایند نمی‌تواند خالی باشد",
     "ProcessNameContainsPath": "هنگام تطبیق بر اساس نام، فقط نام فرایند را وارد کنید، مثلاً app.exe",
+    "ProcessNameContainsPathUnix": "هنگام تطبیق بر اساس نام، فقط نام فرایند را وارد کنید، مثلاً curl",
     "ProcessNameInvalidChars": "نام فرایند نمی‌تواند شامل , ; * ? \" باشد",
     "ControlChars": "نام فرایند یا مسیر نمی‌تواند شامل نویسه‌های کنترلی باشد",
     "ForbiddenSelfOrCore": "امکان مسیریابی خود Routa یا هسته mihomo وجود ندارد",
+    "ScriptNotSupported": "فایل‌های اسکریپت (#!) بر اساس فرایند قابل تطبیق نیستند؛ پورت پروکسی محلی را در همان ابزار تنظیم کنید",
     "GuardFileNameMismatch": "نام فایل با نام فرایند {{expected}} مطابقت ندارد"
   },
   "intervalField": {

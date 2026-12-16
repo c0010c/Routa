@@ -40,6 +40,7 @@
   },
   "file_picker": {
     "dialog_title": "Выберите приложение (.exe)",
+    "unix_dialog_title": "Выберите приложение",
     "exe_filter": "Исполняемый файл (*.exe)|*.exe|Все файлы (*.*)|*.*"
   },
   "notifications": {
@@ -64,7 +65,7 @@
       "merged_list_sep": ", ",
       "merged_etc_suffix": " и др.",
       "network_offline_title": "Сеть, возможно, недоступна",
-      "network_offline_os_body": "Windows сообщает об отсутствии интернета; обновление статусов узлов приостановлено.",
+      "network_offline_os_body": "Система сообщает об отсутствии подключения к интернету; обновление статуса узлов приостановлено.",
       "network_offline_probes_body": "Одновременно отказали {count} отслеживаемых узлов; проверьте сеть.",
       "network_restored_title": "Сеть восстановлена",
       "network_restored_os_body": "Подключение к интернету восстановлено.",

@@ -60,9 +60,6 @@ pub struct Updater {
     current: semver::Version,
     supported: bool,
     status: Mutex<Status>,
-    /// Retains the most recent `Update` handle so `InstallThenRestart` can invoke
-    /// `update.install(&verified_bytes)` without re-downloading.
-    last_update: Mutex<Option<tauri_plugin_updater::Update>>,
     /// Held for the whole check; a second caller gets the current view.
     checking: tokio::sync::Mutex<()>,
 }
@@ -124,7 +121,6 @@ impl Updater {
                 state: initial_state(supported, cached),
                 last_checked_unix: None,
             }),
-            last_update: Mutex::new(None),
             checking: tokio::sync::Mutex::new(()),
         }
     }
@@ -204,53 +200,32 @@ impl Updater {
         Ok(Cache::new(&self.data_dir).installer_path())
     }
 
-    /// Re-verifies the cached update bytes and pairs them with a `tauri_plugin_updater::Update`
-    /// handle for `InstallThenRestart` (macOS / Linux). If the cache was loaded from disk on
-    /// cold start (so `last_update` is `None`), fetches only the manifest handle without
-    /// re-downloading the installer bytes.
-    pub async fn take_update_and_bytes(&self) -> Result<(tauri_plugin_updater::Update, Vec<u8>), BackendError> {
+    /// Re-verifies the cached update bytes in memory (minisign signature + version > current)
+    /// without performing any network request, so `InstallThenRestart` works identically
+    /// online and offline.
+    pub async fn take_verified_bytes(&self) -> Result<(Pending, Vec<u8>), BackendError> {
         if !matches!(self.view().state, UpdateState::Ready { .. }) {
             return Err(ErrorCode::UpdateNoneReady.into());
         }
         let pubkey = updater_pubkey(&self.app).ok_or(ErrorCode::UpdateMissingPubkey)?;
         let dir = self.data_dir.clone();
         let current = self.current.clone();
-        let (pending, bytes) = tokio::task::spawn_blocking(move || {
-            Cache::new(&dir).read_verified(&pubkey, &current)
-        })
-        .await
-        .map_err(|e| BackendError::detail(ErrorCode::UpdateVerifyFailed, e.to_string()))?
-        .map_err(|_| {
-            let message = BackendError::new(ErrorCode::UpdateVerifyFailedDeleted);
-            Cache::new(&self.data_dir).clear();
-            self.set(UpdateState::Failed {
-                message: message.clone(),
-            });
-            message
-        })?;
-
-        let cached_handle = self
-            .last_update
-            .lock()
-            .unwrap()
-            .take()
-            .filter(|u| u.version == pending.version);
-        if let Some(update) = cached_handle {
-            return Ok((update, bytes));
-        }
-
-        let checker = self
-            .app
-            .updater()
-            .map_err(|e| BackendError::detail(ErrorCode::UpdateInitFailed, e.to_string()))?;
-        let fetched = checker
-            .check()
+        tokio::task::spawn_blocking(move || Cache::new(&dir).read_verified(&pubkey, &current))
             .await
-            .map_err(|e| BackendError::detail(ErrorCode::UpdateCheckFailed, e.to_string()))?;
-        match fetched {
-            Some(update) if update.version == pending.version => Ok((update, bytes)),
-            _ => Err(ErrorCode::UpdateNoneReady.into()),
-        }
+            .map_err(|e| BackendError::detail(ErrorCode::UpdateVerifyFailed, e.to_string()))?
+            .map_err(|_| {
+                let message = BackendError::new(ErrorCode::UpdateVerifyFailedDeleted);
+                Cache::new(&self.data_dir).clear();
+                self.set(UpdateState::Failed {
+                    message: message.clone(),
+                });
+                message
+            })
+    }
+
+    /// Clears the on-disk update cache once an `InstallThenRestart` upgrade has succeeded.
+    pub fn clear_cache(&self) {
+        Cache::new(&self.data_dir).clear();
     }
 
     /// One check: `Ok(Some)` with a verified installer of the announced
@@ -277,7 +252,6 @@ impl Updater {
 
         if let Some(p) = self.load_cached().await {
             if p.version == update.version {
-                *self.last_update.lock().unwrap() = Some(update);
                 return Ok(Some(p));
             }
         }
@@ -325,7 +299,6 @@ impl Updater {
             .await
             .map_err(|e| BackendError::detail(ErrorCode::UpdateSaveFailed, e.to_string()))?
             .map_err(|e| BackendError::detail(ErrorCode::UpdateSaveFailed, e.to_string()))?;
-        *self.last_update.lock().unwrap() = Some(update);
         Ok(Some(pending))
     }
 

@@ -77,8 +77,8 @@ test("multi-platform manifest emits exact package-format keys and never bare lin
   const dir = mkdtempSync(join(tmpdir(), "routa-multi-manifest-"));
   const files = [
     ["routa_0.10.0_x64-setup.exe", "SIG_WIN"],
-    ["routa_0.10.0_aarch64.app.tar.gz", "SIG_MAC_ARM"],
-    ["routa_0.10.0_x64.app.tar.gz", "SIG_MAC_X64"],
+    ["Routa_0.10.0_aarch64.app.tar.gz", "SIG_MAC_ARM"],
+    ["Routa_0.10.0_x64.app.tar.gz", "SIG_MAC_X64"],
     ["routa_0.10.0_amd64.deb", "SIG_DEB"],
     ["routa-0.10.0-1.x86_64.rpm", "SIG_RPM"],
   ];

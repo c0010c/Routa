@@ -10,6 +10,12 @@ pub trait PortOwners: Send + Sync {
     /// For each requested port that has a TCP LISTEN socket (any local
     /// address, IPv4 or IPv6), the owning PID. Ports without one are absent.
     fn listening_owners(&self, ports: &[u16]) -> HashMap<u16, u32>;
+
+    /// Immediate query without L2 deferral: used when verifying whether a retiring
+    /// privileged core has released its port or whether a port is already occupied.
+    fn listening_owners_immediate(&self, ports: &[u16]) -> HashMap<u16, u32> {
+        self.listening_owners(ports)
+    }
 }
 
 /// Test double with a fixed port -> pid table.
@@ -252,20 +258,98 @@ impl MacOsPortOwners {
     const STALE_ENTRY_TTL: std::time::Duration = std::time::Duration::from_secs(5);
 
     fn scan_libproc(wanted: &HashSet<u16>) -> HashMap<u16, u32> {
-        use libproc::libproc::file_info::{pidfdinfo, ListFDs, ProcFDType};
+        use libproc::libproc::file_info::{pidfdinfo, ListFDs, ProcFDInfo, ProcFDType};
         use libproc::libproc::net_info::{SocketFDInfo, SocketInfoKind, TcpSIState};
         use libproc::libproc::proc_pid::listpidinfo;
         use libproc::processes::{pids_by_type, ProcFilter};
 
+        const PROC_PIDLISTFDS: libc::c_int = 1;
+        extern "C" {
+            fn proc_pidinfo(
+                pid: libc::c_int,
+                flavor: libc::c_int,
+                arg: u64,
+                buffer: *mut libc::c_void,
+                buffersize: libc::c_int,
+            ) -> libc::c_int;
+        }
+
         let mut out = HashMap::new();
-        let Ok(pids) = pids_by_type(ProcFilter::All) else {
+        if wanted.is_empty() {
+            return out;
+        }
+        let Ok(mut pids) = pids_by_type(ProcFilter::All) else {
             return out;
         };
+        // XNU `proc_listpids(PROC_ALL_PIDS)` returns newest forked PIDs first; sort ascending
+        // and walk `pbi_ppid` on matches so transient `fork()`-pre-`execve()` children never
+        // shadow the true owning parent process.
+        pids.sort_unstable();
+        pids.dedup();
+
+        let list_fds_for = |target_pid: u32| -> Option<Vec<ProcFDInfo>> {
+            let needed = unsafe {
+                proc_pidinfo(
+                    target_pid as libc::c_int,
+                    PROC_PIDLISTFDS,
+                    0,
+                    std::ptr::null_mut(),
+                    0,
+                )
+            };
+            if needed <= 0 {
+                return None;
+            }
+            let elem = std::mem::size_of::<ProcFDInfo>().max(1);
+            let max_fds = ((needed as usize) / elem).saturating_add(64).min(65_536);
+            listpidinfo::<ListFDs>(target_pid as i32, max_fds).ok()
+        };
+
+        let pid_listens_on = |target_pid: u32, target_port: u16| -> bool {
+            let Some(fds) = list_fds_for(target_pid) else {
+                return false;
+            };
+            for fd in fds {
+                if fd.proc_fdtype != ProcFDType::Socket as u32 {
+                    continue;
+                }
+                let Ok(sock) = pidfdinfo::<SocketFDInfo>(target_pid as i32, fd.proc_fd) else {
+                    continue;
+                };
+                if sock.psi.soi_kind != SocketInfoKind::Tcp as i32 {
+                    continue;
+                }
+                let tcp = unsafe { sock.psi.soi_proto.pri_tcp };
+                if tcp.tcpsi_state == TcpSIState::Listen as i32
+                    && u16::from_be(tcp.tcpsi_ini.insi_lport as u16) == target_port
+                {
+                    return true;
+                }
+            }
+            false
+        };
+
+        let resolve_root_owner = |mut cur_pid: u32, port: u16| -> u32 {
+            use libproc::libproc::bsd_info::BSDInfo;
+            use libproc::libproc::proc_pid::pidinfo;
+            for _ in 0..4 {
+                let Ok(info) = pidinfo::<BSDInfo>(cur_pid as i32, 0) else {
+                    break;
+                };
+                let ppid = info.pbi_ppid;
+                if ppid <= 1 || ppid == cur_pid || !pid_listens_on(ppid, port) {
+                    break;
+                }
+                cur_pid = ppid;
+            }
+            cur_pid
+        };
+
         for pid in pids {
             if pid == 0 {
                 continue;
             }
-            let Ok(fds) = listpidinfo::<ListFDs>(pid as i32, 256) else {
+            let Some(fds) = list_fds_for(pid) else {
                 continue;
             };
             for fd in fds {
@@ -284,8 +368,8 @@ impl MacOsPortOwners {
                     continue;
                 }
                 let port = u16::from_be(tcp.tcpsi_ini.insi_lport as u16);
-                if wanted.contains(&port) {
-                    out.entry(port).or_insert(pid);
+                if wanted.contains(&port) && !out.contains_key(&port) {
+                    out.insert(port, resolve_root_owner(pid, port));
                 }
             }
             if out.len() >= wanted.len() {
@@ -306,6 +390,63 @@ impl MacOsPortOwners {
             return HashSet::new();
         }
         parse_netstat_tcp_listen(&String::from_utf8_lossy(&out.stdout))
+    }
+
+    /// Microsecond in-process probe: attempts a temporary non-`SO_REUSEADDR` wildcard TCP
+    /// `bind` (without `listen`) on IPv4 `0.0.0.0:port` and IPv6 `[::]:port` (`IPV6_V6ONLY`).
+    /// On XNU, if both wildcard binds succeed, no process (even `root`) holds a TCP listener
+    /// on `port`, avoiding spawning `/usr/sbin/netstat` for genuinely free ports.
+    fn port_may_have_foreign_listener(port: u16) -> bool {
+        if port == 0 {
+            return false;
+        }
+        unsafe {
+            let fd4 = libc::socket(libc::AF_INET, libc::SOCK_STREAM, 0);
+            if fd4 < 0 {
+                return true;
+            }
+            let _ = libc::fcntl(fd4, libc::F_SETFD, libc::FD_CLOEXEC);
+            let mut sa4: libc::sockaddr_in = std::mem::zeroed();
+            sa4.sin_len = std::mem::size_of::<libc::sockaddr_in>() as u8;
+            sa4.sin_family = libc::AF_INET as libc::sa_family_t;
+            sa4.sin_port = port.to_be();
+            sa4.sin_addr.s_addr = 0;
+            let rc4 = libc::bind(
+                fd4,
+                (&sa4 as *const libc::sockaddr_in).cast(),
+                std::mem::size_of::<libc::sockaddr_in>() as libc::socklen_t,
+            );
+            libc::close(fd4);
+            if rc4 != 0 {
+                return true;
+            }
+
+            let fd6 = libc::socket(libc::AF_INET6, libc::SOCK_STREAM, 0);
+            if fd6 < 0 {
+                let err = std::io::Error::last_os_error().raw_os_error();
+                return !matches!(err, Some(libc::EAFNOSUPPORT | libc::EPROTONOSUPPORT));
+            }
+            let _ = libc::fcntl(fd6, libc::F_SETFD, libc::FD_CLOEXEC);
+            let one: libc::c_int = 1;
+            let _ = libc::setsockopt(
+                fd6,
+                libc::IPPROTO_IPV6,
+                libc::IPV6_V6ONLY,
+                (&one as *const libc::c_int).cast(),
+                std::mem::size_of::<libc::c_int>() as libc::socklen_t,
+            );
+            let mut sa6: libc::sockaddr_in6 = std::mem::zeroed();
+            sa6.sin6_len = std::mem::size_of::<libc::sockaddr_in6>() as u8;
+            sa6.sin6_family = libc::AF_INET6 as libc::sa_family_t;
+            sa6.sin6_port = port.to_be();
+            let rc6 = libc::bind(
+                fd6,
+                (&sa6 as *const libc::sockaddr_in6).cast(),
+                std::mem::size_of::<libc::sockaddr_in6>() as libc::socklen_t,
+            );
+            libc::close(fd6);
+            rc6 != 0
+        }
     }
 }
 
@@ -338,6 +479,28 @@ impl PortOwners for MacOsPortOwners {
         if !need_l2.is_empty() {
             let listening = Self::scan_netstat_listen();
             for port in need_l2 {
+                if listening.contains(&port) {
+                    out.entry(port).or_insert(0);
+                }
+            }
+        }
+        out
+    }
+
+    fn listening_owners_immediate(&self, ports: &[u16]) -> HashMap<u16, u32> {
+        if ports.is_empty() {
+            return HashMap::new();
+        }
+        let wanted: HashSet<u16> = ports.iter().copied().collect();
+        let mut out = Self::scan_libproc(&wanted);
+        let suspect: Vec<u16> = wanted
+            .iter()
+            .copied()
+            .filter(|p| !out.contains_key(p) && Self::port_may_have_foreign_listener(*p))
+            .collect();
+        if !suspect.is_empty() {
+            let listening = Self::scan_netstat_listen();
+            for port in suspect {
                 if listening.contains(&port) {
                     out.entry(port).or_insert(0);
                 }

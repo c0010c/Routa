@@ -41,9 +41,11 @@
     "NotExe": ".exe 파일이어야 합니다",
     "ProcessNameEmpty": "프로세스 이름은 비워 둘 수 없습니다",
     "ProcessNameContainsPath": "이름으로 일치시킬 때는 app.exe처럼 프로세스 이름만 입력하세요",
+    "ProcessNameContainsPathUnix": "이름으로 일치시킬 때는 curl처럼 프로세스 이름만 입력하세요",
     "ProcessNameInvalidChars": "프로세스 이름에 , ; * ? \" 문자를 포함할 수 없습니다",
     "ControlChars": "프로세스 이름이나 경로에 제어 문자를 포함할 수 없습니다",
     "ForbiddenSelfOrCore": "Routa 자체나 mihomo 코어에는 프로세스 라우팅을 적용할 수 없습니다",
+    "ScriptNotSupported": "스크립트 파일(#!)은 프로세스 매칭을 지원하지 않습니다. 해당 도구에서 로컬 프록시 포트를 설정하세요",
     "GuardFileNameMismatch": "파일 이름이 프로세스 이름 {{expected}}와(과) 일치하지 않습니다"
   },
   "intervalField": {

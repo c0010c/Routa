@@ -12,6 +12,7 @@ use routa_procsvc_proto::{CoreRequest as Op, CoreState, Response};
 use serde::Deserialize;
 use serde_json::Value;
 use std::{
+    collections::HashMap,
     io,
     path::Path,
     sync::{
@@ -24,6 +25,7 @@ use std::{
 #[async_trait]
 pub trait CoreChannel: Send + Sync {
     async fn core(&self, instance: u64, op: Op) -> Result<Response, String>;
+    async fn listening_owners(&self, ports: &[u16]) -> Result<HashMap<u16, u32>, String>;
 }
 
 #[derive(Clone)]

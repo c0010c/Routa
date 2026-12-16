@@ -11,6 +11,7 @@ import { commands } from "../bindings";
 import { errorMessage } from "../api/client";
 import { useApplyResult } from "./ApplyResultSnackbar";
 import { isRtlLocale } from "../i18n";
+import { detectDesktopPlatform } from "../lib/processRule";
 
 function GitHubIcon() {
   return (
@@ -278,44 +279,61 @@ export function WindowResizeHandles({ active }: { active: boolean }) {
 
 export function WindowTitleBar({
   maximized: controlledMaximized,
+  fullscreen: controlledFullscreen,
   onMaximizedChange,
 }: {
   maximized?: boolean;
+  fullscreen?: boolean;
   onMaximizedChange?: (next: boolean) => void;
 } = {}) {
   const { t, i18n } = useTranslation("common");
   const { data: desktop } = useDesktopState();
   const { showError } = useApplyResult();
   const [internalMaximized, setInternalMaximized] = useState(false);
+  const [internalFullscreen, setInternalFullscreen] = useState(false);
   const [closeHover, setCloseHover] = useState(false);
   const maximized = controlledMaximized ?? internalMaximized;
+  const fullscreen = controlledFullscreen ?? internalFullscreen;
   const setMaximized = onMaximizedChange ?? setInternalMaximized;
   const closeToTray = desktop?.preferences.close_to_tray ?? true;
   const rtl = isRtlLocale(i18n.language);
+  const isMac = detectDesktopPlatform(desktop?.platform) === "macos";
 
   useEffect(() => {
-    if (controlledMaximized !== undefined || !isTauri()) return;
+    if ((controlledMaximized !== undefined && controlledFullscreen !== undefined) || !isTauri()) {
+      return;
+    }
     const win = getCurrentWindow();
     let disposed = false;
-    const syncMaximized = () => {
-      void win
-        .isMaximized()
-        .then((m) => {
-          if (!disposed) setInternalMaximized(m);
-        })
-        .catch(() => {});
+    const syncState = () => {
+      if (controlledMaximized === undefined) {
+        void win
+          .isMaximized()
+          .then((m) => {
+            if (!disposed) setInternalMaximized(m);
+          })
+          .catch(() => {});
+      }
+      if (controlledFullscreen === undefined) {
+        void win
+          .isFullscreen()
+          .then((fs) => {
+            if (!disposed) setInternalFullscreen(fs);
+          })
+          .catch(() => {});
+      }
     };
-    syncMaximized();
+    syncState();
     const unlistenPromise = win
       .onResized(() => {
-        syncMaximized();
+        syncState();
       })
       .catch(() => () => {});
     return () => {
       disposed = true;
       void unlistenPromise.then((u) => u());
     };
-  }, [controlledMaximized]);
+  }, [controlledMaximized, controlledFullscreen]);
 
   const handleMinimize = () => {
     if (!isTauri()) return;
@@ -404,6 +422,9 @@ export function WindowTitleBar({
         display: "flex",
         alignItems: "center",
         justifyContent: "space-between",
+        // Physical left padding reserves space for macOS red/yellow/green traffic lights
+        // regardless of LTR vs RTL (`ar` / `fa-IR`) document direction.
+        paddingLeft: isMac ? (fullscreen ? 16 : 78) : undefined,
         userSelect: "none",
         zIndex: 20,
       }}
@@ -416,15 +437,19 @@ export function WindowTitleBar({
           if (e.detail === 2) return;
           void getCurrentWindow().startDragging().catch(() => {});
         }}
-        onDoubleClick={(e) => {
-          if ((e.target as HTMLElement).closest("button, a, input, [role='button']")) return;
-          handleToggleMaximize();
-        }}
+        onDoubleClick={
+          isMac
+            ? undefined
+            : (e) => {
+                if ((e.target as HTMLElement).closest("button, a, input, [role='button']")) return;
+                handleToggleMaximize();
+              }
+        }
         style={{
           display: "flex",
           alignItems: "center",
           gap: 10,
-          paddingInlineStart: 16,
+          paddingInlineStart: isMac && !rtl ? 0 : 16,
           flex: 1,
           minWidth: 0,
           height: "100%",
@@ -434,7 +459,14 @@ export function WindowTitleBar({
       </div>
 
       <div style={{ display: "flex", alignItems: "center", height: "100%" }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 6, paddingInlineEnd: 8 }}>
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 6,
+            paddingInlineEnd: isMac ? (rtl ? 0 : 12) : 8,
+          }}
+        >
           <TitleBarUpdatePill />
           <Tooltip content={t("titleBar.githubTooltip")} position="bottom">
             <span style={{ display: "inline-flex" }}>
@@ -450,8 +482,12 @@ export function WindowTitleBar({
           </Tooltip>
         </div>
 
-        <Divider layout="vertical" margin={2} style={{ height: 16 }} />
-        {windowControls}
+        {!isMac && (
+          <>
+            <Divider layout="vertical" margin={2} style={{ height: 16 }} />
+            {windowControls}
+          </>
+        )}
       </div>
     </Layout.Header>
   );

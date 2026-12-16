@@ -183,15 +183,19 @@ Connection: close
         format!("http://{addr}/")
     }
 
+    fn test_client() -> reqwest::Client {
+        reqwest::Client::builder().no_proxy().build().unwrap()
+    }
+
     #[tokio::test]
     async fn fetch_one_accepts_valid_catalog_under_cap() {
         let s = serve(200, valid("A")).await;
-        assert_eq!(fetch_one(&reqwest::Client::new(), &s.uri(), bundled().revision).await, Ok(valid("A")));
+        assert_eq!(fetch_one(&test_client(), &s.uri(), bundled().revision).await, Ok(valid("A")));
     }
 
     #[tokio::test]
     async fn fetch_one_rejects_bodies_over_one_mib() {
-        let client = reqwest::Client::new();
+        let client = test_client();
         let big = "a".repeat(MAX_BODY + 1);
         for status in [200, 404] {
             let s = serve(status, big.clone()).await;
@@ -206,7 +210,7 @@ Connection: close
     async fn fetch_remote_skips_stale_mirror_and_falls_back_to_newer_source() {
         let stale = serve(200, valid_rev("Stale", 0)).await;
         let fresh = serve(200, valid_rev("Fresh", 2)).await;
-        let client = reqwest::Client::new();
+        let client = test_client();
         let urls = vec![stale.uri(), fresh.uri()];
         let got = fetch_remote_from(&client, &urls, 1).await;
         assert_eq!(got, Some(valid_rev("Fresh", 2)));

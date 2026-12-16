@@ -54,7 +54,7 @@ pub(super) fn spawn_all(inner: &Arc<Inner>) -> Vec<JoinHandle<()>> {
             i.refresh_interfaces().await;
         }),
         every(inner, Duration::ZERO, Duration::from_secs(5), |i| async move {
-            let _ = i.refresh_tun_routes();
+            let _ = i.refresh_tun_routes_async().await;
         }),
         every(inner, PORT_RETRY_EVERY, PORT_RETRY_EVERY, retry_failed_apply),
         every(inner, Duration::ZERO, SUBSCRIPTION_CHECK_EVERY, |i| async move {

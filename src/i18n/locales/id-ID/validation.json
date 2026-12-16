@@ -41,9 +41,11 @@
     "NotExe": "Harus berupa berkas .exe",
     "ProcessNameEmpty": "Nama proses tidak boleh kosong",
     "ProcessNameContainsPath": "Masukkan hanya nama proses saat mencocokkan berdasarkan nama, mis. app.exe",
+    "ProcessNameContainsPathUnix": "Masukkan hanya nama proses saat mencocokkan berdasarkan nama, mis. curl",
     "ProcessNameInvalidChars": "Nama proses tidak boleh mengandung , ; * ? \"",
     "ControlChars": "Nama proses atau jalur tidak boleh mengandung karakter kontrol",
     "ForbiddenSelfOrCore": "Tidak dapat merutekan Routa sendiri atau inti mihomo",
+    "ScriptNotSupported": "Berkas skrip (#!) tidak dapat dicocokkan berdasarkan proses; atur port proksi lokal langsung di alat tersebut",
     "GuardFileNameMismatch": "Nama berkas tidak cocok dengan nama proses {{expected}}"
   },
   "intervalField": {

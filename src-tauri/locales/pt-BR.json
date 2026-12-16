@@ -40,6 +40,7 @@
   },
   "file_picker": {
     "dialog_title": "Selecionar aplicativo (.exe)",
+    "unix_dialog_title": "Selecionar aplicativo",
     "exe_filter": "Executável (*.exe)|*.exe|Todos os arquivos (*.*)|*.*"
   },
   "notifications": {
@@ -64,7 +65,7 @@
       "merged_list_sep": ", ",
       "merged_etc_suffix": ", etc.",
       "network_offline_title": "A rede pode estar offline",
-      "network_offline_os_body": "O Windows informa sem conexão com a internet; atualizações de status dos nós pausadas.",
+      "network_offline_os_body": "O sistema informa ausência de conexão com a internet; atualizações de status dos nós pausadas.",
       "network_offline_probes_body": "{count} nós monitorados falharam simultaneamente; verifique sua rede.",
       "network_restored_title": "Rede restaurada",
       "network_restored_os_body": "Conexão com a internet restaurada.",

@@ -73,6 +73,7 @@ pub struct UpdaterCatalog {
 #[allow(dead_code)]
 pub struct FilePickerCatalog {
     pub dialog_title: String,
+    pub unix_dialog_title: String,
     pub exe_filter: String,
 }
 

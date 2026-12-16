@@ -284,28 +284,36 @@ impl Inner {
     }
 
     async fn subscription_port(&self, sub: &Subscription) -> Option<u16> {
-        let mut eng = self.engine.lock().await;
-        let pid = eng.core.as_ref()?.pid;
-        let Engine { model, alloc, .. } = &mut *eng;
-        let fetch = fetch_listener_ports(model, alloc);
-        let st = self.status.lock().unwrap();
-        if sub
-            .fallback_listener
-            .as_ref()
-            .is_some_and(|id| !st.effective_listeners.contains(id))
-        {
-            return None;
-        }
-        let exit = sub.fallback_exit.as_ref()?;
-        if !st
-            .health
-            .exits
-            .get(exit)
-            .is_some_and(|h| h.status == ExitStatus::Ok)
-        {
-            return None;
-        }
-        let port = fetch.iter().find(|(e, _)| e == exit)?.1;
-        (self.ports.listening_owners(&[port]).get(&port) == Some(&pid)).then_some(port)
+        let (port, pid, svc) = {
+            let mut eng = self.engine.lock().await;
+            let (pid, svc) = {
+                let core = eng.core.as_ref()?;
+                (core.pid, core.service.clone())
+            };
+            let Engine { model, alloc, .. } = &mut *eng;
+            let fetch = fetch_listener_ports(model, alloc);
+            let st = self.status.lock().unwrap();
+            if sub
+                .fallback_listener
+                .as_ref()
+                .is_some_and(|id| !st.effective_listeners.contains(id))
+            {
+                return None;
+            }
+            let exit = sub.fallback_exit.as_ref()?;
+            if !st
+                .health
+                .exits
+                .get(exit)
+                .is_some_and(|h| h.status == ExitStatus::Ok)
+            {
+                return None;
+            }
+            let port = fetch.iter().find(|(e, _)| e == exit)?.1;
+            (port, pid, svc)
+        };
+        self.port_owned_by(port, pid, svc.as_ref())
+            .await
+            .then_some(port)
     }
 }

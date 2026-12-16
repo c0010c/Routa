@@ -2,7 +2,8 @@
   "title": "Prozess-Routing",
   "subtitle": {
     "empty": "Ausgangsknoten und Ausfallsperre pro Prozess oder Installationspfad festlegen",
-    "summary": "{{total}} Regeln · {{live}} aktiv · {{block}} Ausfallsperre · {{flows}} aktive Flows"
+    "summary": "{{total}} Regeln · {{live}} aktiv · {{block}} Ausfallsperre · {{flows}} aktive Flows",
+    "summaryNoGuard": "{{total}} Regeln · {{live}} aktiv · {{flows}} aktive Flows"
   },
   "actions": {
     "testAll": "Alle testen",
@@ -126,7 +127,7 @@
     "errorDesc": "Fehler der Dienstkomponente: {{message}}",
     "ownedLabel": "Dienst belegt",
     "ownedTitle": "Dienst von anderem Benutzer belegt",
-    "ownedDesc": "Die Dienstkomponente gehört einem anderen Windows-Benutzer. Deinstallieren Sie sie unter jenem Konto und versuchen Sie es erneut.",
+    "ownedDesc": "Die Dienstkomponente gehört einem anderen Systembenutzer. Deinstallieren Sie sie unter jenem Konto und versuchen Sie es erneut.",
     "coreStartingLabel": "Kern startet…",
     "coreCrashedLabel": "Kern abgestürzt",
     "coreStoppedLabel": "Kern gestoppt",

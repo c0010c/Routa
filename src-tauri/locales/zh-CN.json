@@ -40,6 +40,7 @@
   },
   "file_picker": {
     "dialog_title": "选择应用程序 (.exe)",
+    "unix_dialog_title": "选择应用程序",
     "exe_filter": "可执行文件 (*.exe)|*.exe|所有文件 (*.*)|*.*"
   },
   "notifications": {
@@ -64,7 +65,7 @@
       "merged_list_sep": "、",
       "merged_etc_suffix": "等",
       "network_offline_title": "网络可能不可用",
-      "network_offline_os_body": "Windows 显示本机未连接互联网，节点状态暂不更新。",
+      "network_offline_os_body": "系统显示本机未连接互联网，节点状态暂不更新。",
       "network_offline_probes_body": "{count} 个监测节点同时探测失败，请检查本机网络。",
       "network_restored_title": "网络已恢复",
       "network_restored_os_body": "本机已重新连上互联网。",

@@ -1,4 +1,5 @@
 import type {
+  DesktopCapabilities,
   DesktopPlatform,
   NetInterface,
   NodeRef,
@@ -7,6 +8,28 @@ import type {
   ProcessRule,
 } from "../bindings";
 import i18n from "../i18n";
+
+export interface DesktopBootstrap {
+  platform: DesktopPlatform;
+  capabilities: DesktopCapabilities;
+}
+
+declare global {
+  interface Window {
+    __ROUTA_DESKTOP_BOOTSTRAP__?: DesktopBootstrap;
+  }
+}
+
+export function getDesktopBootstrap(): DesktopBootstrap | undefined {
+  if (typeof window === "undefined") return undefined;
+  return window.__ROUTA_DESKTOP_BOOTSTRAP__;
+}
+
+export function resolveDesktopCapabilities(
+  caps?: DesktopCapabilities,
+): DesktopCapabilities | undefined {
+  return caps ?? getDesktopBootstrap()?.capabilities;
+}
 
 /** 排除 Routa 自身创建的虚拟 TUN 网卡（`RoutaTun` / `utun1989`），避免出站绑定回环。 */
 export function isOwnTunInterface(nic: Pick<NetInterface, "friendly_name" | "mihomo_name">): boolean {
@@ -20,16 +43,40 @@ export function selectableOutboundInterfaces(interfaces: NetInterface[]): NetInt
 }
 
 let detectedPlatformOverride: DesktopPlatform | undefined;
+let detectedGuardOverride: boolean | undefined;
 
 /** 由应用根组件在拿到后端 `desktop_state.platform` 后同步（单测也可按需覆盖与重置）。 */
 export function setDetectedPlatform(platform: DesktopPlatform | undefined): void {
   detectedPlatformOverride = platform;
 }
 
-/** 解析当前桌面运行平台：显式参数 > 后端同步值 > 真实 WebView UA（忽略 jsdom 宿主 UA 以保持单测确定性）。 */
+/** 由应用根组件在拿到后端 `desktop_state.capabilities.guard` 后同步（单测也可按需覆盖与重置）。 */
+export function setDetectedGuardSupport(supported: boolean | undefined): void {
+  detectedGuardOverride = supported;
+}
+
+/**
+ * 首帧无跳动判定当前平台是否支持系统级阻断（Guard）：
+ * 1. 若 `guardState === "Unsupported"`（如单测显式注入），恒返回 `false`；
+ * 2. 优先读取同步的 `desktop.capabilities.guard` 或 `App` 已同步的全局能力缓存；
+ * 3. 首帧 `desktop_state` 尚未返回前：若有 `guardState` 则按其判定，否则按平台首帧默认值（Windows `true`，macOS `false`）。
+ */
+export function isGuardSupported(desktopCapGuard?: boolean, guardState?: unknown): boolean {
+  if (guardState === "Unsupported") return false;
+  if (typeof desktopCapGuard === "boolean") return desktopCapGuard;
+  if (typeof detectedGuardOverride === "boolean") return detectedGuardOverride;
+  const bootGuard = getDesktopBootstrap()?.capabilities?.guard;
+  if (typeof bootGuard === "boolean") return bootGuard;
+  if (guardState !== undefined && guardState !== null) return true;
+  return detectDesktopPlatform() === "windows";
+}
+
+/** 解析当前桌面运行平台：显式参数 > 后端同步值 > 窗口初始化注入 > 真实 WebView UA（忽略 jsdom 宿主 UA 以保持单测确定性）。 */
 export function detectDesktopPlatform(platform?: DesktopPlatform): DesktopPlatform {
   if (platform) return platform;
   if (detectedPlatformOverride) return detectedPlatformOverride;
+  const bootPlatform = getDesktopBootstrap()?.platform;
+  if (bootPlatform) return bootPlatform;
   if (typeof navigator === "undefined") return "windows";
   const ua = `${navigator.platform ?? ""} ${navigator.userAgent ?? ""}`.toLowerCase();
   if (ua.includes("jsdom")) return "windows";
@@ -162,7 +209,7 @@ export function entryError(
     if (/[,;]/.test(v)) return i18n.t("validation:exePathProblem.InvalidChars");
   } else {
     if (!v) return i18n.t("validation:exePathProblem.ProcessNameEmpty");
-    if (/[\\/:]/.test(v)) return i18n.t("validation:exePathProblem.ProcessNameContainsPath");
+    if (/[\\/:]/.test(v)) return i18n.t("validation:exePathProblem.ProcessNameContainsPathUnix");
     if (/[,;*?"]/.test(v)) return i18n.t("validation:exePathProblem.ProcessNameInvalidChars");
   }
 

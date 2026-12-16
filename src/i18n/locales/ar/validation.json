@@ -41,9 +41,11 @@
     "NotExe": "يجب أن يكون ملفًا بامتداد .exe",
     "ProcessNameEmpty": "لا يمكن أن يكون اسم العملية فارغًا",
     "ProcessNameContainsPath": "أدخل اسم العملية فقط عند المطابقة بالاسم، مثل app.exe",
+    "ProcessNameContainsPathUnix": "أدخل اسم العملية فقط عند المطابقة بالاسم، مثل curl",
     "ProcessNameInvalidChars": "لا يمكن أن يحتوي اسم العملية على , ; * ? \"",
     "ControlChars": "لا يمكن أن يحتوي اسم العملية أو المسار على أحرف تحكم",
     "ForbiddenSelfOrCore": "لا يمكن توجيه Routa نفسه أو نواة mihomo",
+    "ScriptNotSupported": "لا يمكن مطابقة ملفات السكربت (#!) حسب العملية؛ يرجى ضبط منفذ الوكيل المحلي داخل الأداة نفسها",
     "GuardFileNameMismatch": "اسم الملف لا يطابق اسم العملية {{expected}}"
   },
   "intervalField": {

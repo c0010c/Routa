@@ -357,6 +357,76 @@ pub mod ops {
         }
         // 应用规则只由应用页创建，这里保存的一律是手动规则。
         rule.app_id = None;
+        #[cfg(not(windows))]
+        {
+            let mut normalized_entries = Vec::with_capacity(rule.processes.len());
+            let mut seen_keys = std::collections::HashSet::new();
+            let home = std::env::var("HOME").ok();
+            for entry in rule.processes {
+                match entry.kind {
+                    ProcessKind::Path => {
+                        let raw_val = entry.value.trim();
+                        let expanded_val = if raw_val.starts_with("~/") {
+                            crate::apps::platform::expand_tilde_with(raw_val, home.as_deref())
+                                .map(|p| p.to_string_lossy().into_owned())
+                                .unwrap_or_else(|| raw_val.to_string())
+                        } else {
+                            raw_val.to_string()
+                        };
+                        #[cfg(target_os = "macos")]
+                        if crate::apps::platform::macos::is_app_bundle_path_str(&expanded_val) {
+                            let clean_bundle =
+                                crate::apps::platform::trim_unix_trailing_slash(&expanded_val);
+                            let expanded = crate::apps::platform::macos::expand_app_bundle(
+                                std::path::Path::new(clean_bundle),
+                            );
+                            if expanded.rejected_only_scripts {
+                                return Err(vec![ValidationError::InvalidExePath {
+                                    exe_path: clean_bundle.to_string(),
+                                    reason: routa_procsvc_proto::ExePathProblem::ScriptNotSupported,
+                                }]);
+                            }
+                            for item in expanded.rule_processes {
+                                let key = (
+                                    item.kind,
+                                    crate::model::normalize::fold_exe_key(&item.value),
+                                );
+                                if seen_keys.insert(key) {
+                                    normalized_entries.push(item);
+                                }
+                            }
+                            continue;
+                        }
+                        let path = std::path::Path::new(&expanded_val);
+                        if crate::apps::platform::is_shebang_script(path) {
+                            return Err(vec![ValidationError::InvalidExePath {
+                                exe_path: expanded_val,
+                                reason: routa_procsvc_proto::ExePathProblem::ScriptNotSupported,
+                            }]);
+                        }
+                        let (_, rule_entry, _) =
+                            crate::apps::platform::normalize_unix_binary_entries(path, false);
+                        let key = (
+                            rule_entry.kind,
+                            crate::model::normalize::fold_exe_key(&rule_entry.value),
+                        );
+                        if seen_keys.insert(key) {
+                            normalized_entries.push(rule_entry);
+                        }
+                    }
+                    ProcessKind::Name => {
+                        let key = (
+                            entry.kind,
+                            crate::model::normalize::fold_exe_key(&entry.value),
+                        );
+                        if seen_keys.insert(key) {
+                            normalized_entries.push(entry);
+                        }
+                    }
+                }
+            }
+            rule.processes = normalized_entries;
+        }
         rt.mutate_process_routing(|p| {
             if is_app(p) {
                 return;
@@ -802,7 +872,15 @@ pub fn open_project_link(link: ProjectLink) -> Result<(), BackendError> {
 
 #[tauri::command]
 #[specta::specta]
-pub async fn save_process_rule(rt: Rt<'_>, rule: ProcessRule) -> Result<Option<ApplyOutcome>, Vec<ValidationError>> {
+pub async fn save_process_rule(
+    rt: Rt<'_>,
+    mut rule: ProcessRule,
+) -> Result<Option<ApplyOutcome>, Vec<ValidationError>> {
+    if !crate::procroute::platform::supports_guard()
+        || matches!(rule.target, Some(crate::model::RuleTarget::Direct))
+    {
+        rule.on_fault = routa_procsvc_proto::FaultPolicy::Direct;
+    }
     ops::save_process_rule(&rt, rule).await
 }
 

@@ -253,6 +253,7 @@ pub fn clean_stale_staged(dir: &Path, keep: Option<&Path>) -> usize {
     n
 }
 
+#[cfg(any(windows, test))]
 fn install_dialog_copy(lang: crate::i18n::ResolvedLanguage, version: &str) -> (&'static str, String) {
     let up = &crate::i18n::catalog(lang).updater;
     let body = crate::i18n::fmt_vars(

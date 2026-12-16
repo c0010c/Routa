@@ -2,7 +2,8 @@
   "title": "İşlem Yönlendirme",
   "subtitle": {
     "empty": "İşlem veya kurulum yoluna göre çıkış düğümleri ve hata engelleme politikaları atayın",
-    "summary": "{{total}} kural · {{live}} etkin · {{block}} hata engelli · {{flows}} etkin akış"
+    "summary": "{{total}} kural · {{live}} etkin · {{block}} hata engelli · {{flows}} etkin akış",
+    "summaryNoGuard": "{{total}} kural · {{live}} etkin · {{flows}} etkin akış"
   },
   "actions": {
     "testAll": "Tümünü Test Et",
@@ -126,7 +127,7 @@
     "errorDesc": "Hizmet bileşeni hatası: {{message}}",
     "ownedLabel": "Hizmet Kullanımda",
     "ownedTitle": "Hizmet Başka Bir Kullanıcıya Ait",
-    "ownedDesc": "Hizmet bileşeni başka bir Windows kullanıcısına ait. O hesap altında kaldırıp tekrar deneyin.",
+    "ownedDesc": "Hizmet bileşeni başka bir sistem kullanıcısına ait. O hesaptan kaldırıp tekrar deneyin.",
     "coreStartingLabel": "Çekirdek Başlatılıyor…",
     "coreCrashedLabel": "Çekirdek Çöktü",
     "coreStoppedLabel": "Çekirdek Durduruldu",

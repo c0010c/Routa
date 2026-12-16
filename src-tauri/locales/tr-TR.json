@@ -40,6 +40,7 @@
   },
   "file_picker": {
     "dialog_title": "Uygulama Seç (.exe)",
+    "unix_dialog_title": "Uygulama Seç",
     "exe_filter": "Yürütülebilir dosya (*.exe)|*.exe|Tüm dosyalar (*.*)|*.*"
   },
   "notifications": {
@@ -64,7 +65,7 @@
       "merged_list_sep": ", ",
       "merged_etc_suffix": " vb.",
       "network_offline_title": "Ağ çevrimdışı olabilir",
-      "network_offline_os_body": "Windows internet bağlantısı olmadığını bildiriyor; düğüm durumu güncellemeleri duraklatıldı.",
+      "network_offline_os_body": "Sistem internet bağlantısı olmadığını bildiriyor; düğüm durumu güncellemeleri duraklatıldı.",
       "network_offline_probes_body": "İzlenen {count} düğüm aynı anda başarısız oldu; ağınızı kontrol edin.",
       "network_restored_title": "Ağ geri geldi",
       "network_restored_os_body": "İnternet bağlantısı geri geldi.",

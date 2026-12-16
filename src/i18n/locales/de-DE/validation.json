@@ -41,9 +41,11 @@
     "NotExe": "Muss eine .exe-Datei sein",
     "ProcessNameEmpty": "Prozessname darf nicht leer sein",
     "ProcessNameContainsPath": "Beim Abgleich nach Name nur den Prozessnamen eingeben, z. B. app.exe",
+    "ProcessNameContainsPathUnix": "Beim Abgleich nach Name nur den Prozessnamen eingeben, z. B. curl",
     "ProcessNameInvalidChars": "Prozessname darf nicht , ; * ? \" enthalten",
     "ControlChars": "Prozessname oder Pfad darf keine Steuerzeichen enthalten",
     "ForbiddenSelfOrCore": "Routa selbst oder der mihomo-Kern kann nicht geroutet werden",
+    "ScriptNotSupported": "Skriptdateien (#!) können nicht nach Prozess abgeglichen werden; bitte lokalen Proxy-Port im jeweiligen Tool konfigurieren",
     "GuardFileNameMismatch": "Dateiname stimmt nicht mit Prozessname {{expected}} überein"
   },
   "intervalField": {

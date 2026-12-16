@@ -40,6 +40,7 @@
   },
   "file_picker": {
     "dialog_title": "Seleccionar aplicación (.exe)",
+    "unix_dialog_title": "Seleccionar aplicación",
     "exe_filter": "Archivo ejecutable (*.exe)|*.exe|Todos los archivos (*.*)|*.*"
   },
   "notifications": {
@@ -64,7 +65,7 @@
       "merged_list_sep": ", ",
       "merged_etc_suffix": ", etc.",
       "network_offline_title": "La red podría estar desconectada",
-      "network_offline_os_body": "Windows informa que no hay conexión a internet; actualización de nodos en pausa.",
+      "network_offline_os_body": "El sistema informa que no hay conexión a internet; actualizaciones de nodos en pausa.",
       "network_offline_probes_body": "{count} nodos supervisados fallaron simultáneamente; comprueba tu red.",
       "network_restored_title": "Red restablecida",
       "network_restored_os_body": "Conexión a internet restablecida.",

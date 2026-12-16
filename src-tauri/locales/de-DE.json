@@ -40,6 +40,7 @@
   },
   "file_picker": {
     "dialog_title": "Anwendung auswählen (.exe)",
+    "unix_dialog_title": "Anwendung auswählen",
     "exe_filter": "Ausführbare Datei (*.exe)|*.exe|Alle Dateien (*.*)|*.*"
   },
   "notifications": {
@@ -64,7 +65,7 @@
       "merged_list_sep": ", ",
       "merged_etc_suffix": " usw.",
       "network_offline_title": "Netzwerk möglicherweise offline",
-      "network_offline_os_body": "Windows meldet keine Internetverbindung; Aktualisierung des Knotenstatus pausiert.",
+      "network_offline_os_body": "Das System meldet keine Internetverbindung; Aktualisierungen des Knotenstatus sind pausiert.",
       "network_offline_probes_body": "{count} überwachte Knoten sind gleichzeitig fehlgeschlagen; Netzwerk prüfen.",
       "network_restored_title": "Netzwerk wiederhergestellt",
       "network_restored_os_body": "Internetverbindung wiederhergestellt.",

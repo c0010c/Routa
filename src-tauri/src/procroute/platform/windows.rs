@@ -161,6 +161,26 @@ impl CoreChannel for SharedPipe {
     async fn core(&self, instance: u64, op: CoreRequest) -> Result<Response, String> {
         self.request(Request::Core(op), Some(instance)).await
     }
+
+    async fn listening_owners(
+        &self,
+        ports: &[u16],
+    ) -> Result<std::collections::HashMap<u16, u32>, String> {
+        let mut merged = std::collections::HashMap::new();
+        for chunk in ports.chunks(routa_procsvc_proto::MAX_LISTENING_OWNER_PORTS) {
+            match self
+                .call(Request::ListeningOwners {
+                    ports: chunk.to_vec(),
+                })
+                .await?
+            {
+                Response::ListeningOwners(map) => merged.extend(map),
+                Response::Error(msg) => return Err(msg),
+                other => return Err(format!("unexpected ListeningOwners response: {other:?}")),
+            }
+        }
+        Ok(merged)
+    }
 }
 
 struct PipeSession(Arc<SharedPipe>, tokio::task::JoinHandle<()>);

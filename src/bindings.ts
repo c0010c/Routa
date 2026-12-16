@@ -622,6 +622,14 @@ async pickExeFile() : Promise<Result<PickedExe | null, BackendError>> {
     else return { status: "error", error: e  as any };
 }
 },
+async resolveProcessInput(raw: string, forApp: boolean) : Promise<Result<ProcessEntry[], BackendError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("resolve_process_input", { raw, forApp }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async updateStatus() : Promise<UpdateView> {
     return await TAURI_INVOKE("update_status");
 },
@@ -637,10 +645,10 @@ async updateCheck() : Promise<Result<UpdateView, null>> {
  * Installs the ready update:
  * - Windows NSIS (`ExitThenRun`): re-verifies cache and exits through `lib.rs`
  * exit hook, which spawns the installer only after service Goodbye.
- * - macOS / Linux (`InstallThenRestart`): runs `update.install(&bytes)` while
- * alive (so cancelled auth or dpkg lock leaves proxy & core intact), then
- * explicitly awaits proxy release + core shutdown before relaunching without
- * `--autostart` and exiting cleanly.
+ * - macOS / Linux (`InstallThenRestart`): re-verifies cached bytes in memory without
+ * network dependency, installs atomically while alive (updating `relaunch_exe` to
+ * the new `Routa.app` path on macOS and clearing `Cache`), sends explicit `Goodbye`
+ * to `routa-procsvc`, releases system proxy, stops core, and relaunches cleanly.
  */
 async updateInstall() : Promise<Result<null, BackendError>> {
     try {
@@ -766,13 +774,13 @@ error?: DelayError | null;
  * The measured path/test settings changed after this result was produced.
  */
 stale?: boolean }
-export type DesktopCapabilities = { process_routing: boolean; tun: boolean; taskbar_status: boolean; tray_available: boolean; app_translocated: boolean }
+export type DesktopCapabilities = { process_routing: boolean; tun: boolean; guard: boolean; taskbar_status: boolean; tray_available: boolean; app_translocated: boolean }
 export type DesktopPlatform = "windows" | "macos" | "linux"
 export type DesktopState = { platform: DesktopPlatform; capabilities: DesktopCapabilities; preferences: UiPreferences; resolved_language: ResolvedLanguage; connection: CaptureMode | null; requested: CaptureMode | null; error: BackendError | null; auto_tun: AutoTun | null; tun_block_reason: BackendError | null; core_service_available: boolean; taskbar_status_supported: boolean }
 export type DnsMode = "FakeIp" | "System"
 export type DuplicateKind = "ManualNode" | "NodeGroup" | "Subscription" | "Exit" | "ExitOrSubscription" | "Listener"
 export type ErrorCode = "ValidationFailed" | "OperationFailed" | "MultipleErrors" | "UserCancelled" | "ShuttingDown" | "UnsupportedOnPlatform" | "YamlParseFailed" | "NoNodesFound" | "SingleNodeExpected" | "NodeMustBeMapping" | "NodeMissingField" | "NoShareLinkFound" | "UnrecognizedShareLink" | "OpenLogDirFailed" | "InvalidTailscaleLoginUrl" | "OpenBrowserFailed" | "ReadCoreLogFailed" | "ApplyPartialListeners" | "ApplyFailed" | "CoreNotRunningDeferred" | "UiPrefsReadFailed" | "UiPrefsWriteFailed" | "NoAvailableSystemProxyPort" | "InvalidPortRange" | "SystemProxyEntryMissing" | "SystemProxyWindowsOnly" | "SystemProxyApplyFailed" | "DefaultProxyServiceNotReady" | "NodeStaleSelectAgain" | "SelectDefaultListenerFirst" | "DefaultProxyUnconfigured" | "DefaultListenerDeleted" | "EnableDefaultListenerFirst" | "DefaultListenerNotEffective" | "SystemProxyRequiresMixed" | "SystemProxyRequiresLocalIpv4" | "TunUnsupportedOnPlatform" | "TunRequiresServiceInstall" | "TunRequiresRunningService" | "TunWaitingAdapter" | "TunSelectDefaultExit" | "TunAdapterNotReady" | "TunServiceNotHostingCore" | "TunExitUnavailable" | "TunApplyFailed" | "TunRouteConflict" | "TunRouteCheckFailed" | "CoreNotRunning" | "CoreStartFailed" | "CoreReloadFailed" | "CoreWaitingPortRelease" | "ControllerPortBusy" | "CorePortListenTimeout" | "CoreReadyTimeout" | "ProxyConfigUpdatedRetry" | "StoreFileUnreadableSkipped" | "StoreFileBackedUpReset" | "StoreFileBackupFailedReadonly" | "StoreSaveModelFailed" | "StoreSaveTrafficFailed" | "SubscriptionUrlInvalid" | "SubscriptionUrlHttpOnly" | "SubscriptionUrlDuplicate" | "SubscriptionDownloadFirst" | "SubscriptionNotFound" | "SubscriptionUrlChangedDiscarded" | "SubscriptionEmptyNodes" | "SubscriptionUnrecognizedContent" | "SubscriptionCoreRejected" | "SubscriptionTooLarge" | "SubscriptionHttpFailed" | "SubscriptionDirectAndProxyFailed" | "TailscaleNotInstalled" | "TailscaleNotResponding" | "TailscaleRunFailed" | "TailscaleParseFailed" | "TailscaleDisconnected" | "RuleNotFound" | "NodeSwitchUnconfirmedReverted" | "RuleSaveUnconfirmedReverted" | "RuleEnableUnconfirmedReverted" | "RuleDisableUnconfirmedReverted" | "AppRoutingUnconfirmedReverted" | "AppDisableUnconfirmedReverted" | "AppConfigUnconfirmedReverted" | "RuleUnconfirmedRetry" | "ComponentOwnedByOtherUser" | "ComponentError" | "ComponentStartFailed" | "ServiceHelperMissing" | "BundledCoreMissing" | "ServiceCommandBadArgs" | "ServiceCommandAdminRequired" | "ServiceCommandFailed" | "ServiceCommandExited" | "ServiceElevateFailed" | "ServiceUnsupportedOnPlatform" | "ServiceOperationInProgress" | "ServiceSyncTaskNotStarted" | "ServiceSyncTaskStopped" | "ServiceSyncPauseTimeout" | "ServiceModeSwitchUnconfirmed" | "ServiceUnreachableManualRetry" | "ServiceAttachFailed" | "ServiceConnectionLost" | "ServiceNotResponding" | "ServiceBusy" | "ServiceConnectFailed" | "ServiceIdentityVerifyFailed" | "ServiceProtocolError" | "ExitDisableUnconfirmed" | "ExitDisableServiceStopped" | "ExitDisableServiceNeedsUpdate" | "ExitDisableOwnedByOtherUser" | "ExitDisableComponentError" | "RuleApplyUnknownRetry" | "RuleApplyReplyInvalidRetry" | "RuleWaitingForTun" | "RuleWaitingForManagedTun" | "RuleWaitingForConfirm" | "RuleWaitingForAppConfig" | "RuleOutboundInterfaceUnavailable" | "RuleNodeOrInterfaceUnavailable" | "RuleServiceUnreachable" | "RuleApplyFailedRetry" | "RuleGuardStateUnconfirmed" | "RuleWaitingForPath" | "RulePartialPathMismatch" | "RuleNoBlockablePath" | "RuleTunNotReadyBlocked" | "GuardPartialPathsUnlearned" | "GuardServiceNotInstalled" | "GuardServiceNeedsUpdate" | "GuardServiceOwnedByOther" | "GuardServiceStopped" | "GuardWaitingConfirmation" | "AppNotFound" | "AppNotInstalledOrUnbound" | "AppDetectFailed" | "AppLaunchFailed" | "AppInvalidDownloadUrl" | "AppNameEmpty" | "AppProcessesEmpty" | "AppInvalidProcess" | "AppSourceRuleChanged" | "AppTailscaleInterfaceMismatch" | "AppSaveConfigFailed" | "AppSelectNodeFirst" | "AppRuleRemoved" | "AppExitUnavailable" | "OpenFilePickerFailed" | "PickFileFailed" | "UpdateNoneReady" | "UpdateVerifyFailedDeleted" | "UpdateMissingPubkey" | "UpdateInitFailed" | "UpdateCheckFailed" | "UpdateDownloadFailed" | "UpdateVerifyFailed" | "UpdateSaveFailed" | "UpdatePrepareInstallerFailed" | "UpdateNotifyServiceFailed"
-export type ExePathProblem = "Empty" | "InvalidChars" | "NetworkOrDevicePath" | "NotAbsoluteLocalPath" | "NotExe" | "ProcessNameEmpty" | "ProcessNameContainsPath" | "ProcessNameInvalidChars" | "ControlChars" | "ForbiddenSelfOrCore" | { GuardFileNameMismatch: { expected: string } }
+export type ExePathProblem = "Empty" | "InvalidChars" | "NetworkOrDevicePath" | "NotAbsoluteLocalPath" | "NotExe" | "ProcessNameEmpty" | "ProcessNameContainsPath" | "ProcessNameInvalidChars" | "ControlChars" | "ForbiddenSelfOrCore" | "ScriptNotSupported" | { GuardFileNameMismatch: { expected: string } }
 export type Exit = { id: ExitId; name: string; kind: ExitKind; interface: InterfaceGuid | null }
 export type ExitHealth = { status: ExitStatus; effective_members: NodeRef[]; missing_members: ExitMember[]; 
 /**
@@ -943,7 +951,7 @@ export type ParsedProxy = { raw: JsonValue;
  * `["interface-name", "routing-mark", "dialer-proxy"]` in that order.
  */
 stripped: string[] }
-export type PickedExe = { path: string; name: string; exe_path: string; exe_name: string; icon: string | null }
+export type PickedExe = { path: string; name: string; exe_path: string; exe_name: string; icon: string | null; app_processes: ProcessEntry[]; rule_processes: ProcessEntry[] }
 export type PortConflictTarget = "Controller" | { Listener: string }
 export type PortRule = { matcher: RuleMatch; value: string; action: RuleAction }
 export type ProcRouteStatus = { component: ComponentState; tun_ready: boolean; guard_state: GuardState; 
@@ -1154,6 +1162,10 @@ export type TrafficTotals = { total: Bytes; per_listener: Partial<{ [key in List
  */
 export type TunMode = "Off" | "Auto" | { User: ExitId }
 export type UiPreferences = { listener_id: ListenerId | null; exit_id: ExitId | null; capture_mode: CaptureMode; close_to_tray: boolean; taskbar_status: TaskbarStatusPrefs; 
+/**
+ * Displays fixed-width live throughput beside the macOS menu bar tray icon.
+ */
+menubar_speed?: boolean; 
 /**
  * The apps page no longer asks before resetting an app's connections.
  */

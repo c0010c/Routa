@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "revision": 1,
+  "revision": 2,
   "apps": [
     {
       "id": "chatgpt",
@@ -17,9 +17,23 @@
         "install": [
           { "type": "app_bundle", "path": "/Applications/ChatGPT.app" },
           { "type": "app_bundle", "path": "~/Applications/ChatGPT.app" },
-          { "type": "app_bundle", "path": "/Applications/Codex.app" }
+          { "type": "app_bundle", "path": "/Applications/Codex.app" },
+          { "type": "app_bundle", "path": "~/Applications/Codex.app" },
+          { "type": "bin", "path": "/opt/homebrew/bin/codex" },
+          { "type": "bin", "path": "/usr/local/bin/codex" },
+          { "type": "bin", "path": "~/.local/bin/codex" }
         ],
-        "processes": ["ChatGPT", "Codex"]
+        "processes": [
+          "ChatGPT",
+          "ChatGPT Helper",
+          "Codex",
+          "Codex Helper",
+          "Codex Helper (GPU)",
+          "Codex Helper (Plugin)",
+          "Codex Helper (Renderer)",
+          "codex-aarch64-apple-darwin",
+          "codex-x86_64-apple-darwin"
+        ]
       },
       "linux": {
         "install": [
@@ -27,7 +41,11 @@
           { "type": "bin", "path": "/usr/local/bin/codex" },
           { "type": "bin", "path": "/usr/bin/codex" }
         ],
-        "processes": ["codex"]
+        "processes": [
+          "codex",
+          "codex-x86_64-unknown-linux-musl",
+          "codex-aarch64-unknown-linux-musl"
+        ]
       }
     },
     {
@@ -47,7 +65,15 @@
           { "type": "app_bundle", "path": "/Applications/Antigravity.app" },
           { "type": "app_bundle", "path": "~/Applications/Antigravity.app" }
         ],
-        "processes": ["Antigravity", "language_server_macos_arm", "language_server_macos_x64"]
+        "processes": [
+          "Antigravity",
+          "Antigravity Helper",
+          "Antigravity Helper (GPU)",
+          "Antigravity Helper (Plugin)",
+          "Antigravity Helper (Renderer)",
+          "language_server_macos_arm",
+          "language_server_macos_x64"
+        ]
       },
       "linux": {
         "install": [
@@ -73,9 +99,18 @@
       "macos": {
         "install": [
           { "type": "app_bundle", "path": "/Applications/Claude.app" },
-          { "type": "app_bundle", "path": "~/Applications/Claude.app" }
+          { "type": "app_bundle", "path": "~/Applications/Claude.app" },
+          { "type": "bin", "path": "~/.local/bin/claude" },
+          { "type": "bin", "path": "/opt/homebrew/bin/claude" },
+          { "type": "bin", "path": "/usr/local/bin/claude" }
         ],
-        "processes": ["Claude"]
+        "processes": [
+          "Claude",
+          "Claude Helper",
+          "Claude Helper (GPU)",
+          "Claude Helper (Plugin)",
+          "Claude Helper (Renderer)"
+        ]
       },
       "linux": {
         "install": [
@@ -102,15 +137,24 @@
       "macos": {
         "install": [
           { "type": "app_bundle", "path": "/Applications/Cursor.app" },
-          { "type": "app_bundle", "path": "~/Applications/Cursor.app" }
+          { "type": "app_bundle", "path": "~/Applications/Cursor.app" },
+          { "type": "bin", "path": "/opt/homebrew/bin/cursor" },
+          { "type": "bin", "path": "/usr/local/bin/cursor" }
         ],
-        "processes": ["Cursor"]
+        "processes": [
+          "Cursor",
+          "Cursor Helper",
+          "Cursor Helper (GPU)",
+          "Cursor Helper (Plugin)",
+          "Cursor Helper (Renderer)"
+        ]
       },
       "linux": {
         "install": [
           { "type": "desktop", "id": "cursor" },
           { "type": "bin", "path": "/usr/share/cursor/cursor" },
           { "type": "bin", "path": "/opt/cursor/cursor" },
+          { "type": "bin", "path": "/usr/local/bin/cursor" },
           { "type": "bin", "path": "/usr/bin/cursor" }
         ],
         "processes": ["cursor"]

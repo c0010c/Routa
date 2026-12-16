@@ -40,6 +40,7 @@
   },
   "file_picker": {
     "dialog_title": "Кушымтаны сайлагыз (.exe)",
+    "unix_dialog_title": "Кушымтаны сайлагыз",
     "exe_filter": "Башкарыла торган файл (*.exe)|*.exe|Барлык файллар (*.*)|*.*"
   },
   "notifications": {
@@ -64,7 +65,7 @@
       "merged_list_sep": ", ",
       "merged_etc_suffix": " һ.б.",
       "network_offline_title": "Челтәр өзелгән булырга мөмкин",
-      "network_offline_os_body": "Windows интернетка тоташу юклыгын хәбәр итә; төен статусларын яңарту туктатылды.",
+      "network_offline_os_body": "Система интернетка тоташу юклыгын хәбәр итә; төеннәр торышын яңарту вакытлыча туктатылды.",
       "network_offline_probes_body": "Берүк вакытта {count} күзәтелгән төен уңышсыз булды; челтәрне тикшерегез.",
       "network_restored_title": "Челтәр торгызылды",
       "network_restored_os_body": "Интернетка тоташу торгызылды.",

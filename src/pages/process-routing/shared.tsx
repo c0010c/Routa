@@ -1,4 +1,5 @@
 import { isInterfaceUsable } from "../../lib/interfaces";
+import { resolveDesktopCapabilities } from "../../lib/processRule";
 import { useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
@@ -59,10 +60,10 @@ import {
 } from "../../lib/format";
 import {
   chipLabel,
-  entryError,
   fileName,
   groupsOf,
   isAppRule,
+  isGuardSupported,
   ruleNode,
   ruleLabel,
   type ProcessGroup,
@@ -78,8 +79,9 @@ import {
 } from "../../components/Primitives";
 import {
   FormFieldLabel,
-  normalizeProcessInput,
+  mergeValidatedEntries,
   ProcessEntriesField,
+  resolveProcessEntries,
   RoutingAdvancedSection,
 } from "../../components/RoutingFormParts";
 
@@ -422,6 +424,8 @@ export function ProcessDelayButton({
 export function HelpInfoPopover() {
   const { t } = useTranslation("processRouting");
   const { data: model } = useModel();
+  const { data: procStatus } = useProcRouteStatus();
+  const guardSupported = isGuardSupported(undefined, procStatus?.guard_state);
   return (
     <Popover
       trigger="click"
@@ -454,12 +458,14 @@ export function HelpInfoPopover() {
             </Typography.Text>
             {t("help.resetDesc")}
           </Typography.Text>
-          <Typography.Text size="small" type="secondary" style={{ lineHeight: 1.55 }}>
-            <Typography.Text strong size="small">
-              {t("help.blockLabel")}
+          {guardSupported && (
+            <Typography.Text size="small" type="secondary" style={{ lineHeight: 1.55 }}>
+              <Typography.Text strong size="small">
+                {t("help.blockLabel")}
+              </Typography.Text>
+              {t("help.blockDesc")}
             </Typography.Text>
-            {t("help.blockDesc")}
-          </Typography.Text>
+          )}
         </div>
       }
     >
@@ -530,8 +536,9 @@ export function RoutingEngineAlerts() {
   const component = procStatus?.component;
   const coreBad = Boolean(core && core !== "Running");
   const compBad = Boolean(component && component !== "Running");
+  const effectiveCaps = resolveDesktopCapabilities(desktop?.capabilities);
   const processRoutingSupported =
-    desktop?.capabilities?.process_routing ?? procStatus?.guard_state !== "Unsupported";
+    effectiveCaps?.process_routing ?? procStatus?.guard_state !== "Unsupported";
   if (!processRoutingSupported)
     return <InlineAlert type="info" description={t("alerts.unsupportedBanner")} />;
   if (!coreBad && !compBad) {
@@ -1100,7 +1107,7 @@ export function ProcessRuleFormModal({
   const { data: model } = useModel();
   const { data: status } = useStatus();
   const { data: procStatus } = useProcRouteStatus();
-  const supportsBlock = !!procStatus && procStatus.guard_state !== "Unsupported";
+  const supportsBlock = isGuardSupported(undefined, procStatus?.guard_state);
   const saveRule = useSaveProcessRuleConfirmed({ errorFeedback: "local" });
 
   const others = useMemo(
@@ -1123,59 +1130,70 @@ export function ProcessRuleFormModal({
   const [error, setError] = useState("");
   const [procError, setProcError] = useState<string | undefined>(undefined);
   const [nodeError, setNodeError] = useState(false);
+  const [resolvingSubmit, setResolvingSubmit] = useState(false);
+  const submittingRef = useRef(false);
+  const isSubmitting = resolvingSubmit || saveRule.isPending;
 
   const autoPlaceholder = processes.length
     ? ruleLabel({ name: "", processes })
     : t("form.ruleNamePlaceholder");
 
   const submit = async () => {
-    // 提交前自动收口输入框里尚未按回车的进程文本，避免静默丢弃
-    let finalProcesses = processes;
-    if (procInput.trim()) {
-      const pending = normalizeProcessInput(procInput);
-      if (pending) {
-        const msg = entryError(pending, processes, others);
-        if (msg) {
-          setProcError(msg);
+    if (submittingRef.current || saveRule.isPending) return;
+    submittingRef.current = true;
+    setResolvingSubmit(true);
+    try {
+      // 提交前自动收口输入框里尚未按回车的进程文本（含 .app 展开与脚本校验），避免静默丢弃
+      let finalProcesses = processes;
+      if (procInput.trim()) {
+        const resolved = await resolveProcessEntries(procInput, false);
+        if (!resolved.ok) {
+          setProcError(resolved.error);
           procRef.current?.focus();
           return;
         }
-        finalProcesses = [...processes, pending];
-        setProcesses(finalProcesses);
-        setProcInput("");
+        if (resolved.entries.length > 0) {
+          const merged = mergeValidatedEntries(resolved.entries, processes, others);
+          if (merged.error) {
+            setProcError(merged.error);
+            procRef.current?.focus();
+            return;
+          }
+          finalProcesses = merged.next;
+          setProcesses(finalProcesses);
+          setProcInput("");
+        }
       }
-    }
 
-    if (!finalProcesses.length) {
-      setProcError(t("form.processesRequired"));
-      setNodeError(false);
-      procRef.current?.focus();
-      return;
-    }
-    if (!node) {
+      if (!finalProcesses.length) {
+        setProcError(t("form.processesRequired"));
+        setNodeError(false);
+        procRef.current?.focus();
+        return;
+      }
+      if (!node) {
+        setProcError(undefined);
+        setNodeError(true);
+        return;
+      }
       setProcError(undefined);
-      setNodeError(true);
-      return;
-    }
-    setProcError(undefined);
-    setNodeError(false);
-    setError("");
+      setNodeError(false);
+      setError("");
 
-    const nextRule: ProcessRule = {
-      id: rule?.id ?? `rule-${Date.now()}`,
-      name: name.trim(),
-      processes: finalProcesses,
-      learned: rule?.learned ?? [],
-      target: { Node: node },
-      interface: iface || null,
-      interface_name: interfaces.find((nic) => nic.guid === iface)?.mihomo_name ?? null,
-      on_fault: !supportsBlock ? "Direct" : onFault,
-      reset_on_change: resetOnChange,
-      user_enabled: enabled,
-      app_id: null,
-    };
+      const nextRule: ProcessRule = {
+        id: rule?.id ?? `rule-${Date.now()}`,
+        name: name.trim(),
+        processes: finalProcesses,
+        learned: rule?.learned ?? [],
+        target: { Node: node },
+        interface: iface || null,
+        interface_name: interfaces.find((nic) => nic.guid === iface)?.mihomo_name ?? null,
+        on_fault: !supportsBlock ? "Direct" : onFault,
+        reset_on_change: resetOnChange,
+        user_enabled: enabled,
+        app_id: null,
+      };
 
-    try {
       await saveRule.mutateAsync(nextRule);
       Toast.success({
         content: rule ? t("toast.ruleUpdated") : t("toast.ruleCreated"),
@@ -1185,6 +1203,9 @@ export function ProcessRuleFormModal({
       onClose();
     } catch (e) {
       setError(errorMessage(e));
+    } finally {
+      submittingRef.current = false;
+      setResolvingSubmit(false);
     }
   };
 
@@ -1194,7 +1215,7 @@ export function ProcessRuleFormModal({
         {...modalFixedProps("lg")}
         visible
         title={rule ? t("form.titleEdit") : t("form.titleCreate")}
-        onCancel={saveRule.isPending ? undefined : onClose}
+        onCancel={isSubmitting ? undefined : onClose}
         width={560}
         footer={
           <div
@@ -1220,13 +1241,13 @@ export function ProcessRuleFormModal({
               )}
             </div>
             <div style={{ display: "flex", gap: 8, flexShrink: 0 }}>
-              <Button disabled={saveRule.isPending} onClick={onClose}>
+              <Button disabled={isSubmitting} onClick={onClose}>
                 {t("actions.cancel")}
               </Button>
               <Button
                 theme="solid"
                 type="primary"
-                loading={saveRule.isPending}
+                loading={isSubmitting}
                 disabled={!procStatus}
                 onClick={() => void submit()}
               >

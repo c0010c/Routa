@@ -523,7 +523,7 @@ mod tests {
             n,
             vec![MonitorNotice {
                 title: "网络可能不可用".into(),
-                body: "Windows 显示本机未连接互联网，节点状态暂不更新。".into(),
+                body: "系统显示本机未连接互联网，节点状态暂不更新。".into(),
                 focus: MonitorFocus::Settings,
             }]
         );

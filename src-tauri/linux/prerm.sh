@@ -9,13 +9,19 @@ if [ "$1" = "remove" ]; then
     pgrep -x routa >/dev/null 2>&1 || break
     sleep 0.5
   done
-  if pgrep -x routa-mihomo >/dev/null 2>&1; then
-    pkill -TERM -x routa-mihomo >/dev/null 2>&1 || true
-  fi
+  for svc_bin in /usr/local/libexec/routa-procsvc/routa-procsvc /usr/bin/routa-procsvc /usr/lib/routa/routa-procsvc; do
+    if [ -x "$svc_bin" ]; then
+      "$svc_bin" --uninstall >/dev/null 2>&1 || true
+      break
+    fi
+  done
   if command -v systemctl >/dev/null 2>&1; then
     systemctl disable --now routa-procsvc.service >/dev/null 2>&1 || true
     rm -f /etc/systemd/system/routa-procsvc.service /etc/polkit-1/rules.d/60-routa-procsvc.rules
     systemctl daemon-reload >/dev/null 2>&1 || true
+  fi
+  if pgrep -x routa-mihomo >/dev/null 2>&1; then
+    pkill -TERM -x routa-mihomo >/dev/null 2>&1 || true
   fi
   rm -rf /usr/local/libexec/routa-procsvc /var/lib/routa-procsvc /run/routa-procsvc
 fi

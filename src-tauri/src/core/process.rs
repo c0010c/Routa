@@ -254,7 +254,7 @@ fn rotate_log(log: &Path, max_bytes: u64) {
 
 /// Checks whether a process command-line argument list contains `-d <workdir>`
 /// (matching either the raw path or its canonicalized form).
-#[cfg(any(unix, test))]
+#[cfg(any(target_os = "linux", test))]
 fn cmdline_matches_workdir<S: AsRef<str>>(args: &[S], workdir: &Path) -> bool {
     let raw = workdir.to_string_lossy();
     let canon = workdir.canonicalize().ok();
@@ -289,7 +289,7 @@ fn command_string_matches_workdir(cmd: &str, workdir: &Path) -> bool {
 mod unix_lifecycle {
     use super::*;
     use std::io::Write;
-    use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+    use std::os::fd::{AsRawFd, OwnedFd};
     use std::time::Instant;
 
     pub const PID_FILE_NAME: &str = "mihomo.pid";
@@ -305,22 +305,8 @@ mod unix_lifecycle {
     }
 
     fn create_cloexec_pipe() -> io::Result<(OwnedFd, OwnedFd)> {
-        let mut fds = [0 as libc::c_int; 2];
-        if unsafe { libc::pipe(fds.as_mut_ptr()) } != 0 {
-            return Err(io::Error::last_os_error());
-        }
-        let read_fd = unsafe { OwnedFd::from_raw_fd(fds[0]) };
-        let write_fd = unsafe { OwnedFd::from_raw_fd(fds[1]) };
-        for fd in [&read_fd, &write_fd] {
-            let flags = unsafe { libc::fcntl(fd.as_raw_fd(), libc::F_GETFD) };
-            if flags < 0
-                || unsafe { libc::fcntl(fd.as_raw_fd(), libc::F_SETFD, flags | libc::FD_CLOEXEC) }
-                    != 0
-            {
-                return Err(io::Error::last_os_error());
-            }
-        }
-        Ok((read_fd, write_fd))
+        let (reader, writer) = std::io::pipe()?;
+        Ok((OwnedFd::from(reader), OwnedFd::from(writer)))
     }
 
     impl ParentEofWatchdog {
@@ -340,6 +326,15 @@ mod unix_lifecycle {
             cmd.stdin(Stdio::from(read_fd))
                 .stdout(Stdio::null())
                 .stderr(Stdio::null());
+            unsafe {
+                use std::os::unix::process::CommandExt;
+                cmd.pre_exec(|| {
+                    if libc::setpgid(0, 0) != 0 {
+                        return Err(io::Error::last_os_error());
+                    }
+                    Ok(())
+                });
+            }
             let child = cmd.spawn()?;
             Ok(Self {
                 write_fd: Some(write_fd),
@@ -570,6 +565,8 @@ impl CoreProcess {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .kill_on_drop(true);
+        #[cfg(unix)]
+        cmd.process_group(0);
         #[cfg(windows)]
         cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
         let mut child = cmd.spawn()?;

@@ -5,9 +5,10 @@ pub mod netroute;
 
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 
-// v14 adds GuardBackendState to SvcStatus so the desktop client never misreports
-// a degraded/unavailable eBPF guard as Active.
-pub const PROTO_VERSION: u32 = 14;
+// v15 adds Request::ListeningOwners / Response::ListeningOwners so privileged
+// TCP listener ownership can be verified across UID boundaries on macOS/Linux.
+pub const PROTO_VERSION: u32 = 15;
+pub const MAX_LISTENING_OWNER_PORTS: usize = 256;
 pub const PIPE_NAME: &str = r"\\.\pipe\RoutaProcSvc";
 pub const SERVICE_NAME: &str = "RoutaProcSvc";
 pub const TUN_DEVICE_WINDOWS_LINUX: &str = "RoutaTun";
@@ -318,6 +319,10 @@ pub enum Request {
     GetStatus,
     Core(CoreRequest),
     CleanupFilters,
+    /// 以服务特权查询指定端口当前的 TCP LISTEN 拥有者 PID 表（上限 [`MAX_LISTENING_OWNER_PORTS`]）。
+    ListeningOwners {
+        ports: Vec<u16>,
+    },
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -339,6 +344,7 @@ pub enum Response {
     CoreHttpRejected {
         status: u16,
     },
+    ListeningOwners(std::collections::BTreeMap<u16, u32>),
     /// 请求失败。托管内核在重载结果无法确认时会停止。
     Error(String),
 }
@@ -434,6 +440,7 @@ pub enum ExePathProblem {
     ProcessNameInvalidChars,
     ControlChars,
     ForbiddenSelfOrCore,
+    ScriptNotSupported,
     GuardFileNameMismatch { expected: String },
 }
 
@@ -458,6 +465,9 @@ impl std::fmt::Display for ExePathProblem {
             Self::ForbiddenSelfOrCore => {
                 f.write_str("cannot target Routa itself or the mihomo core")
             }
+            Self::ScriptNotSupported => f.write_str(
+                "script files (#!) cannot be matched by process; configure a local proxy port in that tool instead",
+            ),
             Self::GuardFileNameMismatch { expected } => {
                 write!(f, "file name does not match process name {expected}")
             }
@@ -659,7 +669,7 @@ mod tests {
 
         let ds = serde_json::to_string(&DesiredState { rules: vec![], routa_pid: 1 }).unwrap();
         assert!(!ds.contains("on_routa_exit"));
-        assert_eq!(PROTO_VERSION, 14);
+        assert_eq!(PROTO_VERSION, 15);
         for gb in [
             GuardBackendState::Active,
             GuardBackendState::Unavailable { reason: "btf missing".into() },
@@ -680,6 +690,22 @@ mod tests {
         let request = Request::Attach { routa_pid: 1234 };
         let buf = encode(&request).unwrap();
         assert_eq!(decode::<Request>(&buf[4..]).unwrap(), request);
+    }
+
+    #[test]
+    fn roundtrip_listening_owners() {
+        let req = Request::ListeningOwners {
+            ports: vec![7890, 9090],
+        };
+        let buf = encode(&req).unwrap();
+        assert_eq!(decode::<Request>(&buf[4..]).unwrap(), req);
+
+        let resp = Response::ListeningOwners(std::collections::BTreeMap::from([
+            (7890, 4242),
+            (9090, 4242),
+        ]));
+        let buf = encode(&resp).unwrap();
+        assert_eq!(decode::<Response>(&buf[4..]).unwrap(), resp);
     }
 
     #[test]
@@ -819,6 +845,7 @@ mod tests {
             ExePathProblem::ProcessNameInvalidChars,
             ExePathProblem::ControlChars,
             ExePathProblem::ForbiddenSelfOrCore,
+            ExePathProblem::ScriptNotSupported,
             ExePathProblem::GuardFileNameMismatch { expected: "app.exe".into() },
         ] {
             assert!(!p.to_string().trim().is_empty(), "{p:?}");

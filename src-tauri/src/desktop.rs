@@ -8,7 +8,7 @@ use crate::{
     procroute::{ComponentState, ProcRouteManager},
     runtime::Runtime,
     store::{read_json, write_json_atomic},
-    system_proxy::SystemProxy,
+    system_proxy::{AuthMode, SystemProxy},
 };
 use serde::{Deserialize, Serialize};
 #[cfg(any(target_os = "macos", test))]
@@ -66,6 +66,9 @@ pub struct UiPreferences {
     pub capture_mode: CaptureMode,
     pub close_to_tray: bool,
     pub taskbar_status: TaskbarStatusPrefs,
+    /// Displays fixed-width live throughput beside the macOS menu bar tray icon.
+    #[serde(default)]
+    pub menubar_speed: bool,
     /// The apps page no longer asks before resetting an app's connections.
     #[serde(default, alias = "skip_ai_reset_prompt")]
     pub skip_app_reset_prompt: bool,
@@ -90,6 +93,7 @@ pub enum DesktopPlatform {
 pub struct DesktopCapabilities {
     pub process_routing: bool,
     pub tun: bool,
+    pub guard: bool,
     pub taskbar_status: bool,
     pub tray_available: bool,
     pub app_translocated: bool,
@@ -129,6 +133,41 @@ pub fn is_app_translocated() -> bool {
     {
         false
     }
+}
+
+/// Builds a synchronous `AtDocumentStart` initialization script injecting `{ platform, capabilities }`
+/// so the frontend renders frame 0 without waiting for async `desktop_state` IPC (eliminating
+/// titlebar traffic-light shifts, taskbar/menubar card swaps, and Linux BTF/non-BTF guard flashes).
+pub fn bootstrap_init_script() -> String {
+    #[derive(Serialize)]
+    struct BootstrapPayload {
+        platform: DesktopPlatform,
+        capabilities: DesktopCapabilities,
+    }
+
+    let tray_available = {
+        #[cfg(target_os = "linux")]
+        {
+            crate::tray::is_supported_on_linux() && crate::tray::has_status_notifier_watcher()
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            true
+        }
+    };
+    let payload = BootstrapPayload {
+        platform: current_platform(),
+        capabilities: DesktopCapabilities {
+            process_routing: cfg!(any(windows, unix)),
+            tun: cfg!(any(windows, unix)),
+            guard: crate::procroute::platform::supports_guard(),
+            taskbar_status: taskbar_status_supported(),
+            tray_available,
+            app_translocated: is_app_translocated(),
+        },
+    };
+    let json = serde_json::to_string(&payload).expect("serialize desktop bootstrap");
+    format!("window.__ROUTA_DESKTOP_BOOTSTRAP__ = {json};")
 }
 
 #[derive(Clone, Debug, Serialize, specta::Type)]
@@ -249,16 +288,25 @@ impl Desktop {
             ..Default::default()
         });
         let proxy = SystemProxy::new(dir.join("system-proxy-lease.json"));
-        // Recover a previous interrupted run, but never clobber a newer proxy owner
-        // or block app startup if OS proxy tools are temporarily unavailable.
-        if let Err(e) = proxy.release() {
-            eprintln!("system proxy recovery on startup failed: {e}");
+        // Recover a previous interrupted run, but never clobber a newer proxy owner,
+        // never spawn interactive authorization dialogs during app startup, and never
+        // block app startup if OS proxy tools are temporarily unavailable.
+        let mut startup_error = None;
+        if let Err(e) = proxy.release_non_interactive() {
+            if SystemProxy::is_auth_interaction_required(&e) {
+                if matches!(proxy.owns(), Ok(true)) {
+                    startup_error = Some(e);
+                }
+            } else {
+                eprintln!("system proxy recovery on startup failed: {e}");
+            }
         }
+        proxy.refresh_cached_port();
         Ok(Self {
             file,
             prefs: Mutex::new(prefs),
             active: Mutex::new(None),
-            error: Mutex::new(None),
+            error: Mutex::new(startup_error),
             operation: tokio::sync::Mutex::new(()),
             proxy,
             tray_available: AtomicBool::new(true),
@@ -448,7 +496,7 @@ impl Desktop {
                         .listeners
                         .iter()
                         .find(|l| Some(&l.id) == id)
-                        .is_some_and(|l| self.proxy.owns_port(l.port))
+                        .is_some_and(|l| self.proxy.owns_port_cached(l.port))
                 }
                 Some(CaptureMode::Tun) => tun_ready && matches!(status.tun_mode, TunMode::User(_)),
                 None => false,
@@ -461,6 +509,7 @@ impl Desktop {
             capabilities: DesktopCapabilities {
                 process_routing: cfg!(any(windows, unix)),
                 tun: cfg!(any(windows, unix)),
+                guard: crate::procroute::platform::supports_guard(),
                 taskbar_status: taskbar_supported,
                 tray_available,
                 app_translocated: is_app_translocated(),
@@ -478,7 +527,14 @@ impl Desktop {
             } else if status.tun_mode == TunMode::Off {
                 status.tun_route_warning
             } else if !tun_ready {
-                Some(ErrorCode::TunWaitingAdapter.into())
+                #[cfg(target_os = "macos")]
+                const TUN_ADAPTER_NAME: &str = "utun1989";
+                #[cfg(not(target_os = "macos"))]
+                const TUN_ADAPTER_NAME: &str = "RoutaTun";
+                Some(BackendError::params(
+                    ErrorCode::TunWaitingAdapter,
+                    [("adapter", TUN_ADAPTER_NAME)],
+                ))
             } else {
                 None
             },
@@ -495,6 +551,7 @@ impl Desktop {
         // Management IDs and `language` are excluded: language changes go exclusively through `set_language`.
         p.close_to_tray = self.tray_available.load(Ordering::Relaxed) && input.close_to_tray;
         p.taskbar_status = input.taskbar_status;
+        p.menubar_speed = input.menubar_speed;
         p.skip_app_reset_prompt = input.skip_app_reset_prompt;
         if self.active.lock().unwrap().is_none() {
             p.capture_mode = input.capture_mode;
@@ -510,6 +567,9 @@ impl Desktop {
     }
     pub fn taskbar_status(&self) -> TaskbarStatusPrefs {
         self.prefs().taskbar_status
+    }
+    pub fn menubar_speed(&self) -> bool {
+        self.prefs().menubar_speed
     }
     /// The capture switched on and the listener it goes through, without the
     /// health checks `state` runs.
@@ -591,12 +651,13 @@ impl Desktop {
         }
         Ok(())
     }
-    async fn disable_capture(
+    async fn disable_capture_with_auth(
         &self,
         rt: &Runtime,
         _pr: Option<&ProcRouteManager>,
+        auth: AuthMode,
     ) -> Result<(), BackendError> {
-        self.proxy.release()?;
+        self.proxy.release_with_auth(auth)?;
         let active = *self.active.lock().unwrap();
         if active == Some(CaptureMode::Tun) {
             // 清除用户出口；启用中的应用规则继续使用自动 TUN。
@@ -712,7 +773,7 @@ impl Desktop {
         {
             return Ok(self.state(rt));
         }
-        self.disable_capture(rt, Some(pr)).await?;
+        self.disable_capture_with_auth(rt, Some(pr), AuthMode::Interactive).await?;
         if let Some(mode) = mode {
             if let Err(error) = self.enable_capture(rt, pr, mode).await {
                 *self.error.lock().unwrap() = Some(error.clone());
@@ -727,7 +788,7 @@ impl Desktop {
             let mut p = self.prefs();
             p.capture_mode = mode;
             if let Err(e) = self.persist(p) {
-                let _ = self.disable_capture(rt, Some(pr)).await;
+                let _ = self.disable_capture_with_auth(rt, Some(pr), AuthMode::NonInteractive).await;
                 return Err(e);
             }
         }
@@ -735,26 +796,47 @@ impl Desktop {
         Ok(self.state(rt))
     }
     /// Best-effort synchronous system proxy cleanup (idempotent via lease file).
-    /// Safe to invoke early on exit, panic, or OS shutdown without waiting for async locks.
+    /// Safe to invoke early on exit or OS shutdown without waiting for async locks,
+    /// and strictly non-interactive so exit/signals never trigger password dialogs.
     pub fn release_system_proxy(&self) {
-        if let Err(e) = self.proxy.release() {
-            eprintln!("release system proxy: {e}");
+        if let Err(e) = self.proxy.release_non_interactive() {
+            if !SystemProxy::is_auth_interaction_required(&e) {
+                eprintln!("release system proxy: {e}");
+            }
         } else if let Ok(mut active) = self.active.lock() {
             if *active == Some(CaptureMode::System) {
                 *active = None;
             }
         }
     }
+    /// Reentrancy-safe panic-hook cleanup (`try_lock` only; never blocks or aborts recursively).
+    pub fn release_system_proxy_on_panic(&self) {
+        if self.proxy.try_release_on_panic() {
+            if let Ok(mut active) = self.active.try_lock() {
+                if *active == Some(CaptureMode::System) {
+                    *active = None;
+                }
+            }
+        }
+    }
     pub async fn shutdown(&self, rt: &Runtime) {
         let _guard = self.operation.lock().await;
-        if let Err(e) = self.disable_capture(rt, None).await {
-            eprintln!("restore capture on exit: {e}");
+        if let Err(e) = self.disable_capture_with_auth(rt, None, AuthMode::NonInteractive).await {
+            if !SystemProxy::is_auth_interaction_required(&e) {
+                eprintln!("restore capture on exit: {e}");
+            }
         }
     }
     pub fn spawn_monitor(self: Arc<Self>, rt: Arc<Runtime>, app: tauri::AppHandle) {
+        self.proxy.start_watcher();
+        let notify = self.proxy.subscribe_changes();
         tauri::async_runtime::spawn(async move {
+            let mut auth_reconcile_suppressed = false;
             loop {
-                tokio::time::sleep(Duration::from_secs(2)).await;
+                tokio::select! {
+                    _ = tokio::time::sleep(Duration::from_secs(2)) => {}
+                    _ = notify.notified() => {}
+                }
                 let _guard = self.operation.lock().await;
                 if self.active.lock().unwrap().as_ref() == Some(&CaptureMode::System) {
                     let state = rt.status();
@@ -770,17 +852,40 @@ impl Desktop {
                             && state.effective_listeners.contains(&l.id)
                     });
                     let running = matches!(state.core, crate::core::process::CoreState::Running);
+                    // Fast path: when core is running with a valid target listener and `owns_port`
+                    // already matches, skip a second `owns()` probe (halves Linux `gsettings` calls).
+                    if let Some(l) = target.filter(|_| running) {
+                        if self.proxy.owns_port(l.port) {
+                            auth_reconcile_suppressed = false;
+                            continue;
+                        }
+                    }
                     let owns = self.proxy.owns();
                     let result = if let Some(l) = target.filter(|_| matches!(owns, Ok(true)) && running) {
-                        if self.proxy.owns_port(l.port) {
+                        if auth_reconcile_suppressed {
                             Ok(())
                         } else {
-                            self.proxy.enable(l.port)
+                            match self.proxy.enable_non_interactive(l.port) {
+                                Ok(()) => {
+                                    auth_reconcile_suppressed = false;
+                                    crate::tray::refresh(&app);
+                                    Ok(())
+                                }
+                                Err(e) if SystemProxy::is_auth_interaction_required(&e) => {
+                                    auth_reconcile_suppressed = true;
+                                    Ok(())
+                                }
+                                Err(e) => Err(e),
+                            }
                         }
                     } else {
+                        auth_reconcile_suppressed = false;
                         let external_change = running && target.is_some() && matches!(owns, Ok(false));
-                        let result = self.proxy.release();
-                        if result.is_ok() {
+                        let rel = self.proxy.release_non_interactive();
+                        let auth_suppressed = rel
+                            .as_ref()
+                            .is_err_and(SystemProxy::is_auth_interaction_required);
+                        if rel.is_ok() || external_change || auth_suppressed {
                             *self.active.lock().unwrap() = None;
                             crate::tray::refresh(&app);
                             if external_change {
@@ -792,11 +897,17 @@ impl Desktop {
                                 );
                             }
                         }
-                        result
+                        if auth_suppressed && !matches!(self.proxy.owns(), Ok(true)) {
+                            Ok(())
+                        } else {
+                            rel
+                        }
                     };
                     if let Err(e) = result {
                         *self.error.lock().unwrap() = Some(e);
                     }
+                } else {
+                    auth_reconcile_suppressed = false;
                 }
             }
         });
@@ -815,10 +926,13 @@ pub async fn desktop_state(dt: Dt<'_>, rt: Rt<'_>) -> Result<DesktopState, Backe
 #[tauri::command]
 #[specta::specta]
 pub async fn save_ui_preferences(
+    app: tauri::AppHandle,
     dt: Dt<'_>,
     input: UiPreferences,
 ) -> Result<UiPreferences, BackendError> {
-    dt.save_preferences(input).await
+    let saved = dt.save_preferences(input).await?;
+    crate::tray::sync_menubar_speed(&app);
+    Ok(saved)
 }
 #[tauri::command]
 #[specta::specta]
@@ -1034,9 +1148,12 @@ impl Desktop {
         &self,
         rt: &Runtime,
         pr: &ProcRouteManager,
-        rule: ProcessRule,
+        mut rule: ProcessRule,
     ) -> Result<Option<ApplyOutcome>, RuleSaveError> {
         let _guard = self.operation.lock().await;
+        if !pr.capabilities().supports_guard || matches!(rule.target, Some(RuleTarget::Direct)) {
+            rule.on_fault = routa_procsvc_proto::FaultPolicy::Direct;
+        }
         let model = rt.model();
         let id = rule.id.clone();
         let old = model.process_routing.rules.iter().find(|r| r.id == id).cloned();
