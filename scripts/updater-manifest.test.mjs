@@ -107,3 +107,40 @@ test("multi-platform manifest emits exact package-format keys and never bare lin
     /找不到/,
   );
 });
+
+test("version-aware matching ignores carried-over unsigned installers from older versions", () => {
+  const mixedLinux = [
+    "routa_1.9.0_amd64.deb",
+    "routa-1.9.0-1.x86_64.rpm",
+    "routa_2.0.0_amd64.deb",
+    "routa_2.0.0_amd64.deb.sig",
+    "routa-2.0.0-1.x86_64.rpm",
+    "routa-2.0.0-1.x86_64.rpm.sig",
+  ];
+  const pickedLinux = pickPlatformAssets("v2.0.0", mixedLinux, { targets: ["linux"] });
+  assert.equal(pickedLinux["linux-x86_64-deb"].asset, "routa_2.0.0_amd64.deb");
+  assert.equal(pickedLinux["linux-x86_64-rpm"].asset, "routa-2.0.0-1.x86_64.rpm");
+
+  const mixedWindows = [
+    "routa_1.9.0_amd64.deb",
+    "routa-1.9.0-1.x86_64.rpm",
+    "routa_1.9.0_x64-setup.exe",
+    "routa_2.0.0_x64-setup.exe",
+    "routa_2.0.0_x64-setup.exe.sig",
+  ];
+  const win = pickAssets("v2.0.0", mixedWindows);
+  assert.equal(win.setup, "routa_2.0.0_x64-setup.exe");
+  assert.equal(win.sig, "routa_2.0.0_x64-setup.exe.sig");
+
+  const pickedAllOptional = pickPlatformAssets("v2.0.0", mixedWindows, { requireAll: false });
+  assert.deepEqual(Object.keys(pickedAllOptional), ["windows-x86_64-nsis"]);
+
+  assert.throws(
+    () => pickAssets("v2.0.0", ["routa_1.9.0_x64-setup.exe", "routa_1.9.0_x64-setup.exe.sig"]),
+    /找不到.*安装包/,
+  );
+  assert.throws(
+    () => pickAssets("v2.0.0", ["routa_1.9.0_x64-setup.exe", "routa_2.0.0_x64-setup.exe"]),
+    /找不到.*\.sig/,
+  );
+});

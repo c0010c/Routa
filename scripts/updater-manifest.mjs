@@ -57,15 +57,25 @@ export function buildManifest({ tag, notes, publishedAt, setupUrl, signature }, 
   };
 }
 
+function matchesTagVersion(name, version, key) {
+  if (!version) return true;
+  const escaped = version.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  if (key === "linux-x86_64-rpm") {
+    return new RegExp(`(?:^|[_-])${escaped}-\\d+\\.x86_64\\.rpm$`).test(name);
+  }
+  return new RegExp(`(?:^|[_-])${escaped}(?:_|-(?=aarch64|x(?:86_)?64))`, "i").test(name);
+}
+
 /**
- * Picks all available platform updater assets and their exact `.sig` files.
+ * Picks all available platform updater assets matching `tag` and their exact `.sig` files.
  * When `requireAll` is true, every entry in `PLATFORM_ASSET_RULES` must be present.
  */
 export function pickPlatformAssets(tag, names, { requireAll = false, targets } = {}) {
+  const version = String(tag || "").replace(/^v/, "");
   const found = {};
   for (const rule of PLATFORM_ASSET_RULES) {
     if (targets && !targets.includes(rule.key.split("-")[0])) continue;
-    const asset = names.find(rule.match);
+    const asset = names.find((n) => rule.match(n) && matchesTagVersion(n, version, rule.key));
     if (!asset) {
       if (targets || requireAll || rule.key === "windows-x86_64-nsis") {
         throw new Error(`${tag} 的发布文件中找不到 ${rule.label}`);
