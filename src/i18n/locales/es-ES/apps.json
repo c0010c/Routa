@@ -11,6 +11,16 @@
     "cancel": "Cancelar",
     "restore": "Restaurar"
   },
+  "toolbar": {
+    "searchPlaceholder": "Buscar aplicaciones, procesos o nodos",
+    "filterAria": "Filtrar por estado de aplicación",
+    "tabAll": "Todas {{count}}",
+    "tabEnabled": "Activas {{count}}",
+    "tabIssues": "Con problemas {{count}}",
+    "tabDisabled": "Desactivadas {{count}}",
+    "emptyFiltered": "No hay aplicaciones coincidentes",
+    "clearFilters": "Limpiar filtros"
+  },
   "empty": "No se detectaron aplicaciones instaladas. Haz clic en «Añadir app» arriba para configurar una manualmente.",
   "direct": "Directo",
   "status": {

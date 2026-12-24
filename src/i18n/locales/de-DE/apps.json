@@ -11,6 +11,16 @@
     "cancel": "Abbrechen",
     "restore": "Wiederherstellen"
   },
+  "toolbar": {
+    "searchPlaceholder": "Apps, Prozesse oder Knoten suchen",
+    "filterAria": "Nach App-Status filtern",
+    "tabAll": "Alle {{count}}",
+    "tabEnabled": "Aktiv {{count}}",
+    "tabIssues": "Probleme {{count}}",
+    "tabDisabled": "Aus {{count}}",
+    "emptyFiltered": "Keine passenden Apps",
+    "clearFilters": "Filter zurücksetzen"
+  },
   "empty": "Keine installierten Apps erkannt. Klicken Sie oben auf „App hinzufügen“, um eine manuell einzurichten.",
   "direct": "Direkt",
   "status": {

@@ -11,6 +11,16 @@
     "cancel": "Batal",
     "restore": "Pulihkan"
   },
+  "toolbar": {
+    "searchPlaceholder": "Cari aplikasi, proses, atau node",
+    "filterAria": "Filter menurut status aplikasi",
+    "tabAll": "Semua {{count}}",
+    "tabEnabled": "Aktif {{count}}",
+    "tabIssues": "Bermasalah {{count}}",
+    "tabDisabled": "Mati {{count}}",
+    "emptyFiltered": "Tidak ada aplikasi yang cocok",
+    "clearFilters": "Hapus Filter"
+  },
   "empty": "Tidak ada aplikasi terpasang yang terdeteksi. Klik \"Tambah Aplikasi\" di atas untuk mengonfigurasi manual.",
   "direct": "Langsung",
   "status": {

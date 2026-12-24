@@ -1,14 +1,10 @@
 import { ProcessRoutingStatusPill } from "../../components/ProcessRoutingAlerts";
-import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useDeferredValue, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   Button,
   Card,
-  Empty,
-  Input,
   Popover,
-  Radio,
-  RadioGroup,
   Switch,
   Tag,
   Toast,
@@ -23,7 +19,6 @@ import {
   IconFolder,
   IconPlus,
   IconRefresh,
-  IconSearch,
 } from "@douyinfe/semi-icons";
 import type { ProcessRule } from "../../bindings";
 import { errorMessage, useStatus, useTestDelays } from "../../api/client";
@@ -31,6 +26,7 @@ import { desktopApi, useDesktopMutation, useDesktopState } from "../../api/deskt
 import { useProcRouteStatus, useRemoveLearnedPath } from "../../api/procroute";
 import { formatRate } from "../../lib/format";
 import { chipLabel, isGuardSupported } from "../../lib/processRule";
+import { FilterBar, FilterEmptyState, normalizeSearchPath } from "../../components/FilterBar";
 import { ActionMenu, PageFrame, PickerTrigger } from "../../components/Primitives";
 import { useApplyResult } from "../../components/ApplyResultSnackbar";
 import {
@@ -416,6 +412,7 @@ export function SchemePipeline({
   const { items, stats } = useProcessRoutingModel();
 
   const [search, setSearch] = useState("");
+  const deferredSearch = useDeferredValue(search);
   const [filterTab, setFilterTab] = useState<FilterTab>("all");
   const [togglingId, setTogglingId] = useState<string | null>(null);
 
@@ -436,16 +433,17 @@ export function SchemePipeline({
   };
 
   const searchMatched = useMemo(() => {
-    const q = search.trim().toLowerCase();
+    const q = normalizeSearchPath(deferredSearch.trim());
     if (!q) return items;
     return items.filter(
       (vm) =>
-        vm.label.toLowerCase().includes(q) ||
-        vm.nodeName.toLowerCase().includes(q) ||
-        vm.nodeSource.toLowerCase().includes(q) ||
-        vm.rule.processes.some((p) => p.value.toLowerCase().includes(q)),
+        normalizeSearchPath(vm.label).includes(q) ||
+        normalizeSearchPath(vm.nodeName).includes(q) ||
+        normalizeSearchPath(vm.nodeSource).includes(q) ||
+        vm.rule.processes.some((p) => normalizeSearchPath(p.value).includes(q)) ||
+        vm.rule.learned.some((lp) => normalizeSearchPath(lp).includes(q)),
     );
-  }, [items, search]);
+  }, [items, deferredSearch]);
 
   const counts = useMemo(
     () => ({
@@ -848,78 +846,46 @@ export function SchemePipeline({
         </>
       }
       toolbar={
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-            gap: 10,
-            flexWrap: "wrap",
+        <FilterBar
+          search={search}
+          onSearchChange={setSearch}
+          placeholder={t("toolbar.searchPlaceholder")}
+          activeSegment={filterTab}
+          segmentAriaLabel={t("toolbar.filterAria")}
+          onSegmentChange={(val) => setFilterTab(val as FilterTab)}
+          segments={[
+            { value: "all", label: t("toolbar.tabAll", { count: counts.all }) },
+            { value: "enabled", label: t("toolbar.tabEnabled", { count: counts.enabled }) },
+            ...(guardSupported
+              ? [{ value: "block", label: t("toolbar.tabBlock", { count: counts.block }) }]
+              : []),
+            { value: "disabled", label: t("toolbar.tabDisabled", { count: counts.disabled }) },
+          ]}
+          onReset={() => {
+            setSearch("");
+            setFilterTab("all");
           }}
-        >
-            <Input
-              prefix={<IconSearch />}
-              placeholder={t("toolbar.searchPlaceholder")}
-              value={search}
-              onChange={setSearch}
-              showClear
-              style={{ width: 270 }}
-            />
-            <RadioGroup
-              type="button"
-              value={filterTab}
-              aria-label={t("toolbar.filterAria")}
-              onChange={(e) => setFilterTab(e.target.value as FilterTab)}
-            >
-              <Radio value="all">
-                <span className="tabular-nums">{t("toolbar.tabAll", { count: counts.all })}</span>
-              </Radio>
-              <Radio value="enabled">
-                <span className="tabular-nums">{t("toolbar.tabEnabled", { count: counts.enabled })}</span>
-              </Radio>
-              {guardSupported && (
-                <Radio value="block">
-                  <span className="tabular-nums">{t("toolbar.tabBlock", { count: counts.block })}</span>
-                </Radio>
-              )}
-              <Radio value="disabled">
-                <span className="tabular-nums">{t("toolbar.tabDisabled", { count: counts.disabled })}</span>
-              </Radio>
-            </RadioGroup>
-          </div>
+        />
       }
     >
       {shown.length === 0 ? (
-        <Card
+        <FilterEmptyState
           bordered
-          bodyStyle={{
-            minHeight: 280,
-            display: "flex",
-            flexDirection: "column",
-            alignItems: "center",
-            justifyContent: "center",
-            gap: 12,
+          description={items.length === 0 ? t("empty.noRules") : t("empty.noMatch")}
+          isFiltered={items.length > 0 && (Boolean(deferredSearch.trim()) || filterTab !== "all")}
+          clearText={t("actions.clearFilters")}
+          onClearFilters={() => {
+            setSearch("");
+            setFilterTab("all");
           }}
-        >
-          <Empty
-            description={items.length === 0 ? t("empty.noRules") : t("empty.noMatch")}
-          />
-          {items.length === 0 ? (
-            <Button size="small" theme="solid" type="primary" onClick={onNewRule}>
-              {t("actions.createFirst")}
-            </Button>
-          ) : (
-            <Button
-              size="small"
-              onClick={() => {
-                setSearch("");
-                setFilterTab("all");
-              }}
-            >
-              {t("actions.clearFilters")}
-            </Button>
-          )}
-        </Card>
+          primaryAction={
+            items.length === 0 ? (
+              <Button size="small" theme="solid" type="primary" onClick={onNewRule}>
+                {t("actions.createFirst")}
+              </Button>
+            ) : undefined
+          }
+        />
       ) : (
         <div style={{ display: "flex", flexDirection: "column", gap: 11, paddingBottom: 16 }}>
           {shown.map(renderCard)}

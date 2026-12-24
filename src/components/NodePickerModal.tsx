@@ -1,12 +1,11 @@
 import { useDeferredValue, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
-import { Button, Empty, Input, Modal, Tag, Tooltip, Typography } from "@douyinfe/semi-ui-19";
+import { Button, Input, Modal, Tag, Tooltip, Typography } from "@douyinfe/semi-ui-19";
 import {
   IconCheckCircleStroked,
   IconExpand,
   IconRefresh,
-  IconSearch,
   IconShrink,
   IconSort,
 } from "@douyinfe/semi-icons";
@@ -14,6 +13,7 @@ import type { ExitMember, NodeRef } from "../bindings";
 import { useModel, useStatus, useTestDelays } from "../api/client";
 import { expandMembers, nodeKey } from "../lib/refs";
 import { subscriptionProblem } from "../lib/subscriptions";
+import { FilterBar, FilterEmptyState } from "./FilterBar";
 import { modalFixedProps } from "./Primitives";
 import {
   buildRawNodeSections,
@@ -206,8 +206,14 @@ export function NodePickerModal({
     countFailures,
   ]);
 
-  const customPills = sectionsWithMatches.filter((s) => s.kind === "custom");
-  const sourcePills = sectionsWithMatches.filter((s) => s.kind !== "custom");
+  const customPills = useMemo(
+    () => sectionsWithMatches.filter((s) => s.kind === "custom"),
+    [sectionsWithMatches],
+  );
+  const sourcePills = useMemo(
+    () => sectionsWithMatches.filter((s) => s.kind !== "custom"),
+    [sectionsWithMatches],
+  );
 
   const selectFilter = (id: string) => {
     setGroupFilter(id !== "all" && effectiveFilter === id ? "all" : id);
@@ -371,103 +377,110 @@ export function NodePickerModal({
           gap: 10,
         }}
       >
-        <div style={{ display: "flex", flexDirection: "column", gap: 8, flexShrink: 0 }}>
-          <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-            <Input
-              ref={searchRef}
-              prefix={<IconSearch />}
-              placeholder={t("nodePicker.searchPlaceholder")}
-              value={search}
-              onChange={setSearch}
-              showClear
-              style={{ flex: 1, minWidth: 220 }}
-            />
-            <Button
-              icon={<IconRefresh />}
-              loading={anyPending}
-              disabled={!coreRunning || targetProxies.length === 0}
-              onClick={() => testDelays.mutate(targetProxies)}
-            >
-              {anyPending ? t("delayBadge.testing") : t("nodePicker.testDelay")}
-            </Button>
-            <Tooltip content={sortByDelay ? t("nodePicker.resetSort") : t("nodePicker.sortByDelay")}>
-              <span style={{ display: "inline-flex" }}>
+        <div style={{ flexShrink: 0 }}>
+          <FilterBar
+            inputRef={searchRef}
+            search={search}
+            onSearchChange={setSearch}
+            placeholder={t("nodePicker.searchPlaceholder")}
+            hasExtraActiveFilter={effectiveFilter !== "all"}
+            onReset={() => {
+              setSearch("");
+              setGroupFilter("all");
+            }}
+            rightControls={
+              <>
                 <Button
-                  icon={<IconSort />}
-                  aria-label={sortByDelay ? t("nodePicker.resetSort") : t("nodePicker.sortByDelay")}
-                  type={sortByDelay ? "primary" : "tertiary"}
-                  theme={sortByDelay ? "light" : "borderless"}
-                  onClick={() => setSortByDelay((s) => !s)}
-                />
-              </span>
-            </Tooltip>
-            <Tooltip
-              content={
-                isSingleSection
-                  ? t("nodePicker.singleSectionHint")
-                  : anyCollapsed
-                    ? t("nodePicker.expandAll")
-                    : t("nodePicker.collapseAll")
-              }
-            >
-              <span style={{ display: "inline-flex" }}>
-                <Button
-                  icon={anyCollapsed ? <IconExpand /> : <IconShrink />}
-                  aria-label={anyCollapsed ? t("nodePicker.expandAll") : t("nodePicker.collapseAll")}
-                  type="tertiary"
-                  disabled={isSingleSection || sections.length === 0}
-                  onClick={() => {
-                    const next: Record<string, boolean> = {};
-                    sections.forEach((s) => {
-                      next[s.id] = anyCollapsed;
-                    });
-                    if (hasSearch) {
-                      setSearchOpenMap((prev) => ({ ...prev, ...next }));
-                    } else {
-                      setOpenMap((prev) => ({ ...prev, ...next }));
-                    }
+                  icon={<IconRefresh />}
+                  loading={anyPending}
+                  disabled={!coreRunning || targetProxies.length === 0}
+                  onClick={() => testDelays.mutate(targetProxies)}
+                >
+                  {anyPending ? t("delayBadge.testing") : t("nodePicker.testDelay")}
+                </Button>
+                <Tooltip content={sortByDelay ? t("nodePicker.resetSort") : t("nodePicker.sortByDelay")}>
+                  <span style={{ display: "inline-flex" }}>
+                    <Button
+                      icon={<IconSort />}
+                      aria-label={sortByDelay ? t("nodePicker.resetSort") : t("nodePicker.sortByDelay")}
+                      type={sortByDelay ? "primary" : "tertiary"}
+                      theme={sortByDelay ? "light" : "borderless"}
+                      onClick={() => setSortByDelay((s) => !s)}
+                    />
+                  </span>
+                </Tooltip>
+                <Tooltip
+                  content={
+                    isSingleSection
+                      ? t("nodePicker.singleSectionHint")
+                      : anyCollapsed
+                        ? t("nodePicker.expandAll")
+                        : t("nodePicker.collapseAll")
+                  }
+                >
+                  <span style={{ display: "inline-flex" }}>
+                    <Button
+                      icon={anyCollapsed ? <IconExpand /> : <IconShrink />}
+                      aria-label={anyCollapsed ? t("nodePicker.expandAll") : t("nodePicker.collapseAll")}
+                      type="tertiary"
+                      disabled={isSingleSection || sections.length === 0}
+                      onClick={() => {
+                        const next: Record<string, boolean> = {};
+                        sections.forEach((s) => {
+                          next[s.id] = anyCollapsed;
+                        });
+                        if (hasSearch) {
+                          setSearchOpenMap((prev) => ({ ...prev, ...next }));
+                        } else {
+                          setOpenMap((prev) => ({ ...prev, ...next }));
+                        }
+                      }}
+                    />
+                  </span>
+                </Tooltip>
+              </>
+            }
+            secondRow={
+              allRawSections.length > 0 ? (
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: 10,
+                    height: 36,
+                    overflow: "hidden",
+                    minWidth: 0,
                   }}
-                />
-              </span>
-            </Tooltip>
-          </div>
+                >
+                  <NodeFilterChips
+                    effectiveFilter={effectiveFilter}
+                    hasSearch={hasSearch}
+                    allCount={allPillCount}
+                    customPills={customPills}
+                    sourcePills={sourcePills}
+                    nested={nested}
+                    onSelect={selectFilter}
+                  />
 
-          {allRawSections.length > 0 && (
-            <div
-              style={{
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "space-between",
-                gap: 10,
-                minHeight: 28,
-                flexWrap: "wrap",
-              }}
-            >
-              <NodeFilterChips
-                effectiveFilter={effectiveFilter}
-                hasSearch={hasSearch}
-                allCount={allPillCount}
-                customPills={customPills}
-                sourcePills={sourcePills}
-                onSelect={selectFilter}
-              />
-
-              {isSingleSection && (activeSingleSubFailed || activeSingleFailCount > 0) && (
-                <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
-                  {activeSingleFailCount > 0 && (
-                    <Tag size="small" color="red">
-                      {t("nodePicker.failedCount", { count: activeSingleFailCount })}
-                    </Tag>
-                  )}
-                  {activeSingleSubFailed && (
-                    <Tag size="small" color="amber">
-                      {t("nodePicker.syncFailed")}
-                    </Tag>
+                  {isSingleSection && (activeSingleSubFailed || activeSingleFailCount > 0) && (
+                    <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
+                      {activeSingleFailCount > 0 && (
+                        <Tag size="small" color="red">
+                          {t("nodePicker.failedCount", { count: activeSingleFailCount })}
+                        </Tag>
+                      )}
+                      {activeSingleSubFailed && (
+                        <Tag size="small" color="amber">
+                          {t("nodePicker.syncFailed")}
+                        </Tag>
+                      )}
+                    </div>
                   )}
                 </div>
-              )}
-            </div>
-          )}
+              ) : undefined
+            }
+          />
         </div>
 
         <div
@@ -480,30 +493,28 @@ export function NodePickerModal({
           }}
         >
           {sections.length === 0 ? (
-            <div
-              style={{
-                height: "100%",
-                display: "flex",
-                flexDirection: "column",
-                alignItems: "center",
-                justifyContent: "center",
-                gap: 10,
-              }}
-            >
-              {hasSearch || isSingleSection ? (
-                <>
-                  <Empty description={t("nodePicker.noMatch")} />
-                  <Button
-                    size="small"
-                    onClick={() => {
-                      setSearch("");
-                      setGroupFilter("all");
-                    }}
-                  >
-                    {t("nodePicker.clearFilters")}
-                  </Button>
-                </>
-              ) : (
+            hasSearch || isSingleSection ? (
+              <FilterEmptyState
+                bordered={false}
+                description={t("nodePicker.noMatch")}
+                isFiltered
+                clearText={t("nodePicker.clearFilters")}
+                onClearFilters={() => {
+                  setSearch("");
+                  setGroupFilter("all");
+                }}
+              />
+            ) : (
+              <div
+                style={{
+                  height: "100%",
+                  display: "flex",
+                  flexDirection: "column",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  gap: 10,
+                }}
+              >
                 <div
                   style={{
                     width: "100%",
@@ -594,8 +605,8 @@ export function NodePickerModal({
                     </Button>
                   </div>
                 </div>
-              )}
-            </div>
+              </div>
+            )
           ) : (
             <div ref={listRef} role="listbox" aria-label={t("nodePicker.listAria")}>
               {isSingleSection ? (

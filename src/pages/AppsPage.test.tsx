@@ -792,4 +792,108 @@ describe("AppsPage Scheme B launch semantics", () => {
       setDetectedPlatform(undefined);
     }
   });
+
+  it("keeps header issues count in sync with toolbar 异常 tab, updates faceted counts, and penetrates uninstalled/hidden sections on 全部 search", async () => {
+    vi.mocked(commands.appsList).mockResolvedValue([
+      makeApp({
+        id: "claude",
+        name: "Claude",
+        enabled: true,
+        node: VALID_NODE,
+        target: { Node: VALID_NODE },
+        processes: ["C:\\Program Files\\Claude\\claude.exe"],
+      }),
+      makeApp({
+        id: "broken-app",
+        name: "BrokenNodeApp",
+        enabled: true,
+        node: INVALID_NODE,
+        target: { Node: INVALID_NODE },
+        processes: ["broken.exe"],
+      }),
+      makeApp({
+        id: "idle-app",
+        name: "IdleCursor",
+        enabled: false,
+        node: null,
+        target: null,
+        processes: ["Cursor.exe"],
+      }),
+      makeApp({
+        id: "uninstalled-tg",
+        name: "Telegram",
+        installed: false,
+        hidden: false,
+        processes: ["Telegram.exe"],
+      }),
+      makeApp({
+        id: "hidden-discord",
+        name: "Discord",
+        installed: true,
+        hidden: true,
+        source: "builtin",
+        processes: ["Discord.exe"],
+      }),
+    ]);
+
+    renderAppsPage();
+
+    // P0-3: Header subtitle issues count matches toolbar 异常 tab count (invalid node included in both)
+    expect(await screen.findByText(/1 个需处理/)).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: "全部 3" })).toBeChecked();
+    expect(screen.getByRole("radio", { name: "已启用 2" })).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: "异常 1" })).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: "未开启 1" })).toBeInTheDocument();
+
+    // Uninstalled and hidden sections visible by default on "all"
+    expect(screen.getByText("Telegram")).toBeInTheDocument();
+    expect(screen.getByText("Discord")).toBeInTheDocument();
+
+    // Cross-platform slash-normalized path search updates faceted counts and hides non-matching bottom sections
+    const searchInput = screen.getByPlaceholderText("搜索应用、进程或出口节点");
+    fireEvent.change(searchInput, { target: { value: "Program Files/Claude" } });
+
+    await waitFor(() => {
+      expect(screen.getByRole("radio", { name: "全部 1" })).toBeInTheDocument();
+      expect(screen.getByRole("radio", { name: "已启用 1" })).toBeInTheDocument();
+      expect(screen.getByRole("radio", { name: "异常 0" })).toBeInTheDocument();
+    });
+    expect(screen.getByText("Claude")).toBeInTheDocument();
+    expect(screen.queryByText("BrokenNodeApp")).toBeNull();
+    expect(screen.queryByText("Telegram")).toBeNull();
+    expect(screen.queryByText("Discord")).toBeNull();
+
+    // Searching a hidden app in "all" penetrates HiddenSection without false "没有匹配的应用"
+    fireEvent.change(searchInput, { target: { value: "Discord" } });
+    await waitFor(() => {
+      expect(screen.getByText("Discord")).toBeInTheDocument();
+      expect(screen.getByText("已隐藏的内置应用")).toBeInTheDocument();
+    });
+    expect(screen.queryByText("没有匹配的应用")).toBeNull();
+    expect(screen.queryByText("Telegram")).toBeNull();
+
+    // Switching to 异常 segment hides bottom sections and shows BrokenNodeApp after reset + segment switch
+    fireEvent.click(screen.getByRole("button", { name: "重置" }));
+    await waitFor(() => expect(screen.getByRole("radio", { name: "全部 3" })).toBeInTheDocument());
+
+    fireEvent.click(screen.getByRole("radio", { name: "异常 1" }));
+    await waitFor(() => {
+      expect(screen.getByText("BrokenNodeApp")).toBeInTheDocument();
+      expect(screen.queryByText("Claude")).toBeNull();
+      expect(screen.queryByText("Telegram")).toBeNull();
+      expect(screen.queryByText("Discord")).toBeNull();
+    });
+
+    // Zero-match state displays FilterEmptyState and Clear Filters restores all
+    fireEvent.change(searchInput, { target: { value: "non-existent-xyz" } });
+    expect(await screen.findByText("没有匹配的应用")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "清空筛选条件" }));
+
+    await waitFor(() => {
+      expect(screen.getByRole("radio", { name: "全部 3" })).toBeChecked();
+      expect(screen.getByText("Claude")).toBeInTheDocument();
+      expect(screen.getByText("Telegram")).toBeInTheDocument();
+      expect(screen.getByText("Discord")).toBeInTheDocument();
+    });
+  });
 });

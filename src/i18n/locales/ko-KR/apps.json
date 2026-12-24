@@ -11,6 +11,16 @@
     "cancel": "취소",
     "restore": "복원"
   },
+  "toolbar": {
+    "searchPlaceholder": "앱, 프로세스 또는 노드 검색",
+    "filterAria": "앱 상태로 필터링",
+    "tabAll": "전체 {{count}}",
+    "tabEnabled": "활성 {{count}}",
+    "tabIssues": "주의 {{count}}",
+    "tabDisabled": "꺼짐 {{count}}",
+    "emptyFiltered": "일치하는 앱이 없습니다",
+    "clearFilters": "필터 초기화"
+  },
   "empty": "설치된 앱이 감지되지 않았습니다. 오른쪽 위 '앱 추가'를 눌러 수동으로 설정하세요",
   "direct": "직접 연결",
   "status": {

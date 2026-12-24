@@ -11,6 +11,16 @@
     "cancel": "لغو",
     "restore": "بازیابی"
   },
+  "toolbar": {
+    "searchPlaceholder": "جستجوی برنامه‌ها، فرایندها یا گره‌ها",
+    "filterAria": "فیلتر بر اساس وضعیت برنامه",
+    "tabAll": "همه {{count}}",
+    "tabEnabled": "فعال {{count}}",
+    "tabIssues": "دارای مشکل {{count}}",
+    "tabDisabled": "خاموش {{count}}",
+    "emptyFiltered": "برنامه مطابقی یافت نشد",
+    "clearFilters": "پاک‌کردن فیلترها"
+  },
   "empty": "برنامه نصب‌شده‌ای شناسایی نشد. برای پیکربندی دستی روی «افزودن برنامه» در بالا کلیک کنید.",
   "direct": "مستقیم",
   "status": {

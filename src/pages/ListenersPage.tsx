@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useDeferredValue, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { isRtlLocale } from "../i18n";
 import { selectableOutboundInterfaces } from "../lib/processRule";
@@ -7,7 +7,6 @@ import {
   Card,
   Collapse,
   Dropdown,
-  Empty,
   Input,
   Modal,
   Radio,
@@ -27,7 +26,6 @@ import {
   IconCopy,
   IconMore,
   IconPlus,
-  IconSearch,
 } from "@douyinfe/semi-icons";
 import type {
   DelayResult,
@@ -60,6 +58,7 @@ import { formatBytes, formatRate } from "../lib/format";
 import { proposePort, TYPE_LABEL } from "../lib/overviewModel";
 import { expandMembers, memberKey, nodeKey, nodeLabel, proxyNameOf } from "../lib/refs";
 import { ConfirmDeleteModal } from "../components/ConfirmModal";
+import { FilterBar, FilterEmptyState } from "../components/FilterBar";
 import { DelayBadge } from "../components/DelayBadge";
 import { NodePickerModal } from "../components/NodePickerModal";
 import {
@@ -926,6 +925,7 @@ export function ListenersPage() {
   const { showError } = useApplyResult();
 
   const [search, setSearch] = useState("");
+  const deferredSearch = useDeferredValue(search);
   const [editing, setEditing] = useState<Listener | null>(null);
   const [deleting, setDeleting] = useState<Listener | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
@@ -1053,14 +1053,14 @@ export function ListenersPage() {
   ]);
 
   const items = useMemo(() => {
-    const q = search.trim().toLowerCase();
+    const q = deferredSearch.trim().toLowerCase();
     if (!q) return allItems;
     return allItems.filter((vm) =>
-      `${vm.listener.name} ${vm.listener.port} ${vm.endpoint} ${vm.protoLabel}`
+      `${vm.listener.name} ${vm.listener.port} ${vm.endpoint} ${vm.protoLabel} ${vm.nodeName} ${vm.sourceName}`
         .toLowerCase()
         .includes(q),
     );
-  }, [allItems, search]);
+  }, [allItems, deferredSearch]);
 
   const runningCount = allItems.filter((x) => x.isActive).length;
   const subtitle = t("subtitle", { running: runningCount, total: listeners.length });
@@ -1106,35 +1106,22 @@ export function ListenersPage() {
         </Button>
       }
       toolbar={
-        <Input
-          prefix={<IconSearch />}
+        <FilterBar
+          search={search}
+          onSearchChange={setSearch}
           placeholder={t("searchPlaceholder")}
-          value={search}
-          onChange={setSearch}
-          showClear
-          style={{ maxWidth: 320 }}
+          onReset={() => setSearch("")}
         />
       }
     >
       {items.length === 0 ? (
-        <div
-          style={{
-            height: "100%",
-            minHeight: 280,
-            display: "flex",
-            flexDirection: "column",
-            alignItems: "center",
-            justifyContent: "center",
-            gap: 10,
-          }}
-        >
-          <Empty description={search.trim() ? t("emptyFiltered") : t("empty")} />
-          {search.trim() && (
-            <Button size="small" onClick={() => setSearch("")}>
-              {t("clearFilters")}
-            </Button>
-          )}
-        </div>
+        <FilterEmptyState
+          bordered={false}
+          description={deferredSearch.trim() ? t("emptyFiltered") : t("empty")}
+          isFiltered={Boolean(deferredSearch.trim())}
+          clearText={t("clearFilters")}
+          onClearFilters={() => setSearch("")}
+        />
       ) : (
         <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
           <div

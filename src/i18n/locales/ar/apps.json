@@ -11,6 +11,16 @@
     "cancel": "إلغاء",
     "restore": "استعادة"
   },
+  "toolbar": {
+    "searchPlaceholder": "ابحث عن تطبيقات أو عمليات أو عقد",
+    "filterAria": "تصفية حسب حالة التطبيق",
+    "tabAll": "الكل {{count}}",
+    "tabEnabled": "مفعّلة {{count}}",
+    "tabIssues": "تحتاج انتباهاً {{count}}",
+    "tabDisabled": "متوقفة {{count}}",
+    "emptyFiltered": "لا توجد تطبيقات مطابقة",
+    "clearFilters": "مسح الفلاتر"
+  },
   "empty": "لم يتم اكتشاف تطبيقات مثبّتة. انقر على \"إضافة تطبيق\" أعلاه للإعداد يدويًا.",
   "direct": "مباشر",
   "status": {

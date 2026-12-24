@@ -11,6 +11,16 @@
     "cancel": "Cancelar",
     "restore": "Restaurar"
   },
+  "toolbar": {
+    "searchPlaceholder": "Buscar aplicativos, processos ou nós",
+    "filterAria": "Filtrar por status do aplicativo",
+    "tabAll": "Todos {{count}}",
+    "tabEnabled": "Ativos {{count}}",
+    "tabIssues": "Com problemas {{count}}",
+    "tabDisabled": "Desativados {{count}}",
+    "emptyFiltered": "Nenhum aplicativo correspondente",
+    "clearFilters": "Limpar Filtros"
+  },
   "empty": "Nenhum aplicativo instalado detectado. Clique em \"Adicionar App\" acima para configurar manualmente.",
   "direct": "Direto",
   "status": {

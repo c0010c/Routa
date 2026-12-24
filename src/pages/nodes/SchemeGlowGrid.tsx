@@ -8,14 +8,13 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
-import { Button, Divider, Empty, Input, Tag, Toast, Tooltip, Typography } from "@douyinfe/semi-ui-19";
+import { Button, Divider, Tag, Toast, Tooltip, Typography } from "@douyinfe/semi-ui-19";
 import {
   IconArrowLeft,
   IconDeleteStroked,
   IconEdit2Stroked,
   IconExpand,
   IconRefresh,
-  IconSearch,
   IconShrink,
   IconSort,
 } from "@douyinfe/semi-icons";
@@ -23,6 +22,7 @@ import { useModel, useSaveSettings, useStatus, useTestDelays } from "../../api/c
 import { clearMonitorFocus, useMonitorFocus } from "../../api/monitorFocus";
 import { nodeKey } from "../../lib/refs";
 import { subscriptionProblem } from "../../lib/subscriptions";
+import { FilterBar, FilterEmptyState } from "../../components/FilterBar";
 import {
   ActionMenu,
   getWindowBodyContainer,
@@ -382,8 +382,14 @@ export function SchemeGlowGrid({
     countFailures,
   ]);
 
-  const customPills = sectionsWithMatches.filter((s) => s.kind === "custom");
-  const sourcePills = sectionsWithMatches.filter((s) => s.kind !== "custom");
+  const customPills = useMemo(
+    () => sectionsWithMatches.filter((s) => s.kind === "custom"),
+    [sectionsWithMatches],
+  );
+  const sourcePills = useMemo(
+    () => sectionsWithMatches.filter((s) => s.kind !== "custom"),
+    [sectionsWithMatches],
+  );
 
   const selectFilter = (id: string) => {
     const next = id !== "all" && effectiveFilter === id ? "all" : id;
@@ -462,88 +468,82 @@ export function SchemeGlowGrid({
       }
       extra={<AddNodeMenu {...callbacks} />}
       toolbar={
-        <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-          <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-            <Input
-              prefix={<IconSearch />}
-              placeholder={t("page.searchPlaceholder")}
-              value={search}
-              onChange={setSearch}
-              showClear
-              style={{ flex: 1, minWidth: 200 }}
-            />
-            <Button
-              icon={<IconRefresh />}
-              loading={anyPending}
-              disabled={!coreRunning || targetProxies.length === 0}
-              onClick={() => testDelays.mutate(targetProxies)}
-            >
-              {anyPending ? t("page.testing") : t("page.testDelay")}
-            </Button>
-            <Tooltip
-              content={sortByDelay ? t("page.sortDefault") : t("page.sortByDelay")}
-              position="bottom"
-            >
-              <span style={{ display: "inline-flex" }}>
-                <Button
-                  icon={<IconSort />}
-                  aria-label={sortByDelay ? t("page.sortDefault") : t("page.sortByDelay")}
-                  type={sortByDelay ? "primary" : "tertiary"}
-                  theme={sortByDelay ? "light" : "borderless"}
-                  onClick={() => setSortByDelay((s) => !s)}
-                />
-              </span>
-            </Tooltip>
-            <Tooltip
-              position="bottomRight"
-              content={
-                isSingleSection
-                  ? t("page.singleGroupNoCollapse")
-                  : anyCollapsed
-                    ? t("page.expandAll")
-                    : t("page.collapseAll")
-              }
-            >
-              <span style={{ display: "inline-flex" }}>
-                <Button
-                  icon={anyCollapsed ? <IconExpand /> : <IconShrink />}
-                  aria-label={anyCollapsed ? t("page.expandAll") : t("page.collapseAll")}
-                  type="tertiary"
-                  disabled={isSingleSection || sections.length === 0}
-                  onClick={() => {
-                    const next: Record<string, boolean> = {};
-                    sections.forEach((s) => {
-                      next[s.id] = anyCollapsed;
-                    });
-                    if (hasSearch) {
-                      setSearchOpenMap((prev) => ({ ...prev, ...next }));
-                    } else {
-                      setOpenMap((prev) => ({ ...prev, ...next }));
-                    }
-                  }}
-                />
-              </span>
-            </Tooltip>
-          </div>
-
-          {allRawSections.length > 0 && (
-            <div
-              style={{
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "space-between",
-                gap: 10,
-                minHeight: 28,
-                flexWrap: "wrap",
-              }}
-            >
+        <FilterBar
+          search={search}
+          onSearchChange={setSearch}
+          placeholder={t("page.searchPlaceholder")}
+          hasExtraActiveFilter={effectiveFilter !== "all"}
+          onReset={() => {
+            setSearch("");
+            selectFilter("all");
+          }}
+          rightControls={
+            <>
+              <Button
+                icon={<IconRefresh />}
+                loading={anyPending}
+                disabled={!coreRunning || targetProxies.length === 0}
+                onClick={() => testDelays.mutate(targetProxies)}
+              >
+                {anyPending ? t("page.testing") : t("page.testDelay")}
+              </Button>
+              <Tooltip
+                content={sortByDelay ? t("page.sortDefault") : t("page.sortByDelay")}
+                position="bottom"
+              >
+                <span style={{ display: "inline-flex" }}>
+                  <Button
+                    icon={<IconSort />}
+                    aria-label={sortByDelay ? t("page.sortDefault") : t("page.sortByDelay")}
+                    type={sortByDelay ? "primary" : "tertiary"}
+                    theme={sortByDelay ? "light" : "borderless"}
+                    onClick={() => setSortByDelay((s) => !s)}
+                  />
+                </span>
+              </Tooltip>
+              <Tooltip
+                position="bottomRight"
+                content={
+                  isSingleSection
+                    ? t("page.singleGroupNoCollapse")
+                    : anyCollapsed
+                      ? t("page.expandAll")
+                      : t("page.collapseAll")
+                }
+              >
+                <span style={{ display: "inline-flex" }}>
+                  <Button
+                    icon={anyCollapsed ? <IconExpand /> : <IconShrink />}
+                    aria-label={anyCollapsed ? t("page.expandAll") : t("page.collapseAll")}
+                    type="tertiary"
+                    disabled={isSingleSection || sections.length === 0}
+                    onClick={() => {
+                      const next: Record<string, boolean> = {};
+                      sections.forEach((s) => {
+                        next[s.id] = anyCollapsed;
+                      });
+                      if (hasSearch) {
+                        setSearchOpenMap((prev) => ({ ...prev, ...next }));
+                      } else {
+                        setOpenMap((prev) => ({ ...prev, ...next }));
+                      }
+                    }}
+                  />
+                </span>
+              </Tooltip>
+            </>
+          }
+          secondRow={
+            allRawSections.length > 0 ? (
               <div
                 style={{
-                  display: "inline-flex",
+                  display: "flex",
                   alignItems: "center",
-                  gap: 6,
+                  justifyContent: "space-between",
+                  gap: 10,
+                  height: 36,
+                  overflow: "hidden",
                   minWidth: 0,
-                  flexWrap: "wrap",
                 }}
               >
                 <NodeFilterChips
@@ -554,68 +554,72 @@ export function SchemeGlowGrid({
                   sourcePills={sourcePills}
                   onSelect={selectFilter}
                 />
-              </div>
 
-              {isSingleSection &&
-                (activeSingleSec?.group ||
-                  activeSingleSubFailed ||
-                  activeSingleFailCount > 0) && (
-                  <div
-                    style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}
-                  >
-                    {activeSingleFailCount > 0 && (
-                      <Tag size="small" color="red">
-                        {t("page.failCountTag", { count: activeSingleFailCount })}
-                      </Tag>
-                    )}
-                    {activeSingleSubFailed && (
-                      <Tag size="small" color="amber">
-                        {t("page.syncFailed")}
-                      </Tag>
-                    )}
-                    {activeSingleSec?.group && (
-                      <>
-                        <Button
-                          size="small"
-                          icon={<IconEdit2Stroked size="extra-small" />}
-                          onClick={() => callbacks.onEditGroup(activeSingleSec.group!)}
-                        >
-                          {t("menu.editGroup")}
-                        </Button>
-                        <Button
-                          size="small"
-                          theme="borderless"
-                          type="danger"
-                          aria-label={t("page.ariaDeleteGroup", {
-                            name: activeSingleSec.group.name,
-                          })}
-                          icon={<IconDeleteStroked size="extra-small" />}
-                          onClick={() =>
-                            callbacks.onRequestDeleteGroup(activeSingleSec.group!)
-                          }
-                        />
-                      </>
-                    )}
-                  </div>
-                )}
-            </div>
-          )}
-        </div>
+                {isSingleSection &&
+                  (activeSingleSec?.group ||
+                    activeSingleSubFailed ||
+                    activeSingleFailCount > 0) && (
+                    <div
+                      style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}
+                    >
+                      {activeSingleFailCount > 0 && (
+                        <Tag size="small" color="red">
+                          {t("page.failCountTag", { count: activeSingleFailCount })}
+                        </Tag>
+                      )}
+                      {activeSingleSubFailed && (
+                        <Tag size="small" color="amber">
+                          {t("page.syncFailed")}
+                        </Tag>
+                      )}
+                      {activeSingleSec?.group && (
+                        <>
+                          <Button
+                            size="small"
+                            icon={<IconEdit2Stroked size="extra-small" />}
+                            onClick={() => callbacks.onEditGroup(activeSingleSec.group!)}
+                          >
+                            {t("menu.editGroup")}
+                          </Button>
+                          <Button
+                            size="small"
+                            theme="borderless"
+                            type="danger"
+                            aria-label={t("page.ariaDeleteGroup", {
+                              name: activeSingleSec.group.name,
+                            })}
+                            icon={<IconDeleteStroked size="extra-small" />}
+                            onClick={() =>
+                              callbacks.onRequestDeleteGroup(activeSingleSec.group!)
+                            }
+                          />
+                        </>
+                      )}
+                    </div>
+                  )}
+              </div>
+            ) : undefined
+          }
+        />
       }
     >
       {sections.length === 0 ? (
-        <div
-          style={{
-            height: "100%",
-            minHeight: 280,
-            display: "flex",
-            flexDirection: "column",
-            alignItems: "center",
-            justifyContent: "center",
-            gap: 10,
-          }}
-        >
-          <Empty
+        isSingleSection && !hasSearch && activeSingleSec?.group ? (
+          <FilterEmptyState
+            bordered={false}
+            description={t("page.emptyGroup")}
+            primaryAction={
+              <Button
+                size="small"
+                onClick={() => callbacks.onEditGroup(activeSingleSec.group!)}
+              >
+                {t("page.addGroupMembers")}
+              </Button>
+            }
+          />
+        ) : (
+          <FilterEmptyState
+            bordered={false}
             description={
               allNodes.length === 0 && !isSingleSection
                 ? t("page.emptyAll")
@@ -623,26 +627,14 @@ export function SchemeGlowGrid({
                   ? t("page.emptyGroup")
                   : t("page.emptyFiltered")
             }
+            isFiltered={hasSearch || effectiveFilter !== "all"}
+            clearText={t("page.clearFilters")}
+            onClearFilters={() => {
+              setSearch("");
+              selectFilter("all");
+            }}
           />
-          {isSingleSection && !hasSearch && activeSingleSec?.group ? (
-            <Button
-              size="small"
-              onClick={() => callbacks.onEditGroup(activeSingleSec.group!)}
-            >
-              {t("page.addGroupMembers")}
-            </Button>
-          ) : hasSearch || effectiveFilter !== "all" ? (
-            <Button
-              size="small"
-              onClick={() => {
-                setSearch("");
-                selectFilter("all");
-              }}
-            >
-              {t("page.clearFilters")}
-            </Button>
-          ) : null}
-        </div>
+        )
       ) : isSingleSection ? (
         <section style={NODE_SECTION_BOX_STYLE}>
           <div style={NODE_CARD_GRID_STYLE}>

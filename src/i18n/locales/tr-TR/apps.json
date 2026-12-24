@@ -11,6 +11,16 @@
     "cancel": "İptal",
     "restore": "Geri Yükle"
   },
+  "toolbar": {
+    "searchPlaceholder": "Uygulama, işlem veya düğüm ara",
+    "filterAria": "Uygulama durumuna göre filtrele",
+    "tabAll": "Tümü {{count}}",
+    "tabEnabled": "Etkin {{count}}",
+    "tabIssues": "Sorunlu {{count}}",
+    "tabDisabled": "Kapalı {{count}}",
+    "emptyFiltered": "Eşleşen uygulama yok",
+    "clearFilters": "Filtreleri Temizle"
+  },
   "empty": "Kurulu uygulama algılanmadı. Manuel olarak yapılandırmak için yukarıdaki \"Uygulama Ekle\"ye tıklayın.",
   "direct": "Doğrudan",
   "status": {

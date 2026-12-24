@@ -84,4 +84,22 @@ describe("ListenersPage managed system proxy", () => {
     fireEvent.click(screen.getByRole("button", { name: "保存" }));
     await waitFor(() => expect(screen.getByText("端口 7881 已被系统代理占用")).toBeInTheDocument());
   });
+
+  it("filters listeners by bound exit node label and resets cleanly via FilterBar", async () => {
+    renderPage();
+    await screen.findByText("日常混合");
+
+    const searchInput = screen.getByPlaceholderText(/搜索/);
+    fireEvent.change(searchInput, { target: { value: "直连" } });
+
+    await waitFor(() => {
+      expect(screen.getByText("日常混合")).toBeInTheDocument();
+      expect(screen.queryByText("失效出口")).toBeNull();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "重置" }));
+    await waitFor(() => {
+      expect(screen.getByText("失效出口")).toBeInTheDocument();
+    });
+  });
 });

@@ -239,6 +239,7 @@ export function LogsPage() {
             value={query}
             onChange={setQuery}
             showClear
+            composition
             style={{ flex: 1 }}
           />
           <Select

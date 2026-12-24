@@ -11,6 +11,16 @@
     "cancel": "キャンセル",
     "restore": "復元する"
   },
+  "toolbar": {
+    "searchPlaceholder": "アプリ、プロセス、またはノードを検索",
+    "filterAria": "アプリの状態で絞り込み",
+    "tabAll": "すべて {{count}}",
+    "tabEnabled": "有効 {{count}}",
+    "tabIssues": "問題あり {{count}}",
+    "tabDisabled": "オフ {{count}}",
+    "emptyFiltered": "一致するアプリがありません",
+    "clearFilters": "フィルターをクリア"
+  },
   "empty": "インストール済みアプリが検出されませんでした。右上の「アプリを追加」から手動で設定できます",
   "direct": "直接接続",
   "status": {

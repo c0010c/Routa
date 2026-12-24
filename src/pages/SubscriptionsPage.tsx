@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useState } from "react";
+import { useDeferredValue, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Button, Empty, Input, Toast } from "@douyinfe/semi-ui-19";
-import { IconPlus, IconRefresh, IconSearch } from "@douyinfe/semi-icons";
+import { Button, Toast } from "@douyinfe/semi-ui-19";
+import { IconPlus, IconRefresh } from "@douyinfe/semi-icons";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { commands, type Subscription } from "../bindings";
 import {
@@ -19,6 +19,7 @@ import {
   subscriptionUsages,
 } from "../lib/subscriptions";
 import { ConfirmDeleteModal } from "../components/ConfirmModal";
+import { FilterBar, FilterEmptyState } from "../components/FilterBar";
 import { PageFrame } from "../components/Primitives";
 import { useApplyResult } from "../components/ApplyResultSnackbar";
 import {
@@ -39,6 +40,7 @@ export function SubscriptionsPage() {
   const { show: showApplyResult, showError } = useApplyResult();
 
   const [search, setSearch] = useState("");
+  const deferredSearch = useDeferredValue(search);
   const [busyIds, setBusyIds] = useState<Set<string>>(() => new Set());
   const [batchUpdating, setBatchUpdating] = useState(false);
   const [editing, setEditing] = useState<{ sub: Subscription; advanced?: boolean } | null>(
@@ -70,12 +72,12 @@ export function SubscriptionsPage() {
   const listeners = useMemo(() => (model?.listeners ?? []), [model]);
 
   const shown = useMemo(() => {
-    const q = search.trim().toLowerCase();
+    const q = deferredSearch.trim().toLowerCase();
     if (!q) return subscriptions;
     return subscriptions.filter((s) =>
       `${s.name} ${subscriptionHost(s.url)}`.toLowerCase().includes(q),
     );
-  }, [subscriptions, search]);
+  }, [subscriptions, deferredSearch]);
 
   const vms = useMemo(
     () => shown.map((s) => deriveSubscriptionVM(s, busyIds, listeners, status)),
@@ -233,38 +235,23 @@ export function SubscriptionsPage() {
         </>
       }
       toolbar={
-        <Input
-          prefix={<IconSearch />}
+        <FilterBar
+          search={search}
+          onSearchChange={setSearch}
           placeholder={t("page.searchPlaceholder")}
-          value={search}
-          onChange={setSearch}
-          showClear
-          style={{ maxWidth: 360 }}
+          onReset={() => setSearch("")}
         />
       }
     >
       {vms.length === 0 ? (
-        <div
-          style={{
-            flex: 1,
-            height: "100%",
-            minHeight: 280,
-            display: "flex",
-            flexDirection: "column",
-            alignItems: "center",
-            justifyContent: "center",
-            gap: 10,
-          }}
-        >
-          <Empty
-            description={subscriptions.length ? t("page.emptyFiltered") : t("page.empty")}
-          />
-          {subscriptions.length > 0 && search.trim() && (
-            <Button size="small" onClick={() => setSearch("")}>
-              {t("page.clearFilters")}
-            </Button>
-          )}
-        </div>
+        <FilterEmptyState
+          bordered={false}
+          description={subscriptions.length ? t("page.emptyFiltered") : t("page.empty")}
+          isFiltered={subscriptions.length > 0 && Boolean(deferredSearch.trim())}
+          clearText={t("page.clearFilters")}
+          onClearFilters={() => setSearch("")}
+          style={{ flex: 1 }}
+        />
       ) : (
         <SchemeGlowCards
           items={vms}

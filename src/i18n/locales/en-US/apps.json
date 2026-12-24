@@ -11,6 +11,16 @@
     "cancel": "Cancel",
     "restore": "Restore"
   },
+  "toolbar": {
+    "searchPlaceholder": "Search apps, processes, or nodes",
+    "filterAria": "Filter by app status",
+    "tabAll": "All {{count}}",
+    "tabEnabled": "Enabled {{count}}",
+    "tabIssues": "Issues {{count}}",
+    "tabDisabled": "Off {{count}}",
+    "emptyFiltered": "No matching apps",
+    "clearFilters": "Clear Filters"
+  },
   "empty": "No installed apps detected. Click \"Add App\" above to configure one manually.",
   "direct": "Direct",
   "status": {

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button, Card, Empty, Modal, Toast, Typography } from "@douyinfe/semi-ui-19";
 import { IconPlus, IconRefresh } from "@douyinfe/semi-icons";
@@ -27,8 +27,9 @@ import {
   useProcRouteRetry,
   useProcRouteStatus,
 } from "../api/procroute";
-import { expandMembers, nodeKey, nodeLabel, proxyNameOf } from "../lib/refs";
+import { nodeKey, nodeLabel, proxyNameOf } from "../lib/refs";
 import { ConfirmDeleteModal } from "../components/ConfirmModal";
+import { FilterBar, FilterEmptyState, normalizeSearchPath } from "../components/FilterBar";
 import { NodePickerModal } from "../components/NodePickerModal";
 import { ProcessRoutingStatusPill } from "../components/ProcessRoutingAlerts";
 import { InlineAlert, modalFixedProps, PageFrame } from "../components/Primitives";
@@ -37,6 +38,7 @@ import { AppConfigModal } from "./apps/AppConfigModal";
 import {
   deriveStatus,
   HiddenSection,
+  isAppNodeValid,
   type IssueActionKind,
   UninstalledSection,
   UnifiedActionModal,
@@ -190,6 +192,9 @@ export function AppsPage() {
   const [resettingBusy, setResettingBusy] = useState(false);
 
   const [busyAppIds, setBusyAppIds] = useState<Set<string>>(() => new Set());
+  const [search, setSearch] = useState("");
+  const deferredSearch = useDeferredValue(search);
+  const [filterTab, setFilterTab] = useState<"all" | "enabled" | "issues" | "disabled">("all");
 
   useEffect(() => {
     const fromRuleId = searchParams.get("fromRule");
@@ -236,23 +241,91 @@ export function AppsPage() {
     [visibleInstalled, procroute?.actions, status?.core, procroute?.component, t],
   );
 
-  const routed = visibleInstalled.filter((a) => statuses.get(a.id)?.tone === "ok").length;
-  const issues = visibleInstalled.filter((a) => {
-    const t = statuses.get(a.id)?.tone;
-    return t === "warn" || t === "error";
-  }).length;
-
-  const isNodeRefValid = (node: NodeRef | null | undefined): boolean => {
-    if (!node) return true;
-    if (!model) return true;
-    return expandMembers(model, [node]).length > 0;
+  const isAppIssue = (a: AppView): boolean => {
+    const tone = statuses.get(a.id)?.tone;
+    return (
+      tone === "warn" ||
+      tone === "error" ||
+      (a.enabled && a.target !== "Direct" && !isAppNodeValid(model, a))
+    );
   };
+
+  const routed = visibleInstalled.filter(
+    (a) => statuses.get(a.id)?.tone === "ok" && !isAppIssue(a),
+  ).length;
+  const issues = visibleInstalled.filter(isAppIssue).length;
+
+  const normQuery = normalizeSearchPath(deferredSearch.trim());
+  const hasSearch = Boolean(normQuery);
+
+  const matchesAppQuery = (a: AppView): boolean => {
+    if (!normQuery) return true;
+    const nodeText =
+      a.target === "Direct"
+        ? t("direct")
+        : model && a.node
+          ? nodeLabel(model, a.node)
+          : "";
+    return (
+      normalizeSearchPath(a.name).includes(normQuery) ||
+      (Boolean(a.launch_path) && normalizeSearchPath(a.launch_path!).includes(normQuery)) ||
+      a.processes.some((p) => normalizeSearchPath(p).includes(normQuery)) ||
+      (Boolean(nodeText) && normalizeSearchPath(nodeText).includes(normQuery))
+    );
+  };
+
+  const searchMatchedInstalled = useMemo(
+    () => (hasSearch ? visibleInstalled.filter(matchesAppQuery) : visibleInstalled),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [visibleInstalled, hasSearch, normQuery, model, t],
+  );
+
+  const filterCounts = useMemo(
+    () => ({
+      all: searchMatchedInstalled.length,
+      enabled: searchMatchedInstalled.filter((a) => a.enabled).length,
+      issues: searchMatchedInstalled.filter(isAppIssue).length,
+      disabled: searchMatchedInstalled.filter((a) => !a.enabled).length,
+    }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [searchMatchedInstalled, statuses, model],
+  );
+
+  const shownInstalled = useMemo(() => {
+    if (filterTab === "enabled") return searchMatchedInstalled.filter((a) => a.enabled);
+    if (filterTab === "issues") return searchMatchedInstalled.filter(isAppIssue);
+    if (filterTab === "disabled") return searchMatchedInstalled.filter((a) => !a.enabled);
+    return searchMatchedInstalled;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchMatchedInstalled, filterTab, statuses, model]);
+
+  const shownUninstalled = useMemo(
+    () =>
+      filterTab !== "all"
+        ? []
+        : hasSearch
+          ? uninstalled.filter(matchesAppQuery)
+          : uninstalled,
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [uninstalled, filterTab, hasSearch, normQuery, model, t],
+  );
+
+  const shownHidden = useMemo(
+    () =>
+      filterTab !== "all"
+        ? []
+        : hasSearch
+          ? hiddenBuiltins.filter(matchesAppQuery)
+          : hiddenBuiltins,
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [hiddenBuiltins, filterTab, hasSearch, normQuery, model, t],
+  );
 
   const testableProxies = useMemo(() => {
     if (!model) return [];
     const seen = new Set<string>();
     for (const a of visibleInstalled) {
-      if (!a.enabled || a.target === "Direct" || !a.node || expandMembers(model, [a.node]).length === 0) {
+      if (!a.enabled || a.target === "Direct" || !a.node || !isAppNodeValid(model, a)) {
         continue;
       }
       const proxy = proxyNameOf(model, a.node);
@@ -538,7 +611,7 @@ export function AppsPage() {
       void guardAction(app, "enable", () => doEnableApp(app, "Direct"));
       return;
     }
-    if (!app.node || !isNodeRefValid(app.node)) {
+    if (!app.node || !isAppNodeValid(model, app)) {
       setPicking({ app, intent: "enable" });
       return;
     }
@@ -557,7 +630,7 @@ export function AppsPage() {
       void doLaunchOnly(app);
       return;
     }
-    if (!app.node || !isNodeRefValid(app.node)) {
+    if (!app.node || !isAppNodeValid(model, app)) {
       setPicking({ app, intent: "enable-and-launch" });
       return;
     }
@@ -738,13 +811,48 @@ export function AppsPage() {
           </Button>
         </>
       }
+      toolbar={
+        <FilterBar
+          search={search}
+          onSearchChange={setSearch}
+          placeholder={t("toolbar.searchPlaceholder")}
+          activeSegment={filterTab}
+          segmentAriaLabel={t("toolbar.filterAria")}
+          onSegmentChange={(val) =>
+            setFilterTab(val as "all" | "enabled" | "issues" | "disabled")
+          }
+          segments={[
+            { value: "all", label: t("toolbar.tabAll", { count: filterCounts.all }) },
+            { value: "enabled", label: t("toolbar.tabEnabled", { count: filterCounts.enabled }) },
+            { value: "issues", label: t("toolbar.tabIssues", { count: filterCounts.issues }) },
+            { value: "disabled", label: t("toolbar.tabDisabled", { count: filterCounts.disabled }) },
+          ]}
+          onReset={() => {
+            setSearch("");
+            setFilterTab("all");
+          }}
+        />
+      }
     >
       <div style={{ display: "flex", flexDirection: "column", gap: 22, paddingBottom: 24 }}>
 
-        {visibleInstalled.length === 0 ? (
+        {visibleInstalled.length === 0 && !hasSearch && filterTab === "all" ? (
           <Card bordered bodyStyle={{ padding: "48px 20px" }}>
             <Empty description={t("empty")} />
           </Card>
+        ) : shownInstalled.length === 0 ? (
+          shownUninstalled.length === 0 && shownHidden.length === 0 ? (
+            <FilterEmptyState
+              bordered
+              description={t("toolbar.emptyFiltered")}
+              isFiltered
+              clearText={t("toolbar.clearFilters")}
+              onClearFilters={() => {
+                setSearch("");
+                setFilterTab("all");
+              }}
+            />
+          ) : null
         ) : (
           <div
             style={{
@@ -754,8 +862,8 @@ export function AppsPage() {
               gridTemplateColumns: "repeat(auto-fill, minmax(252px, 1fr))",
             }}
           >
-            {visibleInstalled.map((app) => {
-              const nodeValid = isNodeRefValid(app.node);
+            {shownInstalled.map((app) => {
+              const nodeValid = isAppNodeValid(model, app);
               const nodeText =
                 app.target === "Direct"
                   ? t("direct")
@@ -796,7 +904,7 @@ export function AppsPage() {
         )}
 
         <UninstalledSection
-          apps={uninstalled}
+          apps={shownUninstalled}
           onDownload={(app) => {
             Toast.info({ content: t("toast.openingDownload", { name: app.name }), duration: 2.2 });
             void commands.openAppDownload(app.id).then((r) => {
@@ -806,7 +914,7 @@ export function AppsPage() {
         />
 
         <HiddenSection
-          apps={hiddenBuiltins}
+          apps={shownHidden}
           onRestore={(app) => void handleRestore(app)}
         />
       </div>

@@ -11,6 +11,16 @@
     "cancel": "取消",
     "restore": "確認恢復"
   },
+  "toolbar": {
+    "searchPlaceholder": "搜尋應用程式、處理程序或出口節點",
+    "filterAria": "依應用程式狀態篩選",
+    "tabAll": "全部 {{count}}",
+    "tabEnabled": "已啟用 {{count}}",
+    "tabIssues": "異常 {{count}}",
+    "tabDisabled": "未開啟 {{count}}",
+    "emptyFiltered": "沒有符合的應用程式",
+    "clearFilters": "清除篩選條件"
+  },
   "empty": "尚未偵測到已安裝的應用程式，可點擊右上角「新增應用程式」手動設定",
   "direct": "直連",
   "status": {

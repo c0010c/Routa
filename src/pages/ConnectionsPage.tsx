@@ -443,6 +443,7 @@ export function ConnectionsPage() {
               value={search}
               onChange={setSearch}
               showClear
+              composition
               style={{ width: 210 }}
             />
             <Checkbox checked={grouped} onChange={(e) => setGrouped(Boolean(e.target.checked))}>

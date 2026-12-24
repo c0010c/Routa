@@ -12,16 +12,15 @@ import {
   Card,
   Checkbox,
   Collapse,
-  Divider,
   Dropdown,
   Input,
   Modal,
   Radio,
   RadioGroup,
   Select,
-  Space,
   Steps,
   Switch,
+  Tabs,
   Tag,
   TextArea,
   Toast,
@@ -74,6 +73,7 @@ import {
   splitHostPort,
 } from "../../lib/vlessReality";
 import {
+  getWindowBodyContainer,
   InlineAlert,
   modalFixedProps,
   scrollExpandedIntoView,
@@ -691,6 +691,7 @@ export function NodeFilterChips({
   allCount,
   customPills,
   sourcePills,
+  nested = false,
   onSelect,
 }: {
   effectiveFilter: string;
@@ -698,86 +699,112 @@ export function NodeFilterChips({
   allCount: number;
   customPills: { id: string; name: string; matched: NodeVM[] }[];
   sourcePills: { id: string; name: string; matched: NodeVM[] }[];
+  nested?: boolean;
   onSelect: (id: string) => void;
 }) {
   const { t } = useTranslation("nodes");
-  const renderChip = (
-    id: string,
-    label: string,
-    count: number,
-    opts?: { title?: string; icon?: ReactNode },
-  ) => {
-    const active = effectiveFilter === id;
-    const muted = hasSearch && count === 0 && !active;
-    return (
-      <Button
-        key={id}
-        size="small"
-        role="tab"
-        title={opts?.title}
-        aria-selected={active}
-        theme={active ? "solid" : "light"}
-        type={active ? "primary" : "tertiary"}
-        onClick={() => onSelect(id)}
-        style={{
-          borderRadius: 999,
-          opacity: muted ? 0.45 : 1,
-        }}
-      >
-        <span style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
-          {opts?.icon}
-          <span>{label}</span>
-          <span className="tabular-nums" style={{ fontSize: 11, opacity: 0.8 }}>
-            {count}
-          </span>
-        </span>
-      </Button>
-    );
-  };
 
-  const groupIcon = (
-    <svg
-      width="12"
-      height="12"
-      viewBox="0 0 16 16"
-      fill="none"
-      aria-hidden="true"
-      style={{ flexShrink: 0, opacity: 0.82 }}
-    >
-      <path
-        d="M8 2L1.8 5.2 8 8.4l6.2-3.2L8 2Z"
-        stroke="currentColor"
-        strokeWidth="1.4"
-        strokeLinejoin="round"
-      />
-      <path
-        d="M2.2 8.2L8 11.2l5.8-3M2.2 11.2L8 14.2l5.8-3"
-        stroke="currentColor"
-        strokeWidth="1.4"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
+  const pillsSignature = [
+    ...customPills.map((s) => `c:${s.id}\0${s.name}\0${s.matched.length}`),
+    "|",
+    ...sourcePills.map((s) => `s:${s.id}\0${s.name}\0${s.matched.length}`),
+  ].join("\n");
+
+  const tabList = useMemo(() => {
+    const groupIcon = (
+      <svg
+        width="12"
+        height="12"
+        viewBox="0 0 16 16"
+        fill="none"
+        aria-hidden="true"
+        style={{ flexShrink: 0, opacity: 0.82 }}
+      >
+        <path
+          d="M8 2L1.8 5.2 8 8.4l6.2-3.2L8 2Z"
+          stroke="currentColor"
+          strokeWidth="1.4"
+          strokeLinejoin="round"
+        />
+        <path
+          d="M2.2 8.2L8 11.2l5.8-3M2.2 11.2L8 14.2l5.8-3"
+          stroke="currentColor"
+          strokeWidth="1.4"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      </svg>
+    );
+
+    const buildTabNode = (
+      id: string,
+      label: string,
+      count: number,
+      opts?: { title?: string; isCustom?: boolean },
+    ) => {
+      const active = effectiveFilter === id;
+      const muted = hasSearch && count === 0 && !active;
+      return {
+        itemKey: id,
+        tab: (
+          <span
+            title={opts?.title}
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 5,
+              opacity: muted ? 0.45 : 1,
+            }}
+          >
+            {opts?.isCustom && groupIcon}
+            <span>{label}</span>
+            <span className="tabular-nums" style={{ fontSize: 11.5, opacity: 0.78 }}>
+              {count}
+            </span>
+          </span>
+        ),
+      };
+    };
+
+    return [
+      buildTabNode("all", t("filter.all"), allCount),
+      ...customPills.map((sec) =>
+        buildTabNode(sec.id, sec.name, sec.matched.length, {
+          title: t("filter.customGroupTitle", { name: sec.name }),
+          isCustom: true,
+        }),
+      ),
+      ...sourcePills.map((sec) => buildTabNode(sec.id, sec.name, sec.matched.length)),
+    ];
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [effectiveFilter, hasSearch, allCount, pillsSignature, t]);
+
+  const popupProps = useMemo(
+    () => ({
+      getPopupContainer: getWindowBodyContainer,
+      zIndex: nested ? 1100 : 1060,
+    }),
+    [nested],
   );
 
   return (
-    <div role="tablist" aria-label={t("filter.ariaLabel")}>
-      <Space wrap spacing={6} align="center">
-        {renderChip("all", t("filter.all"), allCount)}
-
-        {customPills.map((sec) =>
-          renderChip(sec.id, sec.name, sec.matched.length, {
-            title: t("filter.customGroupTitle", { name: sec.name }),
-            icon: groupIcon,
-          }),
-        )}
-
-        {customPills.length > 0 && sourcePills.length > 0 && (
-          <Divider layout="vertical" margin="2px" style={{ height: 14 }} />
-        )}
-
-        {sourcePills.map((sec) => renderChip(sec.id, sec.name, sec.matched.length))}
-      </Space>
+    <div
+      role="region"
+      aria-label={t("filter.ariaLabel")}
+      style={{ flex: 1, minWidth: 0, height: 36, overflow: "hidden" }}
+    >
+      <Tabs
+        type="button"
+        size="small"
+        collapsible="auto"
+        showRestInDropdown
+        activeKey={effectiveFilter}
+        onTabClick={(key) => onSelect(key)}
+        contentStyle={{ display: "none" }}
+        tabBarStyle={{ borderBottom: "none", margin: 0 }}
+        dropdownProps={{ start: popupProps, end: popupProps }}
+        tabList={tabList}
+      />
     </div>
   );
 }
