@@ -44,7 +44,7 @@ import {
   UnifiedActionModal,
   type CardProps,
 } from "./apps/shared";
-import { CardGlow } from "./apps/variants";
+import { AppCardGrid } from "./apps/AppCardGrid";
 
 export { UnifiedActionModal };
 
@@ -193,6 +193,7 @@ export function AppsPage() {
 
   const [busyAppIds, setBusyAppIds] = useState<Set<string>>(() => new Set());
   const [search, setSearch] = useState("");
+  const [pinHost, setPinHost] = useState<HTMLDivElement | null>(null);
   const deferredSearch = useDeferredValue(search);
   const [filterTab, setFilterTab] = useState<"all" | "enabled" | "issues" | "disabled">("all");
 
@@ -812,26 +813,28 @@ export function AppsPage() {
         </>
       }
       toolbar={
-        <FilterBar
-          search={search}
-          onSearchChange={setSearch}
-          placeholder={t("toolbar.searchPlaceholder")}
-          activeSegment={filterTab}
-          segmentAriaLabel={t("toolbar.filterAria")}
-          onSegmentChange={(val) =>
-            setFilterTab(val as "all" | "enabled" | "issues" | "disabled")
-          }
-          segments={[
-            { value: "all", label: t("toolbar.tabAll", { count: filterCounts.all }) },
-            { value: "enabled", label: t("toolbar.tabEnabled", { count: filterCounts.enabled }) },
-            { value: "issues", label: t("toolbar.tabIssues", { count: filterCounts.issues }) },
-            { value: "disabled", label: t("toolbar.tabDisabled", { count: filterCounts.disabled }) },
-          ]}
-          onReset={() => {
-            setSearch("");
-            setFilterTab("all");
-          }}
-        />
+        <div ref={setPinHost} style={{ position: "relative" }}>
+          <FilterBar
+            search={search}
+            onSearchChange={setSearch}
+            placeholder={t("toolbar.searchPlaceholder")}
+            activeSegment={filterTab}
+            segmentAriaLabel={t("toolbar.filterAria")}
+            onSegmentChange={(val) =>
+              setFilterTab(val as "all" | "enabled" | "issues" | "disabled")
+            }
+            segments={[
+              { value: "all", label: t("toolbar.tabAll", { count: filterCounts.all }) },
+              { value: "enabled", label: t("toolbar.tabEnabled", { count: filterCounts.enabled }) },
+              { value: "issues", label: t("toolbar.tabIssues", { count: filterCounts.issues }) },
+              { value: "disabled", label: t("toolbar.tabDisabled", { count: filterCounts.disabled }) },
+            ]}
+            onReset={() => {
+              setSearch("");
+              setFilterTab("all");
+            }}
+          />
+        </div>
       }
     >
       <div style={{ display: "flex", flexDirection: "column", gap: 22, paddingBottom: 24 }}>
@@ -854,15 +857,11 @@ export function AppsPage() {
             />
           ) : null
         ) : (
-          <div
-            style={{
-              display: "grid",
-              gap: 12,
-              alignItems: "stretch",
-              gridTemplateColumns: "repeat(auto-fill, minmax(252px, 1fr))",
-            }}
-          >
-            {shownInstalled.map((app) => {
+          <AppCardGrid
+            pinHost={pinHost}
+            ids={apps.map(app => app.id)}
+            filtered={hasSearch || Boolean(search.trim()) || filterTab !== "all"}
+            cards={shownInstalled.map((app) => {
               const nodeValid = isAppNodeValid(model, app);
               const nodeText =
                 app.target === "Direct"
@@ -898,9 +897,9 @@ export function AppsPage() {
                     : undefined,
                 onRemoveOrHide: () => handleRemoveOrHide(app),
               };
-              return <CardGlow key={app.id} {...props} />;
+              return props;
             })}
-          </div>
+          />
         )}
 
         <UninstalledSection

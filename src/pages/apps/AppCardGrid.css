@@ -1,0 +1,73 @@
+.app-card-areas { position: relative; padding-inline: 6px; }
+.app-card-areas > div:not([data-empty-area]) + div {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--semi-color-border);
+}
+.app-card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(252px, 100%), 1fr));
+  gap: 12px;
+}
+.app-grip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  min-height: 32px;
+  margin-inline: -14px 0;
+  cursor: grab;
+  touch-action: none;
+  color: var(--semi-color-text-3);
+}
+.app-tile:hover .app-grip { color: var(--semi-color-text-2); }
+.app-tile .app-grip:hover { color: var(--semi-color-primary); }
+.app-tile .app-grip[aria-disabled="true"] {
+  color: var(--semi-color-text-3);
+  opacity: .48;
+  cursor: not-allowed;
+  touch-action: auto;
+}
+body:has(.app-card-areas[data-dragging="true"]) * { cursor: grabbing !important; }
+.app-tile { min-width: 0; }
+.app-tile[data-moving="true"] {
+  background: var(--semi-color-primary-light-default);
+  border-radius: 8px;
+  outline: 1.5px dashed var(--semi-color-primary);
+  outline-offset: -2px;
+}
+.app-tile[data-moving="true"] > div { visibility: hidden; }
+.app-floating-card {
+  height: 100%;
+  border-radius: 8px;
+  box-shadow: var(--semi-shadow-elevated);
+}
+.app-drop-empty {
+  padding: 14px;
+  text-align: center;
+  color: var(--semi-color-text-2);
+  border: 1px dashed var(--semi-color-border);
+}
+.app-pin-target {
+  position: absolute;
+  inset: auto 0 -13px;
+  z-index: 2;
+  height: 80px;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  pointer-events: none;
+  border: 1px dashed var(--semi-color-primary);
+  border-radius: 8px;
+  color: var(--semi-color-primary);
+  background: linear-gradient(var(--semi-color-primary-light-default), var(--semi-color-primary-light-default)), var(--semi-color-bg-0);
+  font-size: 14px;
+  font-weight: 600;
+}
+.app-pin-target[data-over="true"] {
+  border-style: solid;
+  background-image: linear-gradient(var(--semi-color-primary-light-active), var(--semi-color-primary-light-active));
+}

@@ -1,4 +1,4 @@
-import type { CSSProperties, ReactNode } from "react";
+import { useRef, type CSSProperties, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Banner, Button, Dropdown, Tooltip, Typography } from "@douyinfe/semi-ui-19";
 import { IconChevronDown, IconInfoCircle, IconMore } from "@douyinfe/semi-icons";
@@ -226,6 +226,7 @@ export function InlineAlert({
 
 export interface ActionMenuItem {
   label: string;
+  restoreFocus?: boolean | "keyboard";
   danger?: boolean;
   disabled?: boolean;
   dividerBefore?: boolean;
@@ -236,13 +237,16 @@ export interface ActionMenuItem {
 export function ActionMenu({
   label,
   items,
+  triggerId,
   size = "small",
 }: {
   label: string;
   items: ActionMenuItem[];
+  triggerId?: string;
   size?: "small" | "default";
 }) {
   const { t, i18n } = useTranslation("common");
+  const trigger = useRef<HTMLElement | null>(null);
   return (
     <Dropdown
       trigger="click"
@@ -256,7 +260,16 @@ export function ActionMenu({
               <Dropdown.Item
                 type={item.danger ? "danger" : undefined}
                 disabled={item.disabled}
-                onClick={() => item.onClick()}
+                onClick={(event) => {
+                  item.onClick();
+                  if (item.restoreFocus === true || (item.restoreFocus === "keyboard" && event.detail === 0)) {
+                    // Moving a card between sections remounts its button.
+                    requestAnimationFrame(() => {
+                      const button = triggerId ? document.getElementById(triggerId) : trigger.current;
+                      button?.focus();
+                    });
+                  }
+                }}
               >
                 {item.label}
               </Dropdown.Item>
@@ -265,15 +278,22 @@ export function ActionMenu({
         </Dropdown.Menu>
       }
     >
-      <span style={{ display: "inline-flex" }} onClick={(e) => e.stopPropagation()}>
-        <Button
-          size={size}
-          theme="borderless"
-          type="tertiary"
-          aria-label={t("primitives.moreActionsAria", { label })}
-          icon={<IconMore size="small" />}
-        />
-      </span>
+      <Button
+        id={triggerId}
+        size={size}
+        theme="borderless"
+        type="tertiary"
+        onClick={(e) => {
+          trigger.current = e.currentTarget;
+          e.stopPropagation();
+        }}
+        onKeyDown={e => {
+          // Dropdown already forwards Enter/Space to click.
+          if (e.key === "Enter" || e.key === " ") e.preventDefault();
+        }}
+        aria-label={t("primitives.moreActionsAria", { label })}
+        icon={<IconMore size="small" />}
+      />
     </Dropdown>
   );
 }

@@ -52,6 +52,7 @@ vi.mock("../bindings", () => ({
 
 import { commands } from "../bindings";
 import { setDetectedPlatform } from "../lib/processRule";
+import { layoutKey } from "./apps/layout";
 import { AppsPage } from "./AppsPage";
 
 const VALID_NODE: NodeRef = { manual_id: "m1" };
@@ -189,6 +190,17 @@ function renderAppsPage(qc?: QueryClient) {
   };
 }
 
+// PointerSensor keeps a document-level click guard for 50 ms, even after cancellation.
+async function finishDrag(end: () => void) {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    end();
+    await act(async () => { await vi.advanceTimersByTimeAsync(50); });
+  } finally {
+    vi.useRealTimers();
+  }
+}
+
 describe("AppsPage Scheme B launch semantics", () => {
   beforeAll(() => {
     HTMLElement.prototype.scrollIntoView ??= vi.fn();
@@ -214,6 +226,260 @@ describe("AppsPage Scheme B launch semantics", () => {
     vi.mocked(commands.procrouteInstall).mockResolvedValue({ status: "ok", data: null });
     vi.mocked(commands.procrouteRetry).mockResolvedValue({ status: "ok", data: null });
     vi.mocked(commands.listRunningProcesses).mockResolvedValue([]);
+  });
+
+  it("saves a pointer drop after the target and restores it after reopening", async () => {
+    vi.mocked(commands.appsList).mockResolvedValue([
+      makeApp(), makeApp({ id: "cursor", name: "Cursor" }),
+    ]);
+    const rect = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      if (this.dataset.emptyArea === "pinned") return new DOMRect(10, 29, 580, 80);
+      const grip = this.querySelector(".app-grip");
+      if (grip && (this.classList.contains("app-tile") || this.parentElement?.classList.contains("app-tile"))) {
+        return new DOMRect(grip.getAttribute("aria-label")?.includes("Cursor") ? 310 : 10, 110, 280, 150);
+      }
+      return new DOMRect(0, 0, 800, 600);
+    });
+    try {
+      const first = renderAppsPage();
+      const grip = await screen.findByLabelText("拖动 Claude 排序");
+      fireEvent.pointerDown(grip, { isPrimary: true, button: 0, clientX: 24, clientY: 140 });
+      const overlay = document.querySelector("[inert] .app-grip")?.closest("[inert]")?.parentElement;
+      expect(overlay).toHaveStyle({ left: "10px", top: "110px" });
+      fireEvent.pointerMove(document, { clientX: 27, clientY: 142 });
+      expect(overlay?.style.transform).toContain("translate3d(3px, 2px, 0)");
+      expect(screen.getByText("拖动到此处置顶")).not.toBeVisible();
+      // Even the top few pixels of row one are reserved for sorting.
+      fireEvent.pointerMove(document, { clientX: 520, clientY: 112 });
+      expect(screen.getByText("拖动到此处置顶")).toBeVisible();
+      expect(screen.queryByText("松开即可置顶")).not.toBeInTheDocument();
+      await waitFor(() => expect(first.container.querySelector('.app-tile:last-child[data-moving="true"][data-slot="claude"]')).toBeTruthy());
+      expect(localStorage.getItem(layoutKey)).toBeNull();
+      await finishDrag(() => fireEvent.keyDown(document, { code: "Escape", key: "Escape" }));
+      expect(first.container.querySelector(".app-tile")?.getAttribute("data-slot")).toBe("claude");
+      expect(localStorage.getItem(layoutKey)).toBeNull();
+      fireEvent.pointerDown(grip, { isPrimary: true, button: 0, clientX: 24, clientY: 140 });
+      fireEvent.pointerMove(document, { clientX: 520, clientY: 112 });
+      await finishDrag(() => fireEvent.pointerUp(document, { clientX: 520, clientY: 112 }));
+      expect(JSON.parse(localStorage.getItem(layoutKey)!)).toEqual({ order: ["cursor", "claude"], pinned: [] });
+      first.unmount();
+      renderAppsPage();
+      const [cursor] = await screen.findAllByLabelText(/^拖动 .* 排序$/);
+      expect(cursor).toHaveAttribute("aria-label", "拖动 Cursor 排序");
+      fireEvent.pointerDown(cursor, { isPrimary: true, button: 0, clientX: 24, clientY: 140 });
+      fireEvent.pointerMove(document, { clientX: 45, clientY: 118 });
+      const target = screen.getByText("拖动到此处置顶");
+      expect(target).toBeVisible();
+      expect(target.closest(".app-card-areas")).toBeNull();
+      fireEvent.pointerMove(document, { clientX: 45, clientY: 68 });
+      expect(screen.getByText("松开即可置顶")).toBeVisible();
+      await finishDrag(() => fireEvent.pointerUp(document, { clientX: 45, clientY: 68 }));
+      expect(await screen.findByText("已置顶")).toBeInTheDocument();
+      expect(JSON.parse(localStorage.getItem(layoutKey)!)).toEqual({ order: ["cursor", "claude"], pinned: ["cursor"] });
+      fireEvent.click(await screen.findByText("撤销"));
+      expect(JSON.parse(localStorage.getItem(layoutKey)!)).toEqual({ order: ["cursor", "claude"], pinned: [] });
+    } finally {
+      rect.mockRestore();
+      localStorage.removeItem(layoutKey);
+    }
+  });
+
+  it("commits a drop on the new pinned row even when it overlaps the original order area", async () => {
+    vi.mocked(commands.appsList).mockResolvedValue([makeApp(), makeApp({ id: "cursor", name: "Cursor" })]);
+    localStorage.setItem(layoutKey, JSON.stringify({ order: ["claude", "cursor"], pinned: ["claude"] }));
+    const rect = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      if (this.dataset.area === "pinned") {
+        return new DOMRect(10, 100, 280, this.querySelectorAll("[data-slot]").length === 2 ? 342 : 180);
+      }
+      if (this.dataset.area === "order") return new DOMRect(10, 292, 280, 175);
+      const slot = this.closest<HTMLElement>("[data-slot]");
+      if (slot) return new DOMRect(10, slot.dataset.slot === "claude" ? 130 : 317, 280, 150);
+      return new DOMRect(0, 0, 800, 600);
+    });
+    try {
+      const view = renderAppsPage();
+      const grip = await screen.findByLabelText("拖动 Cursor 排序");
+      fireEvent.pointerDown(grip, { isPrimary: true, button: 0, clientX: 24, clientY: 350 });
+      fireEvent.pointerMove(document, { clientX: 250, clientY: 180 });
+      const preview = () => view.container.querySelector('[data-area="pinned"] [data-slot="cursor"]');
+      expect(preview()).toBeTruthy();
+      fireEvent.pointerMove(document, { clientX: 50, clientY: 360 });
+      expect(preview()).toBeTruthy();
+      await finishDrag(() => fireEvent.pointerUp(document, { clientX: 50, clientY: 360 }));
+      expect(JSON.parse(localStorage.getItem(layoutKey)!).pinned).toEqual(["claude", "cursor"]);
+    } finally {
+      rect.mockRestore();
+      localStorage.removeItem(layoutKey);
+    }
+  });
+
+  it.each([
+    { bottom: 600, unpins: true },
+    { bottom: 300, unpins: false },
+  ])("only accepts visible empty order drops at y=320 with viewport bottom $bottom", async ({ bottom, unpins }) => {
+    vi.mocked(commands.appsList).mockResolvedValue([makeApp()]);
+    localStorage.setItem(layoutKey, JSON.stringify({ order: ["claude"], pinned: ["claude"] }));
+    const rect = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      if (this.dataset.area === "pinned" || this.closest("[data-slot]")) return new DOMRect(10, 100, 280, 180);
+      if (this.querySelector(":scope > .app-drop-empty, :scope > [data-area=order]")) return new DOMRect(10, 292, 280, 160);
+      if (this.style.overflowY === "auto") return new DOMRect(0, 100, 800, bottom - 100);
+      return new DOMRect(0, 0, 800, 600);
+    });
+    try {
+      const view = renderAppsPage();
+      const grip = await screen.findByLabelText("拖动 Claude 排序");
+      fireEvent.pointerDown(grip, { isPrimary: true, button: 0, clientX: 24, clientY: 150 });
+      expect(view.container.querySelector(".app-drop-empty")).toBeTruthy();
+      fireEvent.pointerMove(document, { clientX: 50, clientY: 320 });
+      const preview = view.container.querySelector('[data-area="order"] [data-slot="claude"]');
+      await finishDrag(() => fireEvent.pointerUp(document, { clientX: 50, clientY: 320 }));
+      expect(!!preview).toBe(unpins);
+      expect(JSON.parse(localStorage.getItem(layoutKey)!)).toEqual({ order: ["claude"], pinned: unpins ? [] : ["claude"] });
+      expect(!!view.container.querySelector('[data-area="pinned"]')).toBe(!unpins);
+    } finally {
+      rect.mockRestore();
+      localStorage.removeItem(layoutKey);
+    }
+  });
+
+  it.each([
+    { key: "Enter", action: "置顶", area: "pinned" },
+    { key: " ", action: "取消置顶", area: "order" },
+  ])("restores keyboard focus to the relocated card after $action", async ({ key, action, area }) => {
+    vi.mocked(commands.appsList).mockResolvedValue([makeApp(), makeApp({ id: "cursor", name: "Cursor" })]);
+    const order = ["cursor", "claude"];
+    localStorage.setItem(layoutKey, JSON.stringify({ order, pinned: area === "order" ? ["claude"] : [] }));
+    try {
+      const view = renderAppsPage();
+      const trigger = await screen.findByRole("button", { name: "Claude 更多操作" });
+      trigger.focus();
+      fireEvent.keyDown(trigger, { key });
+      const item = await screen.findByText(action);
+      await waitFor(() => expect(item).toHaveFocus());
+      fireEvent.keyDown(item, { key: "Enter" });
+      const destination = view.container.querySelector<HTMLElement>(`[data-area="${area}"]`)!;
+      const moved = within(destination).getByRole("button", { name: "Claude 更多操作" });
+      expect(moved).not.toBe(trigger);
+      await waitFor(() => expect(moved).toHaveFocus());
+    } finally {
+      localStorage.removeItem(layoutKey);
+    }
+  });
+
+  it("moves cards using the keyboard menu without a second focusable drag button", async () => {
+    vi.mocked(commands.appsList).mockResolvedValue([makeApp(), makeApp({ id: "cursor", name: "Cursor" })]);
+    try {
+      renderAppsPage();
+      const trigger = await screen.findByRole("button", { name: "Claude 更多操作" });
+      const grip = screen.getByLabelText("拖动 Claude 排序");
+      expect(grip.tabIndex).toBe(-1);
+      expect(grip).not.toHaveAttribute("aria-describedby");
+      trigger.focus();
+      fireEvent.keyDown(trigger, { key: "Enter" });
+      const later = await screen.findByText("后移");
+      expect(screen.queryByText("前移")).toBeNull();
+      await waitFor(() => expect(screen.getByText("置顶")).toHaveFocus());
+      fireEvent.keyDown(document.activeElement!, { key: "ArrowDown" });
+      expect(later).toHaveFocus();
+      fireEvent.keyDown(later, { key: "Enter" });
+      expect(JSON.parse(localStorage.getItem(layoutKey)!)).toEqual({ order: ["cursor", "claude"], pinned: [] });
+      await waitFor(() => expect(trigger).toHaveFocus());
+    } finally {
+      localStorage.removeItem(layoutKey);
+    }
+  });
+
+  it("does not show an empty section when all pinned apps are hidden or uninstalled", async () => {
+    vi.mocked(commands.appsList).mockResolvedValue([
+      makeApp(), makeApp({ id: "hidden", hidden: true }), makeApp({ id: "missing", installed: false }),
+    ]);
+    const saved = JSON.stringify({ order: ["claude", "hidden", "missing"], pinned: ["hidden", "missing"] });
+    localStorage.setItem(layoutKey, saved);
+    try {
+      const view = renderAppsPage();
+      const grip = await screen.findByLabelText("拖动 Claude 排序");
+      fireEvent.pointerDown(grip, { isPrimary: true, button: 0, clientX: 24, clientY: 140 });
+      expect(view.container.querySelector('[data-area="pinned"]')).toBeNull();
+      await finishDrag(() => fireEvent.keyDown(document, { code: "Escape", key: "Escape" }));
+      expect(localStorage.getItem(layoutKey)).toBe(saved);
+    } finally {
+      localStorage.removeItem(layoutKey);
+    }
+  });
+
+  it("prioritizes the floating pin target over clipped cards after scrolling", async () => {
+    vi.mocked(commands.appsList).mockResolvedValue([
+      makeApp(), makeApp({ id: "cursor", name: "Cursor" }),
+    ]);
+    const rect = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      if (this.dataset.emptyArea === "pinned") return new DOMRect(10, 29, 580, 80);
+      if (this.classList.contains("app-tile") || this.parentElement?.classList.contains("app-tile")) {
+        const scroller = this.closest<HTMLElement>('[style*="overflow-y: auto"]');
+        const y = this.querySelector('[aria-label="拖动 Claude 排序"]') ? 110 : 272;
+        return new DOMRect(10, y - (scroller?.scrollTop ?? 0), 280, 150);
+      }
+      return new DOMRect(0, 0, 800, 600);
+    });
+    try {
+      renderAppsPage();
+      const grip = await screen.findByLabelText("拖动 Cursor 排序");
+      const scroller = grip.closest<HTMLElement>('[style*="overflow-y: auto"]')!;
+      scroller.scrollTop = 110;
+      fireEvent.scroll(scroller);
+      fireEvent.pointerDown(grip, { isPrimary: true, button: 0, clientX: 24, clientY: 192 });
+      fireEvent.pointerMove(document, { clientX: 45, clientY: 68 });
+      expect(screen.getByText("松开即可置顶")).toBeVisible();
+      await finishDrag(() => fireEvent.pointerUp(document, { clientX: 45, clientY: 68 }));
+      expect(JSON.parse(localStorage.getItem(layoutKey)!)).toEqual({ order: ["claude", "cursor"], pinned: ["cursor"] });
+    } finally {
+      rect.mockRestore();
+      localStorage.removeItem(layoutKey);
+    }
+  });
+
+  it("keeps the prior order and reports a failed pin when storage rejects the write", async () => {
+    vi.mocked(commands.appsList).mockResolvedValue([makeApp()]);
+    renderAppsPage();
+    fireEvent.click(await screen.findByRole("button", { name: "Claude 更多操作" }));
+    const pin = await screen.findByText("置顶");
+    const storage = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("quota"); });
+    try {
+      fireEvent.click(pin);
+      expect(await screen.findByText("排序保存失败，已恢复原顺序")).toBeInTheDocument();
+      expect(screen.queryByText("已置顶")).toBeNull();
+      expect(localStorage.getItem(layoutKey)).toBeNull();
+    } finally {
+      storage.mockRestore();
+    }
+  });
+
+  it("persists pins across remounts and restores the custom order on unpin", async () => {
+    vi.mocked(commands.appsList).mockResolvedValue([
+      makeApp(), makeApp({ id: "cursor", name: "Cursor" }), makeApp({ id: "code", name: "Code" }),
+    ]);
+    localStorage.setItem(layoutKey, JSON.stringify({ order: ["code", "claude", "cursor"], pinned: [] }));
+    const order = () => screen.getAllByLabelText(/^拖动 .* 排序$/).map(el => el.getAttribute("aria-label"));
+    try {
+      const first = renderAppsPage();
+      fireEvent.click(await screen.findByRole("button", { name: "Claude 更多操作" }));
+      fireEvent.click(await screen.findByText("置顶"), { detail: 1 });
+      expect(await screen.findByText("已置顶")).toBeInTheDocument();
+      await act(async () => { await new Promise(requestAnimationFrame); });
+      expect(screen.getByRole("button", { name: "Claude 更多操作" })).not.toHaveFocus();
+      first.unmount();
+      renderAppsPage();
+      await screen.findByText("已置顶");
+      expect(order()).toEqual(["拖动 Claude 排序", "拖动 Code 排序", "拖动 Cursor 排序"]);
+      fireEvent.click(screen.getByRole("button", { name: "Claude 更多操作" }));
+      fireEvent.click(await screen.findByText("取消置顶"));
+      await waitFor(() => expect(screen.queryByText("已置顶")).not.toBeInTheDocument());
+      expect(order()).toEqual(["拖动 Code 排序", "拖动 Claude 排序", "拖动 Cursor 排序"]);
+      expect(JSON.parse(localStorage.getItem(layoutKey)!)).toEqual({
+        order: ["code", "claude", "cursor"], pinned: [],
+      });
+    } finally {
+      localStorage.removeItem(layoutKey);
+    }
   });
 
   it("enables a saved direct target from the card without selecting or probing a node", async () => {
@@ -864,6 +1130,8 @@ describe("AppsPage Scheme B launch semantics", () => {
     expect(screen.queryByText("Discord")).toBeNull();
 
     // Searching a hidden app in "all" penetrates HiddenSection without false "没有匹配的应用"
+    expect(screen.getByLabelText("拖动 Claude 排序")).toHaveAttribute("aria-disabled", "true");
+    expect(screen.getByLabelText("拖动 Claude 排序").tabIndex).toBe(-1);
     fireEvent.change(searchInput, { target: { value: "Discord" } });
     await waitFor(() => {
       expect(screen.getByText("Discord")).toBeInTheDocument();

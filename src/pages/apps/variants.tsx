@@ -45,7 +45,13 @@ function BlockShieldIcon() {
  * - on_fault === 'Direct'：保持开关管分流、未开代理显示「直连启动」。
  * - 异常胶囊仅在绑定真实修复动作时渲染为按钮，否则为静态状态标签。
  */
-export function CardGlow(p: CardProps) {
+export function CardGlow(p: CardProps & {
+  dragHandle?: React.ReactNode;
+  pinned?: boolean;
+  onPin?: () => void;
+  onEarlier?: () => void;
+  onLater?: () => void;
+}) {
   const { t } = useTranslation("apps");
   const { app, status, busy, nodeText, nodeValid } = p;
   const hasNode = !!app.node;
@@ -76,6 +82,13 @@ export function CardGlow(p: CardProps) {
         : t("card.ctaDirectLaunch");
 
   const menuItems: ActionMenuItem[] = [
+    ...(p.onPin ? [{
+      label: t(p.pinned ? "card.unpin" : "card.pin"),
+      onClick: p.onPin,
+      restoreFocus: "keyboard" as const,
+    }] : []),
+    ...(p.onEarlier ? [{ label: t("card.moveEarlier"), onClick: p.onEarlier, restoreFocus: true }] : []),
+    ...(p.onLater ? [{ label: t("card.moveLater"), onClick: p.onLater, restoreFocus: true }] : []),
     { label: t("card.menuEdit"), onClick: p.onEdit },
     ...(canEscapeDirect && p.onDirectLaunch
       ? [{ label: t("card.menuDirectLaunchOnce"), onClick: p.onDirectLaunch }]
@@ -149,6 +162,7 @@ export function CardGlow(p: CardProps) {
           }}
         >
           <div style={{ flexShrink: 0, display: "inline-flex" }}>
+            {p.dragHandle}
             <AppIcon id={app.id} name={app.name} icon={app.icon} size={36} />
           </div>
 
@@ -171,6 +185,7 @@ export function CardGlow(p: CardProps) {
             >
               <Typography.Text
                 strong
+                ellipsis={{ showTooltip: true }}
                 style={{
                   fontSize: 14.5,
                   lineHeight: 1.25,
@@ -280,7 +295,8 @@ export function CardGlow(p: CardProps) {
         </div>
 
         <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
-          <ActionMenu label={`${app.name} `} items={menuItems} size="small" />
+          <ActionMenu label={`${app.name} `} items={menuItems} size="small"
+            triggerId={p.onPin ? `app-actions-${app.id}` : undefined} />
           <ProxySwitch app={app} busy={busy} onToggle={p.onToggle} />
         </div>
       </div>
