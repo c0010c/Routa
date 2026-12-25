@@ -17,3 +17,4 @@ src-tauri/gen/
 .idea/
 *.tsbuildinfo
 .vite-cache/
+.DS_Store/
