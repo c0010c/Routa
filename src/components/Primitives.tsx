@@ -52,6 +52,7 @@ export function modalFixedProps(
         }
       : {
           overflowY: "auto",
+          overflowX: "hidden",
           minHeight: 0,
         },
   };

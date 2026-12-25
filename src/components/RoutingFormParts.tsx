@@ -340,7 +340,7 @@ function ProcessGroupChipPopover({
         </div>
       }
     >
-      <span style={{ display: "inline-flex" }}>
+      <span style={{ display: "inline-flex", maxWidth: "100%" }}>
         <Tag
           size="large"
           color={group.paths.length > 0 ? "blue" : "white"}
@@ -354,6 +354,7 @@ function ProcessGroupChipPopover({
           }}
           style={{
             cursor: "pointer",
+            maxWidth: "100%",
             background:
               group.paths.length > 0
                 ? "var(--semi-color-primary-light-default)"
@@ -364,12 +365,14 @@ function ProcessGroupChipPopover({
                 : "1px solid var(--semi-color-border)",
           }}
         >
-          <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+          <span style={{ display: "inline-flex", alignItems: "center", gap: 4, minWidth: 0, maxWidth: "100%" }}>
             {group.paths.length > 0 && (
-              <IconFolder size="extra-small" style={{ color: "var(--semi-color-primary)" }} />
+              <IconFolder size="extra-small" style={{ color: "var(--semi-color-primary)", flexShrink: 0 }} />
             )}
-            {chipLabel(group)}
-            <IconChevronDown size="extra-small" style={{ color: "var(--semi-color-text-2)" }} />
+            <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+              {chipLabel(group)}
+            </span>
+            <IconChevronDown size="extra-small" style={{ color: "var(--semi-color-text-2)", flexShrink: 0 }} />
           </span>
         </Tag>
       </span>
@@ -631,6 +634,7 @@ export function ProcessEntriesField({
         bodyStyle={{
           height: 68,
           overflowY: "auto",
+          overflowX: "hidden",
           padding: "8px 10px",
           display: "flex",
           flexWrap: "wrap",

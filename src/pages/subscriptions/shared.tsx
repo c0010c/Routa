@@ -677,6 +677,7 @@ export function SubscriptionFormModal({
               border: "1px solid var(--semi-color-border)",
               borderRadius: "var(--semi-border-radius-medium)",
               overflowY: "auto",
+              overflowX: "hidden",
               maxHeight: 168,
             }}
           >
@@ -686,13 +687,23 @@ export function SubscriptionFormModal({
                 style={{
                   display: "flex",
                   justifyContent: "space-between",
+                  gap: 8,
                   padding: "8px 12px",
                   borderTop: i > 0 ? "1px solid var(--semi-color-border)" : "none",
                   fontSize: 13,
                 }}
               >
-                <span>{n.name}</span>
-                <Typography.Text type="tertiary" size="small">
+                <span
+                  style={{
+                    minWidth: 0,
+                    overflow: "hidden",
+                    textOverflow: "ellipsis",
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  {n.name}
+                </span>
+                <Typography.Text type="tertiary" size="small" style={{ flexShrink: 0 }}>
                   {n.proxy_type}
                 </Typography.Text>
               </div>
