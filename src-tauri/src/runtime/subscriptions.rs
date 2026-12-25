@@ -16,6 +16,27 @@ pub struct SubscriptionDeleted {
     pub outcome: ApplyOutcome,
 }
 
+fn pick_unique_subscription_name(base: &str, model: &Model, self_id: &SubscriptionId) -> String {
+    let is_taken = |candidate: &str| {
+        model
+            .subscriptions
+            .iter()
+            .any(|s| s.id != *self_id && s.name == candidate)
+            || model.exits.iter().any(|e| e.name == candidate)
+    };
+    if !is_taken(base) {
+        return base.to_string();
+    }
+    let mut n = 2u32;
+    loop {
+        let candidate = format!("{base} ({n})");
+        if !is_taken(&candidate) {
+            return candidate;
+        }
+        n += 1;
+    }
+}
+
 impl Runtime {
     /// Downloads and validates without replacing nodes or changing network settings.
     pub async fn preview_subscription(
@@ -60,6 +81,13 @@ impl Runtime {
             }
         };
         let old = snapshot.subscriptions.iter().find(|s| s.id == sub.id);
+        if sub.name.trim().is_empty() {
+            let base = downloaded
+                .remote_name
+                .or_else(|| url.host_str().map(str::to_string))
+                .unwrap_or_else(|| "subscription".to_string());
+            sub.name = pick_unique_subscription_name(&base, &snapshot, &sub.id);
+        }
         let (added, removed) =
             review::changes(old.map(|s| s.nodes.as_slice()).unwrap_or_default(), &nodes);
         let affected = review::affected(&snapshot, &sub.id, Some(&removed));

@@ -459,7 +459,10 @@ export function SubscriptionFormModal({
     const cleanUrl = url.trim();
     const urlChanged = isEdit && cleanUrl !== subscription.url;
     const hostname = subscriptionHostOrNull(cleanUrl);
-    const finalName = name.trim() || hostname || t("form.defaultName");
+    const willPreview = !isEdit || urlChanged;
+    // Leave blank on preview so the backend can adopt the server's title header
+    // (profile-title / Content-Disposition) and fall back to the URL hostname.
+    const finalName = name.trim() || (willPreview ? "" : hostname || t("form.defaultName"));
 
     const nextSub: Subscription = {
       ...subscription,

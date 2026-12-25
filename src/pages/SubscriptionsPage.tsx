@@ -117,18 +117,19 @@ export function SubscriptionsPage() {
           commands.getStatus(),
         ]);
         const freshSub = freshModel.subscriptions.find((x) => x.id === s.id);
+        const displayName = freshSub?.name ?? s.name;
         const applyErr = freshSub ? subscriptionProblem(freshSub, freshStatus) : null;
         if (applyErr) {
           showError(
             t("toast.fetchedWithError", {
-              name: s.name,
+              name: displayName,
               count: res.Ok.node_count,
               error: applyErr,
             }),
           );
         } else {
           Toast.success({
-            content: t("toast.updated", { name: s.name, count: res.Ok.node_count }),
+            content: t("toast.updated", { name: displayName, count: res.Ok.node_count }),
             duration: 1.8,
             showClose: false,
           });

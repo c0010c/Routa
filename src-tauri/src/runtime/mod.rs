@@ -1142,6 +1142,7 @@ impl Inner {
 
         let downloaded = download_subscription(&sub, port).await;
         let usage = downloaded.as_ref().ok().and_then(|d| d.usage.clone());
+        let remote_name = downloaded.as_ref().ok().and_then(|d| d.remote_name.clone());
         let via_proxy = downloaded.as_ref().is_ok_and(|d| d.via_proxy);
         let downloaded_ok = downloaded.is_ok();
         let result = match downloaded {
@@ -1159,6 +1160,14 @@ impl Inner {
             });
         }
         let mut m = eng.model.clone();
+        let can_adopt_remote = result
+            .is_ok()
+            .then_some(remote_name)
+            .flatten()
+            .filter(|remote| {
+                m.subscriptions.iter().all(|s| &s.id == id || s.name != *remote)
+                    && m.exits.iter().all(|e| e.name != *remote)
+            });
         let target = m.subscriptions.iter_mut().find(|s| &s.id == id)?;
         if target.url != sub.url {
             // Edited while the fetch was in flight: the result belongs to the
@@ -1167,11 +1176,22 @@ impl Inner {
                 reason: ErrorCode::SubscriptionUrlChangedDiscarded.into(),
             });
         }
+        let mut name_changed = false;
+        if let Some(remote) = can_adopt_remote {
+            let is_host_name = url::Url::parse(&target.url)
+                .ok()
+                .and_then(|u| u.host_str().map(|h| h == target.name))
+                .unwrap_or(false);
+            if is_host_name && target.name != remote {
+                target.name = remote;
+                name_changed = true;
+            }
+        }
         let old_nodes = target.nodes.clone();
         crate::subscription::review::initialize_info(target);
         record_result(target, result, now_unix());
         let fetch_result = target.last_result.clone();
-        let changed = target.nodes != old_nodes || matches!(fetch_result, Some(FetchResult::Ok { .. })) && target.info.as_ref().and_then(|i| i.history.first()).and_then(|h| h.apply.as_ref()).is_some_and(crate::subscription::review::application_failed);
+        let changed = name_changed || target.nodes != old_nodes || matches!(fetch_result, Some(FetchResult::Ok { .. })) && target.info.as_ref().and_then(|i| i.history.first()).and_then(|h| h.apply.as_ref()).is_some_and(crate::subscription::review::application_failed);
         if downloaded_ok { target.info.get_or_insert_with(Default::default).usage = usage; }
         let (added, removed) = crate::subscription::review::changes(&old_nodes, &target.nodes);
         // New nodes may invalidate a Select exit's selection.

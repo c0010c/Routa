@@ -6,6 +6,9 @@ use std::fmt;
 use std::net::TcpListener;
 use std::time::Duration;
 
+use base64::Engine as _;
+use percent_encoding::percent_decode_str;
+
 use crate::error::{BackendError, ErrorCode};
 use crate::model::{ExitId, FetchResult, Model, Subscription, SubscriptionUsage};
 use crate::subscription::parse::{parse_subscription, ParseError, Parsed};
@@ -86,7 +89,7 @@ fn build_client(via_proxy: Option<u16>) -> Result<reqwest::Client, FetchError> {
 
 /// GET the raw subscription body, directly or through `127.0.0.1:<port>`.
 pub async fn fetch_body(url: &str, via_proxy: Option<u16>) -> Result<String, FetchError> {
-    fetch_response(url, via_proxy).await.map(|(body, _)| body)
+    fetch_response(url, via_proxy).await.map(|r| r.body)
 }
 
 /// Missing or malformed fields remain unknown; zero is a valid counter.
@@ -105,7 +108,150 @@ pub fn parse_usage(header: &str) -> Option<SubscriptionUsage> {
     (usage != SubscriptionUsage::default()).then_some(usage)
 }
 
-async fn fetch_response(url: &str, via_proxy: Option<u16>) -> Result<(String, Option<SubscriptionUsage>), FetchError> {
+fn sanitize_remote_name(raw: &str) -> Option<String> {
+    let cleaned: String = raw
+        .chars()
+        .map(|c| match c {
+            '\r' | '\n' | '\t' => ' ',
+            '/' => '-',
+            _ => c,
+        })
+        .filter(|c| !c.is_control())
+        .collect();
+    let trimmed = cleaned.trim();
+    if trimmed.is_empty()
+        || trimmed.starts_with("__")
+        || trimmed == crate::model::resolve::MANUAL_PREFIX
+    {
+        return None;
+    }
+    Some(trimmed.to_string())
+}
+
+fn strip_config_extension(name: &str) -> &str {
+    let bytes = name.as_bytes();
+    for ext in [".yaml", ".yml"] {
+        let eb = ext.as_bytes();
+        if bytes.len() > eb.len() && bytes[bytes.len() - eb.len()..].eq_ignore_ascii_case(eb) {
+            return &name[..bytes.len() - eb.len()];
+        }
+    }
+    name
+}
+
+fn unquote_header_value(raw: &str) -> String {
+    let s = raw.trim();
+    if s.len() >= 2 && s.starts_with('"') && s.ends_with('"') {
+        let inner = &s[1..s.len() - 1];
+        let mut out = String::with_capacity(inner.len());
+        let mut chars = inner.chars();
+        while let Some(c) = chars.next() {
+            if c == '\\' {
+                if let Some(next) = chars.next() {
+                    out.push(next);
+                }
+            } else {
+                out.push(c);
+            }
+        }
+        out
+    } else {
+        s.to_string()
+    }
+}
+
+fn decode_base64_utf8(encoded: &str) -> Option<String> {
+    let compact: String = encoded.chars().filter(|c| !c.is_whitespace()).collect();
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(&compact)
+        .or_else(|_| base64::engine::general_purpose::STANDARD_NO_PAD.decode(&compact))
+        .or_else(|_| base64::engine::general_purpose::URL_SAFE.decode(&compact))
+        .or_else(|_| base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(&compact))
+        .ok()?;
+    String::from_utf8(bytes).ok()
+}
+
+/// Parses the `profile-title` response header (`base64:...` or plain UTF-8).
+pub fn parse_profile_title(header: &str) -> Option<String> {
+    let trimmed = header.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let decoded = if trimmed
+        .as_bytes()
+        .get(..7)
+        .is_some_and(|p| p.eq_ignore_ascii_case(b"base64:"))
+    {
+        decode_base64_utf8(&trimmed[7..])?
+    } else {
+        trimmed.to_string()
+    };
+    sanitize_remote_name(&decoded)
+}
+
+/// Parses `Content-Disposition` (`filename*` preferred over `filename`, RFC 6266 / RFC 5987).
+pub fn parse_content_disposition(header: &str) -> Option<String> {
+    let mut ext_name: Option<String> = None;
+    let mut plain_name: Option<String> = None;
+
+    for part in header.split(';') {
+        let Some((raw_key, raw_val)) = part.trim().split_once('=') else {
+            continue;
+        };
+        let key = raw_key.trim().to_ascii_lowercase();
+        let val = unquote_header_value(raw_val);
+        if val.is_empty() {
+            continue;
+        }
+        if key == "filename*" {
+            let encoded = match val.splitn(3, '\'').nth(2) {
+                Some(rest) => rest,
+                None => val.as_str(),
+            };
+            if let Ok(decoded) = percent_decode_str(encoded).decode_utf8() {
+                ext_name = Some(decoded.into_owned());
+            }
+        } else if key == "filename" && plain_name.is_none() {
+            // Some servers put RFC 5987 `UTF-8''...` inside `filename=`.
+            let candidate = if val
+                .as_bytes()
+                .get(..7)
+                .is_some_and(|p| p.eq_ignore_ascii_case(b"utf-8''"))
+            {
+                &val[7..]
+            } else {
+                val.as_str()
+            };
+            let decoded = percent_decode_str(candidate)
+                .decode_utf8()
+                .map(|s| s.into_owned())
+                .unwrap_or_else(|_| candidate.to_string());
+            plain_name = Some(decoded);
+        }
+    }
+
+    let chosen = ext_name.or(plain_name)?;
+    sanitize_remote_name(strip_config_extension(chosen.trim()))
+}
+
+fn parse_remote_name(headers: &reqwest::header::HeaderMap) -> Option<String> {
+    let header_utf8 = |name: &str| {
+        headers
+            .get(name)
+            .and_then(|h| std::str::from_utf8(h.as_bytes()).ok())
+    };
+    header_utf8("profile-title")
+        .and_then(parse_profile_title)
+        .or_else(|| header_utf8("content-disposition").and_then(parse_content_disposition))
+}
+
+struct FetchedResponse {
+    body: String,
+    usage: Option<SubscriptionUsage>,
+    remote_name: Option<String>,
+}
+
+async fn fetch_response(url: &str, via_proxy: Option<u16>) -> Result<FetchedResponse, FetchError> {
     let client = build_client(via_proxy)?;
     let resp = client
         .get(url)
@@ -117,6 +263,7 @@ async fn fetch_response(url: &str, via_proxy: Option<u16>) -> Result<(String, Op
         return Err(FetchError::Http(format!("HTTP {}", status.as_u16())));
     }
     let usage = resp.headers().get("subscription-userinfo").and_then(|h| h.to_str().ok()).and_then(parse_usage);
+    let remote_name = parse_remote_name(resp.headers());
     let mut resp = resp;
     let mut buf: Vec<u8> = Vec::new();
     while let Some(chunk) = resp
@@ -129,18 +276,28 @@ async fn fetch_response(url: &str, via_proxy: Option<u16>) -> Result<(String, Op
         }
         buf.extend_from_slice(&chunk);
     }
-    Ok((String::from_utf8_lossy(&buf).into_owned(), usage))
+    Ok(FetchedResponse {
+        body: String::from_utf8_lossy(&buf).into_owned(),
+        usage,
+        remote_name,
+    })
 }
 
 pub struct Downloaded {
     pub parsed: Parsed,
     pub usage: Option<SubscriptionUsage>,
+    pub remote_name: Option<String>,
     pub via_proxy: bool,
 }
 
 async fn fetch_nodes(url: &str, via_proxy: Option<u16>) -> Result<Downloaded, FetchError> {
-    let (body, usage) = fetch_response(url, via_proxy).await?;
-    Ok(Downloaded { parsed: parse_subscription(&body).map_err(FetchError::Parse)?, usage, via_proxy: via_proxy.is_some() })
+    let resp = fetch_response(url, via_proxy).await?;
+    Ok(Downloaded {
+        parsed: parse_subscription(&resp.body).map_err(FetchError::Parse)?,
+        usage: resp.usage,
+        remote_name: resp.remote_name,
+        via_proxy: via_proxy.is_some(),
+    })
 }
 
 /// Try a direct fetch; if it fails and a fallback port is given, retry through it.
@@ -429,5 +586,92 @@ mod tests {
         let second = fetch_listener_ports(&model_with(&[Some(&b)]), &mut alloc);
         assert_eq!(second, vec![first[1].clone()]);
         assert!(!alloc.assigned.contains_key(&a));
+    }
+
+    #[test]
+    fn parses_content_disposition_names() {
+        assert_eq!(
+            parse_content_disposition(
+                "attachment; filename*=UTF-8''RioLU.443%20%E7%B2%BE%E9%9D%88%E5%AD%B8%E9%99%A2"
+            ),
+            Some("RioLU.443 精靈學院".into())
+        );
+        assert_eq!(
+            parse_content_disposition(
+                "attachment; filename=\"fallback.yaml\"; filename*=utf-8''%E6%9C%BA%E5%9C%BA.yaml"
+            ),
+            Some("机场".into())
+        );
+        assert_eq!(
+            parse_content_disposition("attachment; filename=\"My Airport.yml\""),
+            Some("My Airport".into())
+        );
+        assert_eq!(
+            parse_content_disposition("attachment; filename=\"%E4%B8%AD%E6%96%87%20%E8%AE%A2%E9%98%85.YAML\""),
+            Some("中文 订阅".into())
+        );
+        assert_eq!(
+            parse_content_disposition("attachment; filename=\"A/B Airport\""),
+            Some("A-B Airport".into())
+        );
+        assert_eq!(
+            parse_content_disposition("attachment; filename=\"__fetch\""),
+            None
+        );
+        assert_eq!(
+            parse_content_disposition("attachment; filename=\"手动\""),
+            None
+        );
+    }
+
+    #[test]
+    fn parses_profile_title_and_prefers_it_over_content_disposition() {
+        let encoded = base64::engine::general_purpose::STANDARD.encode("RioLU.443 精靈學院");
+        let encoded_no_pad = base64::engine::general_purpose::STANDARD_NO_PAD.encode("RioLU.443 精靈學院");
+        assert_eq!(
+            parse_profile_title(&format!("base64:{encoded}")),
+            Some("RioLU.443 精靈學院".into())
+        );
+        assert_eq!(
+            parse_profile_title(&format!("BASE64:{encoded_no_pad}")),
+            Some("RioLU.443 精靈學院".into())
+        );
+        assert_eq!(
+            parse_profile_title("Plain Airport"),
+            Some("Plain Airport".into())
+        );
+
+        let mut headers = reqwest::header::HeaderMap::new();
+        headers.insert(
+            "content-disposition",
+            reqwest::header::HeaderValue::from_static("attachment; filename=\"fallback.yaml\""),
+        );
+        headers.insert(
+            "profile-title",
+            reqwest::header::HeaderValue::from_str(&format!("base64:{encoded}")).unwrap(),
+        );
+        assert_eq!(
+            parse_remote_name(&headers),
+            Some("RioLU.443 精靈學院".into())
+        );
+    }
+
+    #[tokio::test]
+    async fn download_extracts_remote_name_from_response_headers() {
+        let s = MockServer::start().await;
+        Mock::given(method("GET"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .insert_header(
+                        "content-disposition",
+                        "attachment; filename*=UTF-8''RioLU.443%20%E7%B2%BE%E9%9D%88%E5%AD%B8%E9%99%A2",
+                    )
+                    .set_body_string(YAML1),
+            )
+            .mount(&s)
+            .await;
+        let sb = sub(&format!("{}/sub", s.uri()));
+        let downloaded = download_subscription(&sb, None).await.unwrap();
+        assert_eq!(downloaded.remote_name.as_deref(), Some("RioLU.443 精靈學院"));
     }
 }

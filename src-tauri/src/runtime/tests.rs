@@ -1973,6 +1973,84 @@ async fn subscription_preview_is_read_only_and_requires_fresh_reference_confirma
 }
 
 #[tokio::test]
+async fn subscription_auto_names_from_response_headers_on_preview_and_refresh() {
+    use wiremock::matchers::method;
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .insert_header(
+                    "content-disposition",
+                    "attachment; filename*=UTF-8''RioLU.443%20%E7%B2%BE%E9%9D%88%E5%AD%B8%E9%99%A2",
+                )
+                .set_body_string(
+                    "proxies:\n  - {name: n1, type: socks5, server: example.test, port: 1080}\n",
+                ),
+        )
+        .mount(&server)
+        .await;
+
+    let m = model_with_listener(false);
+    let h = harness(&m);
+
+    // 1. Blank name on add adopts remote name from Content-Disposition.
+    let sub1 = Subscription {
+        name: "".into(),
+        url: format!("{}/sub1", server.uri()),
+        ..Default::default()
+    };
+    let p1 = h.rt.preview_subscription(sub1).await.unwrap();
+    assert_eq!(p1.subscription.name, "RioLU.443 精靈學院");
+    h.rt.commit_subscription_preview(p1, None).await.unwrap();
+
+    // 2. Second blank-name subscription with same remote title gets disambiguated.
+    let sub2 = Subscription {
+        name: "".into(),
+        url: format!("{}/sub2", server.uri()),
+        ..Default::default()
+    };
+    let p2 = h.rt.preview_subscription(sub2).await.unwrap();
+    assert_eq!(p2.subscription.name, "RioLU.443 精靈學院 (2)");
+
+    // 3. Explicit manual name is never overwritten by remote header.
+    let sub3 = Subscription {
+        name: "自定义名".into(),
+        url: format!("{}/sub3", server.uri()),
+        ..Default::default()
+    };
+    let p3 = h.rt.preview_subscription(sub3).await.unwrap();
+    assert_eq!(p3.subscription.name, "自定义名");
+
+    // 4. Refreshing an existing subscription still named after its hostname upgrades its name.
+    let server2 = MockServer::start().await;
+    Mock::given(method("GET"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .insert_header("profile-title", "base64:5py65Zy6Q2xhc2g=") // "机场Clash"
+                .set_body_string(
+                    "proxies:\n  - {name: n2, type: socks5, server: example.test, port: 1080}\n",
+                ),
+        )
+        .mount(&server2)
+        .await;
+    let host = url::Url::parse(&server2.uri()).unwrap().host_str().unwrap().to_string();
+    let host_sub = Subscription {
+        name: host,
+        url: format!("{}/s", server2.uri()),
+        ..Default::default()
+    };
+    let host_sub_id = host_sub.id.clone();
+    h.rt.mutate(|m| m.subscriptions.push(host_sub)).await.unwrap();
+    let res = h.rt.refresh_subscription(host_sub_id.clone()).await;
+    assert!(matches!(res, FetchResult::Ok { .. }));
+    assert_eq!(
+        h.rt.model().subscriptions.iter().find(|s| s.id == host_sub_id).unwrap().name,
+        "机场Clash"
+    );
+}
+
+#[tokio::test]
 async fn subscription_delete_undo_never_overwrites_later_configuration() {
     let sub = Subscription { name: "待删除".into(), url: "https://example.test/sub".into(), ..Default::default() };
     let mut m = model_with_listener(false); m.subscriptions.push(sub.clone());
